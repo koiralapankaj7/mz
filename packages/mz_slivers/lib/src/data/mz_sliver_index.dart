@@ -116,14 +116,16 @@ class MzSliverIndex {
     if (mzSliverCounters case final counters?) counters.indexItemsRead += count;
     final itemExtent = delegate.itemExtent;
     final compiler = _IndexCompiler();
+    final rows = MzRowReader(delegate);
     for (var i = 0; i < count; i++) {
-      final kind = mzKindOf(delegate, i);
+      final kind = rows.kindOf(i);
       final extent = itemExtent == null
-          ? mzDeclaredExtentOf(delegate, i)
+          ? rows.extentOf(i)
           // With an item extent, headers and footers measure.
           : (kind.isItem ? _validExtent(i, itemExtent) : double.nan);
       compiler.place(i, 1, kind, extent);
     }
+    rows.report();
     return compiler.finish();
   }
 
@@ -597,46 +599,86 @@ int mzLowerBound(List<int> sorted, int target, [int start = 0, int? end]) {
   return lo;
 }
 
+/// Asks an app's callbacks for the kinds and declared extents of the rows of
+/// [_delegate], in a pass over any of them.
+///
+/// A callback that throws costs the list that row's answer, as an item builder
+/// that throws costs a [SliverChildBuilderDelegate] that row: the list reads
+/// its rows as the element tree updates, where an error would take the list
+/// out of it. One that fails for a row may fail for every row, so a pass
+/// reports the first error of each callback, and how many there were
+/// ([report]).
+@internal
+final class MzRowReader {
+  /// Creates a reader of the rows of [_delegate].
+  MzRowReader(this._delegate);
+
+  final MzSliverChildDelegate _delegate;
+  final _kindErrors = _RowErrors('kind');
+  final _extentErrors = _RowErrors('extent');
+
+  /// The kind of item [index]; an item's where that is an error.
+  MzSliverItemKind kindOf(int index) {
+    try {
+      return _delegate.kindOf(index);
+    } on Object catch (exception, stack) {
+      _kindErrors.add(exception, stack, index);
+      return MzSliverItemKind.item;
+    }
+  }
+
+  /// The extent item [index] declares, NaN for one that measures itself: it
+  /// declares none, or the answer is an error or no extent.
+  double extentOf(int index) {
+    try {
+      return _validExtent(index, _delegate.extentOf(index));
+    } on Object catch (exception, stack) {
+      _extentErrors.add(exception, stack, index);
+      return double.nan;
+    }
+  }
+
+  /// Ends the pass: reports its errors.
+  void report() {
+    _kindErrors.report();
+    _extentErrors.report();
+  }
+}
+
+// The errors of the callback that tells what rows are [_of], in one pass.
+class _RowErrors {
+  _RowErrors(this._of);
+
+  final String _of;
+  ({Object exception, StackTrace stack, int index})? _first;
+  int _count = 0;
+
+  void add(Object exception, StackTrace stack, int index) {
+    _first ??= (exception: exception, stack: stack, index: index);
+    _count++;
+  }
+
+  void report() {
+    final first = _first;
+    if (first == null) return;
+    final rows = _count == 1 ? 'the row' : '$_count rows, the first';
+    _first = null;
+    _count = 0;
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: first.exception,
+        stack: first.stack,
+        library: 'mz_slivers',
+        context: ErrorDescription(
+          'reading the $_of of $rows at index ${first.index}',
+        ),
+      ),
+    );
+  }
+}
+
 // Validates a declared extent from a delegate; returns `double.nan` to
 // self-measure when null or invalid in release mode.
-/// The kind [delegate] gives item [index].
-///
-/// An app's callback that throws costs the list that row's answer, reported, as
-/// an item builder that throws costs a [SliverChildBuilderDelegate] that row:
-/// the list reads its rows as the element tree updates, where an error would
-/// take the list out of it.
-MzSliverItemKind mzKindOf(MzSliverChildDelegate delegate, int index) {
-  try {
-    return delegate.kindOf(index);
-  } on Object catch (exception, stack) {
-    _reportRowError(exception, stack, 'kind', index);
-    return MzSliverItemKind.item;
-  }
-}
-
-/// The extent [delegate] declares for item [index], NaN for a row that measures
-/// itself: one that declares none, or whose answer is an error, as in
-/// [mzKindOf], or no extent.
-double mzDeclaredExtentOf(MzSliverChildDelegate delegate, int index) {
-  try {
-    return _validExtent(index, delegate.extentOf(index));
-  } on Object catch (exception, stack) {
-    _reportRowError(exception, stack, 'extent', index);
-    return double.nan;
-  }
-}
-
-void _reportRowError(Object exception, StackTrace stack, String of, int index) {
-  FlutterError.reportError(
-    FlutterErrorDetails(
-      exception: exception,
-      stack: stack,
-      library: 'mz_slivers',
-      context: ErrorDescription('reading the $of of the row at index $index'),
-    ),
-  );
-}
-
 double _validExtent(int index, double? value) {
   if (value == null) return double.nan;
   assert(

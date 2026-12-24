@@ -672,20 +672,22 @@ class RenderMzSliver extends RenderMzSliverBase
     // are read again (kind and declared extent), as mz_table reads its
     // rows on every build: one call each, O(rows shown). Those that join them
     // later are asked as they do ([_checkDeclared]).
+    final rows = MzRowReader(value);
+    final oldRows = MzRowReader(old);
     bool kindChanged(int i) {
-      final next = mzKindOf(value, i);
+      final next = rows.kindOf(i);
       final prev = index.kindAt(i);
       if (next == prev) return false;
       // The index stores no level for plain items (itemAt(level)); compare
       // against the previous delegate when both sides are plain items.
-      if (next.isItem && prev.isItem) return next != mzKindOf(old, i);
+      if (next.isItem && prev.isItem) return next != oldRows.kindOf(i);
       return true;
     }
 
     final restructured = value.structureChanged(old);
     final changed =
         restructured ||
-        itemChildren.keys.any((i) => kindChanged(i) || _declaresAnew(value, i));
+        itemChildren.keys.any((i) => kindChanged(i) || _declaresAnew(rows, i));
     final next = changed
         ? MzSliverIndex.of(value)
         : index.measuring(value.measuredItems);
@@ -697,7 +699,9 @@ class RenderMzSliver extends RenderMzSliverBase
       _holdRowAt(constraints.scrollOffset);
     }
     _data = value;
-    _askNewRows = !changed && value.itemRuns == null;
+    // The index read the rows again if they changed, and told of its errors.
+    if (!changed) rows.report();
+    _newRows = !changed && value.itemRuns == null ? rows : null;
     _anyDeclaredAnew = false;
     _treeGuides?.onDataChanged(value.childCount);
     if (!changed && identical(next, index)) {
@@ -712,31 +716,32 @@ class RenderMzSliver extends RenderMzSliverBase
     markNeedsLayout();
   }
 
-  // Whether [data] declares another extent for item [i] than [compiledIndex]
+  // Whether item [i] of [rows] declares another extent than [compiledIndex]
   // holds.
-  bool _declaresAnew(MzSliverChildDelegate data, int i) {
-    final now = mzDeclaredExtentOf(data, i);
+  bool _declaresAnew(MzRowReader rows, int i) {
+    final now = rows.extentOf(i);
     final held = compiledIndex.runExtentAt(i);
     return now != held && !(now.isNaN && held.isNaN);
   }
 
-  // Whether [_data] took the place of data of its version, which
+  // Set where [_data] took the place of data of its version, which
   // [compiledIndex] was read from: a row that joins the mounted ones is then
   // asked for its extent, and [_anyDeclaredAnew] tells whether one declared
   // another. The layout then reads all of them ([_readAgain]).
-  bool _askNewRows = false;
+  MzRowReader? _newRows;
   bool _anyDeclaredAnew = false;
 
   void _checkDeclared(int index) {
-    if (_askNewRows && !_anyDeclaredAnew) {
-      _anyDeclaredAnew = _declaresAnew(_data, index);
+    if (_newRows case final rows? when !_anyDeclaredAnew) {
+      _anyDeclaredAnew = _declaresAnew(rows, index);
     }
   }
 
   // Reads every item again, holding the first row on screen with the view at
   // [line].
   void _readAgain(double line) {
-    _askNewRows = _anyDeclaredAnew = false;
+    _newRows = null;
+    _anyDeclaredAnew = false;
     _holdRowAt(line);
     final index = MzSliverIndex.of(_data);
     // A drag that follows its rows into the index may rebuild some.
@@ -2268,6 +2273,7 @@ class RenderMzSliver extends RenderMzSliverBase
   void performLayout() {
     if (mzSliverCounters case final counters?) counters.layouts++;
     _layOut();
+    _newRows?.report();
     _proxyPortal?.layout(const BoxConstraints.tightFor(width: 0, height: 0));
     if (_notifyLayoutChanged) {
       _notifyLayoutChanged = false;

@@ -1,6 +1,7 @@
 // A callback that tells a row's kind or extent and fails: the error is
-// reported and costs the list that row's answer, so the list goes on, and it
-// is right again with the first data whose callbacks answer.
+// reported, once a pass however many rows it fails for, and costs the list that
+// row's answer, so the list goes on, and it is right again with the first data
+// whose callbacks answer.
 @TestOn('vm')
 library;
 
@@ -95,6 +96,43 @@ void main() {
     await t.pumpWidget(_list(rows, 1, controller: controller));
     expect(t.takeException(), isNull);
     expect(_shown(t), containsPair('0', 0));
+  });
+
+  testWidgets('callbacks that fail for every row are reported once a pass', (
+    t,
+  ) async {
+    final errors = <String>[];
+    final report = FlutterError.onError;
+    FlutterError.onError = (details) => errors.add('${details.context}');
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    _Rows rows() =>
+        (count: 2000, extent: (_) => _fails(), kind: (_) => _fails());
+    const all = [
+      'reading the kind of 2000 rows, the first at index 0',
+      'reading the extent of 2000 rows, the first at index 0',
+    ];
+    try {
+      await t.pumpWidget(_list(rows(), 0, controller: controller));
+      expect(errors, all);
+      errors.clear();
+      await t.pumpWidget(_list(rows(), 1, controller: controller));
+      expect(errors, all);
+      errors.clear();
+      // Data of the same version: the rows on screen are asked again, and those
+      // a scroll brings in as they come.
+      await t.pumpWidget(_list(rows(), 1, controller: controller));
+      expect(errors, [
+        startsWith('reading the kind of '),
+        startsWith('reading the extent of '),
+      ]);
+      errors.clear();
+      controller.jumpTo(4000);
+      await t.pump();
+      expect(errors, [startsWith('reading the extent of ')]);
+    } finally {
+      FlutterError.onError = report;
+    }
   });
 
   testWidgets('lists whose callbacks fail at random end as new ones', (
