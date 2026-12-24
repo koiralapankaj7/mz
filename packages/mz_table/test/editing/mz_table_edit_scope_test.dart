@@ -567,14 +567,6 @@ void main() {
       );
       expect(MzTableEditScope.valueOf(badParseCol, 0), 'nope');
       expect(scope.toString(), contains('open:'));
-      expect(
-        scope.isOpen(const MzTableVicinity(row: 0, column: 'a', rowKey: 0)),
-        isTrue,
-      );
-      expect(
-        scope.isOpen(const MzTableVicinity(row: 1, column: 'a', rowKey: 1)),
-        isFalse,
-      );
       expect(draft.toString(), contains('MzEditDraft('));
       // Turning editing on/off notifies every dependent row.
       final p1 = MzTableEditScope(

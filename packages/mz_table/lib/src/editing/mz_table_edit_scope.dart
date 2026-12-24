@@ -286,21 +286,31 @@ class MzTableEditScope extends InheritedModel<Object> {
     BuildContext context,
     MzTableVicinity cell,
   ) {
-    final scope = _ofRow(context, cell.row, cell.rowKey);
+    final scope = _ofRow(context, _identityOf(cell)!);
     final column = MzTableScope.cellColumnOf(context, cell.column);
-    if (scope == null || column == null) return null;
-    return startOf(column, cell.row, scope._pendingOf(cell));
+    return scope == null || column == null || !isInPlace(context, cell)
+        ? null
+        : startOf(column, cell.row, scope._pendingOf(cell));
+  }
+
+  /// Whether the row of [cell] is at its place in the rows of the table above
+  /// [context]: after they change, an editor that depends on this scope builds
+  /// before its list gives its row the new index, or takes it away.
+  static bool isInPlace(BuildContext context, MzTableVicinity cell) {
+    final rows = MzTableScope.eventOf(context).table?.delegate;
+    return rows == null ||
+        cell.row < rows.rowCount &&
+            rows.rowKindAt(cell.row).isRow &&
+            rows.rowKey(cell.row) == cell.rowKey;
   }
 
   /// The identity of a row: its key, else its index.
   static Object identityOf(int row, Object? rowKey) => rowKey ?? row;
 
-  // The scope above [context], which depends on it for the row alone.
-  static MzTableEditScope? _ofRow(
-    BuildContext context,
-    int row,
-    Object? rowKey,
-  ) => InheritedModel.inheritFrom(context, aspect: identityOf(row, rowKey));
+  // The scope above [context], which depends on it for the row of [identity]
+  // alone.
+  static MzTableEditScope? _ofRow(BuildContext context, Object identity) =>
+      InheritedModel.inheritFrom(context, aspect: identity);
 
   /// The scope above [context], without a dependency (a cell reads the
   /// editor it builds, as `Form.maybeOf` is read by a field's save).
@@ -314,7 +324,7 @@ class MzTableEditScope extends InheritedModel<Object> {
   ///
   /// The editor shows while `MzEditDraft.holds` its cell.
   static MzEditDraft? draftOf(BuildContext context, MzTableVicinity cell) =>
-      _ofRow(context, cell.row, cell.rowKey)?.draft;
+      _ofRow(context, _identityOf(cell)!)?.draft;
 
   /// The column whose editor the row at [row] (keyed [rowKey]) shows, or
   /// null; the row depends on the scope for its identity alone.
@@ -323,8 +333,9 @@ class MzTableEditScope extends InheritedModel<Object> {
     int row,
     Object? rowKey,
   ) {
-    final open = _ofRow(context, row, rowKey)?.open;
-    return _identityOf(open) == identityOf(row, rowKey) ? open?.column : null;
+    final identity = identityOf(row, rowKey);
+    final open = _ofRow(context, identity)?.open;
+    return _identityOf(open) == identity ? open?.column : null;
   }
 
   /// What the row at [row] (keyed [rowKey]) shows of the table's edits, for its
@@ -346,7 +357,7 @@ class MzTableEditScope extends InheritedModel<Object> {
     MzSliverTable? table,
   }) {
     final identity = identityOf(row, rowKey);
-    final scope = _ofRow(context, row, rowKey);
+    final scope = _ofRow(context, identity);
     final editing = table == null ? scope?.editing : table.editing;
     if (scope == null || editing == null) return null;
     final editors =
@@ -375,10 +386,6 @@ class MzTableEditScope extends InheritedModel<Object> {
       allEditors: rowEdit && editing.rowEditors == MzRowEditors.all,
     );
   }
-
-  /// Returns whether [cell] shows the open editor.
-  bool isOpen(MzTableVicinity cell) =>
-      open?.column == cell.column && _identityOf(open) == _identityOf(cell);
 
   @override
   bool updateShouldNotify(MzTableEditScope oldWidget) =>
