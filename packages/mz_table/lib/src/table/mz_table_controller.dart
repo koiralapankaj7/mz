@@ -13,6 +13,7 @@ import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/filtering/mz_typed_filter_box.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
+import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 
 /// Internal bridge implemented by a mounted table state to serve an attached
@@ -46,6 +47,9 @@ abstract interface class MzTableViewClient {
   /// The index of the data row at the top of the viewport below pinned headers
   /// and sticky group rows, or `null` when none is visible.
   int? get rowAtTop;
+
+  /// The table's rows.
+  MzTableDelegate get delegate;
 
   /// The horizontal [ScrollPosition] of the scrollable body area.
   ScrollPosition get horizontalPosition;
@@ -246,6 +250,8 @@ class MzTableController {
   void detach(MzTableViewClient client) {
     assert(_clients.contains(client), 'Not attached.');
     _clients.remove(client);
+    _range?.release(client);
+    cursor.release(client);
   }
 
   /// Scrolls the cell at [row] and [columnId] into view on every attached

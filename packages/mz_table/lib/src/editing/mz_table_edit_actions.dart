@@ -1123,7 +1123,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     if (!mounted || (cellsSelectable && !rangesSelectable)) return;
     final ranges = widget.controller.range;
     final before = ranges.ranges;
-    ranges.put([target], on: widget.delegate);
+    ranges.put([target], on: widget.view);
     if (mounted && cellsSelectable) reportRange(before, cause: cause);
   }
 

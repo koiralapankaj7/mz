@@ -41,7 +41,7 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
     widget.selection,
     widget.controller.range,
     plan: widget.plan,
-    rows: widget.delegate,
+    table: widget.view,
     geometry: widget.geometry,
     solution: widget.solvedColumns,
   );
@@ -163,17 +163,10 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
   // The columns the cell of [row] at [column] lies over: more than its own when
   // merged.
   Set<Object> _cellColumns(int row, Object column) {
-    Object cellOf(Object id) =>
-        widget.geometry?.cellColumnOf(
-          row,
-          id,
-          solution: widget.solvedColumns,
-        ) ??
-        id;
-    final cell = cellOf(column);
+    final cell = cellColumnOf(row, column);
     return {
       for (final c in widget.leaves)
-        if (cellOf(c.id) == cell) c.id,
+        if (cellColumnOf(row, c.id) == cell) c.id,
     };
   }
 
@@ -198,7 +191,7 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
   void reduceRanges() {
     final before = widget.controller.range.ranges;
     if (reducedRanges() case final next?) {
-      widget.controller.range.put(next, on: widget.delegate);
+      widget.controller.range.put(next, on: widget.view);
       if (mounted) reportRange(before);
     }
   }

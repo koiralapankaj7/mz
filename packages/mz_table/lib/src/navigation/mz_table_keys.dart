@@ -551,7 +551,7 @@ class MzTableKeysState extends State<MzTableKeys>
       unawaited(widget.controller.revealCell(row, id));
     }
     if (cursor.value == position) return;
-    cursor.value = position;
+    cursor.put(position, widget.view);
     if (!mounted) return;
     navigation?.onCursorChanged?.call(
       MzCursorChange(row: row, rowKey: key, column: id, cause: cause),
@@ -1594,7 +1594,7 @@ class MzTableKeysState extends State<MzTableKeys>
       listenable: _screen,
       child: table,
       builder: (context, table) {
-        widget.controller.range.take(widget.delegate);
+        widget.controller.range.take(widget.view);
         draft.whileBuilding(editingBuilt);
         return MzTableEditScope(
           focusNode: widget.focusNode,

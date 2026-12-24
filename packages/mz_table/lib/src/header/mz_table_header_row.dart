@@ -473,13 +473,14 @@ mixin MzHeaderGestures {
         final selection = table.selection;
         if ((selection?.cellSelection?.columns ?? false) &&
             column.can(.select)) {
+          final keys = delegate.keys.currentState!.widget;
           MzRangeSelect(
             selection,
             scope.controller!.range,
             plan: scope.plan,
-            rows: table.delegate,
+            table: keys.view,
           ).tapHeader(column.id, add: add, extend: shift);
-          delegate.keys.currentState?.widget.focusNode.requestFocus();
+          keys.focusNode.requestFocus();
         } else if (table.columnResizing != null && table.navigation == null) {
           delegate.selectResizeColumn(column.id);
           delegate.keys.currentState?.widget.focusNode.requestFocus();

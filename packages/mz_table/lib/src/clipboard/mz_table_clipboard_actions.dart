@@ -220,12 +220,14 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     return kept.isEmpty ? columns : kept;
   }
 
-  // Whether the cell of [row] in column [id] is its own, not one a merged cell
-  // covers.
-  bool _starts(int row, Object id) =>
-      (widget.geometry?.cellColumnOf(row, id, solution: widget.solvedColumns) ??
-          id) ==
+  /// The column whose cell [row] shows in column [id]: its own, or that of the
+  /// merged cell that covers it.
+  @protected
+  Object cellColumnOf(int row, Object id) =>
+      widget.geometry?.cellColumnOf(row, id, solution: widget.solvedColumns) ??
       id;
+
+  bool _starts(int row, Object id) => cellColumnOf(row, id) == id;
 
   // What a copy takes of a cell: its text and the value behind it (the
   // staged one while the cell waits for its save).
@@ -507,7 +509,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
         (rangesSelectable || (values.length == 1 && across == 1))) {
       ranges.put([
         MzCellRange(rows.first, targets.first, rows.last, targets.last),
-      ], on: delegate);
+      ], on: widget.view);
       if (!mounted) return;
       reportRange(before);
     }

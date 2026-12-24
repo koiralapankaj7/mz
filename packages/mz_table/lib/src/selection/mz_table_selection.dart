@@ -941,12 +941,8 @@ class MzRowSelectionInput {
       final range = MzRowSelect.keysBetween(rows, from, landed).toSet();
       off.addAll(added.where((k) => !range.contains(k)));
       added.removeAll(off);
-      for (final key in range) {
-        if (!current.contains(key)) {
-          on.add(key);
-          added.add(key);
-        }
-      }
+      on.addAll(range.where((key) => !current.contains(key)));
+      added.addAll(on);
     }
     final change = MzRowSelect.flip(
       selection,

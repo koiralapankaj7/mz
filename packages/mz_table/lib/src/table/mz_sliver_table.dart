@@ -22,6 +22,7 @@ import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/columns/mz_column_reordering.dart';
 import 'package:mz_table/src/columns/mz_column_resizing.dart';
 import 'package:mz_table/src/context_menu/mz_table_context_menu.dart';
+import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/filtering/mz_filter_row.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
@@ -1324,6 +1325,9 @@ class _MzSliverTableState extends State<MzSliverTable>
   }
 
   @override
+  MzTableDelegate get delegate => widget.delegate;
+
+  @override
   ({int first, int last})? get rowsInView => _visibleBody(whole: true);
 
   @override
@@ -1590,9 +1594,9 @@ class _MzSliverTableState extends State<MzSliverTable>
     final own = widget.controller == null;
     final plan = columnPlan;
     final ranges = rows || columns ? ctrl.existingRange : null;
-    final moved = rows ? widget.delegate : null;
-    final followed = ranges?.follow(moved, ctrl.cursor, prevPlan, plan);
-    if (followed ?? false) _markChanged();
+    final cursor = ctrl.cursor;
+    final moved = ranges?.follow(this, cursor, rows: rows, from: prevPlan);
+    if (moved ?? false) _markChanged();
     if (columns && own) {
       ctrl.dropFilterDrafts((id) => plan.columnById(id) != null);
     }
@@ -1616,39 +1620,33 @@ class _MzSliverTableState extends State<MzSliverTable>
         gestures.clampFillDragTo(_rowCount, silent: true);
       }
     }
-    final at = ctrl.cursor.value;
+    final at = cursor.value;
+    if (at == null || cursor.isElsewhere(this)) return;
     // A keyed cursor whose key is gone ends, as a keyed child's state goes
     // with its key (A9-2): on the row that takes its place
     // (`MzTableNavigation.handsFocusOn`), else nowhere, telling no one
     // (the rows read it as they build); its edit's draft goes (A2). The
     // app's open edit stays for the app, which holds its draft.
-    if (at != null &&
-        at.rowKey != null &&
+    if (at.rowKey != null &&
         (own || !at.active) &&
         rowOf(MzScreenPointer.cursor(at)) == null) {
       final to = (widget.navigation?.handsFocusOn ?? false)
           ? mzStandInRow(at.row, widget.delegate)
           : null;
-      ctrl.cursor.handOn(
-        to,
-        rowKey: to == null ? null : widget.delegate.rowKey(to),
-      );
+      cursor.handOn(to, rowKey: to == null ? null : delegate.rowKey(to));
       if (at.active) ctrl.existingDraft?.clear();
       return;
     }
     final cell = ctrl.existingDraft?.cell;
-    if (cell == null || at == null || !at.active) return;
-    bool columnGone() =>
-        widget.editing == null ||
-        !columnPlan.leaves.any(
-          (c) =>
-              c.id == cell.column &&
-              MzTableKeysState.takesKeys(c) &&
-              (widget.editing!.editorFor?.call(c) ?? c.editor) != null,
-        );
+    if (cell == null || !at.active) return;
+    bool columnGone() => switch (plan.leavesById[cell.column]) {
+      final column? when MzTableKeysState.takesKeys(column) =>
+        MzTableEditScope.editorOf(widget.editing, column) == null,
+      _ => true,
+    };
     if ((cell.rowKey == null && (counted || rowGone(cell))) ||
         (own && (columnGone() || rowGone(cell)))) {
-      ctrl.cursor.correct(at.row, rowKey: at.rowKey);
+      cursor.correct(at.row, rowKey: at.rowKey);
       ctrl.existingDraft?.clear();
     }
   }

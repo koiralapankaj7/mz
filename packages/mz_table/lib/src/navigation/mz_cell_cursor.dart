@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
+import 'package:mz_table/src/table/mz_table_controller.dart';
 
 const Object _unset = Object();
 
@@ -194,11 +195,31 @@ class MzCellCursor extends ValueNotifier<MzCellPosition?> {
   @override
   MzCellPosition? get value => _at;
 
+  // The table the cursor's row is of, where a table put it there: only that
+  // one knows whether the row is gone.
+  MzTableViewClient? _of;
+
   @override
-  set value(MzCellPosition? value) {
+  set value(MzCellPosition? value) =>
+      put(value, value?.rowKey == _at?.rowKey ? _of : null);
+
+  /// Sets [value], on a row of [table].
+  @internal
+  void put(MzCellPosition? value, MzTableViewClient? table) {
     if (_at == value) return;
     _at = value;
+    _of = table;
     notifyListeners();
+  }
+
+  /// Whether the cursor is on a row of another table than [table].
+  @internal
+  bool isElsewhere(MzTableViewClient table) => _of != null && _of != table;
+
+  /// Leaves the cursor on a row of [table], which is going, to the next one.
+  @internal
+  void release(MzTableViewClient table) {
+    if (_of == table) _of = null;
   }
 
   /// Updates the stored row, [rowKey] and [column] (the same one when `null`)

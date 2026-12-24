@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart'
     show MzRangeSelect, mzShownRanges;
+import 'package:mz_table/src/table/mz_table_controller.dart'
+    show MzTableViewClient;
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
 import '../support/table_harness.dart';
@@ -30,8 +32,13 @@ MzRangeSelect _input(
   selection,
   ranges,
   plan: MzColumnPlan([for (final id in columns) MzColumn(id: id)]),
-  rows: const MzTableBuilderDelegate(rowCount: 10),
+  table: _Table(),
 );
+
+class _Table extends Fake implements MzTableViewClient {
+  @override
+  MzTableDelegate get delegate => const MzTableBuilderDelegate(rowCount: 10);
+}
 
 void main() {
   group('mz_cell_range_test', () {
