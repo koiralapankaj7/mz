@@ -116,6 +116,7 @@ import 'collection_overlay.dart';
 import 'collection_snapshot.dart';
 import 'collection_stream.dart';
 import 'row_walk.dart';
+import 'stream_bindings.dart';
 
 export '../paging/page_request.dart';
 export 'collection_change.dart';
@@ -6050,7 +6051,7 @@ class CollectionController<T> with ChangeListenable {
     _flushRequestListeners = null;
     _queued = null;
     _spareQueue = null;
-    _cancelStreamBindings();
+    _streams.close();
     _dataVersion++;
     _rebuildVersion++;
     for (final adapters in [_edgeAdapters, _nodeAdapters]) {
@@ -6106,44 +6107,19 @@ class CollectionController<T> with ChangeListenable {
   // Reactive Stream Bindings
   // ===========================================================================
 
-  final Set<StreamSubscription<Object?>> _streamSubscriptions = {};
-  final Map<Object, StreamSubscription<Object?>> _namedStreams = {};
-  final Set<Timer> _streamTimers = {};
+  final _streams = StreamBindings();
 
   /// Number of active stream subscriptions bound via [bindStream] or
   /// [bindEvents].
-  int get activeStreamCount => _streamSubscriptions.length;
+  int get activeStreamCount => _streams.length;
 
   /// Cancels the stream binding registered with [id] (if any) and returns
   /// `true` if an active binding was removed.
-  bool unbindStream(Object id) {
-    final existing = _namedStreams.remove(id);
-    if (existing == null) return false;
-    unawaited(existing.cancel());
-    return true;
-  }
+  bool unbindStream(Object id) => _streams.cancel(id);
 
   /// Cancels all active stream subscriptions and pending coalesce timers bound
   /// via [bindStream] or [bindEvents], without disposing this controller.
-  void unbindStreams() => _cancelStreamBindings();
-
-  void _cancelStreamBindings() {
-    _namedStreams.clear();
-    if (_streamTimers.isNotEmpty) {
-      final timers = List<Timer>.of(_streamTimers);
-      _streamTimers.clear();
-      for (final timer in timers) {
-        timer.cancel();
-      }
-    }
-    if (_streamSubscriptions.isNotEmpty) {
-      final subs = List<StreamSubscription<Object?>>.of(_streamSubscriptions);
-      _streamSubscriptions.clear();
-      for (final sub in subs) {
-        unawaited(sub.cancel());
-      }
-    }
-  }
+  void unbindStreams() => _streams.cancelAll();
 
   void _applySnapshotDiff(
     Iterable<T> items, {
@@ -6297,129 +6273,22 @@ class CollectionController<T> with ChangeListenable {
     bool? cancelOnError,
   }) {
     _requireOpen();
-    if (id != null) unbindStream(id);
-    final useCoalesce = coalesce != null && coalesce > Duration.zero;
-    Iterable<T>? pending;
-    var hasPending = false;
-    Timer? timer;
-
-    void cancelTimer() {
-      final active = timer;
-      if (active != null) {
-        active.cancel();
-        _streamTimers.remove(active);
-        timer = null;
-      }
-      pending = null;
-      hasPending = false;
-    }
-
-    void apply(Iterable<T> snapshot) {
-      if (_isDisposed) return;
-      _storeFromStream(() {
+    return _streams.bind(
+      stream,
+      apply: (snapshots) => _storeFromStream(() {
         if (diff) {
-          _applySnapshotDiff(snapshot, equals: equals);
+          _applySnapshotDiff(snapshots.single, equals: equals);
         } else {
-          replaceAll(snapshot);
+          replaceAll(snapshots.single);
         }
-      });
-    }
-
-    void flushPending() {
-      final active = timer;
-      if (active != null) {
-        active.cancel();
-        _streamTimers.remove(active);
-        timer = null;
-      }
-      if (!hasPending) return;
-      final snapshot = pending!;
-      pending = null;
-      hasPending = false;
-      apply(snapshot);
-    }
-
-    final shouldCancelOnError = cancelOnError ?? false;
-    late final _TrackedStreamSubscription<Iterable<T>> tracked;
-
-    void handleError(Object error, StackTrace stackTrace) {
-      if (shouldCancelOnError) {
-        cancelTimer();
-        _streamSubscriptions.remove(tracked);
-        if (id != null && identical(_namedStreams[id], tracked)) {
-          _namedStreams.remove(id);
-        }
-        tracked._cancelled = true;
-      }
-      final callback = tracked._onError;
-      if (callback != null) {
-        if (!_isDisposed) {
-          _invokeErrorCallback(callback, error, stackTrace);
-        }
-      } else if (!_isDisposed) {
-        Zone.current.handleUncaughtError(error, stackTrace);
-      }
-    }
-
-    tracked = _TrackedStreamSubscription<Iterable<T>>(
-      onCancel: () {
-        cancelTimer();
-        _streamSubscriptions.remove(tracked);
-        if (id != null && identical(_namedStreams[id], tracked)) {
-          _namedStreams.remove(id);
-        }
-      },
-      handleError: handleError,
-      cancelOnError: shouldCancelOnError,
+      }),
+      latest: true,
+      id: id,
+      coalesce: coalesce,
       onError: onError,
       onDone: onDone,
+      cancelOnError: cancelOnError,
     );
-    _streamSubscriptions.add(tracked);
-    if (id != null) _namedStreams[id] = tracked;
-    try {
-      tracked._attach(
-        stream.listen(
-          (snapshot) {
-            if (_isDisposed) return;
-            if (!useCoalesce) {
-              apply(snapshot);
-              return;
-            }
-            pending = snapshot;
-            hasPending = true;
-            if (timer == null) {
-              late final Timer created;
-              created = Timer(coalesce, () {
-                _streamTimers.remove(created);
-                if (identical(timer, created)) timer = null;
-                flushPending();
-              });
-              timer = created;
-              _streamTimers.add(created);
-            }
-          },
-          onError: onError != null || shouldCancelOnError ? handleError : null,
-          onDone: () {
-            _streamSubscriptions.remove(tracked);
-            if (id != null && identical(_namedStreams[id], tracked)) {
-              _namedStreams.remove(id);
-            }
-            tracked._cancelled = true;
-            if (!_isDisposed) {
-              flushPending();
-              if (!_isDisposed) tracked._onDone?.call();
-            } else {
-              cancelTimer();
-            }
-          },
-          cancelOnError: cancelOnError,
-        ),
-      );
-    } catch (_) {
-      tracked._detachWithoutInner();
-      rethrow;
-    }
-    return tracked;
   }
 
   /// Binds an action/delta [stream] (for example a repository action stream,
@@ -6446,253 +6315,24 @@ class CollectionController<T> with ChangeListenable {
     bool? cancelOnError,
   }) {
     _requireOpen();
-    if (id != null) unbindStream(id);
-    final useCoalesce = coalesce != null && coalesce > Duration.zero;
-    final buffer = <CollectionStreamEvent<T>>[];
-    Timer? timer;
-
-    void cancelTimer() {
-      final active = timer;
-      if (active != null) {
-        active.cancel();
-        _streamTimers.remove(active);
-        timer = null;
-      }
-      buffer.clear();
-    }
-
-    void flushBuffer() {
-      final active = timer;
-      if (active != null) {
-        active.cancel();
-        _streamTimers.remove(active);
-        timer = null;
-      }
-      if (buffer.isEmpty || _isDisposed) {
-        buffer.clear();
-        return;
-      }
-      final events = List<CollectionStreamEvent<T>>.of(buffer);
-      buffer.clear();
-      if (events.length == 1) {
-        _storeFromStream(() => _applyStreamEvent(events[0], equals: equals));
-      } else {
-        batch(
-          () => _storeFromStream(() {
-            for (final event in events) {
-              if (_isDisposed) break;
-              _applyStreamEvent(event, equals: equals);
-            }
-          }),
-        );
-      }
-    }
-
-    final shouldCancelOnError = cancelOnError ?? false;
-    late final _TrackedStreamSubscription<CollectionStreamEvent<T>> tracked;
-
-    void handleError(Object error, StackTrace stackTrace) {
-      if (shouldCancelOnError) {
-        cancelTimer();
-        _streamSubscriptions.remove(tracked);
-        if (id != null && identical(_namedStreams[id], tracked)) {
-          _namedStreams.remove(id);
-        }
-        tracked._cancelled = true;
-      }
-      final callback = tracked._onError;
-      if (callback != null) {
-        if (!_isDisposed) {
-          _invokeErrorCallback(callback, error, stackTrace);
-        }
-      } else if (!_isDisposed) {
-        Zone.current.handleUncaughtError(error, stackTrace);
-      }
-    }
-
-    tracked = _TrackedStreamSubscription<CollectionStreamEvent<T>>(
-      onCancel: () {
-        cancelTimer();
-        _streamSubscriptions.remove(tracked);
-        if (id != null && identical(_namedStreams[id], tracked)) {
-          _namedStreams.remove(id);
-        }
+    return _streams.bind(
+      stream,
+      apply: (events) {
+        void store() => _storeFromStream(() {
+          for (final event in events) {
+            _applyStreamEvent(event, equals: equals);
+          }
+        });
+        events.length == 1 ? store() : batch(store);
       },
-      handleError: handleError,
-      cancelOnError: shouldCancelOnError,
+      id: id,
+      coalesce: coalesce,
       onError: onError,
       onDone: onDone,
-    );
-    _streamSubscriptions.add(tracked);
-    if (id != null) _namedStreams[id] = tracked;
-    try {
-      tracked._attach(
-        stream.listen(
-          (event) {
-            if (_isDisposed) return;
-            if (!useCoalesce) {
-              _storeFromStream(() => _applyStreamEvent(event, equals: equals));
-              return;
-            }
-            buffer.add(event);
-            if (timer == null) {
-              late final Timer created;
-              created = Timer(coalesce, () {
-                _streamTimers.remove(created);
-                if (identical(timer, created)) timer = null;
-                flushBuffer();
-              });
-              timer = created;
-              _streamTimers.add(created);
-            }
-          },
-          onError: onError != null || shouldCancelOnError ? handleError : null,
-          onDone: () {
-            _streamSubscriptions.remove(tracked);
-            if (id != null && identical(_namedStreams[id], tracked)) {
-              _namedStreams.remove(id);
-            }
-            tracked._cancelled = true;
-            if (!_isDisposed) {
-              flushBuffer();
-              if (!_isDisposed) tracked._onDone?.call();
-            } else {
-              cancelTimer();
-            }
-          },
-          cancelOnError: cancelOnError,
-        ),
-      );
-    } catch (_) {
-      tracked._detachWithoutInner();
-      rethrow;
-    }
-    return tracked;
-  }
-}
-
-void _invokeErrorCallback(
-  Function callback,
-  Object error,
-  StackTrace stackTrace,
-) {
-  if (callback is void Function(Object, StackTrace)) {
-    callback(error, stackTrace);
-  } else if (callback is void Function(Object)) {
-    callback(error);
-  } else {
-    throw ArgumentError.value(
-      callback,
-      'handleError',
-      'Error handler must accept one Object or one Object and a StackTrace',
+      cancelOnError: cancelOnError,
     );
   }
 }
-
-final class _TrackedStreamSubscription<E> implements StreamSubscription<E> {
-  _TrackedStreamSubscription({
-    required void Function() onCancel,
-    required void Function(Object error, StackTrace stackTrace) handleError,
-    required bool cancelOnError,
-    Function? onError,
-    void Function()? onDone,
-  }) : _onCancel = onCancel,
-       _handleError = handleError,
-       _cancelOnError = cancelOnError,
-       _onError = onError,
-       _onDone = onDone;
-
-  StreamSubscription<E>? _inner;
-  final void Function() _onCancel;
-  final void Function(Object error, StackTrace stackTrace) _handleError;
-  final bool _cancelOnError;
-  Function? _onError;
-  void Function()? _onDone;
-  bool _cancelled = false;
-
-  void _attach(StreamSubscription<E> inner) {
-    _inner = inner;
-    if (_cancelled) {
-      unawaited(inner.cancel());
-    }
-  }
-
-  void _detachWithoutInner() {
-    if (!_cancelled) {
-      _cancelled = true;
-      _onCancel();
-    }
-  }
-
-  @override
-  Future<void> cancel() {
-    if (!_cancelled) {
-      _cancelled = true;
-      _onCancel();
-    }
-    return _inner?.cancel() ?? Future<void>.value();
-  }
-
-  @override
-  void onData(void Function(E data)? handleData) => _inner?.onData(handleData);
-
-  @override
-  void onError(Function? handleError) {
-    if (handleError != null &&
-        handleError is! void Function(Object, StackTrace) &&
-        handleError is! void Function(Object)) {
-      throw ArgumentError.value(
-        handleError,
-        'handleError',
-        'Error handler must accept one Object or one Object and a StackTrace',
-      );
-    }
-    _onError = handleError;
-    _inner?.onError(
-      handleError != null || _cancelOnError ? _handleError : null,
-    );
-  }
-
-  @override
-  void onDone(void Function()? handleDone) {
-    _onDone = handleDone;
-  }
-
-  @override
-  void pause([Future<void>? resumeSignal]) => _inner?.pause(resumeSignal);
-
-  @override
-  void resume() => _inner?.resume();
-
-  @override
-  bool get isPaused => _inner?.isPaused ?? false;
-
-  @override
-  Future<R> asFuture<R>([R? futureValue]) {
-    final completer = Completer<R>();
-    onDone(() {
-      if (!completer.isCompleted) {
-        completer.complete(futureValue as R);
-      }
-    });
-    onError((Object error, StackTrace stackTrace) {
-      if (!completer.isCompleted) {
-        unawaited(
-          cancel().whenComplete(() {
-            if (!completer.isCompleted) {
-              completer.completeError(error, stackTrace);
-            }
-          }),
-        );
-      }
-    });
-    return completer.future;
-  }
-}
-
-// =============================================================================
-// Collection Snapshot (Serialization)
-// =============================================================================
 
 String _disposedKey<T>(T _) =>
     throw StateError('CollectionController identity has been released');
