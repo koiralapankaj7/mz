@@ -631,7 +631,11 @@ final class MzRowCellPainter {
     );
     if (gutter.isEmpty) return;
 
-    final painter = _startGuides(guides, info);
+    final indent = row.resolvedTreeIndent;
+    final hl = guides.highlight;
+    final glow = row.treeGuideGlow?.value ?? 0;
+    final progress = hl == null ? 0.0 : hl.curve.transform(glow);
+    final painter = _startGuides(guides, info, indent, progress);
     // Built-in guides paint from the cell's own origin, so that the resting
     // gradient's shader stays the same while the table scrolls (a row is no
     // repaint boundary).
@@ -639,8 +643,7 @@ final class MzRowCellPainter {
     final (branch, anchorRatio) = _branchOf(painter, place);
     canvas.save();
     if (!isCustom) canvas.translate(rect.left, rect.top);
-    if (isCustom ||
-        guides.startIndent + info.depth * painter.indent > gutter.width) {
+    if (isCustom || guides.startIndent + info.depth * indent > gutter.width) {
       canvas.clipRect(place);
     }
     Shader? activeShader;
@@ -653,13 +656,15 @@ final class MzRowCellPainter {
           band.rect,
           mirrored: band.mirrored,
         );
-        if (painter.isBranchActive || painter.isBranchHovered) {
+        if (painter.isInActiveBranch ||
+            painter.isInHoveredBranch ||
+            painter.alwaysGlows) {
           final isActive = painter.hasActiveGuide || painter.alwaysGlows;
           final color = isActive ? guides.activeColor : guides.hoverColor;
           (:activeShader, :glowShader) = MzTreeGuides.buildBranchShaders(
             branchBounds: branch,
-            highlight: guides.highlight,
-            glowProgress: painter.glowProgress,
+            highlight: hl,
+            glowProgress: progress,
             anchorRatio: anchorRatio,
             axis: Axis.vertical,
             baseColor: color ?? guides.color,
@@ -689,9 +694,13 @@ final class MzRowCellPainter {
 
   // Finds the branches that run through the row, and tells the row and its
   // table what glows.
-  MzTreeGuideRowPainter _startGuides(MzTreeGuides guides, MzTreeItemInfo info) {
+  MzTreeGuideRowPainter _startGuides(
+    MzTreeGuides guides,
+    MzTreeItemInfo info,
+    double indent,
+    double glowProgress,
+  ) {
     final hover = row.treeGuideHover;
-    final hl = guides.highlight;
     final painter = (_guides ??= MzTreeGuideRowPainter())
       ..start(
         guides,
@@ -703,10 +712,8 @@ final class MzRowCellPainter {
         hoveredLevel: hover?.level,
         hoveredSpan: hover?.span,
         activeSpan: row.activeGuideSpan,
-        glowProgress: hl == null
-            ? 0
-            : hl.curve.transform(row.treeGuideGlow?.value ?? 0),
-        indent: row.resolvedTreeIndent,
+        glowProgress: glowProgress,
+        indent: indent,
         anchorX: guides.anchorX ?? row.texts.toggleSize * 0.5,
         textDirection: row.textDirection,
       )
@@ -721,11 +728,11 @@ final class MzRowCellPainter {
   (Rect, double) _branchOf(MzTreeGuideRowPainter painter, Rect place) {
     final span = painter.followsActiveBranch
         ? painter.activeSpan
-        : (painter.isBranchHovered ? painter.hoveredSpan : null);
+        : (painter.isInHoveredBranch ? painter.hoveredSpan : null);
     if (span == null) return (place, 0.5);
     final target = painter.isInActiveBranch
-        ? painter.activeIndex
-        : painter.hoveredIndex;
+        ? row.treeGuides?.activeIndex
+        : row.treeGuideHover?.index;
     final (first, last) = span;
     return (
       row.guideSpanBounds(span, place),

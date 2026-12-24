@@ -36,6 +36,8 @@
 - Added `MzSliverFocus.isItemNode`, which tells the focus of an item from that of
   a control inside one. With it the controls of the items keep their Tab stops
   beside the one that `tabStop` gives the items.
+- Added `MzTreeGuideRowPainter`, which paints `MzTreeGuides` beside the rows of a
+  render object that lays out and paints its rows itself, as `mz_table` does.
 - Added `MzSliverState.rekeyItems`: a drag goes on when its items get other keys.
 - A header or footer pins as long as any space is left for other items, beside
   everything that is pinned in front of the list.

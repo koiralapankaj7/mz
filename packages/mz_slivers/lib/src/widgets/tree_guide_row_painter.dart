@@ -35,7 +35,7 @@ import 'package:mz_slivers/src/widgets/tree_guides.dart';
 ///
 ///  * [MzTreeGuides.paintDefault], with which a [MzTreeGuidePainter] draws the
 ///    built-in guides of the row it is asked for.
-final class MzTreeGuideRowPainter with MzTreeGuideRowInput {
+final class MzTreeGuideRowPainter {
   final Paint _line = Paint();
   final Paint _glow = Paint();
   final Path _path = Path();
@@ -51,72 +51,27 @@ final class MzTreeGuideRowPainter with MzTreeGuideRowInput {
   List<int> _hoveredBits = <int>[];
   List<int> _activeBits = <int>[];
 
-  /// The guides to paint, from the last [start].
-  @override
-  MzTreeGuides guides = const MzTreeGuides();
-  @override
-  int? hoveredIndex;
-  @override
-  int? hoveredLevel;
-  @override
-  double glowProgress = 0;
-  @override
-  double indent = 24;
-  @override
-  double? anchorX;
-  @override
-  TextDirection textDirection = TextDirection.ltr;
-  @override
-  Axis axis = Axis.vertical;
-  @override
-  bool isReversed = false;
+  final _GuideRow _row = _GuideRow();
+  (int, int)? _hoveredSpan;
+  (int, int)? _activeSpan;
+  bool _isInActiveBranch = false;
+  bool _alwaysGlows = false;
 
   /// The first and the last item of the hovered branch, or null without one.
-  (int, int)? hoveredSpan;
+  (int, int)? get hoveredSpan => _hoveredSpan;
 
   /// The first and the last item of the active branch, or null without one.
-  (int, int)? activeSpan;
+  (int, int)? get activeSpan => _activeSpan;
 
-  @override
-  int index = 0;
-  @override
-  MzTreeItemInfo info = const MzTreeItemInfo();
-  @override
-  int highlightedLevelBits = 0;
-  @override
-  bool isBranchHovered = false;
-  @override
-  bool isBranchActive = false;
+  /// Whether the hovered branch runs through the row, or it is the hovered
+  /// item.
+  bool get isInHoveredBranch => _row.isBranchHovered;
 
   /// Whether the active branch runs through the row, or it is the active item.
-  bool isInActiveBranch = false;
+  bool get isInActiveBranch => _isInActiveBranch;
 
   /// Whether [MzTreeGuideHighlight.alwaysGlowWhen] holds for the row.
-  bool alwaysGlows = false;
-
-  @override
-  Rect itemRect = Rect.zero;
-  @override
-  Rect gutterRect = Rect.zero;
-  @override
-  Rect? branchRect;
-  @override
-  double nextGap = 0;
-  @override
-  double glowAnchorRatio = 0.5;
-  @override
-  MzTreeItemInfo? nextInfo;
-
-  @override
-  int? get activeIndex => guides.activeIndex;
-  @override
-  int? get activeLevel => guides.activeLevel;
-  @override
-  double get startIndent => guides.startIndent;
-  @override
-  double? get anchorY => guides.anchorY;
-  @override
-  double get anchorGap => guides.anchorGap;
+  bool get alwaysGlows => _alwaysGlows;
 
   /// The shader the last [restingShaderFor] gave, for tests.
   Shader? get debugRestingShader => _restingShader;
@@ -149,11 +104,11 @@ final class MzTreeGuideRowPainter with MzTreeGuideRowInput {
     Axis axis = Axis.vertical,
     bool isReversed = false,
   }) {
-    this
+    _first = first;
+    _itemCount = itemCount;
+    _treeInfoAt = treeInfoAt;
+    _row
       ..guides = guides
-      .._first = first
-      .._itemCount = itemCount
-      .._treeInfoAt = treeInfoAt
       ..hoveredIndex = hoveredIndex
       ..hoveredLevel = hoveredLevel
       ..glowProgress = glowProgress
@@ -183,13 +138,18 @@ final class MzTreeGuideRowPainter with MzTreeGuideRowInput {
         guides.activeColor != null ||
         guides.activeGradient != null ||
         guides.activeStrokeWidth != null;
-    this
-      ..hoveredSpan = showsHover
-          ? _trace(hoveredIndex, hoveredLevel, hoveredSpan, last, _hoveredBits)
-          : null
-      ..activeSpan = showsActive
-          ? _trace(activeIndex, activeLevel, activeSpan, last, _activeBits)
-          : null;
+    _hoveredSpan = showsHover
+        ? _trace(hoveredIndex, hoveredLevel, hoveredSpan, last, _hoveredBits)
+        : null;
+    _activeSpan = showsActive
+        ? _trace(
+            guides.activeIndex,
+            guides.activeLevel,
+            activeSpan,
+            last,
+            _activeBits,
+          )
+        : null;
   }
 
   (int, int)? _trace(
@@ -208,7 +168,7 @@ final class MzTreeGuideRowPainter with MzTreeGuideRowInput {
       treeInfoAt: _treeInfoAt!,
       targetIndex: target,
       targetLevel: level,
-      style: guides.style,
+      style: _row.guides.style,
       outBits: bits,
     );
   }
@@ -216,40 +176,42 @@ final class MzTreeGuideRowPainter with MzTreeGuideRowInput {
   /// Goes on to the row of [index], one of those given to [start], and works
   /// out which of its guides are highlighted.
   void moveTo(int index, MzTreeItemInfo info) {
+    final guides = _row.guides;
     final hovered = _hoveredBits[index - _first];
     final active = _activeBits[index - _first];
-    final glows = guides.highlight?.alwaysGlowWhen?.call(index, info) ?? false;
-    this
+    _alwaysGlows = guides.highlight?.alwaysGlowWhen?.call(index, info) ?? false;
+    _isInActiveBranch = active != 0 || guides.activeIndex == index;
+    _row
       ..index = index
       ..info = info
-      ..alwaysGlows = glows
-      ..isInActiveBranch = active != 0 || activeIndex == index
-      ..isBranchActive = isInActiveBranch || glows
-      ..isBranchHovered = hovered != 0 || hoveredIndex == index
+      ..isBranchActive = _isInActiveBranch || _alwaysGlows
+      ..isBranchHovered = hovered != 0 || _row.hoveredIndex == index
       ..highlightedLevelBits =
-          hovered | active | (glows ? _ownLevelBits(info, guides.style) : 0);
+          hovered |
+          active |
+          (_alwaysGlows ? _ownLevelBits(info, guides.style) : 0);
   }
 
   /// Whether the active branch runs through a guide of the row.
-  bool get hasActiveGuide => _activeBits[index - _first] != 0;
+  bool get hasActiveGuide => _activeBits[_row.index - _first] != 0;
 
   /// Whether the hovered branch runs through a guide of the row.
-  bool get hasHoveredGuide => _hoveredBits[index - _first] != 0;
+  bool get hasHoveredGuide => _hoveredBits[_row.index - _first] != 0;
 
   /// Whether a glow that moves shows on the row.
   bool get isGlowing {
-    final hl = guides.highlight;
+    final hl = _row.guides.highlight;
     return hl != null &&
         hl.duration > Duration.zero &&
         (alwaysGlows ||
             (isInActiveBranch && hl.traceOnActive) ||
-            (isBranchHovered && hl.traceOnHover));
+            (isInHoveredBranch && hl.traceOnHover));
   }
 
   /// Whether the glow of the row runs along the active branch, and not along
   /// the hovered one.
   bool get followsActiveBranch =>
-      isInActiveBranch && (guides.highlight?.traceOnActive ?? false);
+      isInActiveBranch && (_row.guides.highlight?.traceOnActive ?? false);
 
   // The levels whose guides belong to the row itself. A level from 30 on has
   // no bit: shifts are signed and 32 bits wide on the web.
@@ -267,7 +229,7 @@ final class MzTreeGuideRowPainter with MzTreeGuideRowInput {
   /// With [mirrored], a [LinearGradient] runs from its end to its begin, so
   /// that two bands of rows meet in the same color.
   Shader? restingShaderFor(Rect rect, {bool mirrored = false}) {
-    final gradient = guides.gradient;
+    final gradient = _row.guides.gradient;
     if (gradient == null || rect.isEmpty) {
       _disposeRestingShader();
       return null;
@@ -319,12 +281,14 @@ final class MzTreeGuideRowPainter with MzTreeGuideRowInput {
     Shader? activeShader,
     Shader? glowShader,
   }) {
+    final guides = _row.guides;
     final custom = guides.painter;
+    final index = _row.index;
     final needsNext =
         custom != null ||
         nextGap > 0 ||
         guides.style == MzTreeGuideStyle.thread;
-    this
+    _row
       ..itemRect = itemRect
       ..gutterRect = gutterRect ?? itemRect
       ..branchRect = branchRect ?? itemRect
@@ -333,60 +297,28 @@ final class MzTreeGuideRowPainter with MzTreeGuideRowInput {
       ..nextInfo = needsNext && index + 1 < _itemCount
           ? _treeInfoAt!(index + 1)
           : null;
-    if (custom == null) {
-      MzTreeGuidePen(
-        canvas,
-        guides,
-        this,
-        line: _line,
-        glow: _glow,
-        path: _path,
-        restingShader: restingShader,
-        activeShader: activeShader,
-        glowShader: glowShader,
-      ).paint();
-      _line.shader = null;
-      _glow.shader = null;
-      return;
-    }
-    custom(
-      canvas,
-      this.gutterRect,
-      MzTreeGuideDetails(
-        index: index,
-        info: info,
-        itemRect: itemRect,
-        gutterRect: this.gutterRect,
-        guides: guides,
+    if (custom != null) {
+      final details = _row.toDetails(
         level: level,
-        nextGap: nextGap,
         previousInfo: index > 0 ? _treeInfoAt!(index - 1) : null,
-        nextInfo: nextInfo,
-        hoveredIndex: hoveredIndex,
-        hoveredLevel: hoveredLevel,
-        activeIndex: activeIndex,
-        activeLevel: activeLevel,
-        glowProgress: glowProgress,
-        glowDirection: guides.highlight?.direction,
-        glowAnchorRatio: glowAnchorRatio,
-        isHovered: hoveredIndex == index,
-        isActive: activeIndex == index,
-        isBranchHovered: isBranchHovered,
-        isBranchActive: isBranchActive,
-        textDirection: textDirection,
-        axis: axis,
-        isReversed: isReversed,
-        indent: indent,
-        startIndent: startIndent,
-        anchorX: anchorX,
-        anchorY: anchorY,
-        anchorGap: anchorGap,
-        branchRect: this.branchRect,
         gradientRect: gradientRect ?? itemRect,
-        highlightedLevelBits: highlightedLevelBits,
         isPinned: isPinned,
-      ),
-    );
+      );
+      return custom(canvas, details.gutterRect, details);
+    }
+    MzTreeGuidePen(
+      canvas,
+      guides,
+      _row,
+      line: _line,
+      glow: _glow,
+      path: _path,
+      restingShader: restingShader,
+      activeShader: activeShader,
+      glowShader: glowShader,
+    ).paint();
+    _line.shader = null;
+    _glow.shader = null;
   }
 
   void _disposeRestingShader() {
@@ -401,4 +333,101 @@ final class MzTreeGuideRowPainter with MzTreeGuideRowInput {
     _disposeRestingShader();
     _treeInfoAt = null;
   }
+}
+
+// The row painted now; one for all, so that a row allocates none.
+final class _GuideRow with MzTreeGuideRowInput {
+  @override
+  MzTreeGuides guides = const MzTreeGuides();
+  @override
+  int? hoveredIndex;
+  @override
+  int? hoveredLevel;
+  @override
+  double glowProgress = 0;
+  @override
+  double indent = 24;
+  @override
+  double? anchorX;
+  @override
+  TextDirection textDirection = TextDirection.ltr;
+  @override
+  Axis axis = Axis.vertical;
+  @override
+  bool isReversed = false;
+
+  @override
+  int index = 0;
+  @override
+  MzTreeItemInfo info = const MzTreeItemInfo();
+  @override
+  int highlightedLevelBits = 0;
+  @override
+  bool isBranchHovered = false;
+  @override
+  bool isBranchActive = false;
+
+  @override
+  Rect itemRect = Rect.zero;
+  @override
+  Rect gutterRect = Rect.zero;
+  @override
+  Rect? branchRect;
+  @override
+  double nextGap = 0;
+  @override
+  double glowAnchorRatio = 0.5;
+  @override
+  MzTreeItemInfo? nextInfo;
+
+  @override
+  int? get activeIndex => guides.activeIndex;
+  @override
+  int? get activeLevel => guides.activeLevel;
+  @override
+  double get startIndent => guides.startIndent;
+  @override
+  double? get anchorY => guides.anchorY;
+  @override
+  double get anchorGap => guides.anchorGap;
+
+  MzTreeGuideDetails toDetails({
+    required int level,
+    required MzTreeItemInfo? previousInfo,
+    required Rect gradientRect,
+    required bool isPinned,
+  }) => MzTreeGuideDetails(
+    index: index,
+    info: info,
+    itemRect: itemRect,
+    gutterRect: gutterRect,
+    guides: guides,
+    level: level,
+    nextGap: nextGap,
+    previousInfo: previousInfo,
+    nextInfo: nextInfo,
+    hoveredIndex: hoveredIndex,
+    hoveredLevel: hoveredLevel,
+    activeIndex: activeIndex,
+    activeLevel: activeLevel,
+    glowProgress: glowProgress,
+    glowDirection: guides.highlight?.direction,
+    glowAnchorRatio: glowAnchorRatio,
+    isHovered: hoveredIndex == index,
+    isActive: activeIndex == index,
+    isBranchHovered: isBranchHovered,
+    isBranchActive: isBranchActive,
+    textDirection: textDirection,
+    axis: axis,
+    isReversed: isReversed,
+    indent: indent,
+    startIndent: startIndent,
+    anchorX: anchorX,
+    anchorY: anchorY,
+    anchorGap: anchorGap,
+    branchRect: branchRect,
+    gradientRect: gradientRect,
+    highlightedLevelBits: highlightedLevelBits,
+    isPinned: isPinned,
+  );
 }

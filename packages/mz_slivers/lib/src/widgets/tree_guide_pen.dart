@@ -98,6 +98,11 @@ final class MzTreeGuidePen {
   double _glowWidth = 0;
   StrokeCap _cap = StrokeCap.round;
 
+  // The traveling light drawn now, as [_colorAt] reads it.
+  double _lightBase = 0;
+  double _lightReach = 1;
+  double _fade = 1;
+
   (double, double) _mainSides(Rect rect) =>
       _vertical ? (rect.top, rect.bottom) : (rect.left, rect.right);
 
@@ -106,7 +111,7 @@ final class MzTreeGuidePen {
 
   // The place along the branch of [main], or [arm] further into an elbow.
   double _along(double main, [double arm = 0]) =>
-      (((main - _branchStart) * _dir + arm) / _branchLength).clamp(0.0, 1.0);
+      clampDouble(((main - _branchStart) * _dir + arm) / _branchLength, 0, 1);
 
   /// Draws the row.
   void paint() {
@@ -297,14 +302,17 @@ final class MzTreeGuidePen {
     double phase, {
     required bool travels,
   }) {
+    if (guides.style != MzTreeGuideStyle.dashed) {
+      _paintTraveling(a, b, s0, s1);
+      return 0;
+    }
+    final dashLength = guides.dashLength;
+    final period = dashLength + guides.dashGap;
     final dx = b.dx - a.dx;
     final dy = b.dy - a.dy;
     final total = math.sqrt(dx * dx + dy * dy);
     if (!total.isFinite || total <= 0.001) return phase;
-    final dashLength = guides.dashLength;
-    final period = dashLength + guides.dashGap;
-    if (guides.style != MzTreeGuideStyle.dashed ||
-        !period.isFinite ||
+    if (!period.isFinite ||
         period <= 0.001 ||
         guides.dashGap <= 0.001 ||
         total / period > 4096) {
@@ -492,7 +500,7 @@ final class MzTreeGuidePen {
     ..shader = shader;
 
   static Color _faded(Color color, double intensity) =>
-      color.withValues(alpha: (color.a * intensity).clamp(0.0, 1.0));
+      color.withValues(alpha: clampDouble(color.a * intensity, 0, 1));
 
   // Draws what the traveling glow shows now of the piece from [a] to [b],
   // the places [s0] to [s1] of the branch.
@@ -501,123 +509,150 @@ final class MzTreeGuidePen {
     final t = row.glowProgress;
     final distance = (b - a).distance;
     if (!t.isFinite || !distance.isFinite || distance <= 0.001) return;
-    final ratio = row.glowAnchorRatio.isFinite ? row.glowAnchorRatio : 0.5;
-    final origin = (row.isReversed ? 1.0 - ratio : ratio).clamp(0.0, 1.0);
+    if (hl.effectBuilder != null) return _drawGraded(a, b, distance, s0, s1);
+
     final goesUp = hl.direction != MzTreeGlowDirection.parentToChild;
     final goesDown = hl.direction != MzTreeGlowDirection.childToParent;
     final goesBoth = goesUp && goesDown;
-
-    if (hl.effectBuilder case final colorOf?) {
-      final reach = math.max<double>(0.001, math.max(origin, 1.0 - origin));
-      _drawGraded(a, b, distance, s0, s1, (s) {
-        final traveled = goesBoth
-            ? (s - origin).abs() / reach
-            : (goesDown ? s : 1.0 - s);
-        final color = colorOf(traveled.clamp(0.0, 1.0), t);
-        return color == null || color.a <= 0.01 ? null : color;
-      });
-      return;
-    }
-
-    Offset at(double s) {
-      if ((s1 - s0).abs() <= 1e-6) return a;
-      final u = ((s - s0) / (s1 - s0)).clamp(0.0, 1.0);
-      return Offset(a.dx + (b.dx - a.dx) * u, a.dy + (b.dy - a.dy) * u);
-    }
-
-    void light(double from, double to, double Function(double s) intensityAt) {
-      final lo = math.max(s0, from);
-      final hi = math.min(s1, to);
-      if (hi <= lo + 1e-6) return;
-      final start = at(lo);
-      final end = at(hi);
-      final length = (end - start).distance;
-      if (!length.isFinite || length <= 0.001) return;
-      _drawGraded(start, end, length, lo, hi, (s) {
-        final intensity = intensityAt(s).clamp(0.0, 1.0);
-        return intensity <= 0.01 ? null : _faded(_glowColor, intensity);
-      });
-    }
-
-    // A light at [head] with a tail of [length] behind it, no further back
-    // than where a glow in both directions starts.
-    void comet(double head, double length, double fade, {required bool down}) {
-      final tail = down ? head - length : head + length;
-      double intensityAt(double s) {
-        final f = ((down ? s - tail : tail - s) / length).clamp(0.0, 1.0);
-        return f * f * fade;
-      }
-
-      if (down) {
-        light(goesBoth ? math.max(origin, tail) : tail, head, intensityAt);
-      } else {
-        light(head, goesBoth ? math.min(origin, tail) : tail, intensityAt);
-      }
-    }
-
+    final origin = goesBoth ? _glowOrigin : null;
     final length = hl.pulseLength;
-    if (hl.effect == MzTreeGlowEffect.trace) {
-      final reach = goesBoth ? t * math.max(origin, 1.0 - origin) : t;
-      final up = goesBoth ? (origin - reach).clamp(0.0, 1.0) : 1.0 - reach;
-      final down = goesBoth ? (origin + reach).clamp(0.0, 1.0) : reach;
-      final lo = math.max(s0, goesUp ? up : 0.0);
-      final hi = math.min(s1, goesDown ? down : 1.0);
-      if (hi > lo + 1e-6) {
-        _setGlowPaint(_cap, _activeColor, _activeLineShader);
-        glow.maskFilter = null;
-        canvas.drawLine(at(lo), at(hi), glow);
-      }
-      final fade = !hl.repeat && t > 0.9
-          ? ((1.0 - t) / 0.1).clamp(0.0, 1.0)
-          : (t < 0.05 ? (t / 0.05).clamp(0.0, 1.0) : 1.0);
-      if (fade <= 0.01) return;
-      if (goesUp) comet(up, length * 0.55, fade, down: false);
-      if (goesDown) comet(down, length * 0.55, fade, down: true);
-      return;
+    switch (hl.effect) {
+      case MzTreeGlowEffect.trace:
+        final reach = origin == null ? t : t * math.max(origin, 1.0 - origin);
+        final up = clampDouble((origin ?? 1.0) - reach, 0, 1);
+        final down = clampDouble((origin ?? 0.0) + reach, 0, 1);
+        final lo = math.max(s0, goesUp ? up : 0.0);
+        final hi = math.min(s1, goesDown ? down : 1.0);
+        if (hi > lo + 1e-6) {
+          _setGlowPaint(_cap, _activeColor, _activeLineShader);
+          glow.maskFilter = null;
+          canvas.drawLine(
+            _between(a, b, s0, s1, lo),
+            _between(a, b, s0, s1, hi),
+            glow,
+          );
+        }
+        _fade = !hl.repeat && t > 0.9
+            ? clampDouble((1.0 - t) / 0.1, 0, 1)
+            : clampDouble(t / 0.05, 0, 1);
+        if (_fade <= 0.01) return;
+        if (goesUp) _paintComet(a, b, s0, s1, up, -length * 0.55, origin);
+        if (goesDown) _paintComet(a, b, s0, s1, down, length * 0.55, origin);
+      case MzTreeGlowEffect.beam:
+        _fade = clampDouble(t / 0.04, 0, 1);
+        final half = length * 0.5;
+        if (goesUp) {
+          final middle = lerpDouble(origin ?? 1.0 + half, -half, t)!;
+          final end = math.min(origin ?? double.infinity, middle + half);
+          _paintLight(a, b, s0, s1, middle - half, end, middle, half);
+        }
+        if (goesDown) {
+          final middle = lerpDouble(origin ?? -half, 1.0 + half, t)!;
+          final start = math.max(origin ?? -double.infinity, middle - half);
+          _paintLight(a, b, s0, s1, start, middle + half, middle, half);
+        }
+      case MzTreeGlowEffect.comet || MzTreeGlowEffect.pulse:
+        _fade = clampDouble(t / 0.04, 0, 1);
+        if (goesUp) {
+          final head = lerpDouble(origin ?? 1.0, -length, t)!;
+          _paintComet(a, b, s0, s1, head, -length, origin);
+        }
+        if (goesDown) {
+          final head = lerpDouble(origin ?? 0.0, 1.0 + length, t)!;
+          _paintComet(a, b, s0, s1, head, length, origin);
+        }
     }
+  }
 
-    final fade = t < 0.04 ? (t / 0.04).clamp(0.0, 1.0) : 1.0;
-    if (hl.effect == MzTreeGlowEffect.comet) {
-      if (goesUp) {
-        final head = lerpDouble(goesBoth ? origin : 1.0, -length, t)!;
-        comet(head, length, fade, down: false);
-      }
-      if (goesDown) {
-        final head = lerpDouble(goesBoth ? origin : 0.0, 1.0 + length, t)!;
-        comet(head, length, fade, down: true);
-      }
-      return;
-    }
+  // Where along the branch a glow in both directions starts.
+  double get _glowOrigin {
+    final ratio = row.glowAnchorRatio.isFinite ? row.glowAnchorRatio : 0.5;
+    return clampDouble(row.isReversed ? 1.0 - ratio : ratio, 0, 1);
+  }
 
-    // A bead of light, brightest in its middle.
-    final half = length * 0.5;
-    void bead(double middle, double from, double to) => light(from, to, (s) {
-      final d = ((s - middle) / half).abs().clamp(0.0, 1.0);
-      final inv = 1.0 - d * d;
-      return inv * inv * fade;
-    });
-    if (goesUp) {
-      final middle = lerpDouble(goesBoth ? origin : 1.0 + half, -half, t)!;
-      final end = middle + half;
-      bead(middle, middle - half, goesBoth ? math.min(origin, end) : end);
+  // The point of the piece from [a] to [b] at the place [s] of [s0] to [s1].
+  static Offset _between(Offset a, Offset b, double s0, double s1, double s) {
+    if ((s1 - s0).abs() <= 1e-6) return a;
+    final u = clampDouble((s - s0) / (s1 - s0), 0, 1);
+    return Offset(a.dx + (b.dx - a.dx) * u, a.dy + (b.dy - a.dy) * u);
+  }
+
+  // Paints a light at [head] whose tail goes [length] back, up the branch for
+  // a positive one, but no further than the [origin] of the glow.
+  void _paintComet(
+    Offset a,
+    Offset b,
+    double s0,
+    double s1,
+    double head,
+    double length,
+    double? origin,
+  ) {
+    final tail = head - length;
+    if (length > 0) {
+      final start = origin == null ? tail : math.max(origin, tail);
+      _paintLight(a, b, s0, s1, start, head, tail, length);
+    } else {
+      final end = origin == null ? tail : math.min(origin, tail);
+      _paintLight(a, b, s0, s1, head, end, tail, length);
     }
-    if (goesDown) {
-      final middle = lerpDouble(goesBoth ? origin : -half, 1.0 + half, t)!;
-      final start = middle - half;
-      bead(middle, goesBoth ? math.max(origin, start) : start, middle + half);
+  }
+
+  // Paints the light between the places [from] and [to] on the piece from [a]
+  // to [b]; [_colorAt] tells what [base] and [reach] are.
+  void _paintLight(
+    Offset a,
+    Offset b,
+    double s0,
+    double s1,
+    double from,
+    double to,
+    double base,
+    double reach,
+  ) {
+    final lo = math.max(s0, from);
+    final hi = math.min(s1, to);
+    if (hi <= lo + 1e-6) return;
+    final start = _between(a, b, s0, s1, lo);
+    final end = _between(a, b, s0, s1, hi);
+    final distance = (end - start).distance;
+    if (!distance.isFinite || distance <= 0.001) return;
+    _lightBase = base;
+    _lightReach = reach;
+    _drawGraded(start, end, distance, lo, hi);
+  }
+
+  // The color of the traveling glow at the place [s], or null for none.
+  Color? _colorAt(double s) {
+    final hl = guides.highlight!;
+    if (hl.effectBuilder case final colorOf?) {
+      final origin = _glowOrigin;
+      final traveled = switch (hl.direction) {
+        MzTreeGlowDirection.parentToChild => s,
+        MzTreeGlowDirection.childToParent => 1.0 - s,
+        MzTreeGlowDirection.bidirectional =>
+          (s - origin).abs() / math.max(0.001, math.max(origin, 1.0 - origin)),
+      };
+      final color = colorOf(clampDouble(traveled, 0, 1), row.glowProgress);
+      return color == null || color.a <= 0.01 ? null : color;
     }
+    // How far [s] is from the tail to the head of a comet, or from the middle
+    // to the edge of a beam, which is brightest there.
+    final part = (s - _lightBase) / _lightReach;
+    final double strength;
+    if (hl.effect == MzTreeGlowEffect.beam) {
+      final d = math.min<double>(1, part.abs());
+      strength = 1.0 - d * d;
+    } else {
+      strength = clampDouble(part, 0, 1);
+    }
+    final intensity = strength * strength * _fade;
+    return intensity <= 0.01 ? null : _faded(_glowColor, intensity);
   }
 
   // Draws the line from [a] to [b] in two to eight steps, each in the color
   // of its middle place between [s0] and [s1]; a step with none stays empty.
-  void _drawGraded(
-    Offset a,
-    Offset b,
-    double distance,
-    double s0,
-    double s1,
-    Color? Function(double s) colorAt,
-  ) {
+  void _drawGraded(Offset a, Offset b, double distance, double s0, double s1) {
     final steps = (distance / 6.0).ceil().clamp(2, 8);
     glow
       ..style = PaintingStyle.stroke
@@ -628,7 +663,7 @@ final class MzTreeGuidePen {
     for (var k = 0; k < steps; k++) {
       final f0 = k / steps;
       final f1 = (k + 1) / steps;
-      final color = colorAt(s0 + (s1 - s0) * (f0 + f1) * 0.5);
+      final color = _colorAt(s0 + (s1 - s0) * (f0 + f1) * 0.5);
       if (color == null) continue;
       glow
         ..strokeCap = k == 0 || k == steps - 1 ? _cap : StrokeCap.butt

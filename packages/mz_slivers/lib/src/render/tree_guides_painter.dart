@@ -612,7 +612,7 @@ final class MzSliverTreeGuidesController {
       glowProgress: _glowProgress,
       textDirection: _sliver.textDirection,
       axis: _sliver.constraints.axis,
-      isReversed: axis == AxisDirection.up || axis == AxisDirection.left,
+      isReversed: axisDirectionIsReversed(axis),
     );
   }
 
@@ -629,15 +629,15 @@ final class MzSliverTreeGuidesController {
     required bool glows,
     double anchorRatio = 0.5,
   }) {
-    final rows = _rows!;
+    final axis = _sliver.paintAxisDirection;
     final color = isActive ? _guides.activeColor : _guides.hoverColor;
     final shaders = MzTreeGuides.buildBranchShaders(
       branchBounds: bounds,
       highlight: glows ? _guides.highlight : null,
-      glowProgress: rows.glowProgress,
+      glowProgress: _glowProgress,
       anchorRatio: anchorRatio,
-      axis: rows.axis,
-      isReversed: rows.isReversed,
+      axis: _sliver.constraints.axis,
+      isReversed: axisDirectionIsReversed(axis),
       baseColor: color ?? _guides.color,
       activeGradient: isActive ? _guides.activeGradient : _guides.hoverGradient,
     );
@@ -664,7 +664,7 @@ final class MzSliverTreeGuidesController {
     final gradientRect = _sliver.geometry!.paintExtent > 0
         ? _viewportRect(offset)
         : itemRect;
-    final isActive = rows.isBranchActive;
+    final isActive = rows.isInActiveBranch || rows.alwaysGlows;
     final light = isActive ? _activeLight : _hoverLight;
     final hl = _guides.highlight;
 
@@ -673,7 +673,7 @@ final class MzSliverTreeGuidesController {
       Shader? restingShader;
       if (_guides.painter == null) {
         restingShader = rows.restingShaderFor(gradientRect);
-        if (isActive || rows.isBranchHovered) {
+        if (isActive || rows.isInHoveredBranch) {
           _shine(
             light,
             itemRect,
@@ -875,7 +875,7 @@ final class MzSliverTreeGuidesController {
 
       final branch = rows.followsActiveBranch
           ? _activeLight
-          : (rows.isBranchHovered ? _hoverLight : null);
+          : (rows.isInHoveredBranch ? _hoverLight : null);
       final light = rows.hasActiveGuide
           ? _activeLight
           : (rows.hasHoveredGuide ? _hoverLight : _alwaysLight);
