@@ -291,7 +291,11 @@ export 'src/pinning/mz_pin_budget.dart'
         MzPinReleasePicker,
         MzScrollAreaFit;
 export 'src/pinning/mz_pin_shadow.dart'
-    show MzPinShadow, MzPinShadowSide, MzPinShadowVisibility;
+    show
+        MzPinShadow,
+        MzPinShadowPainter,
+        MzPinShadowSide,
+        MzPinShadowVisibility;
 export 'src/pinning/mz_table_pinning.dart'
     show
         MzColumnPin,

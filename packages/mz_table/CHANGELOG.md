@@ -33,6 +33,7 @@
   menu and a drag stay on a row that gets another key.
 - The rows of a delegate with `rowKindAt` are read once each when they change, not
   up to six times, and a cell range over 1,000,000 rows takes about a fifth of the time.
+- `MzPinShadowPainter`, the type of `MzPinShadow.painter`, is exported.
 - Every row has its declared height from the first layout, also with an open
   detail, so jumps and the scroll range are exact.
 - The heights of another `itemExtentBuilder` show at once.
