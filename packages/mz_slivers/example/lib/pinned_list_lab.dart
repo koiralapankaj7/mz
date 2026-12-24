@@ -1,8 +1,6 @@
-// ignore_for_file: public_member_api_docs
-// ignore_for_file: avoid_setters_without_getters, cascade_invocations
-// ignore_for_file: library_private_types_in_public_api
+// ignore_for_file: public_member_api_docs, names of the test alone
 // ignore_for_file: avoid_redundant_argument_values, comment_references
-// ignore_for_file: lines_longer_than_80_chars, prefer_const_constructors
+// ignore_for_file: prefer_const_constructors
 
 import 'package:flutter/material.dart';
 import 'package:mz_sliver_example/data/keyed_rows.dart';
@@ -787,7 +785,7 @@ class _PinnedListLabState extends State<PinnedListLab> {
         padding: const EdgeInsets.symmetric(horizontal: 4),
         child: ValueListenableBuilder<_LayoutMode>(
           valueListenable: _layoutMode,
-          builder: (_, mode, __) => SegmentedButton<_LayoutMode>(
+          builder: (_, mode, _) => SegmentedButton<_LayoutMode>(
             showSelectedIcon: false,
             style: const ButtonStyle(
               visualDensity: VisualDensity.compact,
@@ -820,7 +818,7 @@ class _PinnedListLabState extends State<PinnedListLab> {
       // Axis toggle (vertical ↔ horizontal).
       ValueListenableBuilder<Axis>(
         valueListenable: _axis,
-        builder: (_, axis, __) => _ToolbarIconToggle(
+        builder: (_, axis, _) => _ToolbarIconToggle(
           tooltip: axis == Axis.horizontal
               ? 'Switch to vertical scroll'
               : 'Switch to horizontal scroll',
@@ -834,7 +832,7 @@ class _PinnedListLabState extends State<PinnedListLab> {
       // sample each `.value` inside the builder.
       ListenableBuilder(
         listenable: Listenable.merge([_reverse, _axis]),
-        builder: (_, __) {
+        builder: (_, _) {
           final reverse = _reverse.value;
           final axis = _axis.value;
           return _ToolbarIconToggle(
@@ -850,7 +848,7 @@ class _PinnedListLabState extends State<PinnedListLab> {
       // Spacing toggle.
       ValueListenableBuilder<bool>(
         valueListenable: _spaced,
-        builder: (_, spaced, __) => _ToolbarIconToggle(
+        builder: (_, spaced, _) => _ToolbarIconToggle(
           tooltip: spaced ? 'Spaced on (click to disable)' : 'Spaced off',
           icon: Icons.space_bar,
           value: spaced,
@@ -860,7 +858,7 @@ class _PinnedListLabState extends State<PinnedListLab> {
       // Composition demo (vertical-only — SliverAppBar requires it).
       ListenableBuilder(
         listenable: Listenable.merge([_composeWithSiblings, _axis]),
-        builder: (_, __) {
+        builder: (_, _) {
           if (_axis.value != Axis.vertical) return const SizedBox.shrink();
           final on = _composeWithSiblings.value;
           return _ToolbarIconToggle(
@@ -876,7 +874,7 @@ class _PinnedListLabState extends State<PinnedListLab> {
       // Pin-chain release knob.
       ValueListenableBuilder<bool>(
         valueListenable: _pinChainSlidesIntoSibling,
-        builder: (_, on, __) => _ToolbarIconToggle(
+        builder: (_, on, _) => _ToolbarIconToggle(
           tooltip: on
               ? 'Pin chain slides into sibling (click to switch to '
                     'pin-until-section-end)'
@@ -890,7 +888,7 @@ class _PinnedListLabState extends State<PinnedListLab> {
       // Global itemExtent toggle.
       ValueListenableBuilder<bool>(
         valueListenable: _itemExtentEnabled,
-        builder: (_, on, __) => _ToolbarIconToggle(
+        builder: (_, on, _) => _ToolbarIconToggle(
           tooltip: on
               ? 'itemExtent: 56 (rigid — fast path; click to '
                     'switch to dynamic content)'
@@ -904,7 +902,7 @@ class _PinnedListLabState extends State<PinnedListLab> {
       // Arrow-key directional focus toggle.
       ValueListenableBuilder<bool>(
         valueListenable: _arrowKeysTraverseFocus,
-        builder: (_, on, __) => _ToolbarIconToggle(
+        builder: (_, on, _) => _ToolbarIconToggle(
           tooltip: on
               ? 'Arrows: directional focus (click to restore '
                     'platform default — arrows scroll on web)'
@@ -934,7 +932,7 @@ class _PinnedListLabState extends State<PinnedListLab> {
       // `_reorderOpts` `ChangeNotifier` fires.
       ListenableBuilder(
         listenable: _reorderOpts,
-        builder: (context, __) {
+        builder: (context, _) {
           final cs = Theme.of(context).colorScheme;
           return IconButton(
             icon: Icon(
@@ -960,7 +958,7 @@ class _PinnedListLabState extends State<PinnedListLab> {
             titleSpacing: 12,
             title: ListenableBuilder(
               listenable: _sampleNotifier,
-              builder: (_, __) {
+              builder: (_, _) {
                 final s = _sampleNotifier.value;
                 return Text(
                   '${s.items.length} items   ·   ${s.totalPeople} people',
@@ -1269,7 +1267,7 @@ class _LabBody extends StatelessWidget {
         // sliver list picks up the new closures.
         state._reorderOpts,
       ]),
-      builder: (_, __) {
+      builder: (_, _) {
         final isVertical = state._axis.value == Axis.vertical;
         return Align(
           alignment: Alignment.topCenter,
@@ -2061,7 +2059,7 @@ class _PersonRow extends StatelessWidget {
     final notifier = store.checkedNotifier(itemId);
     return ValueListenableBuilder<bool>(
       valueListenable: notifier,
-      builder: (_, value, __) => Checkbox(
+      builder: (_, value, _) => Checkbox(
         value: value,
         onChanged: (v) => notifier.value = v ?? false,
         semanticLabel: 'Select $name',

@@ -28,7 +28,7 @@ class _Delegate extends SliverChildBuilderDelegate {
 /// Where the view is after a frame of a session.
 typedef _Frame = ({String step, double pixels, double min, double max});
 
-const _center = ValueKey('center');
+const ValueKey<String> _center = ValueKey('center');
 
 /// A scroll view of one to three lists, and what happens to it: the same for
 /// the same seed, with either kind of list.

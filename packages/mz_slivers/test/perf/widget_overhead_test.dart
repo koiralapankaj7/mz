@@ -165,7 +165,7 @@ void main() {
                 itemCount: _cellCount,
                 itemBuilder: (context, i) =>
                     _MinimalCell(key: ValueKey('i$i'), label: '$i'),
-                onReorderItem: (_, __) {},
+                onReorderItem: (_, _) {},
               ),
             ),
           ),

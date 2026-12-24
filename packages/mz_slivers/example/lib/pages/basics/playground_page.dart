@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mz_sliver_example/data/keyed_rows.dart';
 import 'package:mz_sliver_example/shell/controls.dart';
@@ -829,9 +831,11 @@ class _PlaygroundPageState extends State<PlaygroundPage> {
                 OutlinedButton(
                   onPressed: () {
                     final mid = shown.length ~/ 2;
-                    _sliverKey.currentState?.revealIndex(
-                      mid,
-                      duration: const Duration(milliseconds: 200),
+                    unawaited(
+                      _sliverKey.currentState?.revealIndex(
+                        mid,
+                        duration: const Duration(milliseconds: 200),
+                      ),
                     );
                     _record('Revealed #$mid');
                   },
@@ -840,9 +844,11 @@ class _PlaygroundPageState extends State<PlaygroundPage> {
                 OutlinedButton(
                   onPressed: () {
                     if (shown.isEmpty) return;
-                    _sliverKey.currentState?.revealIndex(
-                      shown.length - 1,
-                      duration: const Duration(milliseconds: 200),
+                    unawaited(
+                      _sliverKey.currentState?.revealIndex(
+                        shown.length - 1,
+                        duration: const Duration(milliseconds: 200),
+                      ),
                     );
                     _record('Revealed last');
                   },

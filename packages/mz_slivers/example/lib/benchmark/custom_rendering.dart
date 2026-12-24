@@ -131,14 +131,17 @@ final class SliverRenderingFixture {
   bool get _dragging => controller.currentState?.isDragging ?? false;
 
   /// Caller domain source; not stored in metadata items.
-  final entities = List.generate(100000, BenchmarkEntity.new);
+  final List<BenchmarkEntity> entities = List.generate(
+    100000,
+    BenchmarkEntity.new,
+  );
 
   /// Actual mounted child states, bounded by viewport virtualization.
   final cells = <State>{};
   final _scroll = ScrollController();
   final _hostKey = GlobalKey<_HostState>();
-  final _handleKey = GlobalKey();
-  final _paintKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _handleKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _paintKey = GlobalKey();
   final _phases = <String, int>{
     for (final name in [
       'scroll',
@@ -711,8 +714,11 @@ class _Cell extends StatefulWidget {
 }
 
 class _CellState extends State<_Cell> {
-  final _texts = List.generate(3, (_) => TextEditingController());
-  final _focus = List.generate(3, (_) => FocusNode());
+  final List<TextEditingController> _texts = List.generate(
+    3,
+    (_) => TextEditingController(),
+  );
+  final List<FocusNode> _focus = List.generate(3, (_) => FocusNode());
   bool _checked = false;
   @override
   void initState() {

@@ -1,6 +1,6 @@
 // Consolidated reorder tests: drag_engine_core_test.dart.
 
-// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars, public_member_api_docs
+// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars, the values are the case
 
 import 'dart:collection';
 import 'dart:math' as math;
@@ -151,7 +151,7 @@ void _runSection0() {
             builder: (ctx) {
               try {
                 MzSliver.of(ctx);
-              } catch (e) {
+              } on Object catch (e) {
                 error = e;
               }
               return const SizedBox.shrink();
@@ -253,7 +253,7 @@ void _runSection0() {
                     builder: (ctx) {
                       try {
                         MzReorderableItemInfo.of(ctx);
-                      } catch (e) {
+                      } on Object catch (e) {
                         error = e;
                       }
                       return const SizedBox(height: 40);
@@ -2621,8 +2621,8 @@ class _Host extends StatefulWidget {
 }
 
 class _HostState extends State<_Host> {
-  final names = [for (var i = 0; i < 8; i++) 'r$i'];
-  final firstKey = GlobalKey();
+  final List<String> names = [for (var i = 0; i < 8; i++) 'r$i'];
+  final GlobalKey<State<StatefulWidget>> firstKey = GlobalKey();
 
   Widget _row(int i) {
     final name = names[i];
@@ -2718,7 +2718,7 @@ void _runSection11() {
       final cfg = MzReorderConfig(
         // i1 (itemIndex 2) cannot drag.
         canDrag: (index) => items[index].kind == TestRowKind.item && index != 2,
-        onReorder: itemMoves((_, __) => onReorderCalls++),
+        onReorder: itemMoves((_, _) => onReorderCalls++),
       );
 
       await tester.pumpWidget(

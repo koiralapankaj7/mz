@@ -1,7 +1,5 @@
 // Consolidated reorder tests: reorderable_item_test.dart.
 
-// ignore_for_file: public_member_api_docs
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -483,7 +481,7 @@ void _runSection0() {
           isNotNull,
           reason: 'expected at least one Move-up action',
         );
-        // ignore: deprecated_member_use
+        // ignore: deprecated_member_use, no other way in this Flutter version
         tester.binding.pipelineOwner.semanticsOwner!.performAction(
           target!.id,
           SemanticsAction.customAction,
@@ -570,7 +568,7 @@ void _runSection0() {
             .firstWhere(
               (a) => CustomSemanticsAction.getAction(a)!.label == label,
             );
-        // ignore: deprecated_member_use
+        // ignore: deprecated_member_use, no other way in this Flutter version
         tester.binding.pipelineOwner.semanticsOwner!.performAction(
           target.id,
           SemanticsAction.customAction,
@@ -754,7 +752,7 @@ void _runSection0() {
         ),
       );
       await tester.pump();
-      return (String item, String label) {
+      void act(String item, String label) {
         final target = _actionableNodes(tester)
             .firstWhere((n) => _subtreeContainsLabel(n, 'ITEM$item'));
         final action = target
@@ -763,13 +761,15 @@ void _runSection0() {
             .firstWhere(
               (a) => CustomSemanticsAction.getAction(a)!.label == label,
             );
-        // ignore: deprecated_member_use
+        // ignore: deprecated_member_use, no other way in this Flutter version
         tester.binding.pipelineOwner.semanticsOwner!.performAction(
           target.id,
           SemanticsAction.customAction,
           action,
         );
-      };
+      }
+
+      return act;
     }
 
     Set<String> labelsOf(WidgetTester tester, String item) {
@@ -857,7 +857,7 @@ void _runSection0() {
               child: MzPinnedSectionListView(
                 reorder: MzReorderConfig(
                   onReorder: (_) {},
-                  canDrag: (__) => false,
+                  canDrag: (_) => false,
                 ),
                 items: [
                   for (var i = 0; i < 3; i++)

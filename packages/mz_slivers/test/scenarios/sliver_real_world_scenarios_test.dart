@@ -240,11 +240,10 @@ Widget _appShell({
   }
   return WidgetsApp(
     color: const Color(0xFF2563EB),
-    pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) =>
-        PageRouteBuilder<T>(
-          settings: settings,
-          pageBuilder: (context, _, _) => builder(context),
-        ),
+    pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+      settings: settings,
+      pageBuilder: (context, _, _) => builder(context),
+    ),
     home: body,
   );
 }
@@ -610,9 +609,7 @@ void main() {
                               for (final i in drop.indices) rows[i],
                             ];
                             final next = List<_Entry>.of(rows);
-                            for (final i in drop.indices.reversed) {
-                              next.removeAt(i);
-                            }
+                            drop.indices.reversed.forEach(next.removeAt);
                             final target = drop.toIndex.clamp(0, next.length);
                             next.insertAll(target, moved);
                             rows = next;
@@ -1362,9 +1359,7 @@ void main() {
                               for (final i in drop.indices) rows[i],
                             ];
                             final next = List<_Entry>.of(rows);
-                            for (final i in drop.indices.reversed) {
-                              next.removeAt(i);
-                            }
+                            drop.indices.reversed.forEach(next.removeAt);
                             next.insertAll(
                               drop.toIndex.clamp(0, next.length),
                               moved,
@@ -2023,9 +2018,7 @@ void main() {
                         setHostState(() {
                           final moved = [for (final i in drop.indices) rows[i]];
                           final next = List<_Entry>.of(rows);
-                          for (final i in drop.indices.reversed) {
-                            next.removeAt(i);
-                          }
+                          drop.indices.reversed.forEach(next.removeAt);
                           next.insertAll(
                             drop.toIndex.clamp(0, next.length),
                             moved,

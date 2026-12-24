@@ -1,5 +1,3 @@
-// ignore_for_file: cascade_invocations
-
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
 

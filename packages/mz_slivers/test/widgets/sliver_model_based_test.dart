@@ -373,7 +373,7 @@ enum _Shape {
 bool get _isHorizontal => _shape == _Shape.horizontal || _shape == _Shape.rtl;
 
 /// The shape the running test builds; set at the start of each test.
-var _shape = _Shape.list;
+_Shape _shape = _Shape.list;
 
 bool get _isGrid => switch (_shape) {
   _Shape.grid || _Shape.masonry || _Shape.rtlGrid || _Shape.rtlMasonry => true,
@@ -1688,12 +1688,11 @@ Future<void> _runConfig(WidgetTester tester, int seed, {int steps = 30}) async {
         await tester.pumpWidget(build());
       case 2:
         final to = random.nextDouble() * max;
-        unawaited(
-          controller.animateTo(
-            _shape == _Shape.beforeCenter ? -to : to,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.linear,
-          ),
+
+        controller.animateTo(
+          _shape == _Shape.beforeCenter ? -to : to,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.linear,
         );
         await tester.pump();
         await tester.pump(Duration(milliseconds: random.nextInt(250)));

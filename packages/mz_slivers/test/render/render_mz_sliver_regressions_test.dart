@@ -5500,7 +5500,7 @@ class _RecordingDropIndicator extends MzDropIndicator {
 
 // ---- edge cases ----
 
-// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars
+// ignore_for_file: lines_longer_than_80_chars, tables of cases
 
 // RenderMzSliver behaviour: renderer edge cases. Split from the former
 // render_internals_test.dart; runs against the public surface

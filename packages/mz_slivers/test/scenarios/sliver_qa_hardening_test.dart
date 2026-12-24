@@ -1325,11 +1325,9 @@ void main() {
         await tester.pump();
         expect(key.currentState!.isDragging, isTrue);
 
-        unawaited(
-          navKey.currentState!.push(
-            MaterialPageRoute<void>(
-              builder: (_) => const Scaffold(body: Text('pushed')),
-            ),
+        navKey.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('pushed')),
           ),
         );
         await tester.pumpAndSettle();

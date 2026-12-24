@@ -1,4 +1,4 @@
-// ignore_for_file: cascade_invocations
+// ignore_for_file: cascade_invocations, one step per line
 
 import 'dart:math' as math;
 
@@ -229,7 +229,7 @@ class _SpliceHarness {
   final WidgetTester tester;
   final MzSliverLayout layout;
   List<_Item> items = _sectionedItems();
-  final _edited = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _edited = GlobalKey();
   // The fresh list mounts anew each pump.
   Key _fresh = const ValueKey(0);
   var _pumps = 0;

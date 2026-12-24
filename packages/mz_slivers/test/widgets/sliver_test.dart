@@ -1519,7 +1519,6 @@ void main() {
         expect(
           () => MzSliver(
             delegate: data,
-            // ignore: prefer_const_constructors
             pacing: MzMountPacing(mountTimeBudget: Duration.zero),
           ),
           throwsAssertionError,
@@ -2443,9 +2442,7 @@ void main() {
       // The index the semantics tree gives each row; null when it has none.
       return [
         for (var i = 0; i < 4; i++)
-          if (tester.getSemantics(find.text('row $i')).indexInParent
-              case final index?)
-            index,
+          ?tester.getSemantics(find.text('row $i')).indexInParent,
       ];
     }
 

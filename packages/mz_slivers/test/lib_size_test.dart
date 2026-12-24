@@ -265,7 +265,7 @@ void main() {
   for (final MapEntry(key: folder, value: gate) in _gates.entries) {
     test('$folder stays within its gate of $gate code lines', () {
       final lines = _linesOf('src/$folder');
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print('SIZE $folder: $lines of $gate');
       expect(lines, lessThanOrEqualTo(gate), reason: '$folder: $lines lines');
     });
@@ -273,7 +273,7 @@ void main() {
 
   test('all of lib stays within its cap of $_libCap code lines', () {
     final lines = _linesOf('');
-    // ignore: avoid_print
+    // ignore: avoid_print, the numbers are the result
     print('SIZE lib: $lines of $_libCap');
     expect(lines, lessThanOrEqualTo(_libCap), reason: 'lib: $lines lines');
   });

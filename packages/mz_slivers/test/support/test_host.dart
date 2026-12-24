@@ -1,7 +1,5 @@
 // The app frame most widget tests pump around their slivers.
 
-// ignore_for_file: public_member_api_docs
-
 import 'package:flutter/rendering.dart' as rendering show ScrollCacheExtent;
 import 'package:material_ui/material_ui.dart';
 

@@ -2359,10 +2359,12 @@ final class _ReorderAnnouncer {
         ? null
         : _engine._resolveAnnounceContext(source);
     if (context == null) return;
-    SemanticsService.sendAnnouncement(
-      View.of(context),
-      message!,
-      Directionality.maybeOf(context) ?? .ltr,
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        message!,
+        Directionality.maybeOf(context) ?? .ltr,
+      ),
     );
   }
 

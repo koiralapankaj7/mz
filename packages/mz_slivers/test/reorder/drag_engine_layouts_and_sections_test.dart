@@ -1,6 +1,6 @@
 // Consolidated reorder tests: drag_engine_layouts_and_sections_test.dart.
 
-// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars, public_member_api_docs
+// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars, the values are the case
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -872,7 +872,7 @@ void _runSection0() {
 
 // ---- grid section reorder ----
 
-final _ids = [
+final List<String> _ids = [
   'hA',
   for (var i = 0; i < 6; i++) 'a$i',
   'hB',
@@ -1276,7 +1276,7 @@ List<String> _moved(List<String> order, int from, int to) {
 const _s3Columns = 3;
 const _cellExtent = 100.0;
 const _viewportWidth = 800.0;
-const _cellWidth = _viewportWidth / _s3Columns;
+const double _cellWidth = _viewportWidth / _s3Columns;
 
 const _gridLayout = MzGridLayout(
   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -1476,7 +1476,7 @@ const _headerExtent = 40.0;
 const _itemExtent = 50.0;
 
 /// `h0 a0..a3 h1 b0..b3 h2 c0..c3`.
-final _sectionIds = [
+final List<String> _sectionIds = [
   for (final s in ['a', 'b', 'c']) ...[
     'h${'abc'.indexOf(s)}',
     for (var i = 0; i < 4; i++) '$s$i',
@@ -2353,7 +2353,7 @@ List<String> _applySingles(List<_S4Item> items, List<(int, int)> moves) {
   return ids;
 }
 
-final _flat = [
+final List<({String id, TestRowKind kind, String? parent})> _flat = [
   _s4H('A'),
   _s4R('a0', 'A'),
   _s4R('a1', 'A'),
@@ -2706,7 +2706,7 @@ void _runSection4() {
 
   group('screen-reader actions on headers', () {
     Map<String, VoidCallback> actionsOf(WidgetTester tester, String id) {
-      // ignore: deprecated_member_use
+      // ignore: deprecated_member_use, no other way in this Flutter version
       final owner = tester.binding.pipelineOwner.semanticsOwner!;
       final node = tester.getSemantics(_s4InList(id));
       SemanticsNode? n = node;

@@ -633,11 +633,11 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
           children: [
             ValueListenableBuilder<String>(
               valueListenable: _hoverReadout,
-              builder: (_, v, __) => ReadoutControl(label: 'Hovered', value: v),
+              builder: (_, v, _) => ReadoutControl(label: 'Hovered', value: v),
             ),
             ValueListenableBuilder<String>(
               valueListenable: _activeReadout,
-              builder: (_, v, __) => ReadoutControl(label: 'Active', value: v),
+              builder: (_, v, _) => ReadoutControl(label: 'Active', value: v),
             ),
             ReadoutControl(label: 'Item builds', value: '$_rowBuilds'),
           ],

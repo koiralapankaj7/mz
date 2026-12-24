@@ -4,7 +4,6 @@
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
 
-import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
@@ -292,7 +291,7 @@ class MzRowKeeper {
     final ticker = _frameTicker ??= _list.widget.vsync.createTicker(
       _runNextFrame,
     );
-    if (!ticker.isActive) unawaited(ticker.start());
+    if (!ticker.isActive) ticker.start();
   }
 
   void _runNextFrame(Duration _) {

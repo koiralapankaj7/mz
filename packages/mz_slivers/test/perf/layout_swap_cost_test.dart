@@ -1,4 +1,4 @@
-// ignore_for_file: avoid_positional_boolean_parameters, cascade_invocations
+// ignore_for_file: avoid_positional_boolean_parameters, names of the test alone
 
 // Measures the cost of swapping `layout` (list ↔ grid) on a mounted
 // MzSliver where the item data is identical across the swap.
@@ -181,7 +181,7 @@ void main() {
       expect(counters.layouts, lessThanOrEqualTo(1 + followUps), reason: to);
       // Each mounted cell lays out at most once in all.
       expect(_cellLayouts, lessThanOrEqualTo(after), reason: to);
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print(
         'layout swap $to: ${watch.elapsedMicroseconds / 1000} ms '
         '(timing only, not asserted), cells $before → $after, '

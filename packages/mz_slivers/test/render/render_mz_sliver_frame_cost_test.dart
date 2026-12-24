@@ -711,7 +711,7 @@ void _expectWithinCap(WidgetTester tester) {
   // The viewport did not run out of layout cycles (a debug build throws).
   expect(tester.takeException(), isNull);
   final render = _capRender(tester);
-  // ignore: avoid_print
+  // ignore: avoid_print, numbers are the result
   print('most corrections in a chain: ${render.debugMostCorrections}');
   expect(render.debugMostCorrections, inInclusiveRange(1, 5));
   expect(render.geometry!.scrollOffsetCorrection, isNull);
@@ -1344,7 +1344,7 @@ void _itemReadTests() {
 const _measuredRowH = 40.0;
 const _groups = 1000;
 const _perGroup = 100;
-const _count = 1 + _groups * (_perGroup + 1) + 1;
+const int _count = 1 + _groups * (_perGroup + 1) + 1;
 
 /// Item 0 is the list's header, then groups of a header and its rows,
 /// then the list's footer.
@@ -1561,8 +1561,6 @@ void _shrinkEndTests() {
 
 // ---- splice ----
 
-// ignore_for_file: cascade_invocations
-
 // The per-item layout arrays (gap buffers), and the relayout after a data
 // change (removals, insertions, moves, in sections), checked against a
 // fresh list of the same rows in every layout.
@@ -1643,7 +1641,7 @@ class _Harness {
   final WidgetTester tester;
   MzSliverLayout layout;
   List<_Entry> entries = _initialItems();
-  final _edited = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _edited = GlobalKey();
   // The fresh list mounts anew each pump.
   Key _fresh = const ValueKey(0);
   var _pumps = 0;
@@ -2518,7 +2516,7 @@ void _gridResizeTests() {
 
 // ---- grid spacing ----
 
-// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars
+// ignore_for_file: avoid_redundant_argument_values, the values are the case
 
 // RenderMzSliver behaviour: grid mode and spacing. Split from the former
 // render_internals_test.dart; runs against the public surface

@@ -555,7 +555,7 @@ void main() {
       // Non-const invocation exercises constructor + hashCode directly.
       // ignore: prefer_const_constructors
       final a = MzExtentEasing();
-      // ignore: prefer_const_constructors
+      // ignore: prefer_const_constructors, a new instance on purpose
       final b = MzExtentEasing();
       expect(a, b);
       expect(a.hashCode, b.hashCode);

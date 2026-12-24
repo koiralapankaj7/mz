@@ -12,7 +12,7 @@
 // Headers + items both lack declared heights so the bootstrap +
 // running-average path is fully exercised.
 
-// ignore_for_file: avoid_print
+// ignore_for_file: avoid_print, the numbers are the result
 
 @Tags(['perf'])
 library;

@@ -161,7 +161,7 @@ void main() {
               itemCount: _cellCount,
               itemBuilder: (context, i) =>
                   _HeavyCell(key: ValueKey('flutter-i$i'), index: i),
-              onReorderItem: (_, __) {},
+              onReorderItem: (_, _) {},
             ),
           ),
         ),

@@ -753,7 +753,11 @@ class _GateRow extends StatelessWidget {
   final MzSliverItemKind kind;
   final double height;
 
-  static const _colors = [Colors.teal, Colors.orange, Colors.indigo];
+  static const List<MaterialColor> _colors = [
+    Colors.teal,
+    Colors.orange,
+    Colors.indigo,
+  ];
 
   @override
   Widget build(BuildContext context) {

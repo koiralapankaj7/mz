@@ -101,7 +101,7 @@ void main() {
 
     test('== returns false against non-target types', () {
       const t = MzReorderTarget(targetIndex: 0, edge: MzDropEdge.before);
-      // ignore: unrelated_type_equality_checks
+      // ignore: unrelated_type_equality_checks, the comparison is the case
       expect(t == 'not a target', isFalse);
     });
 
@@ -209,7 +209,7 @@ void main() {
     test('is a value', () {
       expect(
         const MzLineDropIndicator(thickness: 3),
-        // ignore: prefer_const_constructors
+        // ignore: prefer_const_constructors, a new instance on purpose
         MzLineDropIndicator(thickness: 3),
       );
       expect(
@@ -233,7 +233,7 @@ void main() {
 
     test('hashCode matches value equality and paintAligned handles onto', () {
       const a = MzLineDropIndicator(color: Color(0xFF123456), thickness: 3);
-      // ignore: prefer_const_constructors
+      // ignore: prefer_const_constructors, a new instance on purpose
       final b = MzLineDropIndicator(color: Color(0xFF123456), thickness: 3);
       expect(a.hashCode, b.hashCode);
       final canvas = _RecordingCanvas();
@@ -283,7 +283,7 @@ void main() {
 
     test('is a value', () {
       const a = MzHighlightDropIndicator(color: Color(0xFF112233));
-      // ignore: prefer_const_constructors
+      // ignore: prefer_const_constructors, a new instance on purpose
       final b = MzHighlightDropIndicator(color: Color(0xFF112233));
       expect(a, equals(b));
       expect(a.hashCode, b.hashCode);
@@ -294,7 +294,7 @@ void main() {
   group('MzSectionDropIndicator', () {
     test('is a value', () {
       const a = MzSectionDropIndicator(radius: 3);
-      // ignore: prefer_const_constructors
+      // ignore: prefer_const_constructors, a new instance on purpose
       final b = MzSectionDropIndicator(radius: 3);
       expect(a, equals(b));
       expect(a.hashCode, b.hashCode);
@@ -392,7 +392,7 @@ void main() {
       expect(range.contains(13), isTrue);
       expect(range.contains(9), isFalse);
       expect(range.contains(14), isFalse);
-      // ignore: collection_methods_unrelated_type
+      // ignore: collection_methods_unrelated_type, the comparison is the case
       expect(range.contains('10'), isFalse);
       expect(() => range[4], throwsRangeError);
       expect(() => range[-1], throwsRangeError);

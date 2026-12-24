@@ -821,13 +821,11 @@ void main() {
         );
 
         MzMasonryLayout fixed(int c) => MzMasonryLayout(
-          // ignore: prefer_const_constructors
           gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: c,
           ),
         );
         MzMasonryLayout widest(double max) => MzMasonryLayout(
-          // ignore: prefer_const_constructors
           gridDelegate: MzMasonryGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: max,
           ),
@@ -922,7 +920,6 @@ void main() {
       (tester) async {
         Widget fixedHost(int count) => delegateHost(
           width: 800,
-          // ignore: prefer_const_constructors
           gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: count,
           ),

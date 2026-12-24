@@ -2,8 +2,9 @@
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
 
-// ignore_for_file: avoid_setters_without_getters
+// ignore_for_file: avoid_setters_without_getters, only read inside
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -1317,7 +1318,11 @@ class MzReorderableItemState extends State<MzReorderableItem> {
   // waits for the layout of the moved rows when the move changed them.
   static void _reveal(BuildContext context, int index) {
     if (!context.mounted) return;
-    context.findAncestorRenderObjectOfType<RenderMzSliver>()?.revealItem(index);
+    unawaited(
+      context.findAncestorRenderObjectOfType<RenderMzSliver>()?.revealItem(
+        index,
+      ),
+    );
   }
 }
 

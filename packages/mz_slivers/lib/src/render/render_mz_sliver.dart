@@ -1,4 +1,4 @@
-// ignore_for_file: cascade_invocations
+// ignore_for_file: cascade_invocations, one step per line
 
 /// @docImport 'package:mz_slivers/src/layout/item_places.dart';
 /// @docImport 'package:mz_slivers/src/widgets/mz_sliver_element.dart';

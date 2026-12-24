@@ -1,9 +1,5 @@
 // Consolidated reorder tests: drag_engine_lifecycle_and_hardening_test.dart.
 
-// ignore_for_file: public_member_api_docs
-
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -1182,14 +1178,13 @@ void _runSection2() {
         ),
       );
       final navigator = tester.state<NavigatorState>(find.byType(Navigator));
-      unawaited(
-        navigator.push(
-          DialogRoute<void>(
-            context: navigator.context,
-            builder: (_) => MediaQuery(
-              data: MediaQueryData(disableAnimations: !animates),
-              child: _s2List(_S2Log(), controller: controller),
-            ),
+
+      navigator.push(
+        DialogRoute<void>(
+          context: navigator.context,
+          builder: (_) => MediaQuery(
+            data: MediaQueryData(disableAnimations: !animates),
+            child: _s2List(_S2Log(), controller: controller),
           ),
         ),
       );

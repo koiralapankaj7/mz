@@ -14,7 +14,7 @@ import '../support/test_rows.dart';
 /// Counts `ClipRectLayer` and `ClipRRectLayer` pushes during a single
 /// [RenderMzSliver.paint] call.
 final class _LayerCountContext extends PaintingContext {
-  _LayerCountContext(super.containerLayer, super.estimatedBounds);
+  _LayerCountContext(super._containerLayer, super.estimatedBounds);
 
   void finish() => stopRecordingIfNeeded();
 

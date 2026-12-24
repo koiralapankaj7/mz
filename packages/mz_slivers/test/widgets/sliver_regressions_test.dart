@@ -2633,10 +2633,8 @@ void main() {
         final mountedChild = el.childElements[0]!;
         el.owner!.buildScope(el, () {
           el
-            // ignore: invalid_use_of_protected_member
             ..forgetChild(parkedChild)
             ..unmountChild(parkedChild, parkedChild.slot)
-            // ignore: invalid_use_of_protected_member
             ..forgetChild(mountedChild)
             ..unmountChild(mountedChild, mountedChild.slot);
         });

@@ -442,8 +442,7 @@ class MzSliverChildListDelegate extends MzSliverChildDelegate {
   // Lazy key-to-index map matching SliverChildListDelegate's lookup.
   int? _indexOfKey(Key key) {
     final map = _keyToIndex ??= {
-      for (var i = 0; i < _rows.length; i++)
-        if (_rows[i].key case final rowKey?) rowKey: i,
+      for (var i = 0; i < _rows.length; i++) ?_rows[i].key: i,
     };
     return map[key];
   }

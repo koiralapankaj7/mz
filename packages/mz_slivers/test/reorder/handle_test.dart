@@ -4,8 +4,6 @@
 // `findAncestorStateOfType`; outside that context they pass through
 // the `child` verbatim.
 
-// ignore_for_file: public_member_api_docs
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show MouseTrackerAnnotation;
 import 'package:flutter_test/flutter_test.dart';

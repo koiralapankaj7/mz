@@ -1151,12 +1151,11 @@ void _lifecycleTests() {
           MzSliver(key: list, delegate: data(1001)),
         ], controller: controller),
       );
-      unawaited(
-        controller.animateTo(
-          2000,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.linear,
-        ),
+
+      controller.animateTo(
+        2000,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.linear,
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
@@ -1552,7 +1551,7 @@ void _rowIdentityTests() {
 
 // ---- swap ----
 
-// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars
+// ignore_for_file: lines_longer_than_80_chars, tables of cases
 
 // RenderMzSliver behaviour: layout and delegate hot-swaps that keep item State. Split from the former
 // render_internals_test.dart; runs against the public surface

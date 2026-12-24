@@ -22,7 +22,7 @@ void main() {
 
 // ---- focus ----
 
-// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars
+// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars, the values are the case
 
 // RenderMzSliver behaviour: focus and scroll-to-reveal. Split from the former
 // render_internals_test.dart; runs against the public surface

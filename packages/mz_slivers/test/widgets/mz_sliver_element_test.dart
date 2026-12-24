@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -400,7 +398,10 @@ class _TkRow extends StatefulWidget {
 }
 
 class _TkRowState extends State<_TkRow> with AutomaticKeepAliveClientMixin {
-  late final editors = List.generate(3, (_) => TextEditingController());
+  late final List<TextEditingController> editors = List.generate(
+    3,
+    (_) => TextEditingController(),
+  );
   final focus = FocusNode();
   @override
   bool get wantKeepAlive => widget.id == 'id0';
@@ -1724,7 +1725,7 @@ void main() {
       final probes = _probes(tester).toList();
       for (final probe in probes) {
         expect(probe.mode.value.forceFrames, isTrue);
-        unawaited(probe.animation.forward());
+        probe.animation.forward();
       }
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -1915,7 +1916,7 @@ void main() {
       expect(shown, hasLength(3));
       final pooledTicks = {for (final s in pooled) s: s.animation.value};
       await tester.pump(const Duration(milliseconds: 100));
-      for (final MapEntry(key: state, value: value) in pooledTicks.entries) {
+      for (final MapEntry(key: state, :value) in pooledTicks.entries) {
         expect(state.animation.value, value);
       }
       // Back in use, a pooled row animates again.

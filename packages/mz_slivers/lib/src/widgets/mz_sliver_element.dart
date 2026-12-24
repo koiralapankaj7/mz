@@ -648,9 +648,7 @@ class MzSliverElement extends RenderObjectElement
         }
         removeChild(index);
       }
-      for (final index in promotions) {
-        _promote(index);
-      }
+      promotions.forEach(_promote);
       for (final index in builds) {
         final child = _childElements[index];
         if (child == null) {
@@ -770,12 +768,15 @@ class MzSliverElement extends RenderObjectElement
         ? widget.list.semanticIndexCallback
         : null;
     final offset = widget.list.semanticIndexOffset;
-    final semanticIndexOf = callback == null
-        ? null
-        : (Widget built) => switch (callback(built, index)) {
-            final int local => local + offset,
-            null => null,
-          };
+    final MzSemanticIndexOf? semanticIndexOf;
+    if (callback == null) {
+      semanticIndexOf = null;
+    } else {
+      semanticIndexOf = (built) => switch (callback(built, index)) {
+        final local? => local + offset,
+        null => null,
+      };
+    }
 
     Widget content(BuildContext context) => current.parked || current.stale
         ? current.content?.widget ?? const SizedBox.shrink()

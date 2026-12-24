@@ -1,4 +1,4 @@
-// ignore_for_file: cascade_invocations
+// ignore_for_file: cascade_invocations, one step per line
 
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
@@ -229,27 +229,29 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     double target,
     _Reveal moving,
   ) {
-    moved.whenComplete(() {
-      if (!identical(moving, _reveal)) return;
-      if (!attached || !offset.hasPixels) {
-        _endReveal(moving);
-        return;
-      }
-      final p = offset.pixels;
-      final clamped =
-          offset is ScrollPosition &&
-          offset.hasContentDimensions &&
-          !offset.isScrollingNotifier.value &&
-          ((target > offset.maxScrollExtent &&
-                  (p - offset.maxScrollExtent).abs() <= _kRevealTolerance) ||
-              (target < offset.minScrollExtent &&
-                  (p - offset.minScrollExtent).abs() <= _kRevealTolerance));
-      if (!clamped && (p - target).abs() > _kRevealTolerance) {
-        _endReveal(moving);
-      } else {
-        _awaitRevealLayout(moving);
-      }
-    });
+    unawaited(
+      moved.whenComplete(() {
+        if (!identical(moving, _reveal)) return;
+        if (!attached || !offset.hasPixels) {
+          _endReveal(moving);
+          return;
+        }
+        final p = offset.pixels;
+        final clamped =
+            offset is ScrollPosition &&
+            offset.hasContentDimensions &&
+            !offset.isScrollingNotifier.value &&
+            ((target > offset.maxScrollExtent &&
+                    (p - offset.maxScrollExtent).abs() <= _kRevealTolerance) ||
+                (target < offset.minScrollExtent &&
+                    (p - offset.minScrollExtent).abs() <= _kRevealTolerance));
+        if (!clamped && (p - target).abs() > _kRevealTolerance) {
+          _endReveal(moving);
+        } else {
+          _awaitRevealLayout(moving);
+        }
+      }),
+    );
   }
 
   @override

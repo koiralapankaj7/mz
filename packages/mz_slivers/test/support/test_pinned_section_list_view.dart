@@ -8,8 +8,6 @@
 // test code reads identically — it just imports this file instead of
 // the package's old part file.
 
-// ignore_for_file: public_member_api_docs
-
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 

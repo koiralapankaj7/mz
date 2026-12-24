@@ -9,7 +9,7 @@ import '../support/fuzz_seeds.dart';
 import '../support/index_tables.dart';
 import '../support/test_rows.dart';
 
-const _item = MzSliverItemKind.item;
+const MzSliverItemKind _item = MzSliverItemKind.item;
 MzSliverItemKind _h(int level, {bool pinned = true}) =>
     MzSliverItemKind.header(level: level, pinned: pinned);
 MzSliverItemKind _f(int level, {bool pinned = true}) =>

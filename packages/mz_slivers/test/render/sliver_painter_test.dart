@@ -466,7 +466,7 @@ void _painterBranchCoverageTests() {
 /// Records painted children, direct draws (skeletons/dividers), and card
 /// decoration rects alongside the active clip stack in [RenderMzSliver.paint].
 final class _ClipAuditContext extends PaintingContext {
-  _ClipAuditContext(super.containerLayer, super.estimatedBounds);
+  _ClipAuditContext(super._containerLayer, super.estimatedBounds);
 
   void finish() => stopRecordingIfNeeded();
 
@@ -2206,14 +2206,16 @@ void _paintOrderTests() {
           bytes = (await image.toByteData())!;
           image.dispose();
         });
-        return (int x, int y) {
+        (int, int, int) pixelAt(int x, int y) {
           final i = (y * w + x) * 4;
           return (
             bytes.getUint8(i),
             bytes.getUint8(i + 1),
             bytes.getUint8(i + 2),
           );
-        };
+        }
+
+        return pixelAt;
       }
 
       // 1. Scrolled inside section 0 (scroll=120): header 0 at y=0..40,
@@ -2321,14 +2323,16 @@ void _paintOrderTests() {
           bytes = (await image.toByteData())!;
           image.dispose();
         });
-        return (int x, int y) {
+        (int, int, int) pixelAt(int x, int y) {
           final i = (y * w + x) * 4;
           return (
             bytes.getUint8(i),
             bytes.getUint8(i + 1),
             bytes.getUint8(i + 2),
           );
-        };
+        }
+
+        return pixelAt;
       }
 
       // Section card spans x=10..190, y=40..160 with 16px rounded corners.
@@ -2514,10 +2518,12 @@ Future<(int, int) Function(int)> _paintPinnedEdges(
     image.dispose();
   });
   final mid = (cross * dpr / 2).floor();
-  return (int main) {
+  (int, int) pixelAt(int main) {
     final i = (vertical ? main * width + mid : mid * width + main) * 4;
     return (bytes.getUint8(i), bytes.getUint8(i + 1));
-  };
+  }
+
+  return pixelAt;
 }
 
 /// Two nested sections ('0' holds '1'), each with a header and a footer

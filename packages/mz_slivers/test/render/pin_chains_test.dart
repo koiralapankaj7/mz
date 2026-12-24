@@ -1105,7 +1105,7 @@ class _Bar extends SliverPersistentHeaderDelegate {
 
 // ---- pinning ----
 
-// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars
+// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars, the values are the case
 
 // RenderMzSliver behaviour: rendering, parity with SliverList, pinning, hit-testing and variable item heights. Split from the former
 // render_internals_test.dart; runs against the public surface

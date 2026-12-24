@@ -233,7 +233,6 @@ void main() {
   test('shouldRelayout asks the grid delegate, not its identity', () {
     MzGridLayout columns(int count) => MzGridLayout(
       // Not const on purpose: the delegates have no operator ==.
-      // ignore: prefer_const_constructors
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: count,
       ),
@@ -360,7 +359,6 @@ void main() {
           MzSliver(
             delegate: data,
             layout: MzGridLayout(
-              // ignore: prefer_const_constructors
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: count,
               ),

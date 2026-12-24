@@ -1,7 +1,5 @@
 // Consolidated reorder tests: paint_state_test.dart.
 
-// ignore_for_file: public_member_api_docs
-
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';

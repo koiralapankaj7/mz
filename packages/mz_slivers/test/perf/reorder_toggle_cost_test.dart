@@ -1,4 +1,5 @@
-// ignore_for_file: avoid_positional_boolean_parameters, cascade_invocations
+// ignore_for_file: avoid_positional_boolean_parameters, a test
+// ignore_for_file: cascade_invocations, one step per line
 
 // Measures the cost of changing the reorder configuration of a mounted
 // MzSliver.

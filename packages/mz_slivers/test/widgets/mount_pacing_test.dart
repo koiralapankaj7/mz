@@ -614,7 +614,7 @@ void main() {
       );
       expect(
         () => pacer.settings = MzMountPacing(
-          // ignore: prefer_const_constructors
+          // ignore: prefer_const_constructors, a new instance on purpose
           mountTimeBudget: Duration(),
         ),
         throwsAssertionError,

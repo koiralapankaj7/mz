@@ -1,4 +1,4 @@
-// ignore_for_file: avoid_print
+// ignore_for_file: avoid_print, the numbers are the result
 
 // Measures the cost of rebuilding a mounted MzSliver with a fresh
 // MzReorderConfig (new closures, as apps and mz_table build one every
