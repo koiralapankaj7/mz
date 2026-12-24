@@ -26,7 +26,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   leak_tracker: ^11.0.2
-  very_good_analysis: ^6.0.0
+  very_good_analysis: ^10.0.0
 
 flutter:
   uses-material-design: true
