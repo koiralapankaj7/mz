@@ -155,9 +155,18 @@ void main() {
       'changed 0 2026-01-06 2026-01-12',
       'changed 0 2026-01-05 2026-01-12',
     ]);
-    // Escape gives the keys back to the table, on the same cell.
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    // Escape gives the keys back to the table, on the same cell. Held down it
+    // does nothing more, and the app around hears nothing of it.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
     await tester.pump();
+    for (var i = 0; i < 3; i++) {
+      expect(
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape),
+        isTrue,
+      );
+      await tester.pump();
+    }
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
     expect(h.table.cursor.value?.column, MzTimeline.columnId);
     expect(h.table.cursor.value?.active, isFalse);
 
