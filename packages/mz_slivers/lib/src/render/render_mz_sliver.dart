@@ -910,7 +910,7 @@ class RenderMzSliver extends RenderMzSliverBase
   MzExtentEasingState? get debugExtentEasing => extentEasingState;
 
   // Offsets were recomputed by a pass that returned a scroll correction
-  // before repositioning mounted children, or a child shows another item.
+  // before repositioning mounted children.
   bool _offsetsMovedPending = false;
 
   /// Whether the last layout was a jump the user made while scrolling (the
@@ -1579,7 +1579,6 @@ class RenderMzSliver extends RenderMzSliverBase
   void _keepRows(double start, double end) {
     final kept = items.keptRows;
     var above = -1;
-    double? shift;
     for (final child in mountedChildren) {
       final i = _itemOf(child);
       if (!child.hasSize || i >= items.length || pdOf(child).isHeldByPin) {
@@ -1588,18 +1587,16 @@ class RenderMzSliver extends RenderMzSliverBase
       final top = items.offsetAt(i);
       if (top >= end || top + items.extentAt(i) <= start) continue;
       kept.add(i);
-      final moved = top - pdOf(child).mainAxisOffset;
-      if (_standing < 0 && (moved - (shift ??= moved)).abs() > kEps) {
-        _standing = above;
+      for (var k = above + 1; _standing < 0 && above >= 0 && k < i; k++) {
+        if (items.estimatedAt(k)) _standing = above;
       }
       above = i;
     }
   }
 
-  // The last kept row before the first one that new data moved away from the
-  // rows above it, or -1 when they all moved alike. A row after new ones is not
-  // held in place: it lies where their estimates put it, and was never shown
-  // there. This layout measures all rows from the last one that stands.
+  // The last kept row before the first new one that is not measured, or -1. A
+  // row after that is not held in place: it lies where an estimate put it, and
+  // was never shown there. This layout measures all rows from this one on.
   int _standing = -1;
 
   // Before a full layout, builds and measures one item and one header or
@@ -1960,24 +1957,21 @@ class RenderMzSliver extends RenderMzSliverBase
       pd.itemIndex = newIndex;
       return;
     }
-    pd.itemIndex = newIndex;
     if (oldIndex < 0) {
       _parked.remove(child);
       _insertMounted(child, newIndex);
       markNeedsSemanticsUpdate();
       _checkDeclared(newIndex);
-      pd
-        ..isPinned = false
-        ..pinnedAwayFromNatural = false;
-      _placeAt(pd, newIndex);
     } else {
-      // It stays where the last layout placed it until the next one does, which
-      // sees by that which rows new data moved ([_keepRows]).
       _releaseItemChild(oldIndex, child);
       if (oldIndex != newIndex) _mountedSorted = false;
-      _offsetsMovedPending = true;
     }
     itemChildren[newIndex] = child;
+    pd
+      ..itemIndex = newIndex
+      ..isPinned = false
+      ..pinnedAwayFromNatural = false;
+    _placeAt(pd, newIndex);
     markNeedsLayout();
   }
 

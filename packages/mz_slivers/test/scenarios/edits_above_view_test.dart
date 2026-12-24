@@ -27,6 +27,7 @@ class _List {
   final bool ofFlutter;
   final List<int> rows = [for (var id = 0; id < 120; id++) id];
   final Map<int, double> heights = {};
+  final Set<int> keptAlive = {};
   final controller = ScrollController();
 
   Future<void> show() {
@@ -35,9 +36,10 @@ class _List {
       return i < 0 ? null : i;
     }
 
-    Widget row(BuildContext _, int i) => SizedBox(
+    Widget row(BuildContext _, int i) => _Row(
       key: ValueKey(rows[i]),
-      height: heights[rows[i]],
+      height: heights[rows[i]]!,
+      keptAlive: keptAlive.contains(rows[i]),
       child: Text('${rows[i]}'),
     );
     return t.pumpWidget(
@@ -80,6 +82,33 @@ class _List {
 
   /// The first row whose top is on screen.
   int get first => rows.firstWhere((id) => (topOf(id) ?? -1) >= 0);
+}
+
+class _Row extends StatefulWidget {
+  const _Row({
+    required this.height,
+    required this.keptAlive,
+    required this.child,
+    super.key,
+  });
+
+  final double height;
+  final bool keptAlive;
+  final Widget child;
+
+  @override
+  State<_Row> createState() => _RowState();
+}
+
+class _RowState extends State<_Row> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => widget.keptAlive;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return SizedBox(height: widget.height, child: widget.child);
+  }
 }
 
 void main() {
@@ -133,6 +162,48 @@ void main() {
       );
     }
   });
+
+  /// How far [change] of a list moves its first row on screen, which is at the
+  /// index it gets.
+  Future<double> movedBy(
+    WidgetTester t,
+    int seed,
+    void Function(_List list, int first) change,
+  ) async {
+    final list = _List(t, seed);
+    await list.open();
+    final first = list.first;
+    final before = list.topOf(first)!;
+    change(list, list.rows.indexOf(first));
+    await list.show();
+    final moved = list.topOf(first)! - before;
+    await list.close();
+    return moved;
+  }
+
+  void grow(_List list, int row, double by) =>
+      list.heights.update(list.rows[row], (height) => height + by);
+
+  for (final (name, edit) in <(String, void Function(_List, int))>[
+    ('goes', (list, first) => list.rows.removeAt(first - 4)),
+    (
+      'changes places with another',
+      (list, first) =>
+          list.rows.insert(first - 5, list.rows.removeAt(first - 4)),
+    ),
+  ]) {
+    testWidgets('a row above the view that grows as one right above it $name '
+        'moves no row on screen by what it grows', (t) async {
+      for (final seed in fuzzSeeds(40)) {
+        final both = await movedBy(t, seed, (list, first) {
+          grow(list, first - 2, 40);
+          edit(list, first);
+        });
+        final alone = await movedBy(t, seed, edit);
+        expect(both, closeTo(alone, _tolerance), reason: 'seed $seed');
+      }
+    });
+  }
 
   testWidgets('a row above the view that moves far up moves no row on screen', (
     t,
