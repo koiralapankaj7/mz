@@ -910,7 +910,7 @@ class RenderMzSliver extends RenderMzSliverBase
   MzExtentEasingState? get debugExtentEasing => extentEasingState;
 
   // Offsets were recomputed by a pass that returned a scroll correction
-  // before repositioning mounted children.
+  // before repositioning mounted children, or a child shows another item.
   bool _offsetsMovedPending = false;
 
   /// Whether the last layout was a jump the user made while scrolling (the
@@ -1562,7 +1562,7 @@ class RenderMzSliver extends RenderMzSliverBase
     if (anchor < 0) {
       anchor = visibleFallback >= 0
           ? visibleFallback
-          : _standing >= 0 && kept.isNotEmpty
+          : _standing >= 0
           ? _standing
           : firstItemIntersecting(scrollOffset);
     }
@@ -1577,8 +1577,7 @@ class RenderMzSliver extends RenderMzSliverBase
   // ([MzItemExtents.keptRows]). Not those a pin held elsewhere: they were not
   // on screen in their places.
   void _keepRows(double start, double end) {
-    final kept = items.keptRows..clear();
-    _standing = -1;
+    final kept = items.keptRows;
     var above = -1;
     double? shift;
     for (final child in mountedChildren) {
@@ -1587,19 +1586,20 @@ class RenderMzSliver extends RenderMzSliverBase
         continue;
       }
       final top = items.offsetAt(i);
+      if (top >= end || top + items.extentAt(i) <= start) continue;
+      kept.add(i);
       final moved = top - pdOf(child).mainAxisOffset;
       if (_standing < 0 && (moved - (shift ??= moved)).abs() > kEps) {
         _standing = above;
       }
       above = i;
-      if (top < end && top + items.extentAt(i) > start) kept.add(i);
     }
   }
 
-  // The last mounted row before the first one that new data moved away from the
+  // The last kept row before the first one that new data moved away from the
   // rows above it, or -1 when they all moved alike. A row after new ones is not
   // held in place: it lies where their estimates put it, and was never shown
-  // there.
+  // there. This layout measures all rows from the last one that stands.
   int _standing = -1;
 
   // Before a full layout, builds and measures one item and one header or
@@ -1960,21 +1960,24 @@ class RenderMzSliver extends RenderMzSliverBase
       pd.itemIndex = newIndex;
       return;
     }
+    pd.itemIndex = newIndex;
     if (oldIndex < 0) {
       _parked.remove(child);
       _insertMounted(child, newIndex);
       markNeedsSemanticsUpdate();
       _checkDeclared(newIndex);
+      pd
+        ..isPinned = false
+        ..pinnedAwayFromNatural = false;
+      _placeAt(pd, newIndex);
     } else {
+      // It stays where the last layout placed it until the next one does, which
+      // sees by that which rows new data moved ([_keepRows]).
       _releaseItemChild(oldIndex, child);
       if (oldIndex != newIndex) _mountedSorted = false;
+      _offsetsMovedPending = true;
     }
     itemChildren[newIndex] = child;
-    pd
-      ..itemIndex = newIndex
-      ..isPinned = false
-      ..pinnedAwayFromNatural = false;
-    _placeAt(pd, newIndex);
     markNeedsLayout();
   }
 
@@ -2645,6 +2648,7 @@ class RenderMzSliver extends RenderMzSliverBase
     _scratchDrops.clear();
     _scratchPendingDeltas.clear();
     items.keptRows.clear();
+    _standing = -1;
     pinnedHeaders.clear();
     pinnedFooters.clear();
   }
