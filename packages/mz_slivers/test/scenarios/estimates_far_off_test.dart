@@ -18,11 +18,13 @@ import '../support/test_host.dart';
 RenderMzSliver _renderOf(WidgetTester t) =>
     t.renderObject<RenderMzSliver>(find.byType(MzSliver, skipOffstage: false));
 
-/// The rows of the view that are not there, by the list's own positions.
+// The rows in the view that are not built, and -1 for a list that ends above
+// the view.
 List<int> _missing(RenderMzSliver list) {
   final start = list.constraints.scrollOffset;
   final end = start + list.constraints.remainingPaintExtent;
   return [
+    if (list.items.totalExtent <= start) -1,
     for (var i = 0; i < list.items.placedBefore; i++)
       if (list.items.offsetAt(i) < end - 0.01 &&
           list.items.offsetAt(i) + list.items.extentAt(i) > start + 0.01 &&
@@ -126,6 +128,45 @@ void main() {
       });
     });
   }
+
+  testWidgets('a jump past where lower headers would end the list shows rows', (
+    t,
+  ) async {
+    for (final part in [0.5, 0.7, 0.8, 0.9, 0.95]) {
+      MzSliverItemKind kind(int i) => switch (i % 5) {
+        0 => const .header(level: 0),
+        4 => const .footer(level: 0),
+        _ => .item,
+      };
+      final controller = ScrollController();
+      await t.pumpWidget(
+        testHost(controller: controller, [
+          SliverCrossAxisGroup(
+            slivers: [
+              MzSliver.builder(
+                itemCount: 2500,
+                itemKindBuilder: kind,
+                itemBuilder: (_, i) => SizedBox(
+                  height: kind(i).isItem
+                      ? 80
+                      : i < 40
+                      ? 130
+                      : 40,
+                ),
+              ),
+            ],
+          ),
+        ]),
+      );
+      final offset = controller.position.maxScrollExtent * part;
+      controller.jumpTo(offset);
+      await t.pump();
+      expect(_missing(_renderOf(t)), isEmpty, reason: 'at $part');
+      expect(controller.offset, offset);
+      await t.pumpWidget(const SizedBox());
+      controller.dispose();
+    }
+  });
 
   testWidgets('a jump takes one estimate, or none that would move the rows', (
     t,

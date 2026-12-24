@@ -1438,20 +1438,23 @@ class RenderMzSliver extends RenderMzSliverBase
   // until a re-estimate corrects the scroll by what it moves ([_reestimate]).
   bool _estimatesInUse = false;
 
-  // Sets the estimates of the items, headers and footers neither measured
-  // nor declared ([MzItemExtents.estimates]) from the rows measured, unless
-  // they [keep] those in use. The places read them as they place
-  // ([MzItemPlaces]).
+  // The estimates of the items, headers and footers neither measured nor
+  // declared, from the rows measured ([MzItemExtents.estimates]).
+  List<double> get _estimatesNow => [
+    _itemEstimateNow,
+    _pinnedEstimate(header: true),
+    _pinnedEstimate(header: false),
+    // A header that scrolls takes the app's header estimate, as one that
+    // pins does, else an item's.
+    _layout.estimatedHeaderExtent ?? _itemEstimateNow,
+  ];
+
+  // Takes [_estimatesNow], unless it is to [keep] those in use. The places
+  // read them as they place ([MzItemPlaces]).
   void _setEstimates({bool keep = false}) {
     if (keep && _estimatesInUse) return;
     _estimatesInUse = itemCount > 0;
-    items.estimates
-      ..[0] = _itemEstimateNow
-      ..[1] = _pinnedEstimate(header: true)
-      ..[2] = _pinnedEstimate(header: false)
-      // A header that scrolls takes the app's header estimate, as one that
-      // pins does, else an item's.
-      ..[3] = _layout.estimatedHeaderExtent ?? _itemEstimateNow;
+    items.estimates.setAll(0, _estimatesNow);
   }
 
   // Whether the averages of the measured rows moved more than
@@ -1491,8 +1494,19 @@ class RenderMzSliver extends RenderMzSliverBase
     return above == first ||
         !again &&
             items.keptRows.isEmpty &&
-            items.totalExtent * _itemEstimateNow / items.estimates[0] >
+            items.totalExtent * _leastGrowth >
                 line + constraints.remainingPaintExtent;
+  }
+
+  // The least that an estimate grows by as new ones are taken, 1 if none
+  // shrinks: the list keeps at least this part of its extent.
+  double get _leastGrowth {
+    var least = 1.0;
+    for (final (kind, now) in _estimatesNow.indexed) {
+      final held = items.estimates[kind];
+      if (now < held) least = math.min(least, now / held);
+    }
+    return least;
   }
 
   // Applies the measured [deltas] and returns how far they moved the row
