@@ -13,6 +13,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_table/src/grouping/mz_group_rows.dart';
 import 'package:mz_table/src/navigation/mz_table_navigation.dart';
 import 'package:mz_table/src/rendering/mz_cursor_range_marks.dart';
 import 'package:mz_table/src/rendering/mz_table_node.dart';
@@ -807,13 +808,8 @@ class MzRowSelectionInput {
     final group = rows.groupAt(index);
     if (group == null) return;
     Iterable<Object> keys() sync* {
-      final level = rows.rowKindAt(index).level;
-      var end = index + 1;
-      for (; end < rows.rowCount; end++) {
-        final kind = rows.rowKindAt(end);
-        if ((kind.isGroup || kind.isGroupFooter) && kind.level <= level) break;
-      }
-      yield* MzRowSelect.keysUnder(rowsOf(rows, table.style), index, end);
+      final (all, end) = (rowsOf(rows, table.style), mzGroupEnd(rows, index));
+      yield* MzRowSelect.keysUnder(all, index, end);
     }
 
     final select = !(group.selected ?? false);

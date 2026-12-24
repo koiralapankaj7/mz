@@ -145,7 +145,7 @@ class _MzGroupRowSlotState extends State<MzGroupRowSlot> {
         null => null,
       };
   EdgeInsets? insetOf(int? g) {
-    for (var cur = g; cur != null; cur = _parentOf(rows, cur)) {
+    for (var cur = g; cur != null; cur = mzGroupAround(rows, cur)) {
       if (dec(cur)?.rowInset case final inset?) return horiz(inset);
     }
     return null;
@@ -209,12 +209,28 @@ MzRowLines? mzGroupRowLines(
   );
 }
 
-// The group row around the group row at [groupRow], or null.
-int? _parentOf(MzTableDelegate rows, int groupRow) =>
-    switch (rows.groupRowOf(groupRow)) {
-      final parent? when parent >= 0 && parent < groupRow => parent,
+/// The group row around the row at [index], or null outside every group.
+@internal
+int? mzGroupAround(MzTableDelegate rows, int index) =>
+    switch (rows.groupRowOf(index)) {
+      final group? when group >= 0 && group < index => group,
       _ => null,
     };
+
+/// The row after the last one of the group at [groupRow], nested groups
+/// included.
+@internal
+int mzGroupEnd(MzTableDelegate rows, int groupRow) =>
+    mzSearch(groupRow + 1, rows.rowCount, (i) => _inGroup(rows, groupRow, i));
+
+// Whether the row at [index] is in the group at [groupRow] or one nested in it.
+bool _inGroup(MzTableDelegate rows, int groupRow, int index) {
+  var at = mzGroupAround(rows, index);
+  while (at != null && at > groupRow) {
+    at = mzGroupAround(rows, at);
+  }
+  return at == groupRow;
+}
 
 // The corners of the row at [index] in the group at [groupRow] styled
 // [style]: its rowRadius' top corners on the group's first row (the
@@ -244,14 +260,8 @@ BorderRadius? _radiusOf(
 
 // Whether the row at [index] is the last of the group at [groupRow]: the
 // row after it is outside that group.
-bool _endsGroup(MzTableDelegate rows, int groupRow, int index) {
-  if (index + 1 >= rows.rowCount) return true;
-  var g = rows.groupRowOf(index + 1);
-  while (g != null && g > groupRow) {
-    g = _parentOf(rows, g);
-  }
-  return g != groupRow;
-}
+bool _endsGroup(MzTableDelegate rows, int groupRow, int index) =>
+    index + 1 >= rows.rowCount || !_inGroup(rows, groupRow, index + 1);
 
 /// The group rows and the other special rows of a table's State
 /// ([MzSliverTable.grouping], [MzTableDelegate.buildSpecialRow]): the table

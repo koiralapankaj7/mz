@@ -50,6 +50,7 @@ class _Outline {
       ]),
       _Node('i'),
     ]),
+    _Node('j'),
   ]);
 
   final List<_Node> roots;
@@ -216,7 +217,7 @@ void main() {
       expect(_box(tester).value, isFalse);
       await (byKey ? it.selectAllByKey(tester) : it.tapHeaderBox(tester));
       expect(it.asked.single.scope, MzSelectAllScope.loaded);
-      expect(it.ticked.keys, {'a', 'b', 'd', 'e', 'f', 'h', 'i'});
+      expect(it.ticked.keys, {'a', 'b', 'd', 'e', 'f', 'h', 'i', 'j'});
       expect(_box(tester).value, isTrue);
 
       // Opened, the rows are ticked and the box stays full.
@@ -265,6 +266,15 @@ void main() {
     expect(it.ticked.keys, {'a', 'c'});
     await it.tapBoxOf(tester, 'g1');
     expect(it.ticked.isEmpty, isTrue);
+  });
+
+  testWidgets('the box of the last group leaves out the rows in no group', (
+    tester,
+  ) async {
+    final it = _Outline.mixed();
+    await it.pump(tester);
+    await it.tapBoxOf(tester, 'g2');
+    expect(it.ticked.keys, {'d', 'e', 'f', 'h', 'i'});
   });
 
   testWidgets('with only disabled rows, all hidden, there is none to select', (

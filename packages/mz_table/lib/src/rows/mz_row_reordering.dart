@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_width.dart';
+import 'package:mz_table/src/grouping/mz_group_rows.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
@@ -735,11 +736,6 @@ mixin MzRowReorderSession on State<MzSliverTable> {
 
   bool _isGroup(int? index) => _kindOf(index)?.isGroup ?? false;
 
-  int? _parentGroupOf(int row) => switch (_rows.groupRowOf(row)) {
-    final next? when next >= 0 && next < row => next,
-    _ => null,
-  };
-
   // Whether grouping is active so group drops and paths apply.
   bool get _sections => widget.grouping != null;
 
@@ -828,7 +824,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
   // Returns the ascending indices carried by a drag of index.
   List<int> _rowsOf(int index) {
     if (_rows.rowKindAt(index).isGroup) {
-      return MzIndexRange(index, _groupEndOf(index) - index);
+      return MzIndexRange(index, mzGroupEnd(_rows, index) - index);
     }
     if (widget.rowReordering?.dragItems case final items? when _isRow(index)) {
       return [
@@ -837,19 +833,6 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       ];
     }
     return [index];
-  }
-
-  // Returns the exclusive end index of the group starting at group.
-  int _groupEndOf(int group) {
-    bool inside(int i) {
-      var row = _parentGroupOf(i);
-      while (row != null && row > group) {
-        row = _parentGroupOf(row);
-      }
-      return row == group;
-    }
-
-    return mzSearch(group + 1, _rows.rowCount, inside);
   }
 
   // Counts elements in sorted that are strictly less than value.
@@ -956,18 +939,18 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       var target = switch (before.kind) {
         final k when k.isGroup => before.index,
         final k when k.isGroupFooter =>
-          _parentGroupOf(before.index) is int
-              ? _parentGroupOf(_parentGroupOf(before.index)!)
+          mzGroupAround(_rows, before.index) is int
+              ? mzGroupAround(_rows, mzGroupAround(_rows, before.index)!)
               : null,
-        _ => _parentGroupOf(before.index),
+        _ => mzGroupAround(_rows, before.index),
       };
       if (group != null) {
         while (target != null &&
             (rows.groupAt(target)?.depth ?? 0) >= group.depth) {
-          target = _parentGroupOf(target);
+          target = mzGroupAround(_rows, target);
         }
       }
-      for (var row = target; row != null; row = _parentGroupOf(row)) {
+      for (var row = target; row != null; row = mzGroupAround(_rows, row)) {
         if (rows.groupAt(row) case final g?) path.insert(0, g);
       }
     }

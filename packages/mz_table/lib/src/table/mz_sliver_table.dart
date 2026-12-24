@@ -1604,12 +1604,11 @@ class _MzSliverTableState extends State<MzSliverTable>
     ctrl.didChangeRows(rowGone);
     final counted = _rowCount != (_rowCount = widget.delegate.rowCount);
     if (gestures.fillDragSource case final source?) {
-      final leaves = plan.leavesById;
       if (widget.editing?.onFill == null ||
           source.rows.$2 >= _rowCount ||
           !rowEnabledAt(source.rows.$1) ||
-          !leaves.containsKey(source.anchorColumn) ||
-          !leaves.containsKey(source.focusColumn)) {
+          plan.leavesById[source.anchorColumn] == null ||
+          plan.leavesById[source.focusColumn] == null) {
         if (!gestures.cancelFillDrag(silent: true)) {
           gestures.rowPressDragEnd(null, silent: true);
         }
