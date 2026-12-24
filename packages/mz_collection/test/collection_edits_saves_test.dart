@@ -1342,6 +1342,24 @@ void main() {
     expect(saves.edits.isDirty, isFalse);
   });
 
+  test('an edit that was refused under a newer one and stored after all is a '
+      'step once that one is refused', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..set('0', _a, 2);
+    final [first, last] = saves.underWay;
+    saves
+      ..timeOut(first)
+      ..edits.forget([first], restore: () {})
+      ..answerGivenUp(first, isStored: true);
+    expect(saves.rows['0']!.a, 2);
+    saves.refuse([last]);
+    expect(saves.rows['0']!.a, 1);
+    expect(saves.edits.undoCount, 1);
+    await saves.edits.undo();
+    expect(saves.rows['0']!.a, 0);
+  });
+
   test('a value of somebody else that is shown once an edit is refused is '
       'no change', () async {
     final saves = _Saves()

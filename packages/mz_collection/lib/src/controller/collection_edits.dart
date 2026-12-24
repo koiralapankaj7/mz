@@ -686,6 +686,8 @@ class CollectionEdits<T> with ChangeListenable {
       }
       if (!(unsettled?.turns.contains(turn) ?? false)) return false;
       unsettled!.passTo(change);
+      // It was refused before, so it is no step any more.
+      if (turn.leadsTo?.isDropped ?? false) unsettled.late.add(change);
     } else {
       if (!isNews) return false;
       if (isFinal) _giveUp(cell, turn);
