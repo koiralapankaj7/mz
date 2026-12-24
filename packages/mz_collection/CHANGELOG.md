@@ -191,7 +191,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed an outer group that stayed in its old place when its first item left it
   under a sort of the items.
 - **JSON / map export on `ExportGrid`**: added `ExportGrid.toMaps({bool useDisplayText = false})` and `ExportGrid.toJson({bool pretty = false, String indent = '  ', bool useDisplayText = false})` with duplicate/missing header disambiguation, ISO-8601 `DateTime` serialization, JSON-safe primitive handling, and non-primitive fallback to display text.
-- **Nullable-clearing `copyWith`**: `PageError`, `SortOption` (and its subclasses, including `ComparatorSortOption.secondaryComparator`), `Filter`, `CollectionSnapshot`, `NodeLink` and `Node` now clear a nullable field when passed an explicit `null` (`copyWith(label: null)`), keep it when omitted, and throw a `TypeError` for a value of the wrong type. `PageRequest` and `EdgeState` keep their explicit `clear*` flags.
+- **Nullable-clearing `copyWith`**: `PageError`, `SortOption` (and its subclasses, including `ComparatorSortOption.secondaryComparator`), `Filter`, `CollectionSnapshot`, `NodeLink` and `Node` now clear a nullable field when passed an explicit `null` (`pageError.copyWith(onRetry: null)`), keep it when omitted, and throw a `TypeError` for a value of the wrong type. The `label` of a `SortOption` or `Filter` is never null: `copyWith(label: null)` gives it the `id`. `PageRequest` and `EdgeState` keep their explicit `clear*` flags.
 
 ## 0.1.1
 
