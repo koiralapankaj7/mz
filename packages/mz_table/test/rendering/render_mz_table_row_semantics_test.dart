@@ -659,6 +659,14 @@ void main() {
         expect(rect('b2'), span(180, 280));
         expect(rect('b4'), span(380, 400));
         expect(rect('b5'), span(480, 580));
+
+        // The last bit in view is the rounding of its edges: it reads hidden,
+        // as wide as it is, never as a rect of no width.
+        controller.jumpTo(100 - 1e-9);
+        await tester.pump();
+        final node = find.semantics.byLabel('b0').evaluate().single;
+        expect(node.flagsCollection.isHidden, isTrue);
+        expect(rect('b0').width, closeTo(100, 1e-6));
         semantics.dispose();
       });
     }

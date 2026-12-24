@@ -539,7 +539,7 @@ final class MzRowSemantics {
     };
     final start = math.max(natural.$1, r0);
     final end = math.min(natural.$2, r1);
-    return end > start ? (start, end) : null;
+    return end - start > kMzEdgeTolerance ? (start, end) : null;
   }
 
   Map<Object, SemanticsNode> _cellNodes = const {};
