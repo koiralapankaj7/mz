@@ -276,7 +276,6 @@ final class MzRowText {
     Set<WidgetState> states,
   ) => cell
     ..content = text
-    ..refused = false
     ..shown = switch (text) {
       final String s => s,
       final InlineSpan s => s.toPlainText(includeSemanticsLabels: false),
@@ -297,20 +296,30 @@ final class MzRowText {
   MzRowCellText? lastPainted(MzRowCell cell) =>
       cell.restyled?.$2 ?? laidOut(cell);
 
+  // The texts the engine refused, with the row they were in, by column. The
+  // row's cells come and go as it scrolls sideways.
+  Map<Object, (int, Object)>? _refused;
+
   // What [cell] shows, laid out in [style]. A text the engine refuses (half
-  // of an emoji, a WidgetSpan) is reported, as a render object reports what
-  // its layout throws, and leaves its cell without a text.
+  // of an emoji, a WidgetSpan) is reported once, as a render object reports
+  // what its layout throws, and leaves its cell without a text.
   MzRowCellText? _contentIn(
     MzRowCell cell,
     TextStyle? style, {
     bool hasIcon = false,
   }) {
     final content = cell.content;
-    if (content == null || cell.refused) return null;
+    if (content == null) return null;
+    final id = cell.column.id;
+    if (_refused?.remove(id) case final refused?
+        when refused == (row.index, content)) {
+      _refused![id] = refused;
+      return null;
+    }
     try {
       return _textIn(cell, content, style!, hasIcon: hasIcon);
     } on Object catch (error, stack) {
-      cell.refused = true;
+      (_refused ??= {})[id] = (row.index, content);
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
@@ -319,7 +328,7 @@ final class MzRowText {
           context: ErrorDescription(
             'while laying out the text of the ${row.role.name} row '
             '${row.role == .data ? '${row.index}, ' : ''}'
-            'column ${cell.column.id}',
+            'column $id',
           ),
         ),
       );

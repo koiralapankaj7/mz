@@ -375,6 +375,72 @@ void main() {
       });
     }
 
+    for (final (column, place) in [(1, 'in'), (7, 'out of')]) {
+      group('in a column $place the window that sets the row height,', () {
+        var text = '';
+        final columns = [
+          for (var c = 0; c < 8; c++)
+            MzColumn(
+              id: c,
+              width: const MzColumnWidth.fixed(100),
+              maxLines: null,
+              drivesHeight: true,
+              text: (row) => row == 1 && c == column ? text : 'c$c r$row',
+            ),
+        ];
+        Future<void> show(
+          WidgetTester tester,
+          String value, {
+          ScrollController? sideways,
+        }) => tester.pumpWidget(
+          MaterialApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                height: 200,
+                child: MzTable.builder(
+                  rowCount: 4,
+                  dataVersion: text = value,
+                  itemExtentBuilder: (_) => null,
+                  horizontalDetails: ScrollableDetails.horizontal(
+                    controller: sideways,
+                  ),
+                  performance: const MzTablePerformance(columnCacheExtent: 0),
+                  columns: columns,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        testWidgets('a text the engine refuses is reported once', (
+          tester,
+        ) async {
+          final sideways = ScrollController();
+          addTearDown(sideways.dispose);
+          final reports = <String>[];
+          final report = FlutterError.onError;
+          FlutterError.onError = (details) => reports.add('${details.context}');
+          final halfAnEmoji = '\u{1F600}'.substring(0, 1);
+          for (var i = 0; i < 2; i++) {
+            await show(tester, halfAnEmoji, sideways: sideways);
+          }
+          for (final offset in [30.0, 110.0, 500.0, 110.0, 0.0]) {
+            sideways.jumpTo(offset);
+            await tester.pump();
+          }
+          final first = reports.length;
+          // It counts anew once the cell showed another text.
+          await show(tester, 'whole', sideways: sideways);
+          await show(tester, halfAnEmoji, sideways: sideways);
+          FlutterError.onError = report;
+          expect(reports, everyElement(contains('row 1, column $column')));
+          expect((first, reports.length), (1, 2));
+        });
+      });
+    }
+
     testWidgets('only the texts in the view are laid out', (tester) async {
       await _pumpTable(tester, 'view', style: style);
       final rows = _dataRows(tester).toList();
