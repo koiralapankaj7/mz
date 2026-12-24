@@ -393,24 +393,18 @@ List<Object> mzMovedOrder(
 // Leaves of the outermost column group containing target that does not contain
 // dragged, or null if target is not inside such a foreign group.
 List<MzColumn>? _foreignGroupLeaves(
-  MzColumnPlan plan,
+  List<MzColumnNode> nodes,
   MzColumn dragged,
   MzColumn target,
 ) {
-  List<MzColumn>? findForeign(List<MzColumnNode> nodes) {
-    for (final n in nodes) {
-      if (n case MzColumnGroup(:final children)) {
-        final leaves = mzLeavesOf(children);
-        if (!leaves.any((c) => c.id == target.id)) continue;
-        return leaves.any((c) => c.id == dragged.id)
-            ? findForeign(children)
-            : leaves;
-      }
-    }
-    return null;
+  for (final group in nodes.whereType<MzColumnGroup>()) {
+    final leaves = mzLeavesOf(group.children);
+    if (!leaves.any((c) => c.id == target.id)) continue;
+    return leaves.any((c) => c.id == dragged.id)
+        ? _foreignGroupLeaves(group.children, dragged, target)
+        : leaves;
   }
-
-  return findForeign(plan.columns);
+  return null;
 }
 
 // Edge leaf id to insert before or after when moving dragged past target so
@@ -420,29 +414,15 @@ Object _groupEdgeId(
   MzColumn dragged,
   MzColumn target, {
   required bool after,
+  Set<Object>? shown,
 }) {
-  final leaves = _foreignGroupLeaves(plan, dragged, target);
-  if (leaves == null || leaves.isEmpty) return target.id;
-  return after ? leaves.last.id : leaves.first.id;
-}
-
-// Visible edge leaf id of target's outermost foreign group (falling back to
-// target.id), used as the visual anchor for the drop indicator.
-Object _visibleGroupAnchorId(
-  MzColumnPlan plan,
-  MzColumn dragged,
-  MzColumn target,
-  Set<Object> shownIds, {
-  required bool after,
-}) {
-  final leaves = _foreignGroupLeaves(plan, dragged, target);
-  if (leaves == null || leaves.isEmpty) return target.id;
-  final visible = [
-    for (final c in leaves)
-      if (shownIds.contains(c.id)) c.id,
+  final ids = [
+    for (final c
+        in _foreignGroupLeaves(plan.columns, dragged, target) ?? [target])
+      if (shown?.contains(c.id) ?? true) c.id,
   ];
-  if (visible.isEmpty) return target.id;
-  return after ? visible.last : visible.first;
+  if (ids.isEmpty) return target.id;
+  return after ? ids.last : ids.first;
 }
 
 /// Computes where [dragged] drops after moving [travel] logical pixels along
@@ -484,7 +464,7 @@ Object _visibleGroupAnchorId(
     if (raw == null) continue;
     var (left, right) = raw;
     final cPin = solution.pinById[c.id];
-    if (cPin == .none || cPin != .leading && cPin != .trailing) {
+    if (cPin != .leading && cPin != .trailing) {
       left = math.max(left, cPin == .none ? plainStart : bodyStart);
       right = math.min(right, cPin == .none ? plainEnd : bodyEnd);
       if (right - left <= kMzEdgeTolerance) continue;
@@ -504,14 +484,17 @@ Object _visibleGroupAnchorId(
     return null;
   }
   final towardsEnd = last != null && shown.indexOf(last) > at;
-  final neighbour = towardsEnd ? last : before ?? last;
-  if (neighbour == null) return null;
   final after = towardsEnd || before == null;
-  final target = after ? last! : before;
+  final target = after ? last : before;
+  if (target == null) return null;
   final edgeId = _groupEdgeId(plan, dragged, target, after: after);
-  final anchorId = _visibleGroupAnchorId(plan, dragged, target, {
-    for (final c in shown) c.id,
-  }, after: after);
+  final anchorId = _groupEdgeId(
+    plan,
+    dragged,
+    target,
+    after: after,
+    shown: {for (final c in shown) c.id},
+  );
   final baseOrder = mzLeafOrder(plan);
   final order = mzMovedOrder(
     baseOrder,
@@ -519,8 +502,8 @@ Object _visibleGroupAnchorId(
     before: after ? null : edgeId,
     after: after ? edgeId : null,
   );
-  final neighbourRegion = solution.regionOf(neighbour.id);
-  final pin = neighbourRegion == region ? dragged.pin : neighbourRegion;
+  final targetRegion = solution.regionOf(target.id);
+  final pin = targetRegion == region ? dragged.pin : targetRegion;
   if (listEquals(order, baseOrder) && pin == dragged.pin) return null;
   return (order, pin, anchorId, after);
 }
