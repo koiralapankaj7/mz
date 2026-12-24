@@ -1034,6 +1034,19 @@ class MzReorderableItemInfo {
     return null;
   }
 
+  /// Whether a long press anywhere on the item around [context] picks it up
+  /// now: [MzReorderConfig.longPressEnabled] and [MzReorderConfig.canDrag]
+  /// allow it.
+  ///
+  /// A long press recognizer inside the item wins over the pickup. One that
+  /// leaves the press to it asks this as the pointer goes down.
+  static bool picksUpOnLongPress(BuildContext context) {
+    final item = MzReorderableItemState.maybeOf(context);
+    if (item == null || !item.engine.longPressEnabled) return false;
+    return !item.widget.parked &&
+        canPickUp(item.engine.config!, item.index, kind: item.widget.kind);
+  }
+
   /// Returns the [MzReorderableItemInfo] for the enclosing reorderable item,
   /// throwing a [FlutterError] when none exists.
   ///

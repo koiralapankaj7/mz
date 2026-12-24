@@ -153,6 +153,63 @@ void _runSection0() {
       handle.dispose();
     });
 
+    testWidgets('picksUpOnLongPress tells which items a long press moves', (
+      tester,
+    ) async {
+      Widget host(MzReorderConfig? reorder) => MaterialApp(
+        home: CustomScrollView(
+          slivers: [
+            MzSliver(
+              delegate: testIndexed(
+                itemCount: 2,
+                idAt: (i) => 'r$i',
+                extentAt: (_) => 40,
+                itemBuilder: (_, i) => Text('r$i'),
+              ),
+              reorder: reorder,
+            ),
+          ],
+        ),
+      );
+      List<bool> picks() => [
+        for (final row in ['r0', 'r1'])
+          MzReorderableItemInfo.picksUpOnLongPress(
+            tester.element(find.text(row)),
+          ),
+      ];
+
+      await tester.pumpWidget(
+        host(MzReorderConfig(onReorder: (_) {}, longPressEnabled: true)),
+      );
+      expect(picks(), [true, true]);
+      await tester.pumpWidget(
+        host(
+          MzReorderConfig(
+            onReorder: (_) {},
+            longPressEnabled: true,
+            canDrag: (index) => index == 1,
+          ),
+        ),
+      );
+      expect(picks(), [false, true]);
+      await tester.pumpWidget(
+        host(MzReorderConfig(onReorder: (_) {}, longPressEnabled: false)),
+      );
+      expect(picks(), [false, false]);
+      await tester.pumpWidget(
+        host(
+          MzReorderConfig(
+            onReorder: (_) {},
+            longPressEnabled: true,
+            enabled: false,
+          ),
+        ),
+      );
+      expect(picks(), [false, false]);
+      await tester.pumpWidget(host(null));
+      expect(picks(), [false, false]);
+    });
+
     testWidgets('MzReorderableItemInfo is a value', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
