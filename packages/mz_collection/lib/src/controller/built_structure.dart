@@ -537,5 +537,9 @@ final class BuiltStructure<T> {
   }
 }
 
+/// Whether [node] or a section below it holds items.
+bool holdsItems(Node<Object?> node) =>
+    node.isNotEmpty || node.children.any(holdsItems);
+
 String _releasedKey<T>(T _) =>
     throw StateError('CollectionController identity has been released');
