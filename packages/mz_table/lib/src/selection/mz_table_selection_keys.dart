@@ -119,14 +119,12 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
   }
 
   void dragToCell(int row, Object column) {
-    final ranges = widget.controller.range;
     if (!cellsSelectable ||
-        !(widget.selection?.cellSelection?.range ?? false) ||
-        ranges.isCut ||
-        row < 0 ||
-        row >= widget.delegate.rowCount) {
+        !(widget.selection?.cellSelection?.range ?? false)) {
       return;
     }
+    final ranges = widget.controller.range;
+    if (ranges.isCut || row < 0 || row >= widget.delegate.rowCount) return;
     final beside = dataColumnAt(
       widget.leaves.indexWhere((c) => c.id == column),
     );

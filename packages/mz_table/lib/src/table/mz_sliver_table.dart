@@ -1646,7 +1646,8 @@ class _MzSliverTableState extends State<MzSliverTable>
   // The row that edits holds other values: rows merge by these
   // (`MzColumn.spanRows`), as they do by those the app stages.
   void _heldChanged() {
-    if (columnPlan.spansRows && !controller.draft.inBuild) setState(() {});
+    final inBuild = controller.existingDraft?.inBuild ?? false;
+    if (columnPlan.spansRows && !inBuild) setState(() {});
   }
 
   void _syncControllerListeners({bool active = true}) {
