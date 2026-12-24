@@ -304,6 +304,11 @@ const _texts = {
       'password: $_mask\nuser: bob',
   // Commands in a shell script, with here-documents in them.
   'PASSWORD=\$(\n  echo SECRET\n)\nuser=bob': 'PASSWORD=$_mask\nuser=bob',
+  'token:\n  \$(cat <<EOF\nSECRET\nEOF\n)\nuser: bob':
+      'token:\n  $_mask\nuser: bob',
+  'token:\n  a\n  apiKey=\$(cat <<EOF\nSECRET\nEOF\n)\nuser: bob':
+      'token:\n  $_mask\nuser: bob',
+  'token: |\n  a \$(b)\n  SECRET\nuser: bob': 'token: $_mask\nuser: bob',
   'PASSWORD="\$(cat <<EOF\na "b" c\nSECRET\nEOF\n)"\nuser=bob':
       'PASSWORD="$_mask"\nuser=bob',
   'PASSWORD="\$(cat <<EOF\na "\nSECRET\nEOF\n)"\nuser=bob':
@@ -855,7 +860,10 @@ void main() {
             '$word\n  ',
             'a"${pick([',', ''])} $key: "$word\n  ', //
           ])}${jsonEncode(raw).substring(1)}',
-        for (final assign in ['$name=', '$name: ', '--$option ', '--$option='])
+        for (final assign in [
+          '$name=', '$name: ', '--$option ', '--$option=',
+          '$key:\n  $name=', //
+        ])
           for (final (open, close) in [
             (r'$(cat <<EOF', 'EOF\n)'),
             ('\$(\n  cat <<"A B" | a', 'A B\n)'),

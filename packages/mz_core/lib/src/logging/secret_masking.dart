@@ -786,6 +786,7 @@ final class _SecretMasker {
     final opening = _afterBackslashes(content);
     final first = opening < text.length ? text.codeUnitAt(opening) : 0;
     var stop = start;
+    var isBlock = false;
     var quote = keyQuote;
     var rest = end;
     RegExp? after = keyQuote != null
@@ -812,13 +813,19 @@ final class _SecretMasker {
       final literal = keyQuote == null
           ? null
           : _jsonLiteral.matchAsPrefix(text, start);
-      stop = literal?.end ?? _blockEnd(from, start) ?? start;
+      final block = literal == null ? _blockEnd(from, start) : null;
+      isBlock = block != null;
+      stop = literal?.end ?? block ?? start;
       if (literal == null) after = null;
     }
     var (:last, :isOver) = stop == start
         ? (last: _endOf(rest, start), isOver: false)
         : _lasts[(stop, rest, after)] ??= _lastOf(stop, rest, after);
-    if (keyQuote == null && !isOver) last = _behindCommands(stop, last, rest);
+    // A string has the commands in it to itself. The lines of a block do not
+    // end one: `password:\n  $(cat <<EOF`.
+    if (keyQuote == null && !isOver) {
+      last = _behindCommands(isBlock ? start : stop, last, rest);
+    }
     // A tag can also begin a plain text, which has the whole line: `!x "a" b`.
     // The names in that begin values of their own.
     if (content > start && last < _endOf(end, stop)) {
