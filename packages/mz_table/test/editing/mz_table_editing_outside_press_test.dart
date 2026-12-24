@@ -589,6 +589,57 @@ void main() {
     }
   }
 
+  for (final (what, around, by) in [
+    ('its table', null, const Offset(0, -15)),
+    (
+      'its columns',
+      (Widget table) => SizedBox(width: 200, child: table),
+      const Offset(-15, 0),
+    ),
+    (
+      'the page',
+      (Widget table) => SingleChildScrollView(
+        primary: false,
+        child: Column(
+          children: [
+            SizedBox(height: 300, child: table),
+            const SizedBox(height: 600),
+          ],
+        ),
+      ),
+      const Offset(0, -15),
+    ),
+  ]) {
+    testWidgets('a text edit goes on as one finger scrolls $what and another '
+        'taps a row', (tester) async {
+      final page = _Page(
+        tester,
+        editor: 'a text editor',
+        // The page scrolls where the table has no more rows to show.
+        rowCount: what == 'the page' ? 8 : 60,
+        around: around,
+      );
+      await page.open();
+      final row = page.cell(page.table, 4, 'p');
+      final first = await tester.startGesture(page.cell(page.table, 7, 'x'));
+      for (var i = 0; i < 4; i++) {
+        await first.moveBy(by);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.tapAt(row, pointer: 2);
+      await tester.pump();
+      await first.up();
+      await tester.pumpAndSettle();
+      expect(page.log, isEmpty);
+      expect(page.isOpen, isTrue);
+      await page.pressText('Go');
+      expect(
+        page.log,
+        unorderedEquals([..._ends('focusLeft', row: false), 'button']),
+      );
+    });
+  }
+
   testWidgets('a menu around the table stays open at a press on the list, and '
       'at one beside the table, which ends the edit', (tester) async {
     final menu = MenuController();

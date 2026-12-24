@@ -1275,7 +1275,7 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   // handles its tap before.
   void _watchOutsideTap(PointerDownEvent event) {
     final press = _pressedBy(event);
-    if (_pickerHas(press) || _shows(press)) return;
+    if (_pickerHas(press) || _shows(press) || _scrolls(context, press)) return;
     if (_hitsDataRow(context, press)) return;
     _stopOutsideTap();
     _outsidePointer = event.pointer;
@@ -1600,6 +1600,18 @@ Element _cellAround(BuildContext context) {
 
 bool _hitsDataRow(BuildContext context, _MzPressed press) =>
     _tableNodeOf(context)?.hitsDataRow(press) ?? false;
+
+// Whether a view around [context] scrolls and keeps the [press] for itself:
+// what it shows hears nothing of it.
+bool _scrolls(BuildContext context, _MzPressed press) {
+  final view = Scrollable.maybeOf(context);
+  if (view == null) return false;
+  final shown = RenderAbstractViewport.maybeOf(context.findRenderObject());
+  return view.position.isScrollingNotifier.value &&
+          press.contains(view.context.findRenderObject()) &&
+          !press.contains(shown) ||
+      _scrolls(view.context, press);
+}
 
 // Whether [node] is one the editor at [context] sits in, or none has the focus.
 bool _aroundEditor(BuildContext context, FocusNode? node) {
