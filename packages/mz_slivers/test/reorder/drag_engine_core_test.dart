@@ -15,6 +15,7 @@ import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/render/render_parent_data.dart';
 import 'package:mz_slivers/src/reorder/drag_engine.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/item_moves.dart';
 import '../support/test_host.dart';
 import '../support/test_pinned_section_list_view.dart';
@@ -2430,6 +2431,7 @@ void _runSection9() {
   late List<String> ids;
   late GlobalKey<MzSliverState> reorder;
   late ScrollController scroll;
+  late bool anchored;
   final drops = <(int, int)>[];
 
   Future<void> pump(WidgetTester tester, {required bool longPress}) =>
@@ -2458,6 +2460,7 @@ void _runSection9() {
                       longPressEnabled: longPress,
                       onReorder: itemMoves((from, to) => drops.add((from, to))),
                     ),
+                    scrollAnchoring: anchored,
                     key: reorder,
                   ),
                 ],
@@ -2471,6 +2474,7 @@ void _runSection9() {
     ids = [for (var i = 0; i < 40; i++) 'r$i'];
     reorder = GlobalKey<MzSliverState>();
     scroll = ScrollController();
+    anchored = false;
     drops.clear();
     addTearDown(scroll.dispose);
   });
@@ -2540,6 +2544,69 @@ void _runSection9() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(drops.single.$1, 2);
+    });
+
+    testWidgets('$how picks up a row that stays in place as rows come in '
+        'and go above it', (tester) async {
+      anchored = true;
+      await pump(tester, longPress: longPress);
+      scroll.jumpTo(400);
+      await tester.pump();
+      for (final change in [
+        () => ids.insertAll(0, ['n0', 'n1']),
+        () => ids.removeRange(0, 4),
+      ]) {
+        final gesture = await press(tester, 'r14');
+        final place = tester.getTopLeft(find.text('r14'));
+        change();
+        await pump(tester, longPress: longPress);
+        expect(tester.getTopLeft(find.text('r14')), place);
+        await drag(tester, gesture);
+        expect(reorder.currentState!.isDragging, isTrue);
+        expect(reorder.currentState!.sourceIndex, ids.indexOf('r14'));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(drops.removeLast().$1, ids.indexOf('r14'));
+      }
+    });
+
+    testWidgets('$how picks up the pressed row while it is under the pointer, '
+        'whatever changes meanwhile', (tester) async {
+      for (final seed in fuzzSeeds(30)) {
+        final random = math.Random(seed);
+        ids = [for (var i = 0; i < 40; i++) 'r$i'];
+        anchored = random.nextInt(4) > 0;
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, longPress: longPress);
+        scroll.jumpTo(40.0 * (4 + random.nextInt(12)));
+        await tester.pump();
+        final row = 'r${scroll.offset ~/ 40 + 1 + random.nextInt(5)}';
+        final gesture = await press(tester, row);
+        final at = tester.getCenter(find.text(row));
+        for (var i = 0; i < 1 + random.nextInt(3); i++) {
+          final place = random.nextInt(ids.length);
+          switch (random.nextInt(7)) {
+            case < 3:
+              ids.insert(place, 'n$seed-$i');
+            case < 6 when ids[place] != row:
+              ids.removeAt(place);
+            default:
+              scroll.jumpTo(scroll.offset + 10 * random.nextInt(4));
+          }
+          await pump(tester, longPress: longPress);
+        }
+        final isUnder =
+            find.text(row).evaluate().isNotEmpty &&
+            tester.getRect(find.text(row)).contains(at);
+        await drag(tester, gesture);
+        expect(
+          (reorder.currentState!.isDragging, reorder.currentState!.sourceIndex),
+          (isUnder, isUnder ? ids.indexOf(row) : null),
+          reason: 'seed $seed',
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
     });
   }
 }

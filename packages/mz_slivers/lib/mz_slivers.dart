@@ -26,11 +26,12 @@
 ///   [MzSliverSemanticsResolver], and [MzSliverSemanticTarget]
 ///   ([MzSliverViewTarget], [MzSliverDragHandleTarget]).
 /// * **Reorder:** [MzReorderConfig], [MzReorderMotion],
-///   [MzReorderableItemInfo], [MzReorderTarget], [MzReorderDrop],
-///   [MzReorderEnd], [MzIndexRange], [MzDragHandle], [MzOverlayDragHandle],
-///   [MzReorderSemanticActions], [MzProxyDecorators], [MzDragSourceMode], and
-///   [MzDropIndicator] ([MzLineDropIndicator], [MzHighlightDropIndicator],
-///   [MzSectionDropIndicator], [MzSectionDropArea]).
+///   [MzReorderableItemInfo], [MzItemPickup], [MzReorderTarget],
+///   [MzReorderDrop], [MzReorderEnd], [MzIndexRange], [MzDragHandle],
+///   [MzOverlayDragHandle], [MzReorderSemanticActions], [MzProxyDecorators],
+///   [MzDragSourceMode], and [MzDropIndicator] ([MzLineDropIndicator],
+///   [MzHighlightDropIndicator], [MzSectionDropIndicator],
+///   [MzSectionDropArea]).
 /// * **Diagnostics:** [MzSliverCounters], [debugMzSliverCounters],
 ///   [debugMzSliverMountClock], and [debugAssertAllMzSliverVarsUnset].
 ///
@@ -97,6 +98,7 @@ export 'src/reorder/types.dart'
         MzDropIndicator,
         MzHighlightDropIndicator,
         MzIndexRange,
+        MzItemPickup,
         MzLineDropIndicator,
         MzReorderDragPredicate,
         MzReorderDragSetResolver,

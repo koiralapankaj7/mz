@@ -20,8 +20,11 @@
 - Another `itemExtentBuilder` with the same `dataVersion` asks the items on screen
   again. If one declares another extent, all are read again and the first visible
   item stays in place.
-- Added `MzReorderableItemInfo.picksUpOnLongPress`, which tells a recognizer
-  inside an item whether a long press there moves the item.
+- Added `MzReorderableItemInfo.pickupOf`, which tells a recognizer inside an item
+  whether a press there moves the item, and whether by a long press or, on a drag
+  handle, as soon as it moves (`MzItemPickup`).
+- An item that is held is picked up also when items arrive or go above it
+  meanwhile, as long as it stays under the finger.
 - Added `MzSliverFocus.isItemNode`, which tells the focus of an item from that of
   a control inside one. With it the controls of the items keep their Tab stops
   beside the one that `tabStop` gives the items.

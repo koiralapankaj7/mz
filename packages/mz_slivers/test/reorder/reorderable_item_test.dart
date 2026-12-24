@@ -153,9 +153,8 @@ void _runSection0() {
       handle.dispose();
     });
 
-    testWidgets('picksUpOnLongPress tells which items a long press moves', (
-      tester,
-    ) async {
+    testWidgets('pickupOf tells how a press moves an item', (tester) async {
+      final pickups = <String, MzItemPickup?>{};
       Widget host(MzReorderConfig? reorder) => MaterialApp(
         home: CustomScrollView(
           slivers: [
@@ -164,50 +163,101 @@ void _runSection0() {
                 itemCount: 2,
                 idAt: (i) => 'r$i',
                 extentAt: (_) => 40,
-                itemBuilder: (_, i) => Text('r$i'),
+                itemBuilder: (context, i) => Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (event) => pickups['r$i'] =
+                      MzReorderableItemInfo.pickupOf(context, event),
+                  child: Row(
+                    children: [
+                      SizedBox(width: 60, height: 40, child: Text('r$i')),
+                      MzDragHandle(
+                        child: SizedBox(width: 60, child: Text('drag $i')),
+                      ),
+                      MzDragHandle.longPress(
+                        child: SizedBox(width: 60, child: Text('hold $i')),
+                      ),
+                    ],
+                  ),
+                ),
               ),
               reorder: reorder,
             ),
           ],
         ),
       );
-      List<bool> picks() => [
-        for (final row in ['r0', 'r1'])
-          MzReorderableItemInfo.picksUpOnLongPress(
-            tester.element(find.text(row)),
-          ),
-      ];
+      // How a press on the row, on its handle and on its handle that waits for
+      // a long press picks up each of the two rows.
+      Future<List<List<MzItemPickup?>>> presses(
+        MzReorderConfig? reorder, [
+        PointerDeviceKind kind = PointerDeviceKind.touch,
+      ]) async {
+        await tester.pumpWidget(host(reorder));
+        final result = <List<MzItemPickup?>>[];
+        for (final i in [0, 1]) {
+          final row = <MzItemPickup?>[];
+          for (final part in ['r$i', 'drag $i', 'hold $i']) {
+            pickups.clear();
+            final gesture = await tester.startGesture(
+              tester.getCenter(find.text(part)),
+              kind: kind,
+            );
+            row.add(pickups['r$i']);
+            await gesture.up();
+            await tester.pumpAndSettle();
+          }
+          result.add(row);
+        }
+        return result;
+      }
 
-      await tester.pumpWidget(
-        host(MzReorderConfig(onReorder: (_) {}, longPressEnabled: true)),
-      );
-      expect(picks(), [true, true]);
-      await tester.pumpWidget(
-        host(
+      const drag = MzItemPickup.drag;
+      const hold = MzItemPickup.longPress;
+      const nothing = [null, null, null];
+      for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.stylus]) {
+        expect(
+          await presses(
+            MzReorderConfig(onReorder: (_) {}, longPressEnabled: true),
+            kind,
+          ),
+          [
+            [hold, drag, hold],
+            [hold, drag, hold],
+          ],
+        );
+      }
+      expect(
+        await presses(
           MzReorderConfig(
             onReorder: (_) {},
             longPressEnabled: true,
             canDrag: (index) => index == 1,
           ),
         ),
+        [
+          nothing,
+          [hold, drag, hold],
+        ],
       );
-      expect(picks(), [false, true]);
-      await tester.pumpWidget(
-        host(MzReorderConfig(onReorder: (_) {}, longPressEnabled: false)),
+      expect(
+        await presses(
+          MzReorderConfig(onReorder: (_) {}, longPressEnabled: false),
+        ),
+        [
+          [null, drag, hold],
+          [null, drag, hold],
+        ],
       );
-      expect(picks(), [false, false]);
-      await tester.pumpWidget(
-        host(
+      expect(
+        await presses(
           MzReorderConfig(
             onReorder: (_) {},
             longPressEnabled: true,
             enabled: false,
           ),
         ),
+        [nothing, nothing],
       );
-      expect(picks(), [false, false]);
-      await tester.pumpWidget(host(null));
-      expect(picks(), [false, false]);
+      expect(await presses(null), [nothing, nothing]);
     });
 
     testWidgets('MzReorderableItemInfo is a value', (tester) async {

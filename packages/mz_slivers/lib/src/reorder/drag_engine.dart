@@ -534,9 +534,8 @@ final class MzReorderEngine {
   // The untransformed down event [_recognizer] tracks: a handle and the
   // item body hear the same one for one press.
   PointerDownEvent? _recognizerDown;
-  int? _pendingDragIndex;
 
-  // The row at [_pendingDragIndex] when the pointer went down.
+  // The row the pointer went down on.
   MzReorderableItemState? _pendingDragItem;
 
   /// See [MzSliverState.isDragging].
@@ -975,7 +974,6 @@ final class MzReorderEngine {
       _dropPickup();
     }
     if (!_items.containsKey(index)) return recognizer.dispose();
-    _pendingDragIndex = index;
     _pendingDragItem = _items[index];
     _recognizer = recognizer
       ..onStart = _onDragStart
@@ -991,7 +989,25 @@ final class MzReorderEngine {
       _recognizer?.dispose();
       _recognizer = null;
     }
-    _recognizerDown = _pendingDragIndex = _pendingDragItem = null;
+    _recognizerDown = _pendingDragItem = null;
+  }
+
+  /// How the press that begins with [event] picks up [item], or null when it
+  /// does not: as the handle that took the press does, else by the long press
+  /// of the item.
+  MzItemPickup? pickupOf(MzReorderableItemState item, PointerDownEvent event) {
+    final config = _config;
+    if (config == null ||
+        session != null ||
+        item.widget.parked ||
+        !canPickUp(config, item.index, kind: item.widget.kind)) {
+      return null;
+    }
+    final down = event.original as PointerDownEvent? ?? event;
+    if (_recognizer case final taken? when identical(_recognizerDown, down)) {
+      return taken is DelayedMultiDragGestureRecognizer ? .longPress : .drag;
+    }
+    return longPressEnabled ? .longPress : null;
   }
 
   bool _startingDrag = false;
@@ -1063,15 +1079,16 @@ final class MzReorderEngine {
   // under [position]; null otherwise. Clears the pending pickup.
   //
   // The row may have moved since the pointer went down on it (the list
-  // scrolled, or rows came in above it): only the same row, still under
-  // the pointer, is picked up. Another row would be moved, or a proxy
-  // shown far from the pointer.
+  // scrolled, or rows came in above it, which gives it another index): only
+  // the same row, still under the pointer, is picked up. Another row would be
+  // moved, or a proxy shown far from the pointer.
   MzReorderableItemState? _pressedItemAt(Offset position) {
-    final (index, pressed) = (_pendingDragIndex, _pendingDragItem);
-    _pendingDragIndex = _pendingDragItem = null;
-    final item = index == null ? null : _items[index];
-    return item != null && identical(item, pressed) && _isUnder(item, position)
-        ? item
+    final pressed = _pendingDragItem;
+    _pendingDragItem = null;
+    return pressed != null &&
+            identical(_items[pressed.index], pressed) &&
+            _isUnder(pressed, position)
+        ? pressed
         : null;
   }
 

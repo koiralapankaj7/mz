@@ -2,6 +2,7 @@
 /// @docImport 'package:mz_slivers/src/data/mz_sliver_child_delegate.dart';
 /// @docImport 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 /// @docImport 'package:mz_slivers/src/reorder/config.dart';
+/// @docImport 'package:mz_slivers/src/reorder/handle.dart';
 /// @docImport 'package:mz_slivers/src/widgets/section_decoration.dart';
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
@@ -38,6 +39,18 @@ enum MzDropEdge {
   /// moves the dragged item *into* the target (see
   /// [MzReorderConfig.allowDropInto]).
   onto,
+}
+
+/// How a press picks an item up to move it.
+///
+/// Returned by [MzReorderableItemInfo.pickupOf].
+enum MzItemPickup {
+  /// Once the item was held for a moment: the long press of the item, or an
+  /// [MzDragHandle] with [MzDragHandle.longPress].
+  longPress,
+
+  /// As soon as the pointer moves: an [MzDragHandle].
+  drag,
 }
 
 /// The active drop target — where the indicator renders and where the

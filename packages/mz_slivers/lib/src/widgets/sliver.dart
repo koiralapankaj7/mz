@@ -1034,17 +1034,15 @@ class MzReorderableItemInfo {
     return null;
   }
 
-  /// Whether a long press anywhere on the item around [context] picks it up
-  /// now: [MzReorderConfig.longPressEnabled] and [MzReorderConfig.canDrag]
-  /// allow it.
+  /// How the press that begins with [event] picks up the item around
+  /// [context], or `null` when it does not.
   ///
-  /// A long press recognizer inside the item wins over the pickup. One that
-  /// leaves the press to it asks this as the pointer goes down.
-  static bool picksUpOnLongPress(BuildContext context) {
+  /// A long press recognizer inside the item wins over the pickup by a long
+  /// press. One that leaves the press to it asks this as the pointer goes
+  /// down.
+  static MzItemPickup? pickupOf(BuildContext context, PointerDownEvent event) {
     final item = MzReorderableItemState.maybeOf(context);
-    if (item == null || !item.engine.longPressEnabled) return false;
-    return !item.widget.parked &&
-        canPickUp(item.engine.config!, item.index, kind: item.widget.kind);
+    return item?.engine.pickupOf(item, event);
   }
 
   /// Returns the [MzReorderableItemInfo] for the enclosing reorderable item,
