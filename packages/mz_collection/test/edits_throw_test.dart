@@ -193,7 +193,7 @@ String _describe(
     controller.sourceItems,
     describe(controller.root),
     projection.slotIds(),
-    controller.selection.selectedKeys,
+    controller.selection.selectedKeys(),
     for (final r in controller.sourceItems)
       (controller.sectionIdOf(r.id), controller.sourceIndexOf(r.id)),
   ].join('\n');
@@ -256,22 +256,27 @@ void main() {
     // Both are the group 'P'; the group sort reads the first one only.
     CollectionController<_R> make() =>
         _collection(
-          groups: [
-            _team(
-              key: (value) => value == 'Q2' ? value : 'P',
-              sort: _byNumber(),
-            ),
-          ],
-        )..addAll([
-          _row('first', team: 'P3', n: 1),
-          _row('next', team: _unreadable, n: 2),
-          _row('other', team: 'Q2', n: 3),
-          for (var i = 0; i < 9; i++) _row('i$i', team: 'P1', n: 10 + i),
-        ]);
+            groups: [
+              _team(
+                key: (value) => value == 'Q2' ? value : 'P',
+                sort: _byNumber(),
+              ),
+            ],
+          )
+          ..addAll([
+            _row('first', team: 'P3', n: 1),
+            _row('next', team: _unreadable, n: 2),
+            _row('other', team: 'Q2', n: 3),
+            for (var i = 0; i < 9; i++) _row('i$i', team: 'P1', n: 10 + i),
+          ])
+          ..selection.selectAll(['first', 'i3']);
 
     for (final (name, edit)
         in <(String, void Function(CollectionController<_R>))>[
           ('remove', (c) => c.remove('first')),
+          ('removeAll', (c) => c.removeAll(['first', 'i3'])),
+          ('removeWhere', (c) => c.removeWhere((r) => r.n < 2)),
+          ('applyDiff', (c) => c.applyDiff(removals: ['first', 'i3'])),
           (
             'update',
             (c) => c.update('first', (_) => _row('first', team: 'Q2')),

@@ -2368,8 +2368,10 @@ class CollectionController<T> with ChangeListenable {
     final removeKeys = removals.toSet();
     _requireOpen();
     overlay?.removed(removeKeys);
-    _unselect(removeKeys.where((key) => !prepared.containsKey(key)).toList());
-    _applyDiff(_lay(prepared), removeKeys);
+    _deleting(
+      {...removeKeys}..removeAll(prepared.keys),
+      () => _applyDiff(_lay(prepared), removeKeys),
+    );
   }
 
   // Applies [upserts] and [removals], by key, with one notification. Returns
@@ -3423,10 +3425,16 @@ class CollectionController<T> with ChangeListenable {
     return null;
   }
 
-  // A deleted item takes its tick along, held or not.
-  void _unselect(Iterable<String> keys) {
-    if (_selection.isEmpty) return;
-    _selection.itemsDeleted(keys, notify: !keys.any(_itemIndex.containsKey));
+  // An item that [edit] deletes takes its tick along, but for one the app gave
+  // to the selection. After an edit that throws nothing is deleted.
+  R _deleting<R>(Set<String> keys, R Function() edit) {
+    if (_selection.isEmpty) return edit();
+    final tells = keys.any(_itemIndex.containsKey);
+    return batch(() {
+      final result = edit();
+      _selection.itemsDeleted(keys, notify: !tells);
+      return result;
+    });
   }
 
   /// Removes an item by key, and [key] from the [selection] unless it was
@@ -3434,8 +3442,7 @@ class CollectionController<T> with ChangeListenable {
   T? remove(String key) {
     _requireOpen();
     overlay?.removed([key]);
-    _unselect([key]);
-    return _remove(key);
+    return _deleting({key}, () => _remove(key));
   }
 
   T? _remove(String key) {
@@ -3532,7 +3539,10 @@ class CollectionController<T> with ChangeListenable {
     final removedKeys = keys.toSet();
     _requireOpen();
     overlay?.removed(removedKeys);
-    _unselect(removedKeys);
+    return _deleting(removedKeys, () => _removeAll(removedKeys));
+  }
+
+  List<T> _removeAll(Set<String> removedKeys) {
     if (removedKeys.isEmpty || _items.isEmpty) return <T>[];
     final presentKeys = <String>[];
     for (final key in removedKeys) {
@@ -3572,10 +3582,11 @@ class CollectionController<T> with ChangeListenable {
       }
     }
     if (removed.isEmpty) return 0;
-    final removedKeys = [for (final item in removed) keyOf(item)];
+    final removedKeys = {for (final item in removed) keyOf(item)};
     overlay?.removed(removedKeys);
-    _unselect(removedKeys);
-    if (!_patchRemoveMany(removed)) _commitItems(next, .removed);
+    _deleting(removedKeys, () {
+      if (!_patchRemoveMany(removed)) _commitItems(next, .removed);
+    });
     return removed.length;
   }
 
