@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
-import 'package:mz_core/src/events/event_engine.dart' show EventToken;
+import 'package:mz_core/src/events/event_token.dart' show EventToken;
 
 /// Identity-based admissions indexed by their registered cancellation token.
 class EventOwnership<A extends Object> {

@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:mz_core/src/events/event_engine.dart' show EventToken;
 import 'package:mz_core/src/events/event_ownership.dart'
     show EventCallbackErrors;
 import 'package:mz_core/src/events/event_queue_pump.dart';
+import 'package:mz_core/src/events/event_token.dart' show EventToken;
 import 'package:mz_core/src/events/retry_policy.dart' show RetryPolicy;
 
 // Private sentinel distinguishing an event's own timeout from a
