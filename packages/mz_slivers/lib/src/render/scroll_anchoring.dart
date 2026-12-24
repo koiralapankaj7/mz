@@ -123,9 +123,14 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
     final (start, lastEnd) = forward
         ? (position.minScrollExtent, position.maxScrollExtent)
         : (-position.maxScrollExtent, -position.minScrollExtent);
-    // Only a scroll overshoots the range. The corrections of a frame can take
-    // the position past the end that the last layout told it.
-    if (pixels > lastEnd + kEps && position.isScrollingNotifier.value) {
+    // Only a scroll overshoots the range, and a finger can hold it there
+    // ([ScrollPosition.hold]): the last layout was past the end then too. The
+    // corrections of a frame can take the position past the end that the last
+    // layout told it.
+    final last = _lastPixels;
+    final held = last != null && asCorrection(last) > lastEnd + kEps;
+    if (pixels > lastEnd + kEps &&
+        (held || position.isScrollingNotifier.value)) {
       return null;
     }
     final padding = _paddingAfter();
@@ -197,6 +202,8 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
           :final firstChild,
           :final lastChild,
         ) => forward ? lastChild : firstChild,
+        // Its list lays out, but its geometry reaches no viewport.
+        RenderSliverOffstage(offstage: true) => null,
         RenderSliverEdgeInsetsPadding(:final child) ||
         RenderProxySliver(:final child) => child,
         _ => null,

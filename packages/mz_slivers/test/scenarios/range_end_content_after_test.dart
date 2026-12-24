@@ -128,6 +128,33 @@ void main() {
     });
   }
 
+  // Its corrections reach no viewport.
+  for (final (name, hidden) in [
+    ('offstage', (Widget list) => SliverOffstage(sliver: list)),
+    (
+      'invisible',
+      (Widget list) =>
+          SliverVisibility(visible: false, maintainState: true, sliver: list),
+    ),
+  ]) {
+    testWidgets('a jump to rows that measure low before an $name list', (
+      t,
+    ) async {
+      double heightOf(int row) => row < 40 ? 400 : 8;
+      await t.pumpWidget(
+        _host(controller, height: 600, [
+          _rows(_from(0, 1200), heightOf: heightOf),
+          hidden(_rows(_from(2000, 3))),
+        ]),
+      );
+      final position = controller.position;
+      position.jumpTo(position.maxScrollExtent * .98);
+      await t.pump();
+      expect(find.text('row 1199').hitTestable(), findsOneWidget);
+      expect(position.pixels, position.maxScrollExtent);
+    });
+  }
+
   testWidgets('a row dropped at the end of the next list', (t) async {
     final (a, b) = (_from(0, 30), _from(100, 4));
     Widget host() => _host(controller, [_rows(a), _rows(b)]);
