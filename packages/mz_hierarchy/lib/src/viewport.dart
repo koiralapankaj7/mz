@@ -63,6 +63,7 @@ class MzHierarchyViewport extends StatelessWidget {
     super.key,
     required this.layout,
     required this.controller,
+    required this.vsync,
     required this.style,
     required this.cacheExtent,
     required this.lodThreshold,
@@ -86,6 +87,9 @@ class MzHierarchyViewport extends StatelessWidget {
 
   /// Camera controller driving pan and zoom without widget rebuilds.
   final MzHierarchyController controller;
+
+  /// What this view is attached to [controller] with.
+  final TickerProvider vsync;
 
   /// Visual style for edges, LOD nodes, and drop target highlights.
   final MzHierarchyStyle style;
@@ -149,6 +153,7 @@ class MzHierarchyViewport extends StatelessWidget {
     child: _MzHierarchyWorld(
       layout: layout,
       controller: controller,
+      vsync: vsync,
       style: style,
       cacheExtent: cacheExtent,
       lodThreshold: lodThreshold,
@@ -851,6 +856,7 @@ class _MzHierarchyWorld extends RenderObjectWidget {
   const _MzHierarchyWorld({
     required this.layout,
     required this.controller,
+    required this.vsync,
     required this.style,
     required this.cacheExtent,
     required this.lodThreshold,
@@ -866,6 +872,7 @@ class _MzHierarchyWorld extends RenderObjectWidget {
 
   final MzHierarchyLayoutResult layout;
   final MzHierarchyController controller;
+  final TickerProvider vsync;
   final MzHierarchyStyle style;
   final double cacheExtent;
   final double lodThreshold;
@@ -887,6 +894,7 @@ class _MzHierarchyWorld extends RenderObjectWidget {
       RenderMzHierarchyViewport(
         layout: layout,
         controller: controller,
+        vsync: vsync,
         style: style,
         cacheExtent: cacheExtent,
         lodThreshold: lodThreshold,
@@ -907,6 +915,7 @@ class _MzHierarchyWorld extends RenderObjectWidget {
     renderObject
       ..hierarchyLayout = layout
       ..controller = controller
+      ..vsync = vsync
       ..style = style
       ..cacheExtent = cacheExtent
       ..lodThreshold = lodThreshold
@@ -1122,6 +1131,7 @@ final class RenderMzHierarchyViewport extends RenderBox
   RenderMzHierarchyViewport({
     required MzHierarchyLayoutResult layout,
     required MzHierarchyController controller,
+    required this.vsync,
     required MzHierarchyStyle style,
     required double cacheExtent,
     required double lodThreshold,
@@ -1150,6 +1160,9 @@ final class RenderMzHierarchyViewport extends RenderBox
 
   /// Element-side child sync callback assigned on mount and cleared on unmount.
   MzHierarchySyncChildren? onSyncVisibleChildren;
+
+  /// What the view of this viewport is attached to the controller with.
+  TickerProvider vsync;
 
   /// Whether initial automatic root framing is pending.
   bool needsInitialFraming;
@@ -1747,7 +1760,7 @@ final class RenderMzHierarchyViewport extends RenderBox
         initialPan = Offset(panX, panY);
       }
       _controller
-        ..updateViewportMetrics(size, 0)
+        ..updateViewportMetrics(size, 0, vsync: vsync)
         ..applyInitialFraming(initialPan);
       onInitialFramed();
     }
@@ -1843,6 +1856,7 @@ final class RenderMzHierarchyViewport extends RenderBox
     _controller.updateViewportMetrics(
       size,
       childCount,
+      vsync: vsync,
       hasPendingMounts: deferred.isNotEmpty,
     );
   }

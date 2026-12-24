@@ -61,9 +61,6 @@ class MzHierarchyController extends ChangeNotifier {
 
   final List<_AttachedView> _attachments = <_AttachedView>[];
   Ticker? _ticker;
-  Size _viewportSize = Size.zero;
-  int _mountedNodeCount = 0;
-  bool _hasPendingMounts = false;
   bool _disposed = false;
 
   // Timed animation state (logarithmic scale + world-center interpolation).
@@ -190,6 +187,8 @@ class MzHierarchyController extends ChangeNotifier {
   TickerProvider? get _vsync => _view?.vsync;
   MzHierarchyLayoutResult? get _layout => _view?.layout;
 
+  bool get _hasPendingMounts => _attachments.any((a) => a.hasPendingMounts);
+
   double get _effectiveMinScale {
     final floor = _fitScaleFloor;
     if (floor != null && floor < _minScale) return floor;
@@ -209,10 +208,10 @@ class MzHierarchyController extends ChangeNotifier {
   bool get hasExplicitTransform => _hasExplicitTransform;
 
   /// Last laid-out viewport size, or [Size.zero] before layout.
-  Size get viewportSize => _viewportSize;
+  Size get viewportSize => _view?.viewportSize ?? Size.zero;
 
   /// Number of node card widgets currently mounted in the viewport.
-  int get mountedNodeCount => _mountedNodeCount;
+  int get mountedNodeCount => _view?.mountedNodeCount ?? 0;
 
   /// Whether low-zoom LOD canvas rendering is currently active.
   bool get isLodActive => _lodThreshold > 0 && _zoomScale < _lodThreshold;
@@ -409,7 +408,7 @@ class MzHierarchyController extends ChangeNotifier {
     if (clamped >= _minScale) _fitScaleFloor = null;
     final focal =
         focalViewportPoint ??
-        Offset(_viewportSize.width * 0.5, _viewportSize.height * 0.5);
+        Offset(viewportSize.width * 0.5, viewportSize.height * 0.5);
     if (!focal.dx.isFinite || !focal.dy.isFinite) return Future<void>.value();
 
     // When compounding over an active timed animation with the same focal
@@ -442,7 +441,7 @@ class MzHierarchyController extends ChangeNotifier {
     Duration duration = const Duration(milliseconds: 250),
     Curve curve = Curves.easeOutCubic,
   }) {
-    if (_disposed || contentBounds.isEmpty || _viewportSize.isEmpty) {
+    if (_disposed || contentBounds.isEmpty || viewportSize.isEmpty) {
       return Future<void>.value();
     }
     return _animateTo(
@@ -459,11 +458,8 @@ class MzHierarchyController extends ChangeNotifier {
   ) {
     final bounds = contentBounds;
     if (bounds.isEmpty) return (_panOffset, _zoomScale);
-    final availW = math.max<double>(
-      1,
-      _viewportSize.width - padding.horizontal,
-    );
-    final availH = math.max<double>(1, _viewportSize.height - padding.vertical);
+    final availW = math.max<double>(1, viewportSize.width - padding.horizontal);
+    final availH = math.max<double>(1, viewportSize.height - padding.vertical);
     final rawScale = math.min(availW / bounds.width, availH / bounds.height);
     final upper = maxFitScale == null
         ? _maxScale
@@ -490,7 +486,7 @@ class MzHierarchyController extends ChangeNotifier {
   }) {
     if (_disposed) return Future<void>.value();
     final rect = nodeRectOf(key);
-    if (rect == null || _viewportSize.isEmpty) return Future<void>.value();
+    if (rect == null || viewportSize.isEmpty) return Future<void>.value();
     final scale = (targetScale ?? _zoomScale).clamp(
       _effectiveMinScale,
       _maxScale,
@@ -500,7 +496,7 @@ class MzHierarchyController extends ChangeNotifier {
     return _animateTo(
       (anchorMove) {
         center = nodeRectOf(key)?.center ?? center + anchorMove;
-        return (_viewportSize.center(Offset.zero) - center * scale, scale);
+        return (viewportSize.center(Offset.zero) - center * scale, scale);
       },
       duration: duration,
       curve: curve,
@@ -525,7 +521,7 @@ class MzHierarchyController extends ChangeNotifier {
   (Offset, double) _resetDestination() {
     final targetScale = 1.0.clamp(_minScale, _maxScale);
     final bounds = contentBounds;
-    if (bounds.isEmpty || _viewportSize.isEmpty) {
+    if (bounds.isEmpty || viewportSize.isEmpty) {
       return (_contentPadding.topLeft, targetScale);
     }
 
@@ -535,14 +531,14 @@ class MzHierarchyController extends ChangeNotifier {
 
     if (isHorizontal) {
       final panX = isRtl
-          ? _viewportSize.width -
+          ? viewportSize.width -
                 _contentPadding.right -
                 bounds.right * targetScale
           : _contentPadding.left - bounds.left * targetScale;
-      final panY = _viewportSize.height * 0.5 - bounds.center.dy * targetScale;
+      final panY = viewportSize.height * 0.5 - bounds.center.dy * targetScale;
       return (Offset(panX, panY), targetScale);
     }
-    final panX = _viewportSize.width * 0.5 - bounds.center.dx * targetScale;
+    final panX = viewportSize.width * 0.5 - bounds.center.dx * targetScale;
     final panY = _contentPadding.top - bounds.top * targetScale;
     return (Offset(panX, panY), targetScale);
   }
@@ -574,7 +570,10 @@ class MzHierarchyController extends ChangeNotifier {
     );
     if (existingIdx >= 0) {
       _attachments[existingIdx] = entry
-        ..layout = _attachments[existingIdx].layout;
+        ..layout = _attachments[existingIdx].layout
+        ..viewportSize = _attachments[existingIdx].viewportSize
+        ..mountedNodeCount = _attachments[existingIdx].mountedNodeCount
+        ..hasPendingMounts = _attachments[existingIdx].hasPendingMounts;
     } else {
       _attachments.add(entry);
     }
@@ -659,10 +658,10 @@ class MzHierarchyController extends ChangeNotifier {
     MzHierarchyLayoutResult previous,
     MzHierarchyLayoutResult next,
   ) {
-    if (_viewportSize.isEmpty) return Offset.zero;
+    if (viewportSize.isEmpty) return Offset.zero;
     final visible = Rect.fromPoints(
       viewportToWorld(Offset.zero),
-      viewportToWorld(_viewportSize.bottomRight(Offset.zero)),
+      viewportToWorld(viewportSize.bottomRight(Offset.zero)),
     );
     final onScreen = previous.queryVisibleNodes(
       visible.left,
@@ -712,18 +711,20 @@ class MzHierarchyController extends ChangeNotifier {
       Offset(node.centerX, node.centerY);
 
   /// Updates viewport dimensions, mounted child count, and progressive mount
-  /// continuation state during layout.
+  /// continuation state of the view behind [vsync] during layout.
   ///
   /// Does not call [notifyListeners] because it is invoked inside the
   /// viewport's own layout pass.
   void updateViewportMetrics(
     Size viewportSize,
     int mountedNodeCount, {
+    required TickerProvider vsync,
     bool hasPendingMounts = false,
   }) {
-    _viewportSize = viewportSize;
-    _mountedNodeCount = mountedNodeCount;
-    _hasPendingMounts = hasPendingMounts;
+    _attachments.where((a) => identical(a.vsync, vsync)).firstOrNull
+      ?..viewportSize = viewportSize
+      ..mountedNodeCount = mountedNodeCount
+      ..hasPendingMounts = hasPendingMounts;
     if (hasPendingMounts) {
       _ensureTickerRunning(resetElapsed: false);
     } else {
@@ -754,8 +755,6 @@ class MzHierarchyController extends ChangeNotifier {
       );
       return;
     }
-    _mountedNodeCount = 0;
-    _hasPendingMounts = false;
     _needsPacedSettle = false;
   }
 
@@ -829,7 +828,7 @@ class MzHierarchyController extends ChangeNotifier {
   /// Runs the camera from where it is now to [destination].
   void _headForDestination((Offset, double) destination, Duration duration) {
     final (targetPan, targetScale) = destination;
-    final vpCenter = _viewportSize.center(Offset.zero);
+    final vpCenter = viewportSize.center(Offset.zero);
     _animStartWorldCenter = (vpCenter - _panOffset) / _zoomScale;
     _animTargetWorldCenter = (vpCenter - targetPan) / targetScale;
     _animTargetPan = targetPan;
@@ -874,8 +873,8 @@ class MzHierarchyController extends ChangeNotifier {
           curvedT,
         )!;
         final vpCenter = Offset(
-          _viewportSize.width * 0.5,
-          _viewportSize.height * 0.5,
+          viewportSize.width * 0.5,
+          viewportSize.height * 0.5,
         );
         pan = vpCenter - Offset(worldCenter.dx * scale, worldCenter.dy * scale);
       }
@@ -1016,4 +1015,7 @@ final class _AttachedView {
   final double lodThreshold;
   final EdgeInsets contentPadding;
   MzHierarchyLayoutResult? layout;
+  Size viewportSize = Size.zero;
+  int mountedNodeCount = 0;
+  bool hasPendingMounts = false;
 }

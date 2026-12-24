@@ -1075,6 +1075,7 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
     final viewport = MzHierarchyViewport(
       layout: _layout,
       controller: _controller,
+      vsync: this,
       style: widget.style,
       cacheExtent: widget.cacheExtent,
       lodThreshold: widget.lodThreshold,
