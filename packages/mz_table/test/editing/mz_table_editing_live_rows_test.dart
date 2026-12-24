@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 
 import '../support/edit_harness.dart';
+import '../support/fuzz_seeds.dart';
 
 const _columns = ['x', 'z'];
 
@@ -126,7 +127,7 @@ void main() {
     for (final index in _Index.values) {
       testWidgets('the edits of rows sorted as they end stay with their rows '
           '(${mode.name} mode, index: ${index.name})', (tester) async {
-        for (var seed = 0; seed < 12; seed++) {
+        for (final seed in fuzzSeeds(12)) {
           final random = Random(seed);
           final app = _App(tester, random, index, mode);
           await app.pump();
