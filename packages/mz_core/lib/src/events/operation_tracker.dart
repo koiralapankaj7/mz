@@ -1,3 +1,5 @@
+/// Shares with the engine which `_QueuedEvent` holds a key: the admissions
+/// report what becomes of them here (`_markRunning`, `_markFailed`).
 part of 'event_engine.dart';
 
 /// Lifecycle status of a keyed operation tracked by [OperationTracker].
