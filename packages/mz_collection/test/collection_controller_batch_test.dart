@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
@@ -571,5 +572,50 @@ void main() {
         expect(calls, ['now', 'listener', 'first', 'second', 'third']);
       },
     );
+
+    for (final edits in <String, void Function(CollectionController<_Row>)>{
+      'a batch': (controller) => controller.batch(() {
+        controller.removeAll(['1', '2', '3']);
+      }),
+      'a change': (controller) => controller.remove('1'),
+    }.entries) {
+      test('afterBatch waits for all listeners of ${edits.key}', () {
+        final controller = _controller();
+        final calls = <String>[];
+        controller.addListener(() {
+          calls.add('first');
+          controller
+            ..afterBatch(() => calls.add('after'))
+            ..batch(() {});
+        });
+        final projection = CollectionProjection<_Row>(controller: controller);
+        addTearDown(projection.dispose);
+        controller
+          ..addListener(() => calls.add('last'))
+          ..afterBatch(() => _expectMatchesRebuild(projection));
+        edits.value(controller);
+        expect(calls, ['first', 'last', 'after']);
+      });
+    }
+
+    test('an error of afterBatch is handled like one of a listener', () {
+      final controller = _controller();
+      final calls = <String>[];
+      final errors = <Object>[];
+      runZonedGuarded(
+        () => expect(
+          () => controller.batch(() {
+            controller
+              ..afterBatch(() => throw StateError('Callback'))
+              ..afterBatch(() => calls.add('next'));
+            throw const FormatException('Edits');
+          }),
+          throwsFormatException,
+        ),
+        (error, _) => errors.add(error),
+      );
+      expect(calls, ['next']);
+      expect(errors, [isStateError]);
+    });
   });
 }

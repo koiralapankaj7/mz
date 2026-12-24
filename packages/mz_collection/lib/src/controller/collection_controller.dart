@@ -1253,6 +1253,7 @@ class CollectionController<T> with ChangeListenable {
       if (telling < 0) {
         _configuredLog.clear();
         _logBase = _changeSerial;
+        _callAfterBatch();
       }
     }
   }
@@ -1472,11 +1473,7 @@ class CollectionController<T> with ChangeListenable {
           _flushBatch();
           _checkRemoteQuery();
         } finally {
-          final callbacks = [..._afterBatch];
-          _afterBatch.clear();
-          for (final callback in callbacks) {
-            callback();
-          }
+          _callAfterBatch();
         }
       }
     }
@@ -1484,14 +1481,34 @@ class CollectionController<T> with ChangeListenable {
 
   final _afterBatch = <void Function()>[];
 
-  /// Calls [callback] when no [batch] is in progress: now, or once the
-  /// outermost one has ended and its listeners were told.
+  /// Calls [callback] when every listener knows the items: now, or, while a
+  /// [batch] is in progress or listeners are being told of a change, once the
+  /// outermost of them has ended.
   ///
   /// Use it to tell others of something that goes with a change of this
   /// collection. They can read its rows then; the views of a collection do not
-  /// know those that a batch has changed so far.
+  /// know those of a change that they were not told of yet.
+  ///
+  /// An error of a [callback] that had to wait is handled like one of a
+  /// listener.
   void afterBatch(void Function() callback) =>
-      isBatching ? _afterBatch.add(callback) : callback();
+      _isTellable ? callback() : _afterBatch.add(callback);
+
+  // Whether every listener has been told of all changes.
+  bool get _isTellable => !isBatching && _telling < 0;
+
+  void _callAfterBatch() {
+    if (!_isTellable) return;
+    final callbacks = [..._afterBatch];
+    _afterBatch.clear();
+    for (final callback in callbacks) {
+      try {
+        callback();
+      } on Object catch (error, stackTrace) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
+    }
+  }
 
   // Whether the [batch] in progress changed the remote filters or sorts:
   // [_checkRemoteQuery] compares the final query when it ends.
