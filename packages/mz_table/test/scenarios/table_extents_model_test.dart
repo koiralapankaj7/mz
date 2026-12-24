@@ -244,7 +244,8 @@ class _Run {
           await _show('width $_width', edits: false);
       }
     }
-    if (extents == _Extents.one || extents == _Extents.declared) {
+    // A fresh view estimates the rows that declare no extent.
+    if (rows.every(_declares)) {
       open.clear();
       await _show('close all');
       await _checkFresh();
