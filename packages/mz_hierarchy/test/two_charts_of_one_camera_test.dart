@@ -65,4 +65,87 @@ void main() {
       );
     });
   }
+
+  /// Zooms two charts out until cards are left to mount, has [leaving] go and
+  /// returns the cards in view that the other one does not show in the end.
+  Future<List<String>> missingAfter(
+    WidgetTester tester, {
+    required Set<String> leaving,
+    required bool isMoving,
+  }) async {
+    final controller = MzHierarchyController();
+    addTearDown(controller.dispose);
+    final shown = {'first', 'second'};
+    // The same widget each time, so that a chart is not laid out only because
+    // the other one left.
+    final charts = {
+      for (final name in shown)
+        name: MzHierarchyView<Person>(
+          key: ValueKey(name),
+          items: org(60),
+          keyOf: (p) => p.id,
+          parentKeyOf: (p) => p.boss,
+          nodeBuilder: (_, p, _) => Text('$name ${p.id}'),
+          controller: controller,
+          minScale: 0.4,
+        ),
+    };
+    final rebuild = await pumpChart(
+      tester,
+      () => Column(
+        children: [
+          for (final MapEntry(key: name, value: chart) in charts.entries)
+            SizedBox(
+              height: name == 'first' ? 200 : 300,
+              child: shown.contains(name) ? chart : null,
+            ),
+        ],
+      ),
+    );
+    controller.setTransform(zoomScale: 1.8);
+    await controller.centerOn('c20', duration: Duration.zero);
+    await tester.pumpAndSettle();
+    controller.zoomBySmooth(0.2, const Offset(400, 100));
+    await tester.pump(const Duration(milliseconds: 16));
+    while (!isMoving && controller.isAnimating) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(controller.isAnimating, isMoving);
+    expect(controller.isDrainingMounts, !isMoving);
+
+    rebuild(() => shown.removeAll(leaving));
+    await tester.pumpAndSettle();
+    return [
+      for (final name in shown)
+        for (final p in org(60))
+          if ((Offset.zero & tester.getSize(find.byKey(ValueKey(name))))
+                  .contains(positionOf(controller, p.id)) &&
+              find.text('$name ${p.id}').evaluate().isEmpty)
+            '$name ${p.id}',
+    ];
+  }
+
+  for (final isMoving in [true, false]) {
+    final time = isMoving ? 'the camera moves' : 'cards are left to mount';
+
+    for (final leaving in ['first', 'second']) {
+      testWidgets('the other chart is whole when the $leaving leaves while '
+          '$time', (tester) async {
+        expect(
+          await missingAfter(tester, leaving: {leaving}, isMoving: isMoving),
+          isEmpty,
+        );
+      });
+    }
+
+    testWidgets('both charts can leave at once while $time', (tester) async {
+      await missingAfter(
+        tester,
+        leaving: {'first', 'second'},
+        isMoving: isMoving,
+      );
+      expect(tester.takeException(), isNull);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+  }
 }

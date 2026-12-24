@@ -60,7 +60,6 @@ class MzHierarchyController extends ChangeNotifier {
   EdgeInsets _contentPadding = const EdgeInsets.all(48);
 
   final List<_AttachedView> _attachments = <_AttachedView>[];
-  Ticker? _ticker;
   bool _disposed = false;
 
   // Timed animation state (logarithmic scale + world-center interpolation).
@@ -185,6 +184,7 @@ class MzHierarchyController extends ChangeNotifier {
   // layout is the world that pan and zoom refer to.
   _AttachedView? get _view => _attachments.firstOrNull;
   TickerProvider? get _vsync => _view?.vsync;
+  Ticker? get _ticker => _view?.ticker;
   MzHierarchyLayoutResult? get _layout => _view?.layout;
 
   bool get _hasPendingMounts => _attachments.any((a) => a.hasPendingMounts);
@@ -554,8 +554,14 @@ class MzHierarchyController extends ChangeNotifier {
     required EdgeInsets contentPadding,
   }) {
     if (_disposed) return;
+    final existingIdx = _attachments.indexWhere(
+      (a) => identical(a.vsync, vsync),
+    );
     final entry = _AttachedView(
       vsync: vsync,
+      ticker: existingIdx >= 0
+          ? _attachments[existingIdx].ticker
+          : vsync.createTicker(_onTick),
       minScale: minScale,
       maxScale: maxScale,
       lodThreshold: lodThreshold,
@@ -565,9 +571,6 @@ class MzHierarchyController extends ChangeNotifier {
       _isGestureActive = false;
       _isGestureScaling = false;
     }
-    final existingIdx = _attachments.indexWhere(
-      (a) => identical(a.vsync, vsync),
-    );
     if (existingIdx >= 0) {
       _attachments[existingIdx] = entry
         ..layout = _attachments[existingIdx].layout
@@ -736,14 +739,14 @@ class MzHierarchyController extends ChangeNotifier {
   void detach(TickerProvider vsync) {
     final wasDriving = identical(_vsync, vsync);
     final wasMoving = isInteracting;
-    _attachments.removeWhere((a) => identical(a.vsync, vsync));
+    _attachments.removeWhere((a) {
+      final isLeaving = identical(a.vsync, vsync);
+      if (isLeaving) a.ticker.dispose();
+      return isLeaving;
+    });
     _isGestureActive = false;
     _isGestureScaling = false;
-    if (wasDriving) {
-      _cancelAnimation();
-      _ticker?.dispose();
-      _ticker = null;
-    }
+    if (wasDriving) _cancelAnimation();
     if (wasMoving && !isInteracting) _settleLater();
     if (!wasDriving) return;
     if (_view case final view?) {
@@ -753,6 +756,7 @@ class MzHierarchyController extends ChangeNotifier {
         lodThreshold: view.lodThreshold,
         contentPadding: view.contentPadding,
       );
+      if (_hasPendingMounts) _ensureTickerRunning(resetElapsed: false);
       return;
     }
     _needsPacedSettle = false;
@@ -761,14 +765,12 @@ class MzHierarchyController extends ChangeNotifier {
   bool get _tickerActive => _ticker?.isActive ?? false;
 
   void _ensureTickerRunning({required bool resetElapsed}) {
-    if (_vsync == null || _disposed) return;
-    _ticker ??= _vsync!.createTicker(_onTick);
-    if (resetElapsed && _ticker!.isActive) {
-      _ticker!.stop();
-    }
-    if (!_ticker!.isActive) {
+    final ticker = _ticker;
+    if (ticker == null || _disposed) return;
+    if (resetElapsed) ticker.stop();
+    if (!ticker.isActive) {
       _lastSmoothElapsed = Duration.zero;
-      _ticker!.start();
+      ticker.start();
     }
   }
 
@@ -985,8 +987,9 @@ class MzHierarchyController extends ChangeNotifier {
     _isGestureActive = false;
     _isGestureScaling = false;
     _cancelAnimation();
-    _ticker?.dispose();
-    _ticker = null;
+    for (final view in _attachments) {
+      view.ticker.dispose();
+    }
     _attachments.clear();
     super.dispose();
   }
@@ -1004,6 +1007,7 @@ typedef _CameraDestination = (Offset pan, double scale) Function(
 final class _AttachedView {
   _AttachedView({
     required this.vsync,
+    required this.ticker,
     required this.minScale,
     required this.maxScale,
     required this.lodThreshold,
@@ -1011,6 +1015,10 @@ final class _AttachedView {
   });
 
   final TickerProvider vsync;
+
+  /// Made as the view attaches: a view that leaves together with this one can
+  /// make none any more.
+  final Ticker ticker;
   final double minScale;
   final double maxScale;
   final double lodThreshold;
