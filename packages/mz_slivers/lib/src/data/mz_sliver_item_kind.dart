@@ -61,7 +61,9 @@ final class MzSliverItemKind {
   /// (asserted in debug builds). With no open header at [level], the footer
   /// acts as a top-level footer pinned while the entire sliver is in view. One
   /// that would take the last free space below the pinned headers scrolls with
-  /// its rows, and so do the deeper ones.
+  /// its rows, and so do the deeper ones. The headers of its own section count
+  /// at their full extents, also before they are pinned, so a footer that fits
+  /// does not go and come back as they arrive.
   ///
   /// When [pinned] is `false`, the footer scrolls with the rows while still
   /// closing its section for [MzSectionSpacing.beforeFooter] and
