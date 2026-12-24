@@ -5,6 +5,8 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:meta/meta.dart';
+
 import 'package:mz_core/src/events/event_engine.dart'
     show Concurrent, ExecutionMode, Keyed, RateLimited, Sequential;
 import 'package:mz_core/src/events/event_ownership.dart'
@@ -90,7 +92,8 @@ abstract interface class EventQueueSelfSettling {
 abstract interface class EventQueueKeyedWork {
   /// Optional lane key for serialized execution.
   ///
-  /// Work sharing the same non-null key never overlaps.
+  /// Work sharing the same non-null key never overlaps. It is read once, when
+  /// the work is accepted.
   Object? get concurrencyKey;
 }
 
@@ -204,15 +207,23 @@ class EventQueuePump<E extends EventQueueWork> {
   final bool _allowKeylessSyncBypass;
   Map<Object, E>? _activeByKey;
   int _keylessActiveCount = 0;
-  HashSet<E>? _keylessQueued;
   LinkedHashSet<E>? _insertionOrder;
+
+  // The queued work of each key, and the one of them that each work is in, so
+  // that no search has to go through all work. Work without a key is only here,
+  // under `null`, in a [Keyed] queue.
+  final _queuedByKey = HashSet<_QueuedOfKey<E>>();
+  final _queuedWith = HashMap<E, _QueuedOfKey<E>>.identity();
+
+  _PriorityQueue<E>? _queuedFor(Object? key) =>
+      _queuedByKey.lookup(_QueuedOfKey<E>(key))?.work;
 
   // The queued work whose turn has not come. It is not looked at until then,
   // so that work with much to wait for costs no more than other work.
   final _waiting = HashMap<E, ({int priority, Object? lane})>.identity();
   final _waitingInLane = <Object, LinkedHashSet<E>>{};
 
-  int get _keylessQueuedCount => _keylessQueued?.length ?? 0;
+  int get _keylessQueuedCount => _queuedFor(null)?.length ?? 0;
   int _scanCursor = 0;
   bool _isProcessing = false;
   bool _dispatching = false;
@@ -272,25 +283,9 @@ class EventQueuePump<E extends EventQueueWork> {
   /// Returns the currently executing work for [key] in [Keyed] mode, if any.
   E? activeForKey(Object key) => _activeByKey?[key];
 
-  Object? _keyOf(E work) {
-    if (work case final EventQueueKeyedWork keyed) {
-      return keyed.concurrencyKey;
-    }
-    return null;
-  }
-
   /// Returns whether [key] currently has active or queued work.
-  bool hasKey(Object key) {
-    if (_activeByKey?.containsKey(key) ?? false) return true;
-    for (final queued in _members) {
-      try {
-        if (_keyOf(queued) == key) return true;
-      } on Object {
-        continue;
-      }
-    }
-    return false;
-  }
+  bool hasKey(Object key) =>
+      (_activeByKey?.containsKey(key) ?? false) || _queuedFor(key) != null;
 
   /// Returns the first queued admission whose
   /// [EventQueueKeyedWork.concurrencyKey] equals [key], optionally skipping
@@ -299,48 +294,24 @@ class EventQueuePump<E extends EventQueueWork> {
     Object key, {
     E? exclude,
     bool Function(E work)? where,
-  }) {
-    for (final queued in queue) {
-      if (identical(queued, exclude)) continue;
-      if (where != null && !where(queued)) continue;
-      try {
-        if (_keyOf(queued) == key) return queued;
-      } on Object {
-        continue;
-      }
-    }
-    return null;
-  }
+  }) => _queuedFor(key)
+      ?.where(
+        (queued) =>
+            !identical(queued, exclude) && (where == null || where(queued)),
+      )
+      .firstOrNull;
 
   /// Removes and returns all queued admissions whose
   /// [EventQueueKeyedWork.concurrencyKey] equals [key], updating their queued
   /// membership flag to `false`.
   List<E> removeQueuedForKey(Object key) {
-    if (hasNoWork) return const [];
-    final removed = <E>[];
-    for (final queued in _members) {
-      var matched = false;
-      try {
-        matched = _keyOf(queued) == key;
-      } on Object {
-        matched = false;
-      }
-      if (matched) {
-        removed.add(queued);
-      }
-    }
-    if (removed.isEmpty) return const [];
+    final removed = [...?_queuedFor(key)];
     for (final work in removed) {
-      _removeIdentical(work);
-      _insertionOrder?.remove(work);
-      _keylessQueued?.remove(work);
+      remove(work);
       work.setQueued(value: false);
     }
-    _scanCursor = 0;
     return removed;
   }
-
-  bool _isKeylessWork(E work) => _keyOf(work) == null;
 
   /// What runs its work one after the other, for work with [key].
   Object? _laneOf(Object? key) => switch (mode) {
@@ -399,8 +370,22 @@ class EventQueuePump<E extends EventQueueWork> {
     return place;
   }
 
+  void _onQueued(E work, Object? key, {required bool first}) {
+    if (key == null && !_isKeyed) return;
+    var others = _QueuedOfKey<E>(key);
+    if (!_queuedByKey.add(others)) others = _queuedByKey.lookup(others)!;
+    final priority = _queue.priorityOf(work)!;
+    first
+        ? others.work.insertInOrder(work, priority, (_) => false)
+        : others.work.addWithPriority(work, priority);
+    _queuedWith[work] = others;
+  }
+
   void _onQueuedRemoved(E work) {
-    _keylessQueued?.remove(work);
+    final others = _queuedWith.remove(work);
+    if (others == null) return;
+    others.work.removeIdentical(work);
+    if (others.work.isEmpty) _queuedByKey.remove(others);
   }
 
   Iterable<E> get _members => _queue.followedBy(_waiting.keys);
@@ -469,12 +454,14 @@ class EventQueuePump<E extends EventQueueWork> {
     _admitting++;
     var inserted = false;
     try {
-      final isKeyless = _isKeyed && _isKeylessWork(work);
+      final key = work is EventQueueKeyedWork
+          ? (work as EventQueueKeyedWork).concurrencyKey
+          : null;
       first ? _queue.addFirst(work) : _insertByPriority(work);
-      _insertionOrder?.add(work);
-      if (isKeyless) (_keylessQueued ??= HashSet<E>.identity()).add(work);
-      _scanCursor = 0;
       inserted = true;
+      _insertionOrder?.add(work);
+      _onQueued(work, key, first: first);
+      _scanCursor = 0;
       work.setQueued(value: true);
     } on Object catch (error, stack) {
       if (inserted) {
@@ -747,7 +734,7 @@ class EventQueuePump<E extends EventQueueWork> {
       final bool paused;
       final Object? itemKey;
       try {
-        itemKey = _isKeyed ? _keyOf(completer) : null;
+        itemKey = _isKeyed ? _queuedWith[completer]?.key : null;
         final lane = _laneOf(itemKey);
         final isBehind = _isBehindWaiting(completer, lane);
         if (!isBehind && _setAside(completer, lane)) continue;
@@ -818,7 +805,7 @@ class EventQueuePump<E extends EventQueueWork> {
         _insertionOrder?.remove(completer);
         _removeIdentical(completer);
       }
-      _keylessQueued?.remove(completer);
+      _onQueuedRemoved(completer);
       cursor = 0;
       skippedInTurn = 0;
       wrapped = false;
@@ -896,7 +883,7 @@ class EventQueuePump<E extends EventQueueWork> {
   }
 
   bool _isWorkBlocked(E completer) {
-    final key = _isKeyed ? _keyOf(completer) : null;
+    final key = _isKeyed ? _queuedWith[completer]?.key : null;
     if (_isBehindWaiting(completer, _laneOf(key)) || completer.isPaused) {
       return true;
     }
@@ -1171,7 +1158,8 @@ class EventQueuePump<E extends EventQueueWork> {
     _waiting.clear();
     _waitingInLane.clear();
     _insertionOrder?.clear();
-    _keylessQueued?.clear();
+    _queuedByKey.clear();
+    _queuedWith.clear();
     final errors = EventCallbackErrors();
     for (final completer in pending) {
       errors
@@ -1261,6 +1249,25 @@ class EventQueuePump<E extends EventQueueWork> {
 /// Priority-bucketed [Queue] delivering higher priorities first and FIFO within
 /// equal priorities in O(log k) time (where k is the number of distinct active
 /// priority levels, O(1) when uniform).
+/// The queued work of one key, in the order of the queue.
+///
+/// The key belongs to the application and can change while the work waits, so
+/// it is asked for its hash only once.
+@immutable
+final class _QueuedOfKey<E extends EventQueueWork> {
+  _QueuedOfKey(this.key) : hashCode = key.hashCode;
+
+  final Object? key;
+  late final work = _PriorityQueue<E>();
+
+  @override
+  final int hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is _QueuedOfKey<E> && other.key == key;
+}
+
 final class _PriorityQueue<E extends EventQueueWork> extends IterableBase<E>
     implements Queue<E> {
   final SplayTreeMap<int, ListQueue<E>> _buckets =
