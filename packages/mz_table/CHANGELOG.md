@@ -131,7 +131,7 @@
   which counts each selected cell once across columns, ranges and single cells,
   and `MzTableController.columnPlan`, the columns of the attached table as they
   lie (`MzColumnPlan`), for a status bar, a column panel or a banner around the
-  table.
+  table. It is `null` while no table is attached.
 - `MzDefaultTableController.columnId` can be left out: the controller is then
   the one of every table below.
 - `MzTableController.isDisposed`.

@@ -117,8 +117,6 @@
   with the first row and the number of rows, and the rest of the list shows.
 - An error while a drag picks up an item ends the drag cleanly, and
   `revealIndex` also completes while its scroll view has no offset yet.
-- `MzTreeGuideRowPainter.moveTo` asserts that its row is one of those given to
-  `start`.
 
 ### Fixed
 
