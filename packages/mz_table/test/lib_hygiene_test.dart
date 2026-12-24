@@ -246,9 +246,10 @@ const _resizeSession =
     'each step) and the pixels it started from, as the 1.x table resized '
     'from its start';
 const _dragReport =
-    "the running drag's owed end, from its start to its end: the app's "
-    'callback is read from the widget at each frame, and kept only for the '
-    'end of a drag whose feature the app took away';
+    'the one end of the drag that started last, which it sends once (then it '
+    "is silent until the next drag's takes its place): the app's callback is "
+    'read from the widget at each frame, and kept only for the end of a drag '
+    'whose feature the app took away';
 const _editStart =
     "the draft's start (what the edit began from), as EditableText's value "
     'starts from its controller: compared only to know whether the user '
@@ -366,8 +367,9 @@ const _stored = <String, String>{
   'lib/src/rows/mz_row_reordering.dart MzRowReorderSession._dragReport':
       _dragReport,
   'lib/src/rows/mz_row_reordering.dart MzRowReorderSession._takenRows':
-      'row keys (pointers): how many rows the running drag took, the first and '
-      'the last, compared with those there at its end',
+      'row keys (pointers), or row indexes where the app gives no keys: how '
+      'many rows the running drag took, the first and the last, compared with '
+      'those there at its end',
   'lib/src/rows/mz_table_app_row.dart _MzTableRowState._themeCache': _rowTheme,
   'lib/src/rows/mz_table_rows.dart MzTableRowSlots._open':
       'row keys (pointers): the open detail areas and where their rows are, '
