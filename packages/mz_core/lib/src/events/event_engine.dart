@@ -7281,8 +7281,7 @@ class BatchError<T, E extends BaseEvent<T>> extends BaseError {
 @immutable
 sealed class EventState {
   /// Creates a new event state with the current timestamp (in debug mode).
-  EventState()
-    : timeStamp = EventManager._isDebug ? DateTime.timestamp() : null;
+  EventState() : timeStamp = _isDebug ? DateTime.timestamp() : null;
 
   // Const constructor for singleton instances (release mode).
   const EventState._() : timeStamp = null;
@@ -7395,6 +7394,12 @@ sealed class EventState {
   ///
   /// Only set in debug mode for performance. In release mode, this is `null`.
   final DateTime? timeStamp;
+
+  static bool get _isDebug {
+    var inDebugMode = false;
+    assert(inDebugMode = true, '');
+    return inDebugMode;
+  }
 }
 
 /// Event is in queue waiting to be processed.
@@ -7410,7 +7415,7 @@ final class EventQueue extends EventState {
 
   /// The singleton instance in release mode, or a new instance in debug mode.
   static EventQueue get instance =>
-      EventManager._isDebug ? EventQueue() : _instance;
+      EventState._isDebug ? EventQueue() : _instance;
 
   /// Key used for state tracking.
   static const String key = 'Queue';
@@ -7439,7 +7444,7 @@ final class EventPause extends EventState {
 
   /// The singleton instance in release mode, or a new instance in debug mode.
   static EventPause get instance =>
-      EventManager._isDebug ? EventPause() : _instance;
+      EventState._isDebug ? EventPause() : _instance;
 
   /// Key used for state tracking.
   static const String key = 'Pause';
@@ -7502,7 +7507,7 @@ final class EventStart extends EventState {
 
   /// The singleton instance in release mode, or a new instance in debug mode.
   static EventStart get instance =>
-      EventManager._isDebug ? EventStart() : _instance;
+      EventState._isDebug ? EventStart() : _instance;
 
   /// Key used for state tracking.
   static const String key = 'Start';
@@ -7550,14 +7555,6 @@ final class EventError extends EventState {
 
   /// The error that occurred during event execution.
   final BaseError error;
-
-  // Beside the state, because the state itself is immutable.
-  static final _received = Expando<bool>();
-
-  /// Whether a listener or a log output has taken this failure.
-  bool get _wasReceived => _received[this] ?? false;
-
-  void _markReceived() => _received[this] = true;
 
   @override
   bool operator ==(Object other) =>
@@ -8485,4 +8482,14 @@ void _ignoreFutureSafe(Future<Object?>? future) {
 
 extension _BaseEventX<T> on BaseEvent<T> {
   String get id => _cachedId ??= '$_typeName#$hashCode';
+}
+
+// Beside the states, because a state itself is immutable.
+final _receivedFailures = Expando<bool>();
+
+extension _ReceivedFailure on EventError {
+  // Whether a listener or a log output has taken this failure.
+  bool get _wasReceived => _receivedFailures[this] ?? false;
+
+  void _markReceived() => _receivedFailures[this] = true;
 }
