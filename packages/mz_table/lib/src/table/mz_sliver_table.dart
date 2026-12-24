@@ -1894,30 +1894,27 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   bool get rowKeysBusy => _keysBusy;
 
-  int _resizeColumnIndex = -1;
+  // Whether Alt+Left and Alt+Right resize a column of a table without
+  // navigation, which then takes the keyboard for them alone.
+  bool get _resizesByKey =>
+      widget.navigation == null &&
+      columnPlan.leaves.any(widget.columnResizing?.resizes ?? (_) => false);
+
+  Object? _resizeColumn;
 
   @override
-  void selectResizeColumn(Object columnId) => _resizeColumnIndex = columnPlan
-      .leaves
-      .indexWhere((c) => c.id == columnId);
+  void selectResizeColumn(Object columnId) => _resizeColumn = columnId;
 
   @override
   Object? get cursorColumn {
     if (_keysBusy) return null;
     if (_controller?.cursor.value?.column case final id?) return id;
-    if (widget.navigation == null && widget.columnResizing != null) {
-      final resizing = widget.columnResizing!;
-      final leaves = columnPlan.leaves;
-      if (_resizeColumnIndex >= 0 &&
-          _resizeColumnIndex < leaves.length &&
-          resizing.resizes(leaves[_resizeColumnIndex])) {
-        return leaves[_resizeColumnIndex].id;
-      }
-      for (final c in leaves) {
-        if (resizing.resizes(c)) return c.id;
-      }
-    }
-    return null;
+    if (!_resizesByKey) return null;
+    // The column whose header was pressed, wherever it is now, else the
+    // first that resizes.
+    return (columnPlan.leavesById[_resizeColumn] ??
+            columnPlan.leaves.firstWhere(widget.columnResizing!.resizes))
+        .id;
   }
 
   int _columnActionsMask = 0;
@@ -1980,15 +1977,15 @@ class _MzSliverTableState extends State<MzSliverTable>
   /// ([_focusOutline]).
   @override
   bool tableFocused() =>
-      widget.navigation != null &&
-      focusNode.hasPrimaryFocus &&
-      _controller?.cursor.value == null;
+      focusNode.hasPrimaryFocus && _controller?.cursor.value == null;
 
   // While the table holds the keyboard with no cell focused yet (Tab came
   // in), its outline over the rows in view shows where the keyboard is,
   // until the first key places the cursor (WCAG 2.4.7), as the 1.x table's.
   Widget? _focusOutline(BorderSide? ring) {
-    if (widget.navigation == null || ring == null) return null;
+    if ((widget.navigation == null && !_resizesByKey) || ring == null) {
+      return null;
+    }
     final outline = BoxDecoration(border: Border.fromBorderSide(ring));
     return IgnorePointer(
       child: ListenableBuilder(
@@ -2265,7 +2262,7 @@ class _MzSliverTableState extends State<MzSliverTable>
                 contextMenuBuilder: widget.contextMenuBuilder,
                 contextMenuAnimationStyle: widget.contextMenuAnimationStyle,
                 columnMenu: cm,
-                columnResizing: widget.columnResizing != null,
+                columnResizing: _resizesByKey,
                 onColumnMenuKey: cm ? openColumnMenuByKey : null,
                 columnDialog: cm ? buildColumnDialog : null,
                 swiping: widget.rowSwiping,

@@ -67,7 +67,8 @@ const _gates = <String, (List<String>, int)>{
   // +59: QA audit 2026-12-22: reconcileRowDrag (TIN-19), reconcileColumnOrder
   // (TIN-12), dropPendingFilterDrafts (TIN-18), fontsChange fit-width
   // invalidation (OLD-h), keyboard column resizing without navigation (OLD-u).
-  'table': (['table'], 3131),
+  // -9: the keys' resize column is an id, no place among the columns.
+  'table': (['table'], 3122),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -446,7 +447,8 @@ const _knownOver = <String, (String, int)>{};
 // lib/src/timeline/ (+9625 code lines).
 // 2026-12-22: QA audit fixes across 40 engine/interaction findings & PERF-7
 // (+1024 code lines).
-const _libCap = 57529;
+// 2026-12-23: one walk of the keys over the rows, one report of a drag (-16).
+const _libCap = 57513;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

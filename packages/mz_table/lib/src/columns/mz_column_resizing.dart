@@ -197,6 +197,11 @@ class MzColumnResizing with Diagnosticable {
   /// The logical-pixel increment applied per Alt+Left/Alt+Right key press or
   /// screen-reader step.
   ///
+  /// The keys resize the focused cell's column. A table without
+  /// [MzSliverTable.navigation] has no focused cell: it is a Tab stop while one
+  /// of its columns can be resized, and the keys resize the column whose header
+  /// was pressed last, else the first that can be.
+  ///
   /// Must be finite and greater than `0`. Defaults to `16`.
   final double keyboardStep;
 

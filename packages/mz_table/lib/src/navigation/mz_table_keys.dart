@@ -103,8 +103,8 @@ class MzTableKeys extends StatefulWidget {
     this.onTip,
   });
 
-  /// Whether column resizing is active so keyboard resize shortcuts work
-  /// even without [navigation].
+  /// Whether the table takes the focus without [navigation], for the keys
+  /// that resize a column.
   final bool columnResizing;
 
   /// The table's columns.
@@ -1527,8 +1527,7 @@ class MzTableKeysState extends State<MzTableKeys>
     var box = menuAnchor(
       SizedBox.expand(key: menuAnchorKey, child: widget.focusOutline),
     );
-    final hasColumnResizeKeys = navigation == null && widget.columnResizing;
-    if (navigation != null || hasColumnResizeKeys) {
+    if (navigation != null || widget.columnResizing) {
       box = Focus(
         focusNode: widget.focusNode,
         autofocus: widget.autofocus,
