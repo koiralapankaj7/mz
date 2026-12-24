@@ -942,7 +942,11 @@ final class MzMasonryLayout extends MzSliverLayout {
   /// than two tiles.
   ///
   /// The tiles after one laid out before that changed, and after all of those,
-  /// flow anew.
+  /// flow anew: the columns of a run end within a tile of each other. Where the
+  /// last tiles of a run keep their columns, they can end further apart, and
+  /// one be empty across the view: by less than two tiles as the view scrolls,
+  /// by more if tiles above change their extent again and again while they are
+  /// out of view. The run evens out as its last tiles flow anew.
   @override
   void applyExtentChanges({
     required Map<int, double> extents,
