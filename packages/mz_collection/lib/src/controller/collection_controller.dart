@@ -539,6 +539,7 @@ class CollectionController<T> with ChangeListenable {
   // up when a newer rebuild starts.
   Future<void> _rebuildSliced(CollectionRebuildCause cause) async {
     _slicedCauses.add(cause);
+    _isOutdated = true;
     final version = ++_rebuildVersion;
     _slicedVersion = version;
     try {
@@ -820,6 +821,10 @@ class CollectionController<T> with ChangeListenable {
     startsExpanded: !(option.collapsed && option.collapsible),
   );
 
+  // Whether the structure is not the one of the current queries and settings:
+  // the rebuild for them runs in slices, or threw.
+  bool _isOutdated = false;
+
   // Whether the current structure was built as an item tree.
   bool _builtAsTree = false;
 
@@ -893,6 +898,7 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     _parentKeyOf = parentKeyOf;
     _treeInGroups = treeInGroups ?? _treeInGroups;
+    _isOutdated = true;
     final next = _prepare(items ?? _items);
     final joining = {
       for (final MapEntry(:key, value: item) in next.entries)
@@ -1924,6 +1930,13 @@ class CollectionController<T> with ChangeListenable {
   /// same items. Must not change the items.
   bool Function()? onReplacing;
 
+  // Calls [onReplacing] before others take the place of the stored items.
+  bool _readsAnew() {
+    final readsAnew = onReplacing?.call() ?? false;
+    if (readsAnew) _isOutdated = true;
+    return readsAnew;
+  }
+
   // What to store for [items], a map of the caller's.
   Map<String, T> _lay(Map<String, T> items, {bool replaces = false}) {
     final overlay = this.overlay;
@@ -2269,7 +2282,7 @@ class CollectionController<T> with ChangeListenable {
   /// Atomically replaces source order; last duplicate identity wins.
   void replaceAll(Iterable<T> items) {
     _requireOpen();
-    onReplacing?.call();
+    _readsAnew();
     _commitItems(
       _lay(_prepare(items), replaces: true).values.toList(),
       .replaced,
@@ -3091,6 +3104,7 @@ class CollectionController<T> with ChangeListenable {
           (filter == null || filter.isEmpty)) {
         _root.replaceItemsUnique(List<T>.of(sorted), takeOwnership: true);
         _cachedFilteredItems = sorted;
+        _isOutdated = false;
       } else {
         _rebuildRoot();
       }
@@ -3105,6 +3119,7 @@ class CollectionController<T> with ChangeListenable {
   bool _resortSections({bool flip = false}) {
     final group = _group;
     if (isTree || group == null || group.isEmpty || !_canPatch) return false;
+    _isOutdated = true;
     final sort = _sort;
     final sorted = LinkedHashMap<Node<T>, List<T>>.identity();
     for (final node in _root.descendants()) {
@@ -3133,6 +3148,7 @@ class CollectionController<T> with ChangeListenable {
     });
     sorted.forEach((node, items) => node.reorderUnique(items));
     _settle(orders);
+    _isOutdated = false;
     return true;
   }
 
@@ -4200,12 +4216,12 @@ class CollectionController<T> with ChangeListenable {
   // [_groupEdit] and [_treeEdit] find the places an edit takes items from and
   // puts them in, before anything changes; [_patch] then does it.
 
-  // Whether an edit can change the structure in place now. Not while a sliced
-  // rebuild runs or a query is evaluated remotely, and not for declared
-  // sections on a sorted level: the ones without items go by their declared
-  // value there.
+  // Whether an edit can change the structure in place now. Not one of earlier
+  // queries or settings, not while a query is evaluated remotely, and not for
+  // declared sections on a sorted level: the ones without items go by their
+  // declared value there.
   bool get _canPatch {
-    if (isRebuilding || _builtAsTree != isTree) return false;
+    if (_isOutdated || _builtAsTree != isTree) return false;
     if (_filter?.remoteFilters.isNotEmpty ?? false) return false;
     if (_sort?.remoteSorts.isNotEmpty ?? false) return false;
     if (isTree) return _builtFiltered == (_filter?.isNotEmpty ?? false);
@@ -5656,6 +5672,7 @@ class CollectionController<T> with ChangeListenable {
 
   void _rebuildRoot() {
     if (_isDisposed) return;
+    _isOutdated = true;
     final previous = _root;
     if (_cachedFilteredItems != null) {
       _root = _buildWithRanks(_cachedFilteredItems!);
@@ -5727,6 +5744,7 @@ class CollectionController<T> with ChangeListenable {
 
   // [_root] was built anew for the items and queries of now.
   void _structureBuilt() {
+    _isOutdated = false;
     _builtAsTree = isTree;
     _builtFiltered = _filter?.isNotEmpty ?? false;
     _expansion.structureBuilt(
@@ -6087,7 +6105,7 @@ class CollectionController<T> with ChangeListenable {
     bool Function(T previous, T next)? equals,
   }) {
     if (_isDisposed) return;
-    final readsAnew = onReplacing?.call() ?? false;
+    final readsAnew = _readsAnew();
     final deduped = _lay(_prepare(items), replaces: true);
     if (readsAnew) {
       _commitItems(deduped.values.toList(), .replaced);

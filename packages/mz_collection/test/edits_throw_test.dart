@@ -319,6 +319,132 @@ void main() {
     });
   });
 
+  group('after a query that cannot read an item, edits rebuild:', () {
+    final queries = <String, void Function(CollectionController<_R>)>{
+      'a sort': (c) => c.sort!.add(
+        ValueSortOption<_R, int>(id: 'n', sortIdentifier: _read),
+      ),
+      'a filter': (c) => c.filter!['one']!.add(1),
+      'a group': (c) => c.group!.add(
+        GroupOption<_R, int>(id: 'read', order: 2, valueBuilder: _read),
+      ),
+    };
+    for (final grouped in [false, true]) {
+      for (final MapEntry(key: name, value: apply) in queries.entries) {
+        for (final sliced in [false, true]) {
+          test('$name, grouped: $grouped, in slices: $sliced', () async {
+            final group = GroupManager<_R>(options: [if (grouped) _parity()]);
+            final sort = SortManager<_R>();
+            final filter = FilterManager<_R>(
+              filters: [
+                Filter<_R, int>(id: 'one', test: (r, v) => _read(r) != v),
+              ],
+            );
+            CollectionController<_R> make() {
+              final controller = CollectionController<_R>(
+                keyOf: (r) => r.id,
+                group: group,
+                sort: sort,
+                filter: filter,
+                sliceThreshold: sliced ? 5 : null,
+              );
+              addTearDown(controller.dispose);
+              return controller;
+            }
+
+            addTearDown(() {
+              group.dispose();
+              sort.dispose();
+              filter.dispose();
+            });
+            final controller = make()
+              ..addAll([
+                _row('bad', team: _unreadable),
+                for (var i = 0; i < 12; i++)
+                  _row('i$i', team: 'P${i % 3}', n: i),
+              ]);
+            final before = _structure(controller);
+            final errors = <Object>[];
+            await runZonedGuarded(() async {
+              apply(controller);
+              if (sliced) {
+                await controller.whenSettled().onError<FormatException>(
+                  (error, _) => errors.add(error),
+                );
+              }
+            }, (error, _) => errors.add(error));
+            expect(errors, [isFormatException]);
+            expect(_structure(controller), before);
+
+            controller
+              ..remove('bad')
+              ..add(_row('new', team: 'P0', n: 1));
+            final fresh = make()..addAll(controller.sourceItems);
+            expect(_structure(controller), _structure(fresh));
+          });
+        }
+      }
+    }
+  });
+
+  group('after a setting that cannot read an item, edits rebuild:', () {
+    void expectRebuilds(
+      CollectionController<_R> controller,
+      void Function() change, {
+      required CollectionController<_R> Function() make,
+    }) {
+      final before = _structure(controller);
+      expect(change, throwsFormatException);
+      expect(_structure(controller), before);
+      controller
+        ..remove('bad')
+        ..add(_row('new', parent: 'i1', n: 4));
+      final fresh = make()..addAll(controller.sourceItems);
+      expect(_structure(controller), _structure(fresh));
+    }
+
+    final rows = [
+      _row('bad', team: _unreadable),
+      for (var i = 0; i < 12; i++)
+        _row('i$i', parent: i < 2 ? null : 'i${i ~/ 2}', n: i),
+    ];
+
+    for (final (name, before) in <(String, String? Function(_R)?)>[
+      ('a list', null),
+      ('another tree', (r) => r.n > 6 ? r.parent : null),
+    ]) {
+      test('a tree in place of $name', () {
+        String? parent(_R r) => _read(r) == 1 ? r.parent : null;
+        final controller = _collection(parent: before)..addAll(rows);
+        expectRebuilds(
+          controller,
+          () => controller.setTree(parent),
+          make: () => _collection(parent: parent),
+        );
+      });
+    }
+
+    test('closures that come with other items', () {
+      var reads = (_R r) => r.n;
+      CollectionController<_R> make() => _collection(
+        sort: ValueSortOption<_R, int>(
+          id: 'n',
+          sortIdentifier: (r) => reads(r),
+        ),
+      );
+      final controller = make()..addAll(rows);
+      controller.onReplacing = () {
+        reads = (r) => _read(r) - r.n;
+        return true;
+      };
+      expectRebuilds(
+        controller,
+        () => controller.replaceAll([...rows, _row('last')]),
+        make: make,
+      );
+    });
+  });
+
   test('a group that is alone is not sorted: it may be unreadable', () {
     final controller = _collection(groups: [_team(sort: _byNumber())])
       ..add(_row('a', team: _unreadable))
