@@ -107,7 +107,7 @@ class MzCellRange {
   MzCellRange? clampTo(int rowCount) {
     final last = rowCount - 1;
     final (top, bottom) = rows;
-    if (bottom < 0 || top > last) return null;
+    if (last < 0 || bottom < 0 || top > last) return null;
     if (top >= 0 && bottom <= last) return this;
     return MzCellRange(
       anchorRow.clamp(0, last),

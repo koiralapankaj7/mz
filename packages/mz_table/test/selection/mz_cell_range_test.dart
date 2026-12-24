@@ -52,6 +52,7 @@ void main() {
         const range = MzCellRange(1, 'a', MzCellRange.lastRow, 'c');
         expect(range.clampTo(10), const MzCellRange(1, 'a', 9, 'c'));
         expect(range.clampTo(0), isNull);
+        expect(const MzCellRange(-2, 'a', 3, 'c').clampTo(0), isNull);
         const inside = MzCellRange(1, 'a', 2, 'b');
         expect(inside.clampTo(10), same(inside));
       });
