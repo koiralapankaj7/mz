@@ -985,7 +985,8 @@ Color _mzFocusRing(MzTableColors colors) {
 }
 
 /// Returns [theme] with its row and header heights expanded by the extra
-/// vertical height [scaler] adds to one line of row text.
+/// vertical height the text scaler around [context] adds to one line of row
+/// text.
 ///
 /// Ensures rows without an explicit per-row extent accommodate enlarged system
 /// text scales (WCAG 1.4.4), similar to how [ListTile] scales with
@@ -993,12 +994,17 @@ Color _mzFocusRing(MzTableColors colors) {
 @internal
 MzTableThemeData mzTableThemeWithTextScale(
   MzTableThemeData theme,
-  TextStyle ambient,
-  TextScaler scaler,
+  BuildContext context,
 ) {
-  final text = ambient.merge(theme.rowTextStyle?.resolve(MzTableStates.none));
+  final text = DefaultTextStyle.of(context).style
+      .merge(theme.rowTextStyle?.resolve(MzTableStates.none));
   final size = text.fontSize ?? kDefaultFontSize;
-  final grow = (scaler.scale(size) - size) * (text.height ?? 1);
+  final lineHeight =
+      MediaQuery.maybeLineHeightScaleFactorOverrideOf(context) ??
+      text.height ??
+      1;
+  final grow =
+      (MediaQuery.textScalerOf(context).scale(size) - size) * lineHeight;
   if (grow <= 0) return theme;
   MzTableRowThemeData grown(MzTableRowThemeData? row, double height) =>
       (row ?? const MzTableRowThemeData()).copyWith(height: height + grow);

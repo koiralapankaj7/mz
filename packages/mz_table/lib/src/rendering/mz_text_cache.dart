@@ -140,6 +140,48 @@ final class _Key {
       (identical(other.slot, slot) || other.slot == slot);
 }
 
+/// What the system asks of every text, as `Text` lays it over the style that
+/// the app gave: bold text, the spacing of lines, letters and words, and the
+/// language.
+typedef _TextSettings = ({
+  TextStyle? weight,
+  TextStyle? spacing,
+  Locale? locale,
+});
+
+const _TextSettings _noSettings = (weight: null, spacing: null, locale: null);
+
+_TextSettings _settingsOf(BuildContext context) {
+  final height = MediaQuery.maybeLineHeightScaleFactorOverrideOf(context);
+  final letters = MediaQuery.maybeLetterSpacingOverrideOf(context);
+  final words = MediaQuery.maybeWordSpacingOverrideOf(context);
+  return (
+    weight: MediaQuery.boldTextOf(context)
+        ? const TextStyle(fontWeight: FontWeight.bold)
+        : null,
+    spacing: height == null && letters == null && words == null
+        ? null
+        : TextStyle(height: height, letterSpacing: letters, wordSpacing: words),
+    locale: Localizations.maybeLocaleOf(context),
+  );
+}
+
+/// [span] with [spacing] over the style of each span in it. As in `Text.rich`
+/// a weight of its own stays: it sets one part of the text off from the rest.
+InlineSpan _spaced(InlineSpan span, TextStyle spacing) =>
+    span is! TextSpan || span.runtimeType != TextSpan
+    ? span
+    : TextSpan(
+        text: span.text,
+        style: span.style?.merge(spacing),
+        locale: span.locale,
+        spellOut: span.spellOut,
+        children: [
+          for (final child in span.children ?? const <InlineSpan>[])
+            _spaced(child, spacing),
+        ],
+      );
+
 @immutable
 final class _StyleSlot {
   _StyleSlot(
@@ -147,7 +189,8 @@ final class _StyleSlot {
     this.direction,
     this.scaler,
     this.maxLines,
-    this.align, {
+    this.align,
+    this.settings, {
     required this.ellipsis,
   }) : hashCode = Object.hash(
          style,
@@ -156,15 +199,18 @@ final class _StyleSlot {
          maxLines,
          align,
          ellipsis,
-       ),
-       paragraphStyle = style.getParagraphStyle(
-         textDirection: direction,
-         textScaler: scaler,
-         textAlign: align,
-         maxLines: maxLines,
-         ellipsis: ellipsis ? '\u2026' : null,
-       ),
-       textStyle = style.getTextStyle(textScaler: scaler);
+       ) {
+    final shown = style.merge(settings.weight).merge(settings.spacing);
+    paragraphStyle = shown.getParagraphStyle(
+      textDirection: direction,
+      textScaler: scaler,
+      textAlign: align,
+      maxLines: maxLines,
+      ellipsis: ellipsis ? '\u2026' : null,
+      locale: settings.locale,
+    );
+    textStyle = shown.getTextStyle(textScaler: scaler);
+  }
 
   final TextStyle style;
   final TextDirection direction;
@@ -172,8 +218,9 @@ final class _StyleSlot {
   final int? maxLines;
   final TextAlign align;
   final bool ellipsis;
-  final ui.ParagraphStyle paragraphStyle;
-  final ui.TextStyle textStyle;
+  final _TextSettings settings;
+  late final ui.ParagraphStyle paragraphStyle;
+  late final ui.TextStyle textStyle;
 
   bool get boxed => maxLines == 1 && align == TextAlign.start;
 
@@ -184,20 +231,29 @@ final class _StyleSlot {
     TextDirection d,
     TextScaler s,
     int? m,
-    TextAlign a, {
+    TextAlign a,
+    _TextSettings settings, {
     required bool ellipsis,
   }) =>
       direction == d &&
       scaler == s &&
       maxLines == m &&
       align == a &&
+      this.settings == settings &&
       this.ellipsis == ellipsis;
 
   @override
   bool operator ==(Object other) =>
       other is _StyleSlot &&
       other.hashCode == hashCode &&
-      other.matches(direction, scaler, maxLines, align, ellipsis: ellipsis) &&
+      other.matches(
+        direction,
+        scaler,
+        maxLines,
+        align,
+        settings,
+        ellipsis: ellipsis,
+      ) &&
       (identical(other.style, style) || other.style == style);
 }
 
@@ -237,9 +293,26 @@ final class MzTextCache {
   ///
   /// [capacity] defaults to `4096` and must be non-negative. Setting [capacity]
   /// to `0` disables caching.
-  MzTextCache({int capacity = 4096})
-    : assert(capacity >= 0, 'capacity must be >= 0, got $capacity'),
-      _capacity = capacity;
+  MzTextCache({int capacity = 4096}) : this._(capacity, _noSettings);
+
+  MzTextCache._(this._capacity, this._settings)
+    : assert(_capacity >= 0, 'capacity must be >= 0, got $_capacity');
+
+  final _TextSettings _settings;
+
+  /// This cache if it lays text out as the system's settings around [context]
+  /// ask, or a new one in its place.
+  ///
+  /// The settings are those that `Text` follows too: bold text, line height,
+  /// letter and word spacing ([MediaQueryData]), and the locale. They lie over
+  /// the style given to [paragraph] and [span]. [context] depends on them.
+  @internal
+  MzTextCache forContext(BuildContext context) {
+    final settings = _settingsOf(context);
+    if (settings == _settings) return this;
+    dispose();
+    return MzTextCache._(_capacity, settings);
+  }
 
   /// Returns the [MzTextCache] of the enclosing table for [context], or `null`
   /// when [context] is not inside a table.
@@ -314,6 +387,9 @@ final class MzTextCache {
   /// Returns a cached [MzCachedParagraph] for plain [text] formatted with
   /// [style], [direction], and [scaler].
   ///
+  /// The system's settings for text (bold text, line height, letter and word
+  /// spacing) lie over [style], as `Text` lays them over its own.
+  ///
   /// By default, lays out a single unbounded line ([width] = [double.infinity],
   /// [maxLines] = `1`, [ellipsis] = `false`, [textAlign] = [TextAlign.start]).
   /// Single start-aligned lines that fit within a new [width] reuse their
@@ -352,14 +428,47 @@ final class MzTextCache {
     width,
   );
 
+  /// Returns the cached glyph of [icon] at [size] in [color].
+  ///
+  /// Like `Icon`, it follows no setting for text.
+  @internal
+  MzCachedParagraph glyph(
+    IconData icon,
+    double size,
+    Color? color,
+    TextDirection direction,
+  ) => _lookUp(
+    String.fromCharCode(icon.codePoint),
+    _slotOf(
+      TextStyle(
+        inherit: false,
+        color: color ?? const Color(0xFF000000),
+        fontSize: size,
+        height: 1,
+        fontFamily: icon.fontFamily,
+        package: icon.fontPackage,
+        fontFamilyFallback: icon.fontFamilyFallback,
+      ),
+      direction,
+      TextScaler.noScaling,
+      1,
+      TextAlign.start,
+      false,
+      _noSettings,
+    ),
+    double.infinity,
+  );
+
   _StyleSlot _slotOf(
     TextStyle style,
     TextDirection direction,
     TextScaler scaler,
     int? maxLines,
     TextAlign align,
-    bool ellipsis,
-  ) {
+    bool ellipsis, [
+    _TextSettings? settings,
+  ]) {
+    settings ??= _settings;
     for (var i = 0; i < _slots.length; i++) {
       final slot = _slots[i];
       if (slot.matches(
@@ -367,6 +476,7 @@ final class MzTextCache {
             scaler,
             maxLines,
             align,
+            settings,
             ellipsis: ellipsis,
           ) &&
           (identical(slot.style, style) || slot.style == style)) {
@@ -384,6 +494,7 @@ final class MzTextCache {
       scaler,
       maxLines,
       align,
+      settings,
       ellipsis: ellipsis,
     );
     if (_slots.length >= _maxStyleSlots) _slots.removeLast();
@@ -441,7 +552,11 @@ final class MzTextCache {
             'widgets. Use MzColumn.cellBuilder to render inline widgets.',
           );
         }
-        span.build(builder, textScaler: slot.scaler);
+        final spacing = slot.settings.spacing;
+        (spacing == null ? span : _spaced(span, spacing)).build(
+          builder,
+          textScaler: slot.scaler,
+        );
     }
     final paragraph = builder.build()
       ..layout(ui.ParagraphConstraints(width: key.width));

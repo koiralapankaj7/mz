@@ -1053,9 +1053,9 @@ void main() {
         expect(const MzTableThemeData(dataRowHeight: 40).groupPanelHeight, 40);
       });
 
-      test(
+      testWidgets(
         'mzTableThemeWithTextScale grows explicit row theme heights at 2x',
-        () {
+        (tester) async {
           const base = MzTableThemeData(
             dataRowHeight: 40,
             headerTheme: MzTableRowThemeData(height: 44),
@@ -1065,10 +1065,17 @@ void main() {
             filterRowTheme: MzTableRowThemeData(height: 38),
             groupPanelTheme: MzTableRowThemeData(height: 32),
           );
-          final scaled = mzTableThemeWithTextScale(
-            base,
-            const TextStyle(fontSize: 14),
-            const TextScaler.linear(2),
+          late MzTableThemeData scaled;
+          await tester.pumpWidget(
+            MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+              child: Builder(
+                builder: (context) {
+                  scaled = mzTableThemeWithTextScale(base, context);
+                  return const SizedBox();
+                },
+              ),
+            ),
           );
           expect(scaled.rowHeight, greaterThan(40));
           expect(scaled.headerHeight, greaterThan(44));

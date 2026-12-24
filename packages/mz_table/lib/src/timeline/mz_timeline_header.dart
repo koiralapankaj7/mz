@@ -111,12 +111,13 @@ class _MzTimelineHeaderState extends State<MzTimelineHeader> {
   /// through the table's.
   MzTextCache? _ownText;
 
-  MzTextCache get _textCache =>
-      MzTextCache.maybeOf(context) ??
-      (_ownText ??= () {
-        PaintingBinding.instance.systemFonts.addListener(_clearText);
-        return MzTextCache();
-      }());
+  MzTextCache _takeCache() {
+    if (MzTextCache.maybeOf(context) case final table?) return table;
+    if (_ownText == null) {
+      PaintingBinding.instance.systemFonts.addListener(_clearText);
+    }
+    return _ownText = (_ownText ?? MzTextCache()).forContext(context);
+  }
 
   void _clearText() => _ownText?.clear();
 
@@ -241,10 +242,8 @@ class _MzTimelineHeaderState extends State<MzTimelineHeader> {
     _delegateListenable?.removeListener(_reconcileBoundRows);
     _delegateListenable = null;
     if (_position case final at?) widget.controller.detachColumn(at);
-    if (_ownText case final cache?) {
-      PaintingBinding.instance.systemFonts.removeListener(_clearText);
-      cache.dispose();
-    }
+    PaintingBinding.instance.systemFonts.removeListener(_clearText);
+    _ownText?.dispose();
     super.dispose();
   }
 
@@ -269,7 +268,6 @@ class _MzTimelineHeaderState extends State<MzTimelineHeader> {
     }
     final controller = widget.controller;
     final scaler = MediaQuery.textScalerOf(context);
-    final boldText = MediaQuery.boldTextOf(context);
     final direction = Directionality.of(context);
     final labels = widget.labels ?? MzTimelineLocalizations.of(context);
     controller.ambientLabels = labels;
@@ -298,9 +296,8 @@ class _MzTimelineHeaderState extends State<MzTimelineHeader> {
           style: resolvedStyle,
           labels: labels,
           lanes: widget.lanes,
-          textCache: _textCache,
+          textCache: _takeCache(),
           textScaler: scaler,
-          boldText: boldText,
           textDirection: direction,
           repaint: controller.headerRepaint,
         ),
@@ -757,7 +754,6 @@ class _MzTimelineHeaderPainter extends CustomPainter {
     required this.lanes,
     required this.textCache,
     required this.textScaler,
-    required this.boldText,
     required this.textDirection,
     required Listenable repaint,
   }) : super(repaint: repaint);
@@ -770,7 +766,6 @@ class _MzTimelineHeaderPainter extends CustomPainter {
   /// Lays the labels out: the table's text cache.
   final MzTextCache textCache;
   final TextScaler textScaler;
-  final bool boldText;
   final TextDirection textDirection;
 
   // Reused across units and frames.
@@ -782,8 +777,8 @@ class _MzTimelineHeaderPainter extends CustomPainter {
 
   // Cached styles keep identical() hits in MzTextCache across scroll/zoom
   // repaints without per-frame TextStyle.copyWith allocations.
-  late final TextStyle _topStyle = _maybeBold(style.headerTextStyle!);
-  late final TextStyle _minorStyle = _maybeBold(style.headerMinorTextStyle!);
+  late final TextStyle _topStyle = style.headerTextStyle!;
+  late final TextStyle _minorStyle = style.headerMinorTextStyle!;
   late final TextStyle _todayStyle = _minorStyle.copyWith(
     color: mzTimelineContrastInk(
       style.todayColor!,
@@ -791,7 +786,7 @@ class _MzTimelineHeaderPainter extends CustomPainter {
     ),
     fontWeight: FontWeight.w700,
   );
-  late final TextStyle _laneBaseStyle = _maybeBold(style.laneTextStyle!);
+  late final TextStyle _laneBaseStyle = style.laneTextStyle!;
   late final TextStyle _markerLabelStyle = () {
     final ink = mzTimelineContrastInk(
       style.headerColor!,
@@ -812,13 +807,6 @@ class _MzTimelineHeaderPainter extends CustomPainter {
       style.headerTextStyle!.color ?? const Color(0xFF1D1F22),
     );
   }();
-
-  TextStyle _maybeBold(TextStyle base) {
-    if (!boldText) return base;
-    final weight = base.fontWeight;
-    if (weight != null && weight.value >= FontWeight.w700.value) return base;
-    return base.copyWith(fontWeight: FontWeight.w700);
-  }
 
   TextStyle _laneStyleFor(Color fill) => _laneSpanStyles[fill] ??= () {
     if (_laneSpanStyles.length >= 32) _laneSpanStyles.clear();
@@ -1214,7 +1202,6 @@ class _MzTimelineHeaderPainter extends CustomPainter {
       !listEquals(old.lanes, lanes) ||
       !identical(old.textCache, textCache) ||
       old.textScaler != textScaler ||
-      old.boldText != boldText ||
       old.textDirection != textDirection;
 }
 

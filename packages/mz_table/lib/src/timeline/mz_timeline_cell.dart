@@ -123,7 +123,6 @@ class MzTimelineRowCell extends LeafRenderObjectWidget {
       style: _resolveStyle(context),
       textScaler: MediaQuery.textScalerOf(context),
       textDirection: Directionality.of(context),
-      boldText: MediaQuery.boldTextOf(context),
       disableAnimations: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
       textCache: _textCacheOf(context),
       semanticsLabel: semanticsLabel,
@@ -162,7 +161,6 @@ class MzTimelineRowCell extends LeafRenderObjectWidget {
       style: _resolveStyle(context),
       textScaler: MediaQuery.textScalerOf(context),
       textDirection: Directionality.of(context),
-      boldText: MediaQuery.boldTextOf(context),
       disableAnimations: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
       textCache: _textCacheOf(context),
       semanticsLabel: semanticsLabel,
@@ -205,7 +203,6 @@ class RenderMzTimelineRowCell extends RenderBox with MzLazySemanticsMixin {
     required this._style,
     required this._textScaler,
     required this._textDirection,
-    required this._boldText,
     required this._disableAnimations,
     required this._textCache,
     required this._semanticsLabel,
@@ -234,7 +231,6 @@ class RenderMzTimelineRowCell extends RenderBox with MzLazySemanticsMixin {
   MzTimelineThemeData _style;
   TextScaler _textScaler;
   TextDirection _textDirection;
-  bool _boldText;
   bool _disableAnimations;
   MzTextCache _textCache;
   String? _semanticsLabel;
@@ -267,7 +263,6 @@ class RenderMzTimelineRowCell extends RenderBox with MzLazySemanticsMixin {
     required MzTimelineThemeData style,
     required TextScaler textScaler,
     required TextDirection textDirection,
-    required bool boldText,
     required bool disableAnimations,
     required MzTextCache textCache,
     required String? semanticsLabel,
@@ -330,10 +325,6 @@ class RenderMzTimelineRowCell extends RenderBox with MzLazySemanticsMixin {
       needsPaint = true;
       needsSemantics = true;
     }
-    if (boldText != _boldText) {
-      _boldText = boldText;
-      needsPaint = true;
-    }
     _disableAnimations = disableAnimations;
     if (!identical(textCache, _textCache)) {
       _textCache = textCache;
@@ -389,13 +380,7 @@ class RenderMzTimelineRowCell extends RenderBox with MzLazySemanticsMixin {
   Rect? get barRect {
     final bar = this.bar;
     if (bar == null || !hasSize) return null;
-    _controller.painter.use(
-      _style,
-      _textScaler,
-      _textDirection,
-      _textCache,
-      boldText: _boldText,
-    );
+    _controller.painter.use(_style, _textScaler, _textDirection, _textCache);
     return _controller.painter.barRect(Offset.zero & size, bar);
   }
 
@@ -719,13 +704,7 @@ class RenderMzTimelineRowCell extends RenderBox with MzLazySemanticsMixin {
   @override
   void paint(PaintingContext context, Offset offset) {
     final painter = _controller.painter
-      ..use(
-        _style,
-        _textScaler,
-        _textDirection,
-        _textCache,
-        boldText: _boldText,
-      );
+      ..use(_style, _textScaler, _textDirection, _textCache);
     final look = _look;
     if (look == null) {
       painter.paintRow(context.canvas, offset & size, bar);

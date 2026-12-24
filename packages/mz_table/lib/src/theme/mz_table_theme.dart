@@ -134,18 +134,14 @@ mixin MzTableThemeResolution on State<MzSliverTable> {
 /// [TextScaler] via [mzTableThemeWithTextScale].
 ///
 /// Recomputes only when the ambient [MzTableTokens], [MzTableThemeData],
-/// [TextScaler], or [DefaultTextStyle] changes by value.
+/// [TextScaler], line height setting or [DefaultTextStyle] changes by value.
 @internal
 final class MzTableThemeCache {
   MzTableTokens? _tokens;
   MzTableThemeData? _tableTheme;
   TextScaler? _scaler;
+  double? _lineHeight;
   late TextStyle _ambient;
-  TextStyle? _rawAmbient;
-  bool _boldText = false;
-  double? _letterSpacingOverride;
-  double? _wordSpacingOverride;
-  double? _lineHeightOverride;
   MzTableThemeData? _theme;
 
   /// The resolved theme from the most recent [resolve] call.
@@ -159,20 +155,12 @@ final class MzTableThemeCache {
   TextScaler get textScaler => _scaler ?? TextScaler.noScaling;
 
   /// Resolves and caches the effective [MzTableThemeData] for [context],
-  /// growing row heights for the ambient [TextScaler] and applying bold-text
-  /// and WCAG text-spacing overrides.
+  /// growing row heights for the ambient [TextScaler].
   MzTableThemeData resolve(BuildContext context) {
     final tableTheme = MzTableTheme.maybeOf(context);
     final tokens = tableTheme?.tokens ?? mzAmbientTableTokensOf(context);
     final scaler = MediaQuery.textScalerOf(context);
-    final boldText = MediaQuery.boldTextOf(context);
-    final letterSpacingOverride = MediaQuery.maybeLetterSpacingOverrideOf(
-      context,
-    );
-    final wordSpacingOverride = MediaQuery.maybeWordSpacingOverrideOf(context);
-    final lineHeightOverride = MediaQuery.maybeLineHeightScaleFactorOverrideOf(
-      context,
-    );
+    final lineHeight = MediaQuery.maybeLineHeightScaleFactorOverrideOf(context);
     final ambient = DefaultTextStyle.of(context).style;
     // The tokens, the table theme and the ambient text style are values
     // (`==` by their fields), compared as `RichText.updateRenderObject`
@@ -182,44 +170,19 @@ final class MzTableThemeCache {
         when tokens == _tokens &&
             tableTheme == _tableTheme &&
             scaler == _scaler &&
-            ambient == _rawAmbient &&
-            boldText == _boldText &&
-            letterSpacingOverride == _letterSpacingOverride &&
-            wordSpacingOverride == _wordSpacingOverride &&
-            lineHeightOverride == _lineHeightOverride) {
+            lineHeight == _lineHeight &&
+            ambient == _ambient) {
       return theme;
     }
     _tokens = tokens;
     _tableTheme = tableTheme;
     _scaler = scaler;
-    _rawAmbient = ambient;
-    _boldText = boldText;
-    _letterSpacingOverride = letterSpacingOverride;
-    _wordSpacingOverride = wordSpacingOverride;
-    _lineHeightOverride = lineHeightOverride;
-    var effectiveAmbient = ambient;
-    if (boldText) {
-      effectiveAmbient = effectiveAmbient.merge(
-        const TextStyle(fontWeight: FontWeight.bold),
-      );
-    }
-    if (letterSpacingOverride != null ||
-        wordSpacingOverride != null ||
-        lineHeightOverride != null) {
-      effectiveAmbient = effectiveAmbient.copyWith(
-        letterSpacing: letterSpacingOverride ?? effectiveAmbient.letterSpacing,
-        wordSpacing: wordSpacingOverride ?? effectiveAmbient.wordSpacing,
-        height: lineHeightOverride != null
-            ? (effectiveAmbient.height ?? 1.0) * lineHeightOverride
-            : effectiveAmbient.height,
-      );
-    }
-    _ambient = effectiveAmbient;
+    _lineHeight = lineHeight;
+    _ambient = ambient;
     final base = MzTableThemeData.fromTokens(tokens);
     return _theme = mzTableThemeWithTextScale(
       tableTheme == null ? base : base.merge(tableTheme),
-      effectiveAmbient,
-      scaler,
+      context,
     );
   }
 }

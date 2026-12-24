@@ -742,7 +742,7 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   /// Sized by [MzSliverTable.performance]'s `textCacheSize`.
   @override
-  late final MzTextCache textCache = MzTextCache(
+  late MzTextCache textCache = MzTextCache(
     capacity: widget.performance.textCacheSize,
   );
 
@@ -1461,6 +1461,7 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    textCache = textCache.forContext(context);
     _takeController();
     resolveColumnPlan();
     if (_swipeScroll != null) _syncSwipeScroll();

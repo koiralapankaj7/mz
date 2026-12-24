@@ -901,8 +901,10 @@ mixin MzColumnPlanning
   MzColumnPlan? get activeColumnPlan => _plan;
 
   // Visual inputs affecting fit-width measurement (theme excluding border,
-  // textStyle, textScaler, and TextDirection).
-  (MzTableThemeData, TextStyle, TextScaler, TextDirection)? _planLook;
+  // textStyle, textScaler, TextDirection, and the cache with the system's
+  // settings for text).
+  (MzTableThemeData, TextStyle, TextScaler, TextDirection, MzTextCache)?
+  _planLook;
 
   @override
   void dispose() {
@@ -988,6 +990,7 @@ mixin MzColumnPlanning
         textStyle == look.$2 &&
         scaler == look.$3 &&
         direction == look.$4 &&
+        identical(textCache, look.$5) &&
         listEquals(fit, _planFit);
     final kept =
         plan != null &&
@@ -1041,7 +1044,7 @@ mixin MzColumnPlanning
     _planCheckbox = checkbox;
     _planHandle = handle;
     _planFit = fit;
-    _planLook = (theme, textStyle, scaler, direction);
+    _planLook = (theme, textStyle, scaler, direction, textCache);
     if (kept) _plan = planned();
     reconcileResize();
     reconcileMove();

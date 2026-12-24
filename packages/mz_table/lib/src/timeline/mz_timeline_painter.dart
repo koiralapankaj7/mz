@@ -33,8 +33,6 @@ class MzTimelinePainter {
   MzTimelineThemeData _style = MzTimelineThemeData.fallback;
   TextScaler _textScaler = TextScaler.noScaling;
   TextDirection _textDirection = TextDirection.ltr;
-  bool _boldText = false;
-  TextStyle? _boldBarTextStyle;
   TextStyle? _outsideBarTextStyleCache;
   MzTextCache? _textCache;
 
@@ -119,7 +117,6 @@ class MzTimelinePainter {
     _onBarStyles.clear();
     _contrastInks.clear();
     _fadedStyles.clear();
-    _boldBarTextStyle = null;
     _outsideBarTextStyleCache = null;
     _textCache = null;
     _cachedTokens = null;
@@ -152,34 +149,30 @@ class MzTimelinePainter {
     shaders.clear();
   }
 
-  /// Paints with [style] (complete), [textScaler], [textDirection], and
-  /// [boldText], laying labels out through [textCache] (the row's table's),
-  /// from now on; a row calls it before it paints.
+  /// Paints with [style] (complete), [textScaler], and [textDirection],
+  /// laying labels out through [textCache] (the row's table's), from now on; a
+  /// row calls it before it paints.
   void use(
     MzTimelineThemeData style,
     TextScaler textScaler,
     TextDirection textDirection,
-    MzTextCache textCache, {
-    bool boldText = false,
-  }) {
+    MzTextCache textCache,
+  ) {
     _textCache = textCache;
     if (style == _style &&
         textScaler == _textScaler &&
-        textDirection == _textDirection &&
-        boldText == _boldText) {
+        textDirection == _textDirection) {
       return;
     }
-    if (style != _style || boldText != _boldText) {
+    if (style != _style) {
       _onBarStyles.clear();
       _contrastInks.clear();
       _fadedStyles.clear();
-      _boldBarTextStyle = null;
       _outsideBarTextStyleCache = null;
     }
     _style = style;
     _textScaler = textScaler;
     _textDirection = textDirection;
-    _boldText = boldText;
   }
 
   /// Cached WCAG-contrasting ink over [fill] (bounded at [_kOnBarStyles]
@@ -197,21 +190,13 @@ class MzTimelinePainter {
     );
   }
 
-  TextStyle _baseBarTextStyle() {
-    final base = style.barTextStyle!;
-    if (!_boldText) return base;
-    final weight = base.fontWeight;
-    if (weight != null && weight.value >= FontWeight.bold.value) return base;
-    return _boldBarTextStyle ??= base.copyWith(fontWeight: FontWeight.bold);
-  }
-
   /// The label style for milestone and narrow-bar labels painted directly
   /// onto the cell surface ([MzTimelineThemeData.headerColor]), guaranteed to
   /// contrast >= 4.5:1 even in high-contrast mode where `barTextStyle.color`
   /// is chosen for the bar fill rather than the surface.
   TextStyle _outsideBarTextStyle() {
     if (_outsideBarTextStyleCache case final cached?) return cached;
-    final base = _baseBarTextStyle();
+    final base = style.barTextStyle!;
     final ink = contrastInk(style.headerColor!, preferred: base.color);
     return _outsideBarTextStyleCache = base.color == ink
         ? base
@@ -679,7 +664,7 @@ class MzTimelinePainter {
     if (_onBarStyles.length >= _kOnBarStyles) {
       _onBarStyles.remove(_onBarStyles.keys.first);
     }
-    final base = _baseBarTextStyle();
+    final base = style.barTextStyle!;
     final ink = contrastInk(
       color,
       preferred: base.color,

@@ -576,21 +576,6 @@ final class MzRowText {
           : padding.left + lead;
   }
 
-  // The glyph of [data] at [size] in [color] (null: black), held, as
-  // `Icon` lays out its glyph in the icon's font.
   MzCachedParagraph _glyph(IconData data, double size, Color? color) =>
-      row.textCache.paragraph(
-        String.fromCharCode(data.codePoint),
-        TextStyle(
-          inherit: false,
-          color: color ?? const Color(0xFF000000),
-          fontSize: size,
-          height: 1,
-          fontFamily: data.fontFamily,
-          package: data.fontPackage,
-          fontFamilyFallback: data.fontFamilyFallback,
-        ),
-        row.textDirection,
-        TextScaler.noScaling,
-      )..retain();
+      row.textCache.glyph(data, size, color, row.textDirection)..retain();
 }

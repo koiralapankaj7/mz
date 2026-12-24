@@ -153,7 +153,6 @@ void main() {
       const TextScaler.linear(2),
       TextDirection.ltr,
       cache,
-      boldText: true,
     );
     // 20 * 2.0 = 40, clamped to rect.height - 4 = 36 on a 40px row.
     final scaled = painter.barRect(rect, bar());

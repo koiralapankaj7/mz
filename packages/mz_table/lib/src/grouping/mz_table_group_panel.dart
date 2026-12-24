@@ -186,11 +186,7 @@ class MzTableGroupPanel extends StatelessWidget {
     final base = MzTableTheme.of(context);
     final theme = height != null
         ? base
-        : mzTableThemeWithTextScale(
-            base,
-            DefaultTextStyle.of(context).style,
-            MediaQuery.textScalerOf(context),
-          );
+        : mzTableThemeWithTextScale(base, context);
     final strings = MzTableLocalizations.of(context);
     final panel = theme.groupPanelTheme;
     final byId = {for (final c in mzLeavesOf(columns)) c.id: c};

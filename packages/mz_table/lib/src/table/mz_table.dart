@@ -450,11 +450,7 @@ class MzTable extends StatelessWidget {
     );
     final theme = MzTableTheme.of(context);
     final scaler = MediaQuery.textScalerOf(context);
-    final scaled = mzTableThemeWithTextScale(
-      theme,
-      DefaultTextStyle.of(context).style,
-      scaler,
-    );
+    final scaled = mzTableThemeWithTextScale(theme, context);
     final metrics = mzHeaderMetricsOf(columns);
     final rows = scrollBehavior ?? ScrollConfiguration.of(context);
     final textDirection = Directionality.of(context);

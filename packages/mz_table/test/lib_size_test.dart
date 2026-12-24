@@ -309,9 +309,7 @@ const _gates = <String, (List<String>, int)>{
   // rowTextStyle layout-equality check.
   // +16: API hardening: sentinel nullable-clearing copyWith across theme,
   // border, token & localization value types.
-  // +39: QA audit 2026-12-22: MediaQuery boldText & WCAG text spacing
-  // overrides in MzTableThemeCache.resolve (TEN-1).
-  'theme + localizations': (['theme', 'localizations'], 3230),
+  'theme + localizations': (['theme', 'localizations'], 3194),
   // +20: Material filterInput slot wiring, RTL hint alignment, active
   // column-panel primary icon highlight, dimmed disabled pager icons.
   // +33: narrow-column clipping on set/boolean filter inputs & vertical
@@ -338,7 +336,8 @@ const _gates = <String, (List<String>, int)>{
   // lib/src/timeline/.
   // +28: QA audit 2026-12-22: negative-bucket sentinel collision fix (TEN-12)
   // and clean deactivate/activate header attachment (TEN-13).
-  'timeline': (['timeline'], 9653),
+  // -59: the system's text settings moved to rendering/mz_text_cache.
+  'timeline': (['timeline'], 9594),
 };
 
 /// Groups over their gate today, each with the decision it waits on and
