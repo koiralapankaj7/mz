@@ -45,7 +45,7 @@ class MzHierarchyController extends ChangeNotifier {
   static const double _kZoomSnapLogEpsilon = 0.0005;
   // Brief settle window after the last wheel/trackpad pan event before
   // swapping back from GPU snapshot to live widget mounting.
-  static const int _kWheelPanSettleMicros = 80000;
+  static const int _kSettleMicros = 80000;
 
   // Absolute positive zoom floor when fitToScreen zooms below minScale.
   static const double _kFitScaleHardFloor = 0.001;
@@ -96,10 +96,10 @@ class MzHierarchyController extends ChangeNotifier {
   bool _isGestureActive = false;
   bool _isGestureScaling = false;
 
-  // True while wheel/trackpad scroll-panning events are actively streaming in.
-  bool _isWheelPanning = false;
-  Duration _lastWheelPanElapsed = Duration.zero;
-  bool _wheelPanResetPending = false;
+  // True while the end of a movement is left to a later frame ([_settleLater]).
+  bool _isSettling = false;
+  Duration _settleStart = Duration.zero;
+  bool _settleRestarted = false;
 
   /// Current viewport translation of the world origin in logical pixels.
   Offset get panOffset => _panOffset;
@@ -141,19 +141,49 @@ class MzHierarchyController extends ChangeNotifier {
   /// Whether an interactive pan/pinch gesture, wheel pan, or camera animation
   /// is currently active.
   bool get isInteracting =>
-      _isGestureActive || _isTimedAnim || _isSmoothZoom || _isWheelPanning;
+      _isGestureActive || _isTimedAnim || _isSmoothZoom || _isSettling;
 
   /// Marks whether a pointer drag or pinch gesture is currently active.
   ///
-  /// Internal package entrypoint used by [MzHierarchyView].
+  /// Internal package entrypoint used by [MzHierarchyView], which leaves
+  /// [notify] off during a build: the listeners then hear of the end from a
+  /// later frame.
   void setGestureActive({required bool active, bool notify = true}) {
     if (_disposed || _isGestureActive == active) return;
     _isGestureActive = active;
     if (!active) {
       _isGestureScaling = false;
       _needsPacedSettle = true;
-      if (notify) notifyListeners();
+      if (notify) {
+        notifyListeners();
+      } else {
+        _settleLater();
+      }
     }
+  }
+
+  /// Runs [change] and tells the listeners, once, when it moved the camera or
+  /// ended a movement: what waits for the end has no other sign of it.
+  void _moveCamera(VoidCallback change) {
+    final (pan, scale) = (_panOffset, _zoomScale);
+    final (wasMoving, wasZooming) = (isInteracting, isZooming);
+    change();
+    if (_panOffset != pan ||
+        _zoomScale != scale ||
+        wasMoving && !isInteracting ||
+        wasZooming && !isZooming) {
+      notifyListeners();
+    }
+  }
+
+  /// Leaves the end of a movement to a later frame, for input that does not
+  /// say when it ends (a wheel) and for an end that comes while the listeners
+  /// cannot be told (the tree is being built or taken down).
+  void _settleLater() {
+    if (_vsync == null) return;
+    _isSettling = true;
+    _settleRestarted = true;
+    _ensureTickerRunning(resetElapsed: false);
   }
 
   // The view attached first drives the camera: its ticker animates it, and its
@@ -226,8 +256,10 @@ class MzHierarchyController extends ChangeNotifier {
     if (zoomScale != null) {
       _fitScaleFloor = null;
     }
-    _cancelAnimation();
-    _applyTransform(panOffset: panOffset, zoomScale: zoomScale);
+    _moveCamera(() {
+      _cancelAnimation();
+      _applyTransform(panOffset: panOffset, zoomScale: zoomScale);
+    });
   }
 
   /// Applies automatic initial framing during the viewport's first layout pass
@@ -244,8 +276,10 @@ class MzHierarchyController extends ChangeNotifier {
     if (!screenDelta.dx.isFinite || !screenDelta.dy.isFinite) return;
     if (screenDelta == Offset.zero) return;
     _hasExplicitTransform = true;
-    _cancelAnimation();
-    _applyTransform(panOffset: _panOffset + screenDelta);
+    _moveCamera(() {
+      _cancelAnimation();
+      _applyTransform(panOffset: _panOffset + screenDelta);
+    });
   }
 
   /// Translates the camera interactively by [screenDelta] (used for continuous
@@ -256,17 +290,15 @@ class MzHierarchyController extends ChangeNotifier {
     if (!screenDelta.dx.isFinite || !screenDelta.dy.isFinite) return;
     if (screenDelta == Offset.zero) return;
     _hasExplicitTransform = true;
-    if (_isTimedAnim) {
-      _cancelTimedAnimation();
-    }
-    _isSmoothZoom = false;
-    _isDrainingMounts = false;
-    if (_vsync != null) {
-      _isWheelPanning = true;
-      _wheelPanResetPending = true;
-      _ensureTickerRunning(resetElapsed: false);
-    }
-    _applyTransform(panOffset: _panOffset + screenDelta);
+    _moveCamera(() {
+      if (_isTimedAnim) {
+        _cancelTimedAnimation();
+      }
+      _isSmoothZoom = false;
+      _isDrainingMounts = false;
+      _settleLater();
+      _applyTransform(panOffset: _panOffset + screenDelta);
+    });
   }
 
   /// Zooms immediately to [targetScale] while keeping the world point under
@@ -278,15 +310,10 @@ class MzHierarchyController extends ChangeNotifier {
       return;
     }
     _hasExplicitTransform = true;
-    _cancelAnimation();
-    final clamped = targetScale.clamp(_effectiveMinScale, _maxScale);
-    if (clamped >= _minScale) _fitScaleFloor = null;
-    if (clamped == _zoomScale) return;
-    final worldFocal = (focalViewportPoint - _panOffset) / _zoomScale;
-    final newPan =
-        focalViewportPoint -
-        Offset(worldFocal.dx * clamped, worldFocal.dy * clamped);
-    _applyTransform(panOffset: newPan, zoomScale: clamped);
+    _moveCamera(() {
+      _cancelAnimation();
+      _stepZoomToward(targetScale, focalViewportPoint);
+    });
   }
 
   /// Atomically applies a screen-space [panDelta] and focal-point zoom to
@@ -306,24 +333,15 @@ class MzHierarchyController extends ChangeNotifier {
       return;
     }
     _hasExplicitTransform = true;
-    _cancelAnimation();
-
-    final panned = _panOffset + panDelta;
-    final clamped = targetScale.clamp(_effectiveMinScale, _maxScale);
-    if (clamped >= _minScale) _fitScaleFloor = null;
-    if (clamped == _zoomScale) {
-      _applyTransform(panOffset: panned);
-      return;
-    }
-
-    if (_isGestureActive) {
-      _isGestureScaling = true;
-    }
-    final worldFocal = (focalViewportPoint - panned) / _zoomScale;
-    final newPan =
-        focalViewportPoint -
-        Offset(worldFocal.dx * clamped, worldFocal.dy * clamped);
-    _applyTransform(panOffset: newPan, zoomScale: clamped);
+    _moveCamera(() {
+      _cancelAnimation();
+      _applyTransform(panOffset: _panOffset + panDelta);
+      final scale = _zoomScale;
+      _stepZoomToward(targetScale, focalViewportPoint);
+      if (_isGestureActive && _zoomScale != scale) {
+        _isGestureScaling = true;
+      }
+    });
   }
 
   /// Smoothly zooms by multiplicative [factor] around [focalViewportPoint]
@@ -352,35 +370,34 @@ class MzHierarchyController extends ChangeNotifier {
       return;
     }
 
-    if (_isTimedAnim) {
-      _cancelTimedAnimation();
-    }
-    _isDrainingMounts = false;
+    _moveCamera(() {
+      if (_isTimedAnim) {
+        _cancelTimedAnimation();
+      }
+      _isDrainingMounts = false;
 
-    if ((nextTarget - _zoomScale).abs() < 1e-6 && !_isSmoothZoom) {
-      return;
-    }
+      if ((nextTarget - _zoomScale).abs() < 1e-6 && !_isSmoothZoom) {
+        return;
+      }
 
-    _smoothTargetScale = nextTarget;
-    _smoothFocalViewport = focalViewportPoint;
-    _isSmoothZoom = true;
+      _smoothTargetScale = nextTarget;
+      _smoothFocalViewport = focalViewportPoint;
+      _isSmoothZoom = true;
 
-    // Apply an immediate responsive log-space step so input feels instant
-    // (0-frame latency) and single-pump tests observe the zoom right away.
-    final logRatio = math.log(_smoothTargetScale / _zoomScale);
-    if (logRatio.abs() <= _kZoomSnapLogEpsilon) {
-      _stopSmoothZoom();
-      _stepZoomToward(_smoothTargetScale, focalViewportPoint);
-      return;
-    }
-    final immediateScale =
-        (_zoomScale * math.exp(logRatio * _kImmediateSmoothFraction)).clamp(
-          _effectiveMinScale,
-          _maxScale,
-        );
-    _stepZoomToward(immediateScale, focalViewportPoint);
-
-    _ensureTickerRunning(resetElapsed: !_tickerActive);
+      // Apply an immediate responsive log-space step so input feels instant
+      // (0-frame latency) and single-pump tests observe the zoom right away.
+      final logRatio = math.log(_smoothTargetScale / _zoomScale);
+      if (logRatio.abs() <= _kZoomSnapLogEpsilon) {
+        _stopSmoothZoom();
+        _stepZoomToward(_smoothTargetScale, focalViewportPoint);
+        return;
+      }
+      _stepZoomToward(
+        _zoomScale * math.exp(logRatio * _kImmediateSmoothFraction),
+        focalViewportPoint,
+      );
+      _ensureTickerRunning(resetElapsed: !_tickerActive);
+    });
   }
 
   /// Smoothly zooms to [scale] around [focalViewportPoint] (defaulting to the
@@ -717,13 +734,13 @@ class MzHierarchyController extends ChangeNotifier {
         _vsync != null &&
         !_isTimedAnim &&
         !_isSmoothZoom &&
-        !_isWheelPanning &&
+        !_isSettling &&
         !_isDrainingMounts) {
       _isDrainingMounts = true;
       _ensureTickerRunning(resetElapsed: true);
     } else if (!hasPendingMounts && _isDrainingMounts) {
       _isDrainingMounts = false;
-      if (!_isTimedAnim && !_isSmoothZoom && !_isWheelPanning) {
+      if (!_isTimedAnim && !_isSmoothZoom && !_isSettling) {
         _ticker?.stop();
       }
     }
@@ -732,13 +749,17 @@ class MzHierarchyController extends ChangeNotifier {
   /// Detaches this controller from [vsync] if currently attached to it.
   void detach(TickerProvider vsync) {
     final wasDriving = identical(_vsync, vsync);
+    final wasMoving = isInteracting;
     _attachments.removeWhere((a) => identical(a.vsync, vsync));
     _isGestureActive = false;
     _isGestureScaling = false;
+    if (wasDriving) {
+      _cancelAnimation();
+      _ticker?.dispose();
+      _ticker = null;
+    }
+    if (wasMoving && !isInteracting) _settleLater();
     if (!wasDriving) return;
-    _cancelAnimation();
-    _ticker?.dispose();
-    _ticker = null;
     if (_view case final view?) {
       updateConfig(
         minScale: view.minScale,
@@ -792,28 +813,32 @@ class MzHierarchyController extends ChangeNotifier {
       return Future<void>.value();
     }
     _hasExplicitTransform = true;
-    _cancelAnimation();
+    var arrival = Future<void>.value();
+    _moveCamera(() {
+      _cancelAnimation();
 
-    final clampedScale = targetScale.clamp(_effectiveMinScale, _maxScale);
-    if (duration <= Duration.zero || _vsync == null) {
-      _applyTransform(panOffset: targetPan, zoomScale: clampedScale);
-      return Future<void>.value();
-    }
+      final clampedScale = targetScale.clamp(_effectiveMinScale, _maxScale);
+      if (duration <= Duration.zero || _vsync == null) {
+        _applyTransform(panOffset: targetPan, zoomScale: clampedScale);
+        return;
+      }
 
-    if ((targetPan - _panOffset).distanceSquared < 1e-6 &&
-        (clampedScale - _zoomScale).abs() < 1e-6) {
-      return Future<void>.value();
-    }
+      if ((targetPan - _panOffset).distanceSquared < 1e-6 &&
+          (clampedScale - _zoomScale).abs() < 1e-6) {
+        return;
+      }
 
-    _animDestination = destination;
-    _animCurve = curve;
-    _isTimedAnim = true;
+      _animDestination = destination;
+      _animCurve = curve;
+      _isTimedAnim = true;
 
-    final completer = Completer<void>();
-    _animCompleter = completer;
+      final completer = Completer<void>();
+      _animCompleter = completer;
+      arrival = completer.future;
 
-    _headForDestination((targetPan, clampedScale), duration);
-    return completer.future;
+      _headForDestination((targetPan, clampedScale), duration);
+    });
+    return arrival;
   }
 
   /// Runs the camera from where it is now to [destination].
@@ -870,13 +895,10 @@ class MzHierarchyController extends ChangeNotifier {
         pan = vpCenter - Offset(worldCenter.dx * scale, worldCenter.dy * scale);
       }
 
-      if (rawT >= 1.0) {
-        _finishTimedAnimation();
+      _moveCamera(() {
+        if (rawT >= 1.0) _finishTimedAnimation();
         _applyTransform(panOffset: pan, zoomScale: scale);
-        notifyListeners();
-      } else {
-        _applyTransform(panOffset: pan, zoomScale: scale);
-      }
+      });
       return;
     }
 
@@ -888,73 +910,61 @@ class MzHierarchyController extends ChangeNotifier {
           ? (1.0 / 120.0)
           : math.min(0.05, dtMicros / 1e6);
       final logRatio = math.log(_smoothTargetScale / _zoomScale);
-      if (logRatio.abs() <= _kZoomSnapLogEpsilon) {
-        _stopSmoothZoom();
-        _stepZoomToward(_smoothTargetScale, _smoothFocalViewport);
-        // Ensure attached viewports receive a settle notification even if
-        // _zoomScale already matched _smoothTargetScale.
-        notifyListeners();
-        return;
-      }
-      final alpha = 1.0 - math.exp(-dtSeconds / _kSmoothZoomTauSeconds);
-      final nextScale = _zoomScale * math.exp(logRatio * alpha);
-      _stepZoomToward(nextScale, _smoothFocalViewport);
-      return;
-    }
-
-    if (_isWheelPanning) {
-      if (_wheelPanResetPending) {
-        _wheelPanResetPending = false;
-        _lastWheelPanElapsed = elapsed;
-        return;
-      }
-      if ((elapsed - _lastWheelPanElapsed).inMicroseconds >=
-          _kWheelPanSettleMicros) {
-        _isWheelPanning = false;
-        _needsPacedSettle = true;
-        if (_hasPendingMounts && !_disposed && _vsync != null) {
-          _isDrainingMounts = true;
-        } else {
-          _ticker?.stop();
+      _moveCamera(() {
+        if (logRatio.abs() <= _kZoomSnapLogEpsilon) {
+          _stopSmoothZoom();
+          _stepZoomToward(_smoothTargetScale, _smoothFocalViewport);
+          return;
         }
-        notifyListeners();
+        final alpha = 1.0 - math.exp(-dtSeconds / _kSmoothZoomTauSeconds);
+        final nextScale = _zoomScale * math.exp(logRatio * alpha);
+        _stepZoomToward(nextScale, _smoothFocalViewport);
+      });
+      return;
+    }
+
+    if (_isSettling) {
+      if (_settleRestarted) {
+        _settleRestarted = false;
+        _settleStart = elapsed;
+        return;
+      }
+      if ((elapsed - _settleStart).inMicroseconds >= _kSettleMicros) {
+        _moveCamera(() {
+          _isSettling = false;
+          _mountRest();
+        });
       }
       return;
     }
 
-    if (_isDrainingMounts) {
-      if (_hasPendingMounts) {
-        notifyListeners();
-      } else {
-        _isDrainingMounts = false;
-        _ticker?.stop();
-      }
+    if (_isDrainingMounts && _hasPendingMounts) {
+      notifyListeners();
+    } else {
+      _isDrainingMounts = false;
+      _ticker?.stop();
     }
   }
 
   void _stopSmoothZoom() {
     _isSmoothZoom = false;
+    _mountRest();
+  }
+
+  /// Mounts, over the next frames, the cards that a movement left out; without
+  /// any the ticker stops, unless another movement still needs it.
+  void _mountRest() {
     _needsPacedSettle = true;
     if (_hasPendingMounts && !_disposed && _vsync != null) {
       _isDrainingMounts = true;
-      return;
+    } else if (!_isSettling) {
+      _ticker?.stop();
     }
-    _ticker?.stop();
   }
 
   void _finishTimedAnimation() {
-    _isTimedAnim = false;
-    _needsPacedSettle = true;
-    final completer = _animCompleter;
-    _animCompleter = null;
-    if (_hasPendingMounts && !_disposed && _vsync != null) {
-      _isDrainingMounts = true;
-    } else {
-      _ticker?.stop();
-    }
-    if (completer != null && !completer.isCompleted) {
-      completer.complete();
-    }
+    _cancelTimedAnimation();
+    _mountRest();
   }
 
   void _cancelTimedAnimation() {
@@ -968,30 +978,21 @@ class MzHierarchyController extends ChangeNotifier {
 
   void _cancelAnimation() {
     _isSmoothZoom = false;
-    _isWheelPanning = false;
-    _wheelPanResetPending = false;
+    _isSettling = false;
     _isDrainingMounts = false;
     _cancelTimedAnimation();
     _ticker?.stop();
   }
 
   void _applyTransform({Offset? panOffset, double? zoomScale}) {
-    var changed = false;
     if (panOffset != null && panOffset.dx.isFinite && panOffset.dy.isFinite) {
-      if (panOffset != _panOffset) {
-        _panOffset = panOffset;
-        changed = true;
-      }
+      _panOffset = panOffset;
     }
     if (zoomScale != null && zoomScale.isFinite && zoomScale > 0) {
       final clamped = zoomScale.clamp(_effectiveMinScale, _maxScale);
       if (clamped >= _minScale) _fitScaleFloor = null;
-      if (clamped != _zoomScale) {
-        _zoomScale = clamped;
-        changed = true;
-      }
+      _zoomScale = clamped;
     }
-    if (changed) notifyListeners();
   }
 
   @override
@@ -1000,8 +1001,6 @@ class MzHierarchyController extends ChangeNotifier {
     _disposed = true;
     _isGestureActive = false;
     _isGestureScaling = false;
-    _isWheelPanning = false;
-    _wheelPanResetPending = false;
     _cancelAnimation();
     _ticker?.dispose();
     _ticker = null;

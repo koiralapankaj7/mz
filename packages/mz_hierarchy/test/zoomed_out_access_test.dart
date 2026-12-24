@@ -114,6 +114,38 @@ void main() {
     expect(tapped, <String>['root']);
   });
 
+  for (final MapEntry(key: name, value: interrupt)
+      in <String, void Function(MzHierarchyController)>{
+        'by staying where it is': (c) => c.setTransform(panOffset: c.panOffset),
+        'by a zoom to the zoom it has': (c) =>
+            c.zoomAt(c.zoomScale, const Offset(400, 300)),
+        'by a flight to where it is': (c) => c
+            .zoomTo(c.zoomScale, focalViewportPoint: const Offset(400, 300))
+            .ignore(),
+      }.entries) {
+    testWidgets('A screen reader finds everybody after a flight ended $name', (
+      tester,
+    ) async {
+      final people = org(60, 2);
+      await pumpChart(tester, () => chart(people, label: (p) => 'p:${p.id}'));
+      controller.setTransform(zoomScale: .2);
+      await controller.centerOn('c30', duration: Duration.zero);
+      await tester.pumpAndSettle();
+
+      controller.centerOn('c34').ignore();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      interrupt(controller);
+      await tester.pumpAndSettle();
+
+      final read = readBoxes();
+      expect(read, contains('c30'));
+      read.forEach(
+        (id, box) => expect(box, within<Rect>(distance: 0.01, from: boxOf(id))),
+      );
+    });
+  }
+
   testWidgets('Labels that depend on app state are read as they are now', (
     tester,
   ) async {
