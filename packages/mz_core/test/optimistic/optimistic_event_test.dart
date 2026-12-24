@@ -139,12 +139,18 @@ class _RetriedBatch extends BatchEvent<void, _Save> {
 
 /// What is on screen, and the calls that went out.
 class _Page {
-  _Page(this.clock, {ExecutionMode mode = const Concurrent()})
-    : manager = EventManager<void>(mode: mode, turnScheduler: _timerTurn);
+  _Page(
+    this.clock, {
+    ExecutionMode mode = const Concurrent(),
+    Object? Function(_Cell cell) scopeOf = _rowOf,
+  }) : manager = EventManager<void>(mode: mode, turnScheduler: _timerTurn),
+       ledger = OptimisticLedger<_Cell, String>(scopeOf: scopeOf);
+
+  static Object? _rowOf(_Cell cell) => cell.$1;
 
   final FakeAsync clock;
   final EventManager<void> manager;
-  final ledger = OptimisticLedger<_Cell, String>(scopeOf: (cell) => cell.$1);
+  final OptimisticLedger<_Cell, String> ledger;
   final Map<_Cell, String> screen = {_title: 't0', _hours: 'h0', _other: 'o0'};
   final calls = <({Map<_Cell, String> values, Completer<Object?> reply})>[];
   final errors = <BaseError>[];
@@ -965,6 +971,42 @@ void main() {
       },
       mode: const Keyed(),
     );
+
+    test('of many values looks at one of them when that one changes', () {
+      int looksFor(int rows) {
+        var looks = 0;
+        fakeAsync((clock) {
+          final page = _Page(
+            clock,
+            mode: const Keyed(),
+            scopeOf: (cell) {
+              looks++;
+              return cell.$1;
+            },
+          );
+          final cells = [for (var i = 0; i < rows; i++) ('$i', 'title')];
+          page.screen.addAll({for (final cell in cells) cell: 'old'});
+          final operations = page.manager.operations;
+          page
+            ..add(
+              _Operation(page, {for (final cell in cells) cell: 'new'}, 'a'),
+            )
+            ..refuse(0);
+          looks = 0;
+          for (final cell in cells) {
+            expect(operations.hasErrorFor('a'), isTrue);
+            operations.changeLedger(page.ledger, [cell], () {
+              page.screen[cell] = page.ledger.rebase(cell, 'new');
+            });
+          }
+          expect(operations.hasFailed, isFalse);
+          page.manager.dispose();
+        });
+        return looks;
+      }
+
+      expect(looksFor(400), 4 * looksFor(100));
+    });
 
     _test('leaves the refused value of a later one', (page) {
       page

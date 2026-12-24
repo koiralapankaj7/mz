@@ -1,6 +1,8 @@
 import 'dart:collection';
 import 'dart:math';
 
+import 'package:meta/meta.dart';
+
 /// Where an [OptimisticWrite] stands for the person who made it.
 enum OptimisticWriteStatus {
   /// The write is on its way.
@@ -55,6 +57,21 @@ final class OptimisticWrite<K, V> {
   // What it says about each scope, while it is open.
   final _parts = <Object?, _Part<K, V>>{};
 
+  // For how many keys it is a failed write that counts, and for how many of
+  // them that shows.
+  int _refusals = 0;
+  int _marks = 0;
+
+  /// Whether a value of it was refused and neither taken back nor replaced
+  /// since.
+  @internal
+  bool get isRefused => _refusals > 0;
+
+  /// Whether that is so for a key with an [OptimisticRecord.failure], of this
+  /// write or of an earlier one.
+  @internal
+  bool get isMarked => _marks > 0;
+
   /// The scopes of its keys, while [isOpen].
   Iterable<Object?> get scopes => _parts.keys;
 
@@ -91,6 +108,11 @@ final class OptimisticRecord<K, V> {
   // How many writes of this key can still be answered.
   int _open = 0;
 
+  // The failed writes that this record is counted in, and in how many of them,
+  // from the last one on, as marked.
+  List<OptimisticWrite<K, V>> _countedIn = const [];
+  int _marked = 0;
+
   /// The value to show.
   V get shown => switch (_shownWrite) {
     final write? => write.values[key] as V,
@@ -125,6 +147,25 @@ final class OptimisticRecord<K, V> {
             !_ledger._equals(key, write.values[key] as V, _confirmed)
         ? write
         : null;
+  }
+
+  /// Counts this record anew in its failed writes, after a change of them, of
+  /// where they stand or of the confirmed value.
+  void _count({bool isGone = false}) {
+    if (_countedIn.isEmpty && failedWrites.isEmpty) return;
+    for (final (i, write) in _countedIn.reversed.indexed) {
+      write._refusals--;
+      if (i < _marked) write._marks--;
+    }
+    _countedIn = isGone ? const [] : [...failedWrites];
+    _marked = 0;
+    final marked = _countedIn.isEmpty ? null : failure;
+    for (final write in _countedIn.reversed) {
+      write._refusals++;
+      if (marked == null || write.sequence < marked.sequence) continue;
+      write._marks++;
+      _marked++;
+    }
   }
 
   /// Drops the failed writes that never count again, because a later one was
@@ -325,8 +366,10 @@ final class OptimisticLedger<K, V> {
         confirmed[key] as V,
       );
       part.records.add(record);
-      record._writes.add(write);
-      record._open++;
+      record
+        .._writes.add(write)
+        .._open += 1
+        .._count();
     }
     return write;
   }
@@ -520,7 +563,12 @@ final class OptimisticLedger<K, V> {
   /// Forgets everything about [scope], because it was removed.
   ///
   /// Replies to its writes are ignored, also when it is added again.
-  void removeScope(Object? scope) => _scopes.remove(scope);
+  void removeScope(Object? scope) {
+    final records = _scopes.remove(scope)?.records.values;
+    for (final record in [...?records]) {
+      record._count(isGone: true);
+    }
+  }
 
   /// Goes on with other keys, because the application calls the same things by
   /// other names now.
@@ -583,6 +631,12 @@ final class OptimisticLedger<K, V> {
       write._parts
         ..clear()
         ..addAll({for (final part in parts) part.scope.id: part});
+    }
+    for (final scope in scopes) {
+      final isGone = !identical(_scopes[scope.id], scope);
+      for (final record in scope.records.values) {
+        record._count(isGone: isGone);
+      }
     }
   }
 
@@ -678,9 +732,12 @@ final class OptimisticLedger<K, V> {
   }
 
   void _tidy(_Scope<K, V> scope, OptimisticRecord<K, V> record) {
-    if (record._open > 0 || record.failure != null) return;
-    // The server holds what the last refused write asked for, or there is none.
-    record._writes.clear();
-    if (record._confirmation.list == null) scope.records.remove(record.key);
+    if (record._open == 0 && record.failure == null) {
+      // The server holds what the last refused write asked for, or there is
+      // none.
+      record._writes.clear();
+      if (record._confirmation.list == null) scope.records.remove(record.key);
+    }
+    record._count();
   }
 }

@@ -2885,12 +2885,9 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   /// since.
   @protected
   OptimisticWrite<K, V>? get refusedWrite => switch (_failedWrite) {
-    final write? when _hasRefused(write) => write,
+    final write? when write.isRefused => write,
     _ => null,
   };
-
-  bool _isMarked(OptimisticWrite<K, V> write) =>
-      write.values.keys.any((key) => _marks(key, write));
 
   bool _marks(K key, OptimisticWrite<K, V> write) =>
       _refuses(key, write) &&
@@ -2898,9 +2895,6 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
         final failure? => failure.sequence <= write.sequence,
         null => false,
       };
-
-  bool _hasRefused(OptimisticWrite<K, V> write) =>
-      write.values.keys.any((key) => _refuses(key, write));
 
   /// Whether the refused value of [write] for [key] was neither taken back nor
   /// replaced since.

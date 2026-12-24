@@ -582,11 +582,11 @@ final class _Failure<T> {
       event as OptimisticEvent<T, Object?, Object?>;
 
   /// Whether a refused value of it, or of an earlier write, is marked.
-  bool get isMarked => _save._isMarked(write!);
+  bool get isMarked => write!.isMarked;
 
   /// Whether a refused value of it is marked, or will be when a later write of
   /// the same key is given up.
-  bool get hasRefused => _save._hasRefused(write!);
+  bool get hasRefused => write!.isRefused;
 
   /// Shows the confirmed values instead of the refused ones.
   void takeBack(EventManager<T> manager) {
