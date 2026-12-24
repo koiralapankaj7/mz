@@ -2897,14 +2897,18 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
       for (final key in write.values.keys)
         if (_refuses(key, write)) key,
     ];
-    final marked = {
+    final unmarked = {
       for (final key in refused)
-        if (_marks(key, write)) key,
+        if (!_marks(key, write)) key: ledger[key]!.shown,
     };
     _changing(manager, refused, () {
-      final values = {
-        for (final key in refused) ...ledger.revert(key, upTo: write),
-      }..removeWhere((key, _) => !marked.contains(key));
+      final values =
+          {
+            for (final key in refused) ...ledger.revert(key, upTo: write),
+          }..removeWhere(
+            (key, value) =>
+                unmarked.containsKey(key) && identical(unmarked[key], value),
+          );
       if (values.isNotEmpty) showRefused(values);
     });
   }

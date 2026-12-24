@@ -798,6 +798,19 @@ void main() {
       expect(operations.failedOperations.single.key, 'a');
     }, mode: const Keyed());
 
+    _test('gives way to the value on its way when it is dismissed', (page) {
+      page.add(
+        BatchEvent<void, _Save>([
+          _Save(page, {_hours: 'h1'}),
+          _Save(page, {_title: 't1'}, breaks: true),
+          _Operation(page, {_hours: 'h0', _other: 'o2'}, 'a'),
+        ], concurrent: true),
+      );
+      expect(page.screen, {_title: 't0', _hours: 'h0', _other: 'o2'});
+      expect(page.manager.operations.dismissKey('a'), isTrue);
+      expect(page.screen, {_title: 't0', _hours: 'h1', _other: 'o0'});
+    }, mode: const Keyed());
+
     _test('is not failed when a newer value shows as it is refused', (page) {
       final operations = page.manager.operations;
       final newer = _Save(page, {_title: 't2'});
