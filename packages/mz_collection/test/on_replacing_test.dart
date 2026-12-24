@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 typedef _Item = ({String id, int price});
 
 _Item _item(int id, [int price = 0]) => (id: '$id', price: price);
@@ -151,7 +153,7 @@ void main() {
     expect(changes, [isA<CollectionItemUpdated>()]);
   });
 
-  for (var seed = 0; seed < 40; seed++) {
+  for (final seed in fuzzSeeds(40)) {
     test('no two items are read by different closures (seed $seed)', () async {
       final random = Random(seed);
       List<_Item> someItems() => [

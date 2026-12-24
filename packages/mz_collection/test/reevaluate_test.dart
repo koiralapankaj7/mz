@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 typedef _Item = ({String id, int price, String team, String? parent});
 
 List<_Item> _items(int count) => [
@@ -150,7 +152,7 @@ void main() {
       expect(collection.root.length, 500);
     });
 
-    for (var seed = 0; seed < 30; seed++) {
+    for (final seed in fuzzSeeds(30)) {
       test('shows what a new collection would show (seed $seed)', () {
         final random = Random(seed);
         final reads = _Reads();

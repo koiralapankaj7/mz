@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 typedef _Item = ({String id, String team, String? parent});
 
 List<_Item> _items(int count) => [
@@ -104,7 +106,7 @@ void main() {
       expect(collection.selection.selectedKeys(), {'1', '5'});
     });
 
-    for (var seed = 0; seed < 30; seed++) {
+    for (final seed in fuzzSeeds(30)) {
       test('is as if it had been made so (seed $seed)', () {
         final random = Random(seed);
         var items = _items(5 + random.nextInt(20))..shuffle(random);
