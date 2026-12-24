@@ -1,5 +1,5 @@
-import 'package:mz_core/src/events/event_engine.dart' show OverflowPolicy;
 import 'package:mz_core/src/events/event_queue_pump.dart';
+import 'package:mz_core/src/events/overflow_policy.dart' show OverflowPolicy;
 
 /// Bounds pending work while admission callbacks reenter their manager.
 ///

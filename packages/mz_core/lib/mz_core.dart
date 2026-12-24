@@ -59,6 +59,7 @@ export 'src/events/event_batch_execution.dart';
 export 'src/events/event_engine.dart';
 export 'src/events/event_token.dart';
 export 'src/events/execution_mode.dart';
+export 'src/events/overflow_policy.dart';
 export 'src/events/retry_policy.dart';
 export 'src/extensions.dart';
 export 'src/logging/log_models.dart';
