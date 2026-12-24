@@ -1246,9 +1246,6 @@ class EventQueuePump<E extends EventQueueWork> {
   }
 }
 
-/// Priority-bucketed [Queue] delivering higher priorities first and FIFO within
-/// equal priorities in O(log k) time (where k is the number of distinct active
-/// priority levels, O(1) when uniform).
 /// The queued work of one key, in the order of the queue.
 ///
 /// The key belongs to the application and can change while the work waits, so
@@ -1268,6 +1265,9 @@ final class _QueuedOfKey<E extends EventQueueWork> {
       identical(this, other) || other is _QueuedOfKey<E> && other.key == key;
 }
 
+/// Priority-bucketed [Queue] delivering higher priorities first and FIFO within
+/// equal priorities in O(log k) time (where k is the number of distinct active
+/// priority levels, O(1) when uniform).
 final class _PriorityQueue<E extends EventQueueWork> extends IterableBase<E>
     implements Queue<E> {
   final SplayTreeMap<int, ListQueue<E>> _buckets =
