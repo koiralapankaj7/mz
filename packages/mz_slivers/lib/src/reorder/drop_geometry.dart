@@ -306,7 +306,7 @@ abstract final class MzDropGeometry {
   /// gets the nearest shallower one. Null at top level.
   static int? sectionOfGap(MzSliverIndex? index, int from, int before) {
     if (index == null || before < 0 || before >= index.itemCount) return null;
-    final (parents, depths) = (index.sectionParentAt, index.sectionDepthAt);
+    final parents = index.sectionParentAt;
     var section = index.isPinnedFooterAt(before) || index.isLooseFooter(before)
         ? switch (parents(before)) {
             >= 0 && final o => parents(o),
@@ -316,8 +316,8 @@ abstract final class MzDropGeometry {
         ? before
         : parents(before);
     if (from >= 0 && from < index.itemCount && isHeader(index, from)) {
-      final depth = depths(from);
-      while (section >= 0 && depths(section) >= depth) {
+      final depth = index.kindAt(from).endsFrom!;
+      while (section >= 0 && index.sectionDepthAt(section) >= depth) {
         section = parents(section);
       }
     }
@@ -326,9 +326,8 @@ abstract final class MzDropGeometry {
 
   static bool _boundary(MzSliverIndex index, int gap, int depth) {
     if (gap == index.itemCount) return true;
-    if (isHeader(index, gap)) return index.sectionDepthAt(gap) <= depth;
-    if (index.isPinnedFooterAt(gap)) return index.sectionDepthAt(gap) < depth;
-    return index.isLooseFooter(gap) && index.kindAt(gap).level! < depth;
+    final kind = index.kindAt(gap);
+    return !kind.isItem && kind.endsFrom! <= depth;
   }
 
   static int? _scanSegments(
@@ -416,7 +415,7 @@ abstract final class MzDropGeometry {
     final end = knownEnd ?? index.sectionEndOf(header);
     final count = end - header;
     final n = index.itemCount;
-    final depth = index.sectionDepthAt(header);
+    final depth = index.kindAt(header).endsFrom!;
     bool target(int gap) =>
         accepts?.call(gap < header ? gap : gap - count, count) ?? true;
     int? scan(int from, int to) =>
@@ -461,7 +460,7 @@ abstract final class MzDropGeometry {
       index,
       insert,
       insert < from ? from : index.itemCount,
-      index.sectionDepthAt(from),
+      index.kindAt(from).endsFrom!,
       (_) => true,
     );
   }

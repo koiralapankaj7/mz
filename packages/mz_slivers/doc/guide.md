@@ -79,7 +79,8 @@ at level L opens a group, a row belongs to the nearest open header below its
 level, and a later header at L or lower closes it. A footer closes the open
 group at its level (with none open, it is a top-level footer and pins for
 the whole list). `item` joins the nearest open group; `itemAt(0)` is a
-top-level row.
+top-level row. With `closes:`, a header or footer closes the open groups from
+that level on and still stacks by its own.
 
 Any new delegate rebuilds the mounted rows (unless `revisionBuilder` says
 they are unchanged). Without a `dataVersion` a new delegate is read again

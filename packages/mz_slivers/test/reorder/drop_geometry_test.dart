@@ -79,4 +79,31 @@ void main() {
       expect(targets?.start, 1);
     },
   );
+
+  test('a section moves beside a header that closes it, not into another', () {
+    final idx = testIndex(
+      itemCount: 9,
+      kindAt: (i) => switch (i) {
+        0 || 8 => const MzSliverItemKind.header(level: 0),
+        1 || 6 => const MzSliverItemKind.header(level: 1),
+        3 => const MzSliverItemKind.header(level: 2),
+        4 => const MzSliverItemKind.header(level: 2, closes: 1),
+        _ => MzSliverItemKind.item,
+      },
+    );
+    // Before the section at 1, not before the header at 3 inside it.
+    expect(MzDropGeometry.sectionMoveTargets(idx, 4), (
+      up: 1,
+      start: 0,
+      down: 6,
+      end: 7,
+    ));
+    expect(MzDropGeometry.sectionOfGap(idx, 4, 3), 0);
+    expect(
+      MzDropGeometry.sectionBoundaryGap(idx, 4, 2, sectionEnd: 6, strict: true),
+      4,
+    );
+    // Right before the header at 4, which ends the section in front of it.
+    expect(MzDropGeometry.sectionMoveTargets(idx, 6)?.up, 4);
+  });
 }

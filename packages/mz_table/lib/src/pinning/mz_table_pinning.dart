@@ -350,15 +350,17 @@ MzSliverItemKind mzRowSlotKind(
   final inside = (header?.level ?? 0) + 1;
   if (!pins) return MzSliverItemKind.itemAt(inside);
   final level = inside + pin.level;
-  if (pin.isLeading) return MzSliverItemKind.header(level: level);
+  // Its level only stacks it: right in its group, it is in no nested one.
+  final closes = grouping != null && returns ? inside : null;
+  if (pin.isLeading) return .header(level: level, closes: closes);
   // The row that ends a group is its footer. Another one pins for the table: no
   // header has its level, so it ends no pinned row above it.
   final ends =
       (header?.pinned ?? false) &&
       (index + 1 == rows.rowCount || rows.groupRowOf(index + 1) != group) &&
       (returns || !(rowPin!(index - 1)?.isTrailing ?? false));
-  final other = returns ? level : 32767;
-  return MzSliverItemKind.footer(level: ends ? inside - 1 : other);
+  if (ends) return .footer(level: inside - 1);
+  return .footer(level: returns ? level : 32767, closes: closes);
 }
 
 // The group row of the innermost group open below row [index], or null.

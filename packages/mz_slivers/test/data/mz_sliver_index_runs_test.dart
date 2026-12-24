@@ -13,11 +13,16 @@ import '../support/test_rows.dart';
 
 typedef _Item = (MzSliverItemKind, double?);
 
-MzSliverItemKind _randomKind(math.Random random) => switch (random.nextInt(8)) {
+MzSliverItemKind _randomKind(math.Random random) => switch (random.nextInt(9)) {
   0 => MzSliverItemKind.header(level: random.nextInt(3)),
   1 => MzSliverItemKind.header(level: random.nextInt(3), pinned: false),
   // Pinned, it would have to close a header that pins.
   2 => MzSliverItemKind.footer(level: random.nextInt(3), pinned: false),
+  3 => MzSliverItemKind.header(
+    level: 2,
+    pinned: random.nextBool(),
+    closes: random.nextInt(3),
+  ),
   _ => MzSliverItemKind.item,
 };
 
@@ -99,6 +104,69 @@ void main() {
           reason: reason,
         );
         expect(some.estimateKindAt(i), undeclared.estimateKindAt(i));
+      }
+    }
+  });
+
+  test('a header or footer ends the sections from the level it closes on', () {
+    for (final seed in fuzzSeeds(200)) {
+      final random = math.Random(seed);
+      final kinds = [
+        for (var i = random.nextInt(20); i >= 0; i--)
+          switch (random.nextInt(6)) {
+            0 || 1 => MzSliverItemKind.item,
+            2 => MzSliverItemKind.header(level: random.nextInt(4)),
+            3 => MzSliverItemKind.footer(level: random.nextInt(4)),
+            4 => MzSliverItemKind.footer(
+              level: 3,
+              pinned: random.nextBool(),
+              closes: random.nextInt(4),
+            ),
+            _ => MzSliverItemKind.header(level: 3, closes: random.nextInt(4)),
+          },
+      ];
+      final index = testIndex(itemCount: kinds.length, kindAt: (i) => kinds[i]);
+      // The headers open before each item, outermost first.
+      var open = <int>[];
+      final parents = <int?>[];
+      final ends = {
+        for (final (i, kind) in kinds.indexed)
+          if (kind.isHeader) i: kinds.length,
+      };
+      for (final (i, kind) in kinds.indexed) {
+        final level = kind.level ?? 0;
+        final least =
+            kind.closes ??
+            (kind.isItem ? 4 : (kind.isFooter ? level + 1 : level));
+        for (final h in open.where((h) => kinds[h].level! >= least)) {
+          ends[h] = i;
+        }
+        open = [
+          for (final h in open)
+            if (kinds[h].level! < least) h,
+        ];
+        final own =
+            kind.isFooter && open.isNotEmpty && kinds[open.last].level == level;
+        parents.add(open.isEmpty || kind.isFooter && !own ? null : open.last);
+        if (own) ends[open.removeLast()] = i + 1;
+        if (kind.isHeader) open.add(i);
+      }
+      for (final (i, kind) in kinds.indexed) {
+        final reason = 'seed $seed, item $i of $kinds';
+        expect(index.sectionOf(i), parents[i], reason: reason);
+        expect(index.kindAt(i), kind, reason: reason);
+        if (!kind.isHeader) continue;
+        expect(
+          index.nextSectionBoundaryOf(i),
+          kinds.indexWhere((kind) => kind.isHeader, ends[i]!),
+          reason: reason,
+        );
+        // A footer of no section leaves the ones it follows, but is in none.
+        var end = ends[i]!;
+        while (kinds[end - 1].isFooter && parents[end - 1] == null) {
+          end--;
+        }
+        expect(index.sectionEndOf(i), end, reason: reason);
       }
     }
   });

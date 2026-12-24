@@ -76,6 +76,11 @@ there it is a top-level footer and pins for the whole list.
   `itemAt(0)` for a top-level row.
 - `itemAt(L)` lets a group's own rows (and its load-more row) follow its
   sub-groups, which collection_view's grouped projections need.
+- A level says two things of a header: where it stacks and which open groups it
+  closes. `closes:` parts them: `header(level: 3, closes: 2)` stacks at 3 and
+  closes the open groups from 2 on, for a pinned row that follows a nested
+  group it is no part of. A footer has it too, so that it is not taken for the
+  footer of that group.
 - Levels cannot name a header that does not exist, so the "sectionId must name
   an earlier header" asserts are gone. New debug asserts: a footer closes a
   pinning header, levels are in 0..32767, and a builder row that returns an

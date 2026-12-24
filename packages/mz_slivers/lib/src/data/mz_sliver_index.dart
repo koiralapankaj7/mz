@@ -63,6 +63,7 @@ class MzSliverIndex {
       anchorOfFooter = c.anchorOfFooter,
       footersByDepth = c.footersByDepth,
       topLevelFooters = c.topLevelFooters,
+      _closes = c._closes,
       sortedFooterDepths = c.footersByDepth != null
           ? (c.footersByDepth!.keys.toList()..sort())
           : const <int>[],
@@ -89,6 +90,7 @@ class MzSliverIndex {
       anchorOfFooter = of.anchorOfFooter,
       footersByDepth = of.footersByDepth,
       topLevelFooters = of.topLevelFooters,
+      _closes = of._closes,
       sortedFooterDepths = of.sortedFooterDepths,
       maxPinDepth = of.maxPinDepth,
       hasLooseSections = of.hasLooseSections,
@@ -438,20 +440,26 @@ class MzSliverIndex {
   /// ([flagsAt], [isBoundary]).
   MzSliverItemKind kindAt(int index) {
     final k = _segmentOf(index);
-    final flag = _segFlags[k];
+    final pinned = _segFlags[k] != 0;
     final depth = _segSectionDepth[k];
-    if (flag & mzPinHeaderFlag != 0) {
-      return MzSliverItemKind.header(level: depth);
+    final loose = depth == _kLooseFooter;
+    if (loose || _segFlags[k] & mzPinFooterFlag != 0) {
+      return MzSliverItemKind.footer(
+        level: loose ? _segDepth[k] : depth,
+        pinned: pinned,
+        closes: _closes[index],
+      );
     }
-    if (flag & mzPinFooterFlag != 0) {
-      return MzSliverItemKind.footer(level: depth);
-    }
-    if (depth == _kLooseFooter) {
-      return MzSliverItemKind.footer(level: _segDepth[k], pinned: false);
-    }
-    if (depth >= 0) return MzSliverItemKind.header(level: depth, pinned: false);
-    return MzSliverItemKind.item;
+    if (depth < 0) return MzSliverItemKind.item;
+    return MzSliverItemKind.header(
+      level: depth,
+      pinned: pinned,
+      closes: _closes[index],
+    );
   }
+
+  // [MzSliverItemKind.closes] of the headers and footers that have it.
+  final Map<int, int> _closes;
 
   /// Returns whether item [index] starts a section that does not pin
   /// (`MzSliverItemKind.header(pinned: false)`).
@@ -971,6 +979,7 @@ final class _IndexCompiler {
   final _headerDepths = <int>[];
   final _sectionIndices = <int>[];
   final _sectionDepths = <int>[];
+  final _closes = <int, int>{};
   Map<int, int>? anchorOfFooter;
   Map<int, List<int>>? footersByDepth;
   List<int>? topLevelFooters;
@@ -1006,14 +1015,14 @@ final class _IndexCompiler {
       return;
     }
     _runKind = kind.isItem ? kind : null;
+    if (kind.endsFrom case final level?) _closeTo(level);
     if (kind.isItem) {
-      if (kind.level case final level?) _closeTo(level);
       final top = _open.isEmpty ? null : _open.last;
       _writer.rows(count, 0, -1, top?.pinParent ?? -1, top?.item ?? -1, -1);
       return;
     }
     final level = kind.level!;
-    _closeTo(kind.isFooter ? level + 1 : level);
+    if (kind.closes case final closes?) _closes[i] = closes;
     if (kind.isFooter) {
       final matched = _open.isNotEmpty && _open.last.level == level
           ? _open.removeLast()
@@ -1099,7 +1108,7 @@ final class _IndexCompiler {
       level,
     );
     _sectionIndices.add(i);
-    _sectionDepths.add(level);
+    _sectionDepths.add(_open.length);
     _open.add((
       level: level,
       item: i,
