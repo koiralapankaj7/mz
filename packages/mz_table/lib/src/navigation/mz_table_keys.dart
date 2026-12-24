@@ -770,8 +770,7 @@ class MzTableKeysState extends State<MzTableKeys>
   // key stays the table's), as in the 1.x table. Whether the move was
   // this one.
   bool _scrollsColumns(MzTableMove move, {bool run = false}) {
-    if (widget.navigation?.focusMode != MzCellFocusMode.row ||
-        (move != MzTableMove.left && move != MzTableMove.right)) {
+    if (!_rowFocus || (move != MzTableMove.left && move != MzTableMove.right)) {
       return false;
     }
     // A tree walks first, before the columns scroll (as in the 1.x
@@ -901,8 +900,7 @@ class MzTableKeysState extends State<MzTableKeys>
     if (!mounted) return;
     if (selectsRows) {
       final (rs, sel) = (widget.rowSelection, widget.selection);
-      if (!mounted ||
-          rs == null ||
+      if (rs == null ||
           sel == null ||
           from.$1 >= widget.delegate.rowCount ||
           target.row >= widget.delegate.rowCount) {
