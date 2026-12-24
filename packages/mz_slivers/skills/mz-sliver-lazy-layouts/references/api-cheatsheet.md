@@ -217,6 +217,11 @@ Topic guides:
 - `const MzDragHandle({Key? key, required Widget child, MouseCursor? cursor, bool enabled = true, Set<PointerDeviceKind>? supportedDevices})`
 - `const MzDragHandle.longPress({Key? key, required Widget child, MouseCursor? cursor, bool enabled = true, Set<PointerDeviceKind>? supportedDevices})`
 
+### `MzItemPickup` (`enum`)
+
+- Values: `MzItemPickup.longPress` (once the item was held for a moment), `MzItemPickup.drag` (as soon as the pointer moves)
+- Returned by `MzReorderableItemInfo.pickupOf`
+
 ### `MzOverlayDragHandle` (`StatelessWidget`)
 
 - `const MzOverlayDragHandle({Key? key, required Widget child, required Widget handle, double start = 0, MouseCursor? cursor, bool enabled = true})`
@@ -280,6 +285,11 @@ Topic guides:
 
 - `static ValueListenable<Map<CustomSemanticsAction, void Function()>>? maybeOf(BuildContext context)`
 
+### `MzEscapeHandler` (`final class`)
+
+- `MzEscapeHandler(ValueGetter<bool> onEscape)`: hears `Escape` before the focused widget does, for something under way that has no focus of its own
+- Methods: `void start()`, `void stop()`
+
 ### `MzReorderSemanticEvent` (`enum`)
 
 - Values: `MzReorderSemanticEvent.pickup`, `MzReorderSemanticEvent.move`, `MzReorderSemanticEvent.drop`, `MzReorderSemanticEvent.cancel`
@@ -319,6 +329,11 @@ Topic guides:
 - `const MzSliverFocus({bool addTraversalOrders = false, bool moveFocusOnRemove = true, MzTabStopCallback? tabStop, bool arrowKeyTraversal = false})`
 - Method: `copyWith(...)`
 
+### `MzDismissIntent` (`final class extends Intent`)
+
+- `const MzDismissIntent()`: `Escape` in a list or table sends it to the `Actions` around, to close what is open beside it before the selection is cleared
+- `static bool? takesKey(BuildContext context)`, `static bool isOpenInside(BuildContext context)`, `static bool dismiss(BuildContext context)`
+
 ### `MzTabStopCallback` (`typedef`)
 
 - `typedef MzTabStopCallback = FocusNode? Function(List<FocusNode> candidates)`
@@ -337,7 +352,7 @@ Topic guides:
 
 ---
 
-## Tree & Thread Guides (11)
+## Tree & Thread Guides (12)
 
 ### `MzTreeGuideStyle` (`enum`)
 
@@ -374,6 +389,12 @@ Topic guides:
 - Constructors: `MzTreeGuides(...)`, `MzTreeGuides.solid({double cornerRadius = 0.0, ...})`, `MzTreeGuides.dashed({double dashLength = 4.0, double dashGap = 3.0, double cornerRadius = 0.0, ...})`, `MzTreeGuides.rounded({double cornerRadius = 6.0, bool dashed = false, double dashLength = 4.0, double dashGap = 3.0, ...})`, `MzTreeGuides.rail(...)`, `MzTreeGuides.thread(...)`, `MzTreeGuides.custom({required MzTreeGuidePainter painter, ...})`
 - Key fields: `style`, `color`, `gradient`, `hoverColor`, `hoverGradient`, `activeColor`, `activeGradient`, `strokeWidth`, `hoverStrokeWidth`, `activeStrokeWidth`, `indent`, `startIndent`, `cornerRadius`, `dashLength`, `dashGap`, `anchorX`, `anchorY`, `anchorGap`, `connectorLength`, `railWidth`, `paintOrder`, `activeIndex`, `activeLevel`, `highlight`, `painter`, `repaint`, `onGuideTap`, `onGuideHover`
 - Methods: `copyWith(...)`, `static MzTreeGuides? lerp(MzTreeGuides? a, MzTreeGuides? b, double t)`, `static void paintDefaultGuides(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details)`
+
+### `MzTreeGuideRowPainter` (`final class`)
+
+- `MzTreeGuideRowPainter()`: paints the built-in guides row by row, for a render object of your own; keep one while the rows show and `dispose()` it afterwards
+- For each paint `start(MzTreeGuides guides, {required int first, required int last, required int itemCount, required MzTreeItemInfo? Function(int index) treeInfoAt, ...})`, then for each row `moveTo(int index, MzTreeItemInfo info)` and `paint(Canvas canvas, Rect itemRect, {Rect? gutterRect, Rect? branchRect, ...})`
+- `Shader? restingShaderFor(Rect rect, {bool mirrored = false})`
 
 ### Tree Guide Callback Typedefs (6)
 

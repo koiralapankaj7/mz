@@ -4,7 +4,7 @@
 import '../../mz_table/test/support/mirror_rules.dart';
 
 /// Files at the root of test/: the package-wide checks (lib/, the
-/// README's snippet, the goldens) and the test config.
+/// README's snippet, the skill's reference, the goldens) and the test config.
 const _rootFiles = {
   'flutter_test_config.dart',
   'golden_test.dart',
@@ -12,6 +12,7 @@ const _rootFiles = {
   'lib_mirror_test.dart',
   'lib_size_test.dart',
   'readme_quick_start_test.dart',
+  'skill_test.dart',
 };
 
 /// Libraries with no test file of their own, and where they are tested:
