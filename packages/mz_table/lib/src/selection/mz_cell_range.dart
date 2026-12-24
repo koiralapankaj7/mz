@@ -391,12 +391,10 @@ class MzCellRangeController extends ChangeNotifier {
     final next = <(MzCellRange, _HeldRows?)>[];
     for (final (i, range) in _ranges.indexed) {
       final held = _rows[i];
-      if (held == null) {
-        next.add((range, rows == null ? null : _rowsOf(range, rows)));
-        continue;
-      }
       var (at, holds) = (range, held);
-      if (rows != null) {
+      if (rows != null && held == null) {
+        holds = _rowsOf(range, rows);
+      } else if (rows != null && held != null) {
         int? rowOf(MzScreenPointer end) =>
             end.rowKey == null ? end.row : end.kindAt(rows, now[end.rowKey]);
         final row = rowOf(held.anchor);

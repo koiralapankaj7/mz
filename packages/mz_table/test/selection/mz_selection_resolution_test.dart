@@ -517,6 +517,24 @@ void main() {
       },
     );
 
+    for (final rowsToo in [false, true]) {
+      testWidgets('keeps them when code made it in the same frame'
+          '${rowsToo ? ', the rows new too' : ''}', (tester) async {
+        final b = SelectionBench(tester, columns: ['a', 'b', 'c', 'd']);
+        await b.pump();
+        await b.tap(3, 'd');
+        b.range.setRange(const MzCellRange(0, 'a', 1, 'c'));
+        b.ids = ['b', 'd', 'a', 'c'];
+        if (rowsToo) b.rows = [7, 8, 9];
+        await b.refresh();
+        final (first, second) = rowsToo ? (7, 8) : (0, 1);
+        expect(b.shown, {
+          for (final id in ['a', 'b', 'c'])
+            for (final row in [first, second]) '$id$row',
+        });
+      });
+    }
+
     testWidgets('goes on from the part its focus is in', (tester) async {
       final b = SelectionBench(tester, columns: ['a', 'b', 'c', 'd', 'e']);
       await b.pump();
