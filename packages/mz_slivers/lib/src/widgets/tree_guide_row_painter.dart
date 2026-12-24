@@ -11,18 +11,20 @@ import 'package:mz_slivers/src/widgets/tree_guides.dart';
 /// [moveTo] and [paint]:
 ///
 /// ```dart
-/// guidePainter.start(
-///   guides,
-///   first: first,
-///   last: last,
-///   itemCount: itemCount,
-///   treeInfoAt: treeInfoAt,
-///   hoveredIndex: hoveredIndex,
-/// );
-/// for (var i = first; i <= last; i++) {
-///   if (treeInfoAt(i) case final info?) {
-///     guidePainter.moveTo(i, info);
-///     guidePainter.paint(context.canvas, rowRectOf(i));
+/// void paintGuides(PaintingContext context, Offset offset) {
+///   guidePainter.start(
+///     guides,
+///     first: first,
+///     last: last,
+///     itemCount: itemCount,
+///     treeInfoAt: treeInfoAt,
+///     hoveredIndex: hoveredIndex,
+///   );
+///   for (var i = first; i <= last; i++) {
+///     if (treeInfoAt(i) case final info?) {
+///       guidePainter.moveTo(i, info);
+///       guidePainter.paint(context.canvas, rowRectOf(i).shift(offset));
+///     }
 ///   }
 /// }
 /// ```
