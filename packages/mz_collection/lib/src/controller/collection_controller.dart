@@ -2424,6 +2424,10 @@ class CollectionController<T> with ChangeListenable {
 
   /// Applies removals and keyed upserts in one coherent notification.
   ///
+  /// An item that is the very object held already counts as unchanged, as the
+  /// same widget does for Flutter. Tell of one that was changed in place with
+  /// [update].
+  ///
   /// When a callback throws on an item (a filter, a sort, a group value or a
   /// group sort), nothing changes.
   void applyDiff({
@@ -3610,7 +3614,7 @@ class CollectionController<T> with ChangeListenable {
   }
 
   /// Replaces the item with [key] by `updater(item)`; does nothing when
-  /// [key] is absent.
+  /// [key] is absent. An [updater] that changes the item in place returns it.
   ///
   /// Throws an [ArgumentError] when the new item has another key, and, in an
   /// item tree, when its new parent is the item itself or one of its
@@ -3747,7 +3751,8 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// For each item, if an item with the same key exists, it is replaced.
   /// Otherwise, the item is added. When a callback throws on an item (a filter,
-  /// a sort, a group value or a group sort), nothing changes.
+  /// a sort, a group value or a group sort), nothing changes. The very object
+  /// held already counts as unchanged, as in [applyDiff].
   ///
   /// Returns the count of newly added items (not updates).
   int upsertAll(Iterable<T> items) =>
