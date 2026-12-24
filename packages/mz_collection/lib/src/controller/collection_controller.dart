@@ -1750,10 +1750,11 @@ class CollectionController<T> with ChangeListenable {
 
   bool _isDisposed = false;
   int _dataVersion = 0;
-  final Map<String, CollectionPaginationAdapter<T>> _pageAdapters = {};
 
-  // Ids of the adapters that load a node's children.
-  final Set<String> _nodeAdapterIds = {};
+  // What loads the pages of the edges and those of the children of the nodes,
+  // by the id of their state ([_stateIdOf] for a node).
+  final Map<String, CollectionPaginationAdapter<T>> _edgeAdapters = {};
+  final Map<String, CollectionPaginationAdapter<T>> _nodeAdapters = {};
 
   // Edges and nodes reset by a refresh whose first page has not replaced
   // their items yet (it is in flight or failed): their next load starts
@@ -2668,7 +2669,9 @@ class CollectionController<T> with ChangeListenable {
   }
 
   void _resetPaging() {
-    for (final adapter in _pageAdapters.values) {
+    for (final adapter in _edgeAdapters.values.followedBy(
+      _nodeAdapters.values,
+    )) {
       adapter.reset();
     }
     _pagination.resetAll();
@@ -2753,7 +2756,9 @@ class CollectionController<T> with ChangeListenable {
 
   final PaginationState _pagination = PaginationState();
 
-  /// Pagination state for tracking loading status per edge.
+  /// The state of the pages of each edge, by [PaginationEdge.id]: those of the
+  /// collection, such as [PaginationEdge.trailing], and the one of each node
+  /// whose children load, [PaginationEdge.node].
   PaginationState get pagination => _pagination;
 
   // ===========================================================================
@@ -2870,6 +2875,11 @@ class CollectionController<T> with ChangeListenable {
 
   // Hinted keys the current tree structure was built with.
   Set<String> _builtHints = const {};
+
+  static String _stateIdOf(String nodeId) => PaginationEdge.node(nodeId).id;
+
+  // Whether a paging hint says that the node with [nodeId] has more children.
+  bool _isHinted(String nodeId) => _pagination.hasHint(_stateIdOf(nodeId));
 
   Set<String> _activeHints() => {
     for (final id in _pagination.hintedIds)
@@ -3854,15 +3864,13 @@ class CollectionController<T> with ChangeListenable {
   // or [restoreState]) and no first page has replaced them since. Every
   // edge's next first page then replaces them, the first to land wins and
   // the others extend it.
-  bool get _edgesStale => _staleIds.any((id) => !_nodeAdapterIds.contains(id));
+  bool get _edgesStale => _staleIds.any((id) => !_nodeAdapters.containsKey(id));
 
   // Resets the paging of every edge: once one edge's rows are stale, the
   // rows the others loaded go with them.
   void _resetEdges() {
-    for (final MapEntry(key: adapterKey, value: adapter)
-        in _pageAdapters.entries) {
-      if (_isNodeAdapterKey(adapterKey)) continue;
-      final stateId = adapter.id;
+    for (final MapEntry(key: stateId, value: adapter)
+        in _edgeAdapters.entries) {
       adapter.reset();
       _pagination.reset(stateId);
       _staleIds.add(stateId);
@@ -3886,7 +3894,8 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     if (_dataLoader == null) return;
     final waiting = [
-      for (final adapter in _pageAdapters.values) ?adapter.handOver(),
+      for (final adapter in _edgeAdapters.values) ?adapter.handOver(),
+      for (final adapter in _nodeAdapters.values) ?adapter.handOver(),
     ];
     // One change for the paging's listeners: every edge reset with the
     // first page loading (a listener that loads when nothing does never
@@ -3895,7 +3904,7 @@ class CollectionController<T> with ChangeListenable {
       _pagination.resetAll(keepHints: true);
       _staleIds
         ..add(edge.id)
-        ..addAll(_staleAfterReset(_nodeAdapterIds));
+        ..addAll(_staleAfterReset(_nodeAdapters.keys));
       return _adapter(edge.id, edge).load(replace: true, extra: extra);
     });
     await _settleWith(load, waiting);
@@ -3931,32 +3940,14 @@ class CollectionController<T> with ChangeListenable {
   // Public API - Lazy Loading Children
   // ===========================================================================
 
-  static const _edgeKeyPrefix = 'edge:';
-  static const _nodeKeyPrefix = 'node:';
-
-  static String _edgeAdapterKey(String edgeId) => '$_edgeKeyPrefix$edgeId';
-  static String _nodeAdapterKey(String nodeId) => '$_nodeKeyPrefix$nodeId';
-  static bool _isNodeAdapterKey(String key) => key.startsWith(_nodeKeyPrefix);
-
-  // PaginationState ID for a node's child paging: uses [nodeId] directly unless
-  // an edge adapter with the same ID is registered in this controller.
-  String _nodePaginationId(String nodeId) =>
-      _pageAdapters.containsKey(_edgeAdapterKey(nodeId))
-      ? _nodeAdapterKey(nodeId)
-      : nodeId;
-
   CollectionPaginationAdapter<T> _adapter(
     String id,
     PaginationEdge edge, {
     String? nodeId,
   }) {
-    final adapterKey = nodeId != null
-        ? _nodeAdapterKey(nodeId)
-        : _edgeAdapterKey(id);
-    final stateId = nodeId != null ? _nodePaginationId(nodeId) : id;
-    if (nodeId != null) _nodeAdapterIds.add(stateId);
-    return _pageAdapters.putIfAbsent(
-      adapterKey,
+    final stateId = nodeId != null ? _stateIdOf(nodeId) : id;
+    return (nodeId != null ? _nodeAdapters : _edgeAdapters).putIfAbsent(
+      stateId,
       () => CollectionPaginationAdapter<T>(
         id: stateId,
         state: _pagination,
@@ -3976,13 +3967,16 @@ class CollectionController<T> with ChangeListenable {
               !_itemIndex.containsKey(nodeId)) {
             // The node left the collection while its page was loading:
             // drop the page and its hints, and start its paging again.
-            _pageAdapters[_nodeAdapterKey(nodeId)]?.reset();
+            _nodeAdapters[stateId]?.reset();
             _pagination.reset(stateId);
             return;
           }
           // Hints first, so a tree's structure shows hinted branches.
           if (response.childHints case final hints?) {
-            _pagination.setHints(hints);
+            _pagination.setHints({
+              for (final MapEntry(:key, :value) in hints.entries)
+                _stateIdOf(key): value,
+            });
           }
           if (nodeId != null) {
             final replace =
@@ -3991,7 +3985,7 @@ class CollectionController<T> with ChangeListenable {
             final dropped = replace ? _keysBelow(nodeId) : const <String>{};
             if (replace) {
               _staleIds.remove(stateId);
-              _replacing(dropped);
+              _replacing(dropped.map(_stateIdOf));
             }
             _applyChildPage(nodeId, response.items, dropped: dropped);
             return;
@@ -4009,7 +4003,7 @@ class CollectionController<T> with ChangeListenable {
           }
           switch (application) {
             case PageApplication.replace:
-              _replacing(_nodeAdapterIds);
+              _replacing(_nodeAdapters.keys);
               _staleIds.clear();
               // A row that is missing from the answer to another question was
               // not deleted.
@@ -4039,10 +4033,10 @@ class CollectionController<T> with ChangeListenable {
   /// Returns whether the node with [nodeId] may have unloaded children.
   bool mayHaveChildren(String nodeId) {
     final node = _root.findNode(nodeId);
-    if (node == null) return isTree && _pagination.hasHint(nodeId);
+    if (node == null) return isTree && _isHinted(nodeId);
 
     if (node.children.isNotEmpty || node.isNotEmpty) return true;
-    return _pagination.hasHint(nodeId);
+    return _isHinted(nodeId);
   }
 
   /// Loads children for a specific node.
@@ -4062,11 +4056,8 @@ class CollectionController<T> with ChangeListenable {
     Map<String, dynamic>? extra,
   }) async {
     _requireOpen();
-    final stateId = _nodePaginationId(nodeId);
-    final canLoad =
-        _pagination.getState(stateId)?.canLoad ??
-        (_pagination.hasHint(nodeId) || _pagination.hasHint(stateId));
-    if (_dataLoader == null || !canLoad) return;
+    final stateId = _stateIdOf(nodeId);
+    if (_dataLoader == null || !_pagination.canLoad(stateId)) return;
     await _adapter(nodeId, edge, nodeId: nodeId).load(
       replace: _staleIds.contains(stateId),
       extra: extra == null ? null : {...extra, 'nodeId': nodeId},
@@ -4078,26 +4069,22 @@ class CollectionController<T> with ChangeListenable {
   // group section's rows partly come from the top-level pages (its own
   // pages continue after them), so its first page does not replace them.
   Iterable<String> _staleAfterReset(Iterable<String> ids) =>
-      isTree ? ids : ids.where((id) => !_nodeAdapterIds.contains(id));
+      isTree ? ids : ids.where((id) => !_nodeAdapters.containsKey(id));
 
-  // A replacing page drops the children of the nodes [ids]: none of them
+  // A replacing page drops the children of the nodes with [ids]: none of them
   // is stale any more, and their paging starts again, since pages they
   // loaded meanwhile (after the refresh began) are gone. Only a first page
   // in flight is kept: it lands after the replacement.
   void _replacing(Iterable<String> ids) {
     for (final id in [...ids]) {
-      final stateId = _nodeAdapterIds.contains(id) ? id : _nodePaginationId(id);
-      _staleIds.remove(stateId);
-      if (!_nodeAdapterIds.contains(stateId)) continue;
-      if (_pagination.isLoading(stateId) &&
-          _pagination.getToken(stateId).isEmpty) {
+      _staleIds.remove(id);
+      final adapter = _nodeAdapters[id];
+      if (adapter == null) continue;
+      if (_pagination.isLoading(id) && _pagination.getToken(id).isEmpty) {
         continue;
       }
-      final nodeKey = stateId.startsWith(_nodeKeyPrefix)
-          ? stateId
-          : _nodeAdapterKey(stateId);
-      _pageAdapters[nodeKey]?.reset();
-      _pagination.reset(stateId);
+      adapter.reset();
+      _pagination.reset(id);
     }
   }
 
@@ -4122,19 +4109,16 @@ class CollectionController<T> with ChangeListenable {
     // its descendants reset with the node's first page loading.
     final load = _pagination.batch(() {
       for (final nested in node.descendants()) {
-        final nestedStateId = _nodePaginationId(nested.id);
-        if (_pageAdapters[_nodeAdapterKey(nested.id)]?.handOver()
-            case final completer?) {
-          waiting.add(completer);
-        }
+        final nestedStateId = _stateIdOf(nested.id);
         _pagination.reset(nestedStateId);
-        if (_nodeAdapterIds.contains(nestedStateId)) {
+        if (_nodeAdapters[nestedStateId] case final adapter?) {
+          if (adapter.handOver() case final completer?) waiting.add(completer);
           _staleIds.add(nestedStateId);
         }
       }
       final adapter = _adapter(nodeId, edge, nodeId: nodeId);
       if (adapter.handOver() case final completer?) waiting.add(completer);
-      final stateId = _nodePaginationId(nodeId);
+      final stateId = _stateIdOf(nodeId);
       _pagination.reset(stateId);
       _staleIds.add(stateId);
       return adapter.load(
@@ -5662,7 +5646,7 @@ class CollectionController<T> with ChangeListenable {
     for (final (node, items) in joined) {
       for (final item in items) {
         final key = keyOf(item);
-        final hinted = _pagination.hasHint(key);
+        final hinted = _isHinted(key);
         if (node.child(key) != null) continue;
         final branch = branches.remove(key);
         if (branch == null && !hinted) continue;
@@ -5689,7 +5673,7 @@ class CollectionController<T> with ChangeListenable {
       node.hasParent &&
       node.isEmpty &&
       !node.hasChildren &&
-      !(isTree && _pagination.hasHint(node.id));
+      !(isTree && _isHinted(node.id));
 
   bool _commitEdit(List<CollectionChange>? changes) {
     if (changes == null) return false;
@@ -5850,7 +5834,7 @@ class CollectionController<T> with ChangeListenable {
       parentKeyOf: parentKeyOf,
       filter: filtered && filter != null && filter.isNotEmpty ? filter : null,
       sortItems: _sortItems,
-      hasHint: _pagination.hasHint,
+      hasHint: _isHinted,
       rootExpansion: _rootExpansion,
       branchExpansion: _branchExpansion,
     );
@@ -6083,11 +6067,12 @@ class CollectionController<T> with ChangeListenable {
     _cancelStreamBindings();
     _dataVersion++;
     _rebuildVersion++;
-    for (final adapter in _pageAdapters.values) {
-      adapter.dispose();
+    for (final adapters in [_edgeAdapters, _nodeAdapters]) {
+      for (final adapter in adapters.values) {
+        adapter.dispose();
+      }
+      adapters.clear();
     }
-    _pageAdapters.clear();
-    _nodeAdapterIds.clear();
     _staleIds.clear();
     _cachedFilteredItems = null;
     _positions.clear();

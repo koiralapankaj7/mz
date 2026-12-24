@@ -1,14 +1,12 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
-/// @docImport '../../pagination.dart';
-library;
-
 import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
+import '../../pagination.dart' show PaginationEdge, PaginationState;
 import '../query/aggregation.dart';
 import '../query/group_manager.dart';
 import '../structure/group_id.dart';
@@ -356,7 +354,8 @@ class CollectionProjection<T> with ChangeListenable {
   bool _wantsMore(Node<T> node) {
     if (!loadMore || !node.hasParent || node.isCollapsed) return false;
     final paging = controller.pagination;
-    return paging.hasHint(node.id) && !paging.isExhausted(node.id);
+    final id = PaginationEdge.node(node.id).id;
+    return paging.hasHint(id) && !paging.isExhausted(id);
   }
 
   /// Caller-owned independent aggregation definitions.

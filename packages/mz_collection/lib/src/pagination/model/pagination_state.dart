@@ -173,7 +173,40 @@ class CursorToken extends PageToken {
 @immutable
 class PaginationEdge {
   /// Creates a [PaginationEdge] with the given [id].
+  ///
+  /// A custom edge needs an [id] that no group and no item of a tree has: the
+  /// state of their pages is kept next to it ([PaginationEdge.node]).
   const PaginationEdge(this.id);
+
+  /// Creates the [PaginationEdge] that the pages below the group or the item
+  /// with [nodeId] have in a [PaginationState].
+  ///
+  /// Its [id] is [nodeId], or another one if that names a common edge, such as
+  /// `'trailing'`.
+  ///
+  /// ```dart
+  /// final edge = PaginationEdge.node(nodeId);
+  /// if (controller.pagination.isLoading(edge.id)) {
+  ///   // Show that the children of the node are loading.
+  /// }
+  /// ```
+  factory PaginationEdge.node(String nodeId) => PaginationEdge(
+    _common.contains(nodeId) || nodeId.startsWith(_nodePrefix)
+        ? '$_nodePrefix$nodeId'
+        : nodeId,
+  );
+
+  static const _nodePrefix = 'node:';
+
+  static const _common = {
+    'leading',
+    'trailing',
+    'top',
+    'bottom',
+    'left',
+    'right',
+    'none',
+  };
 
   /// The unique identifier for this edge.
   final String id;
