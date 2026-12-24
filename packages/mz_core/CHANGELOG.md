@@ -152,6 +152,9 @@
 - An operation that stayed failed, with nothing left to dismiss or to try again, when
   another event had taken the place of its refused value. Dismissing it dropped the
   refused value of an earlier event too, and left the value of one under way hidden.
+- `OptimisticLedger.onSettled` is told again when a value that timed out under a
+  newer one is refused after all, and `OptimisticEvent.showRefused` is called for a
+  late refusal.
 - `UndoableEvent.captureState` ran again on a retry of an event, after its failed
   attempt can have changed the state: when it is retried by hand, by its batch, and on
   the first retry in a manager without an undo history.

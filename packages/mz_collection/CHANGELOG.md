@@ -113,6 +113,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them. It tells with `settle` which ones were stored or given up for newer ones,
   and with `forget` which ones the server refused: an undo leads to none of those.
   `settle(isOpen: true)` says that one that was given up can still be answered.
+- The same value entered twice in a cell is one step to undo. No undo leads to a
+  refused value that was entered again and replaced before it was sent, and none
+  is offered that changes nothing after a value was stored late.
 - Fixed `CollectionController.queueUpdates`, which lost what it was given after a
   flush in the same call.
 - **Breaking**: `CollectionController.selectAll` selects the items held now, not the
