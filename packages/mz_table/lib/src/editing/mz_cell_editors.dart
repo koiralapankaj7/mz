@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/editing/mz_cell_editor_theme.dart';
+import 'package:mz_table/src/editing/mz_option_list.dart';
 import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
@@ -807,15 +808,12 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
                   onPicked: (i) => _pick(options[i]),
                 ),
               )
-            : _MzPlainChoiceList<V>(
-                options: options,
-                labelOf: widget.labelOf,
-                current: current,
-                selectedValue: draft.value,
-                anchorWidth: anchor.width,
-                surface: colors.surface,
-                outline: colors.outline,
-                onPick: _pick,
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  border: Border.all(color: colors.outline),
+                ),
+                child: _plainList(options, current, anchor.width),
               );
         return Positioned.fill(
           child: CustomSingleChildLayout(
@@ -854,6 +852,52 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
         );
       },
       child: _pickerField(label, look),
+    );
+  }
+
+  Widget _plainList(List<V> options, int current, double anchorWidth) {
+    final opensAt = math.max(0, current);
+    Widget option(int index) {
+      void pick() => _pick(options[index]);
+      return Semantics(
+        button: true,
+        selected: index == current,
+        child: FocusableActionDetector(
+          autofocus: index == opensAt,
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) => pick(),
+            ),
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: pick,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Text(widget.labelOf(options[index])),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (options.length > MzOptionList.few) {
+      return MzOptionList(
+        count: options.length,
+        current: opensAt,
+        width: clampDouble(anchorWidth, 160, 280),
+        itemBuilder: (_, i) => option(i),
+      );
+    }
+    return SingleChildScrollView(
+      primary: false,
+      child: IntrinsicWidth(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [for (var i = 0; i < options.length; i++) option(i)],
+        ),
+      ),
     );
   }
 
@@ -930,156 +974,6 @@ class _MzChoiceLabels<V> extends ListBase<String> {
   @override
   void operator []=(int index, String value) =>
       throw UnsupportedError('read-only');
-}
-
-class _MzPlainChoiceList<V> extends StatefulWidget {
-  const _MzPlainChoiceList({
-    required this.options,
-    required this.labelOf,
-    required this.current,
-    required this.selectedValue,
-    required this.anchorWidth,
-    required this.surface,
-    required this.outline,
-    required this.onPick,
-  });
-
-  final List<V> options;
-  final String Function(V value) labelOf;
-  final int current;
-  final Object? selectedValue;
-  final double anchorWidth;
-  final Color surface;
-  final Color outline;
-  final ValueChanged<V> onPick;
-
-  @override
-  State<_MzPlainChoiceList<V>> createState() => _MzPlainChoiceListState<V>();
-}
-
-class _MzPlainChoiceListState<V> extends State<_MzPlainChoiceList<V>> {
-  static const double _itemExtent = 36;
-  static const double _maxHeight = 320;
-  static const int _virtualizeThreshold = 24;
-
-  ScrollController? _scroll;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.options.length > _virtualizeThreshold) {
-      final focusIndex = widget.current < 0 ? 0 : widget.current;
-      _scroll = ScrollController(
-        initialScrollOffset: math.max(
-          0,
-          focusIndex * _itemExtent - _itemExtent,
-        ),
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _scroll?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final options = widget.options;
-    final focusIndex = widget.current < 0 ? 0 : widget.current;
-    final Widget body;
-    if (options.length <= _virtualizeThreshold) {
-      body = SingleChildScrollView(
-        primary: false,
-        child: IntrinsicWidth(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (i, option) in options.indexed)
-                _MzChoiceOption(
-                  label: widget.labelOf(option),
-                  selected: option == widget.selectedValue,
-                  focused: i == focusIndex,
-                  onPick: () => widget.onPick(option),
-                ),
-            ],
-          ),
-        ),
-      );
-    } else {
-      final width = math.min<double>(
-        280,
-        math.max<double>(160, widget.anchorWidth),
-      );
-      final height = math.min<double>(_maxHeight, options.length * _itemExtent);
-      body = SizedBox(
-        width: width,
-        height: height,
-        child: ListView.builder(
-          primary: false,
-          controller: _scroll,
-          itemCount: options.length,
-          itemExtent: _itemExtent,
-          itemBuilder: (_, i) {
-            final option = options[i];
-            return _MzChoiceOption(
-              label: widget.labelOf(option),
-              selected: option == widget.selectedValue,
-              focused: i == focusIndex,
-              onPick: () => widget.onPick(option),
-            );
-          },
-        ),
-      );
-    }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: widget.surface,
-        border: Border.all(color: widget.outline),
-      ),
-      child: body,
-    );
-  }
-}
-
-class _MzChoiceOption extends StatelessWidget {
-  const _MzChoiceOption({
-    required this.label,
-    required this.selected,
-    required this.focused,
-    required this.onPick,
-  });
-
-  final String label;
-  final bool selected;
-
-  // Whether this option takes autofocus when the choice menu opens.
-  final bool focused;
-  final VoidCallback onPick;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: selected,
-    child: FocusableActionDetector(
-      autofocus: focused,
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) => onPick(),
-        ),
-      },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onPick,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Text(label),
-        ),
-      ),
-    ),
-  );
 }
 
 // Accessible label for a cell editor: the column label or its id.

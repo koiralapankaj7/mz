@@ -14,6 +14,7 @@ import 'package:mz_table/src/columns/mz_column_menu.dart';
 import 'package:mz_table/src/columns/mz_column_panel.dart';
 import 'package:mz_table/src/editing/mz_cell_editor_theme.dart';
 import 'package:mz_table/src/editing/mz_cell_editors.dart';
+import 'package:mz_table/src/editing/mz_option_list.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/filtering/mz_value_checklist.dart';
 import 'package:mz_table/src/grouping/mz_table_group_panel.dart';
@@ -141,17 +142,37 @@ abstract final class MzMaterialTableSlots {
     BuildContext context,
     MzChoicePickerDetails details,
   ) {
-    if (details.labels.length > _MzMaterialChoiceList.virtualizeThreshold) {
-      return _MzMaterialChoiceList(details: details);
-    }
-    return MzMaterialMenuPanel(
-      focused: details.current ?? 0,
-      sections: [
-        [
-          for (final (i, label) in details.labels.indexed)
-            (label: label, enabled: true, onChosen: () => details.onPicked(i)),
+    final MzChoicePickerDetails(:labels, :onPicked) = details;
+    final current = switch (details.current) {
+      final i? when i >= 0 && i < labels.length => i,
+      _ => 0,
+    };
+    MzMaterialMenuEntry entry(int i) =>
+        (label: labels[i], enabled: true, onChosen: () => onPicked(i));
+    if (labels.length <= MzOptionList.few) {
+      return MzMaterialMenuPanel(
+        focused: current,
+        sections: [
+          [for (var i = 0; i < labels.length; i++) entry(i)],
         ],
-      ],
+      );
+    }
+    return _menuSurface(
+      context,
+      child: Semantics(
+        role: SemanticsRole.menu,
+        explicitChildNodes: true,
+        child: MzOptionList(
+          count: labels.length,
+          current: current,
+          width: 224,
+          padding:
+              PopupMenuTheme.of(context).menuPadding ??
+              const EdgeInsets.symmetric(vertical: 8),
+          itemBuilder: (_, i) =>
+              _MzMaterialMenuEntry(item: entry(i), autofocus: i == current),
+        ),
+      ),
     );
   }
 
@@ -527,88 +548,6 @@ Widget _menuSurface(BuildContext context, {required Widget child}) {
       ),
     ),
   );
-}
-
-// Virtualized Material choice list for large option lists (> 24 options) so
-// opening a choice editor with thousands of options builds only visible rows.
-class _MzMaterialChoiceList extends StatefulWidget {
-  const _MzMaterialChoiceList({required this.details});
-
-  final MzChoicePickerDetails details;
-
-  static const int virtualizeThreshold = 24;
-  static const double _itemExtent = 36;
-  static const double _maxHeight = 320;
-  static const double _width = 224;
-
-  @override
-  State<_MzMaterialChoiceList> createState() => _MzMaterialChoiceListState();
-}
-
-class _MzMaterialChoiceListState extends State<_MzMaterialChoiceList> {
-  late final ScrollController _scroll;
-
-  @override
-  void initState() {
-    super.initState();
-    final current = widget.details.current ?? 0;
-    _scroll = ScrollController(
-      initialScrollOffset: math.max(
-        0,
-        current * _MzMaterialChoiceList._itemExtent -
-            _MzMaterialChoiceList._itemExtent,
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final popup = PopupMenuTheme.of(context);
-    final details = widget.details;
-    final count = details.labels.length;
-    final first = switch (details.current) {
-      final i? when i >= 0 && i < count => i,
-      _ => 0,
-    };
-    final padding =
-        popup.menuPadding ?? const EdgeInsets.symmetric(vertical: 8);
-    final height = math.min<double>(
-      _MzMaterialChoiceList._maxHeight,
-      count * _MzMaterialChoiceList._itemExtent + padding.vertical,
-    );
-    return _menuSurface(
-      context,
-      child: Semantics(
-        role: SemanticsRole.menu,
-        explicitChildNodes: true,
-        child: SizedBox(
-          width: _MzMaterialChoiceList._width,
-          height: height,
-          child: ListView.builder(
-            primary: false,
-            controller: _scroll,
-            padding: padding,
-            itemCount: count,
-            itemExtent: _MzMaterialChoiceList._itemExtent,
-            itemBuilder: (_, i) => _MzMaterialMenuEntry(
-              item: (
-                label: details.labels[i],
-                enabled: true,
-                onChosen: () => details.onPicked(i),
-              ),
-              autofocus: i == first,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 // A single entry row in MzMaterialMenuPanel (minimum height 36, styled from

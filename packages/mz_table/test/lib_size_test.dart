@@ -254,7 +254,7 @@ const _gates = <String, (List<String>, int)>{
   // (TIN-1/2/3/5), once-per-open focus & latched typed date editor (TIN-4/6),
   // full-row validateRow values (TIN-22), virtualized choice list (TIN-25).
   // -7: a fill lists the rows it reads and writes in one report.
-  'editing': (['editing'], 4085),
+  'editing': (['editing'], 4080),
   // +6: filter-row ArrowDown focusCell reveal & ArrowLeft/Right showOnScreen;
   // +2: formatter wrap.
   // +16: date range filter text formatting & min/max clearing.
@@ -333,7 +333,7 @@ const _gates = <String, (List<String>, int)>{
   // +87: MzTableSemantics route propagation for filter dialogs & MzTablePager.
   // +98: QA audit 2026-12-22: virtualized Material choicePicker ListView for
   // large option lists (TIN-25).
-  'material': (['material'], 2256),
+  'material': (['material'], 2204),
   // Opt-in timeline & Gantt column subsystem (package:mz_table/timeline.dart
   // and package:mz_table/timeline_material.dart), strictly isolated under
   // lib/src/timeline/.
@@ -448,7 +448,7 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-22: QA audit fixes across 40 engine/interaction findings & PERF-7
 // (+1024 code lines).
 // 2026-12-23: one walk of the keys over the rows, one report of a drag (-16).
-const _libCap = 57513;
+const _libCap = 57455;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.
