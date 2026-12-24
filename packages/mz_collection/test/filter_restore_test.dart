@@ -282,6 +282,49 @@ void main() {
     expect(due.values, {DateTime(2026, 12, 22)});
   });
 
+  test('a URL keeps the null of a nullable filter', () {
+    final random = Random(11);
+    Filter<_R, V> filter<V>(String id) =>
+        Filter<_R, V>(id: id, test: (_, _) => true);
+    FilterManager<_R> manager() => FilterManager<_R>(
+      filters: [
+        filter<String?>('text'),
+        filter<int?>('count'),
+        filter<bool?>('done'),
+        filter<DateTime?>('due'),
+      ],
+    );
+    const texts = ['', 'null', r'$null', '%24null', ',', '1', 'true', r'$'];
+    for (var i = 0; i < 300; i++) {
+      final saved = manager();
+      final values = <String, Object? Function()>{
+        'text': () => texts[random.nextInt(texts.length)],
+        'count': () => random.nextInt(3),
+        'done': random.nextBool,
+        'due': () => DateTime(2026, 12, 1 + random.nextInt(3)),
+      };
+      for (final MapEntry(key: id, value: make) in values.entries) {
+        for (var j = random.nextInt(3); j > 0; j--) {
+          saved[id]!.add(random.nextInt(3) == 0 ? null : make());
+        }
+      }
+      final query = saved.captureState().toQueryString();
+      // As a router hands it over.
+      final read = Uri.parse(Uri(path: '/', query: query).toString()).query;
+      final restored = manager()
+        ..restoreState(FilterSnapshot.fromQueryString(read));
+      for (final id in values.keys) {
+        expect(
+          restored[id]!.values.toList(),
+          saved[id]!.values.toList(),
+          reason: '$id of $query',
+        );
+      }
+      saved.dispose();
+      restored.dispose();
+    }
+  });
+
   test('query parameters return any text as it was', () {
     final random = Random(7);
     const parts = [

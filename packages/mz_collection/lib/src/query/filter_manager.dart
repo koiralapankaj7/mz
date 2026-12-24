@@ -2313,7 +2313,7 @@ class FilterSnapshot {
   /// Creates a snapshot from a URL query string.
   ///
   /// Parses parameters with `filter.` prefix.
-  /// Values are split by comma and URL-decoded.
+  /// Values are split by comma and URL-decoded; `$null` is `null`.
   factory FilterSnapshot.fromQueryString(String queryString) {
     if (queryString.isEmpty) return const FilterSnapshot.empty();
 
@@ -2326,10 +2326,13 @@ class FilterSnapshot {
       final filterId = entry.key.substring(7); // Remove 'filter.' prefix
       if (filterId.isEmpty) continue;
 
-      final valueStrings = decodeQueryList(entry.value);
-      values[filterId] = List<dynamic>.unmodifiable(
-        valueStrings.map(_parseValue),
-      );
+      values[filterId] = List<dynamic>.unmodifiable([
+        for (final part in entry.value.split(','))
+          if (part == _nullInUrl)
+            null
+          else if (decodeQueryPart(part) case final text?)
+            _parseValue(text),
+      ]);
     }
 
     return FilterSnapshot._(
@@ -2404,7 +2407,8 @@ class FilterSnapshot {
   ///
   /// Format: `filter.{id}={value1},{value2}&filter.{id2}={value}`
   ///
-  /// Values are URL-encoded. Empty filters are omitted.
+  /// Values are URL-encoded, and `null` is written as `$null`. Empty filters
+  /// are omitted.
   String toQueryString() {
     if (_values.isEmpty) return '';
 
@@ -2412,12 +2416,18 @@ class FilterSnapshot {
     for (final entry in _values.entries) {
       if (entry.value.isEmpty) continue;
       final encodedValues = entry.value
-          .map((v) => Uri.encodeComponent(_valueToString(v)))
+          .map(
+            (v) =>
+                v == null ? _nullInUrl : Uri.encodeComponent(_valueToString(v)),
+          )
           .join(',');
       parts.add('filter.${Uri.encodeComponent(entry.key)}=$encodedValues');
     }
     return parts.join('&');
   }
+
+  // The null of a nullable filter. A text has its `$` encoded.
+  static const _nullInUrl = r'$null';
 
   // Converts a value to its JSON representation.
   static dynamic _valueToJson(dynamic value) {
@@ -2447,7 +2457,6 @@ class FilterSnapshot {
 
   // Converts a value to a string for URL encoding.
   static String _valueToString(dynamic value) {
-    if (value == null) return '';
     if (value is String) return value;
     if (value is num || value is bool) return value.toString();
     if (value is DateTime) return value.toIso8601String();
