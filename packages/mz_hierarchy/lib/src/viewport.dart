@@ -41,16 +41,15 @@ final class MzHierarchyParentData extends ContainerBoxParentData<RenderBox> {
 /// Returns any visible node indices that were deferred to the next frame by
 /// time-budgeted progressive mount pacing (so the painter can draw LOD
 /// placeholders for them with zero blank flashes).
-typedef MzHierarchySyncChildren =
-    List<int> Function(
-      List<int> visibleIndices,
-      MzHierarchyLayoutResult layout, {
-      required bool forceRebuild,
-      required int maxNewMounts,
-      required int mountBudgetMicros,
-      required double centerX,
-      required double centerY,
-    });
+typedef MzHierarchySyncChildren = List<int> Function(
+  List<int> visibleIndices,
+  MzHierarchyLayoutResult layout, {
+  required bool forceRebuild,
+  required int maxNewMounts,
+  required int mountBudgetMicros,
+  required double centerX,
+  required double centerY,
+});
 
 /// Low-level virtualized 2D hierarchy viewport widget.
 ///
@@ -231,24 +230,16 @@ class _MzHierarchyCamera extends SingleChildRenderObjectWidget {
 final class _RenderMzHierarchyCamera extends RenderProxyBox
     with MzLazySemanticsMixin {
   _RenderMzHierarchyCamera({
-    required MzHierarchyController controller,
-    required Color? backgroundColor,
-    required double lodThreshold,
-    required double devicePixelRatio,
-    required TextDirection textDirection,
-    required MzHierarchySemanticsResolver? semanticsResolver,
-    required String? semanticsScopeId,
-    required String? Function(int nodeIndex)? lodSemanticLabelAt,
-    required void Function(int nodeIndex)? onLodNodeTap,
-  }) : _controller = controller,
-       _backgroundColor = backgroundColor,
-       _lodThreshold = lodThreshold,
-       _devicePixelRatio = devicePixelRatio,
-       _textDirection = textDirection,
-       _semanticsResolver = semanticsResolver,
-       _semanticsScopeId = semanticsScopeId,
-       _lodSemanticLabelAt = lodSemanticLabelAt,
-       _onLodNodeTap = onLodNodeTap;
+    required this._controller,
+    required this._backgroundColor,
+    required this._lodThreshold,
+    required this._devicePixelRatio,
+    required this._textDirection,
+    required this._semanticsResolver,
+    required this._semanticsScopeId,
+    required this._lodSemanticLabelAt,
+    required this._onLodNodeTap,
+  });
 
   static const SemanticsTag _kTransformSemanticsTag = SemanticsTag(
     'mz.hierarchy.transform',
@@ -969,9 +960,7 @@ final class _MzHierarchyViewportElement extends RenderObjectElement {
 
   @override
   void visitChildren(ElementVisitor visitor) {
-    for (final child in _children.values) {
-      visitor(child);
-    }
+    _children.values.forEach(visitor);
   }
 
   @override
@@ -1129,29 +1118,20 @@ final class RenderMzHierarchyViewport extends RenderBox
         RenderBoxContainerDefaultsMixin<RenderBox, MzHierarchyParentData> {
   /// Creates a [RenderMzHierarchyViewport].
   RenderMzHierarchyViewport({
-    required MzHierarchyLayoutResult layout,
-    required MzHierarchyController controller,
+    required this._layout,
+    required this._controller,
     required this.vsync,
-    required MzHierarchyStyle style,
-    required double cacheExtent,
-    required double lodThreshold,
-    required Set<String> selectedKeys,
-    required String? focusedKey,
-    required String? dropTargetKey,
+    required this._style,
+    required this._cacheExtent,
+    required this._lodThreshold,
+    required this._selectedKeys,
+    required this._focusedKey,
+    required this._dropTargetKey,
     required this.needsInitialFraming,
-    required EdgeInsets contentPadding,
+    required this._contentPadding,
     required this.onInitialFramed,
-    Color? Function(int nodeIndex)? lodColorAt,
-  }) : _layout = layout,
-       _controller = controller,
-       _style = style,
-       _cacheExtent = cacheExtent,
-       _lodThreshold = lodThreshold,
-       _selectedKeys = selectedKeys,
-       _focusedKey = focusedKey,
-       _dropTargetKey = dropTargetKey,
-       _contentPadding = contentPadding,
-       _lodColorAt = lodColorAt;
+    this._lodColorAt,
+  });
 
   // Pace newly mounted cards during post-zoom settle draining to keep build,
   // layout, and paint under ~2 ms per 120 Hz frame.

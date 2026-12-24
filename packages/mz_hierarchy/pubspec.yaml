@@ -14,8 +14,8 @@ topics:
   - virtualization
 
 environment:
-  sdk: ">=3.11.5 <4.0.0"
-  flutter: ">=3.41.7"
+  sdk: ">=3.13.0 <4.0.0"
+  flutter: ">=3.47.0"
 
 dependencies:
   flutter:
@@ -27,4 +27,4 @@ dev_dependencies:
     sdk: flutter
   leak_tracker: ^11.0.2
   leak_tracker_flutter_testing: ^3.0.10
-  very_good_analysis: ^6.0.0
+  very_good_analysis: ^10.0.0

@@ -91,7 +91,7 @@ Future<void Function(VoidCallback change)> pumpChart(
     ),
   );
   await tester.pumpAndSettle();
-  return (VoidCallback change) => rebuild(change);
+  return rebuild;
 }
 
 /// The color on screen at [position] inside the [RepaintBoundary] [boundary].

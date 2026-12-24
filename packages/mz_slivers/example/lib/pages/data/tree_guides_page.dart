@@ -739,9 +739,8 @@ class _TreeGuideRow extends StatelessWidget {
                       isReddit
                           ? '${node.author} · ${node.subtitle}'
                           : node.subtitle,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -813,9 +812,8 @@ class _ThreadCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         node.subtitle,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ],
                   ),

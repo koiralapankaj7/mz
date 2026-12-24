@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FramePhase;
 
@@ -432,7 +433,9 @@ class _OrgChartHomePageState extends State<OrgChartHomePage> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _controller.resetView(duration: const Duration(milliseconds: 220));
+        unawaited(
+          _controller.resetView(duration: const Duration(milliseconds: 220)),
+        );
       }
     });
   }
@@ -568,7 +571,7 @@ class _OrgChartHomePageState extends State<OrgChartHomePage> {
           _focusedKey = emp.id;
           _statusToast = 'Centered on ${emp.name}';
         });
-        _controller.centerOn(emp.id, targetScale: 1);
+        unawaited(_controller.centerOn(emp.id, targetScale: 1));
         return;
       }
     }
@@ -591,11 +594,10 @@ class _OrgChartHomePageState extends State<OrgChartHomePage> {
       lodNodeColor: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
     );
     final nodeSizeBuilder = _preset == _DatasetPreset.variableSizes
-        ? (Employee e) => e.cardSize ?? const Size(216, 94)
+        ? _sizeOf
         : null;
-    final secondaryParentsOf = _showMatrixEdges
-        ? (Employee e) => e.matrixManagerIds
-        : null;
+    final MzHierarchySecondaryParentsExtractor<Employee>? secondaryParentsOf =
+        _showMatrixEdges ? (e) => e.matrixManagerIds : null;
     final expandedKeys = _uncontrolledExpansion ? null : _expandedKeys;
     final onToggleExpand = _uncontrolledExpansion ? null : _handleToggleExpand;
     final onReparent = _reparentEnabled ? _handleReparent : null;
@@ -690,6 +692,8 @@ class _OrgChartHomePageState extends State<OrgChartHomePage> {
       nodeBuilder: nodeBuilder,
     );
   }
+
+  static Size _sizeOf(Employee e) => e.cardSize ?? const Size(216, 94);
 
   @override
   Widget build(BuildContext context) {
@@ -804,8 +808,10 @@ class _OrgChartHomePageState extends State<OrgChartHomePage> {
                   setState(() => _orientation = v);
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted) {
-                      _controller.resetView(
-                        duration: const Duration(milliseconds: 220),
+                      unawaited(
+                        _controller.resetView(
+                          duration: const Duration(milliseconds: 220),
+                        ),
                       );
                     }
                   });
@@ -843,8 +849,10 @@ class _OrgChartHomePageState extends State<OrgChartHomePage> {
                   setState(() => _rtl = v);
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted) {
-                      _controller.resetView(
-                        duration: const Duration(milliseconds: 220),
+                      unawaited(
+                        _controller.resetView(
+                          duration: const Duration(milliseconds: 220),
+                        ),
                       );
                     }
                   });
@@ -912,7 +920,7 @@ class _OrgChartHomePageState extends State<OrgChartHomePage> {
                     _selectedKeys = <String>{emp.id};
                     _focusedKey = emp.id;
                   });
-                  _controller.centerOn(emp.id, targetScale: 1);
+                  unawaited(_controller.centerOn(emp.id, targetScale: 1));
                 },
               ),
             ),

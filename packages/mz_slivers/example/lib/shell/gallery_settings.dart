@@ -2,20 +2,15 @@ import 'package:flutter/material.dart';
 
 /// App-wide gallery options: theme, direction, text scale and sample sizes.
 class GallerySettings extends ChangeNotifier {
-  /// Creates settings; tests pass small [sampleCount] and [stressCount].
+  /// Creates settings; tests pass small [_sampleCount] and [_stressCount].
   GallerySettings({
-    ThemeMode themeMode = ThemeMode.light,
-    TextDirection direction = TextDirection.ltr,
-    double textScale = 1,
-    int sampleCount = 500,
-    int stressCount = 100000,
-    Color seedColor = const Color(0xFF3559A8),
-  }) : _themeMode = themeMode,
-       _direction = direction,
-       _textScale = textScale,
-       _sampleCount = sampleCount,
-       _stressCount = stressCount,
-       _seedColor = seedColor;
+    this._themeMode = ThemeMode.light,
+    this._direction = TextDirection.ltr,
+    this._textScale = 1,
+    this._sampleCount = 500,
+    this._stressCount = 100000,
+    this._seedColor = const Color(0xFF3559A8),
+  });
 
   /// Sample sizes offered by the toolbar.
   static const sampleCounts = [0, 10, 50, 200, 500, 1000, 5000, 20000];

@@ -28,31 +28,41 @@ typedef MzHierarchyKeyExtractor<T> = String Function(T item);
 typedef MzHierarchyParentKeyExtractor<T> = String? Function(T item);
 
 /// Builds the card widget for a single visible domain item [T].
-typedef MzHierarchyNodeBuilder<T> =
-    Widget Function(BuildContext context, T item, MzHierarchyNodeInfo info);
+typedef MzHierarchyNodeBuilder<T> = Widget Function(
+  BuildContext context,
+  T item,
+  MzHierarchyNodeInfo info,
+);
 
 /// Predicate evaluated on a domain item [T] (for example, assistant detection).
 typedef MzHierarchyNodePredicate<T> = bool Function(T item);
 
 /// Returns secondary / matrix parent keys for dashed cross-hierarchy edges.
-typedef MzHierarchySecondaryParentsExtractor<T> =
-    Iterable<String> Function(T item);
+typedef MzHierarchySecondaryParentsExtractor<T> = Iterable<String> Function(
+  T item,
+);
 
 /// Returns a custom world-space [Size] for a domain item [T].
 typedef MzHierarchyNodeSizeBuilder<T> = Size Function(T item);
 
 /// Returns an optional fill color for a node when rendered in low-zoom LOD
 /// canvas mode.
-typedef MzHierarchyLodColorBuilder<T> =
-    Color? Function(T item, MzHierarchyNodeInfo info);
+typedef MzHierarchyLodColorBuilder<T> = Color? Function(
+  T item,
+  MzHierarchyNodeInfo info,
+);
 
 /// Returns an optional accessibility label for a node card.
-typedef MzHierarchySemanticLabelBuilder<T> =
-    String Function(T item, MzHierarchyNodeInfo info);
+typedef MzHierarchySemanticLabelBuilder<T> = String Function(
+  T item,
+  MzHierarchyNodeInfo info,
+);
 
 /// Callback invoked when a user interacts with a node card.
-typedef MzHierarchyNodeCallback<T> =
-    void Function(T item, MzHierarchyNodeInfo info);
+typedef MzHierarchyNodeCallback<T> = void Function(
+  T item,
+  MzHierarchyNodeInfo info,
+);
 
 /// Callback invoked when a node's expand/collapse state is toggled.
 typedef MzHierarchyToggleExpandCallback =
@@ -64,13 +74,17 @@ typedef MzHierarchyToggleExpandCallback =
 ///
 /// A `null` [newParentKey] indicates dropping onto empty canvas to promote the
 /// dragged node to a root.
-typedef MzHierarchyReparentCallback =
-    void Function(String draggedKey, String? newParentKey);
+typedef MzHierarchyReparentCallback = void Function(
+  String draggedKey,
+  String? newParentKey,
+);
 
 /// Predicate deciding whether [draggedKey] may be reparented under
 /// [newParentKey].
-typedef MzHierarchyCanReparentPredicate =
-    bool Function(String draggedKey, String? newParentKey);
+typedef MzHierarchyCanReparentPredicate = bool Function(
+  String draggedKey,
+  String? newParentKey,
+);
 
 /// Immutable layout and interaction metadata passed to
 /// [MzHierarchyView.nodeBuilder].

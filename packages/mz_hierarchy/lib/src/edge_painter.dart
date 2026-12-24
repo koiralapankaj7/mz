@@ -107,10 +107,9 @@ final class MzHierarchyEdgeCache {
     required this.edgeStyle,
     required this.edgeCornerRadius,
     required this.dashPattern,
-    required List<_EdgeTile> primaryTiles,
-    required List<_SecondaryEdge> secondaryEdges,
-  }) : _primaryTiles = primaryTiles,
-       _secondaryEdges = secondaryEdges;
+    required this._primaryTiles,
+    required this._secondaryEdges,
+  });
 
   /// Builds spatially tiled world-space primary [Path] caches and compact
   /// secondary edge curves for [layout] and [style].

@@ -225,9 +225,8 @@ class GroupHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = GalleryPalette.of(context);
     final foreground = palette.headerForeground(entry.depth);
-    final style = Theme.of(
-      context,
-    ).textTheme.labelLarge?.copyWith(color: foreground);
+    final style = Theme.of(context).textTheme.labelLarge
+        ?.copyWith(color: foreground);
     return Material(
       color: palette.headerBackground(entry.depth),
       child: InkWell(

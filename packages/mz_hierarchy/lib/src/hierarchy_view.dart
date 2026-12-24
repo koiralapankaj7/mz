@@ -6,6 +6,7 @@
 /// @docImport 'types.dart';
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -100,7 +101,7 @@ class MzHierarchyView<T> extends StatefulWidget {
          'compactColumns must be 1 or 2',
        ),
        itemCount = items.length,
-       itemAt = ((int i) => items[i]);
+       itemAt = ((i) => items[i]);
 
   /// Creates an [MzHierarchyView] backed by zero-copy indexed accessors.
   ///
@@ -679,7 +680,7 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
       secondaryParentKeysOf: widget.secondaryParentKeysOf,
       sizeOf: sizeBuilder == null
           ? null
-          : (T item) {
+          : (item) {
               final s = sizeBuilder(item);
               return (s.width, s.height);
             },
@@ -738,7 +739,7 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
     final vpRect = Offset.zero & vpSize;
     if (!vpRect.contains(screenRect.topLeft) ||
         !vpRect.contains(screenRect.bottomRight)) {
-      _controller.centerOn(key);
+      unawaited(_controller.centerOn(key));
     }
   }
 
@@ -954,7 +955,7 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
         key == LogicalKeyboardKey.add ||
         key == LogicalKeyboardKey.numpadAdd) {
       if (widget.zoomEnabled) {
-        _controller.zoomTo(_controller.targetZoomScale * 1.2);
+        unawaited(_controller.zoomTo(_controller.targetZoomScale * 1.2));
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
@@ -962,14 +963,14 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
     if (key == LogicalKeyboardKey.minus ||
         key == LogicalKeyboardKey.numpadSubtract) {
       if (widget.zoomEnabled) {
-        _controller.zoomTo(_controller.targetZoomScale / 1.2);
+        unawaited(_controller.zoomTo(_controller.targetZoomScale / 1.2));
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
     }
     if (key == LogicalKeyboardKey.digit0 || key == LogicalKeyboardKey.numpad0) {
       if (widget.zoomEnabled) {
-        _controller.fitToScreen();
+        unawaited(_controller.fitToScreen());
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;

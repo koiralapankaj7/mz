@@ -997,8 +997,9 @@ class MzHierarchyController extends ChangeNotifier {
 ///
 /// `anchorMove` is how far the world moved under the camera since the last
 /// call, for destinations that are a mere point in it.
-typedef _CameraDestination =
-    (Offset pan, double scale) Function(Offset anchorMove);
+typedef _CameraDestination = (Offset pan, double scale) Function(
+  Offset anchorMove,
+);
 
 final class _AttachedView {
   _AttachedView({

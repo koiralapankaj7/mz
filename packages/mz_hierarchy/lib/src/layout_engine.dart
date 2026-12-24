@@ -119,6 +119,7 @@ final class MzHierarchyLayoutConfig {
           other.rtl == rtl);
 
   @override
+  // Pure-Dart immutable value class (no package:meta dependency).
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   int get hashCode => Object.hash(
     orientation,
@@ -184,6 +185,7 @@ final class MzHierarchyBounds {
           other.maxY == maxY);
 
   @override
+  // Pure-Dart immutable value class (no package:meta dependency).
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   int get hashCode => Object.hash(minX, minY, maxX, maxY);
 
@@ -337,12 +339,10 @@ final class MzHierarchyLayoutResult {
     required this.rootIndices,
     required this.bounds,
     required this.config,
-    required _RawNodeData raw,
-    required List<_SpatialBand> bands,
-    required bool horizontalBands,
-  }) : _raw = raw,
-       _bands = bands,
-       _horizontalBands = horizontalBands;
+    required this._raw,
+    required this._bands,
+    required this._horizontalBands,
+  });
 
   /// Empty layout result for zero items.
   factory MzHierarchyLayoutResult.empty(MzHierarchyLayoutConfig config) =>
