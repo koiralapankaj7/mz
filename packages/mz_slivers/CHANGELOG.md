@@ -155,6 +155,9 @@
 - A jump far away during a drag froze the app for seconds.
 - The tiles on screen keep their columns as tiles above them are measured, and a
   drag shows the tiles where the drop leaves them.
+- A masonry failed with a `RangeError` when it got new data twice before it laid
+  out. `visibleRange()` of a masonry, `itemSpan` of a pinned item and a reveal
+  failed in the same moment; `visibleRange()` is `null` until the layout.
 
 **Pinned headers and footers**
 

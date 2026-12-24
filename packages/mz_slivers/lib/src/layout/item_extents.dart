@@ -203,6 +203,14 @@ final class MzItemExtents implements MzItemLayoutSink {
     _places = null;
   }
 
+  /// Forgets the [deferred] placement of a list whose data is replaced: only
+  /// the items placed so far have a place until the next layout.
+  void dropDeferred() {
+    if (deferred == null) return;
+    _length = shiftFrom;
+    dropShift();
+  }
+
   /// The offset of item [index], pending move or placement included.
   double offsetAt(int index) =>
       index < shiftFrom ? _offsets[index] : _offsetAfterShift(index);

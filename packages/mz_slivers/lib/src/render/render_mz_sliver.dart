@@ -1329,10 +1329,10 @@ class RenderMzSliver extends RenderMzSliverBase
     }
     final pinned =
         pinnedHeaders.contains(index) || pinnedFooters.contains(index);
+    // New data can have moved the pinned row away before the next layout.
+    final child = pinned ? itemChildren[index] : null;
     final start =
-        (pinned
-            ? pdOf(itemChildren[index]!).mainAxisOffset
-            : items.offsetAt(index)) -
+        (child != null ? pdOf(child).mainAxisOffset : items.offsetAt(index)) -
         constraints.scrollOffset;
     return (start: start, end: start + items.extentAt(index));
   }
@@ -1773,7 +1773,7 @@ class RenderMzSliver extends RenderMzSliverBase
     );
     // Discard any pending deferred placement from the old index in O(1);
     // keep computed [_places] intact until the next layout pass replaces them.
-    if (items.deferred != null) items.dropShift();
+    items.dropDeferred();
     // The layout puts them back if they stay outside the cache area.
     _shownElsewhere.addAll(_keptAlive);
     while (_keptAlive.isNotEmpty) {
@@ -1844,12 +1844,12 @@ class RenderMzSliver extends RenderMzSliverBase
         : null;
   }
 
-  // Records the extents the mounted rows declared, for the rows that declare
-  // none in the next index: they were laid out at them.
+  // Records the extents the mounted rows that declared one were laid out at,
+  // for the rows that declare none in the next index.
   void _recordDeclared() {
-    for (final i in itemChildren.keys) {
-      if (i < items.length && !compiledIndex.declaredAt(i).isNaN) {
-        _recordExtent(i, items.extentAt(i));
+    for (final MapEntry(key: i, value: child) in itemChildren.entries) {
+      if (child.hasSize && !compiledIndex.declaredAt(i).isNaN) {
+        _recordExtent(i, mainAxisExtentOf(child));
       }
     }
   }

@@ -313,7 +313,8 @@ mixin MzPinChains on RenderMzSliverBase {
 
   /// The extent of the headers that pin over an item whose innermost enclosing
   /// header is [header] (-1 for none): [header] and its ancestors, from the
-  /// outermost, up to the first that gives way ([_pinFits]).
+  /// outermost, up to the first that gives way ([_pinFits]) or that new data
+  /// brought and no layout has placed yet.
   ///
   /// O(depth).
   double chainExtentOver(int header) {
@@ -325,7 +326,7 @@ mixin MzPinChains on RenderMzSliverBase {
     final span = _pinSpan();
     var extent = 0.0;
     for (final a in ancestors.reversed) {
-      if (!_pinFits(a, extent, span)) break;
+      if (a >= items.length || !_pinFits(a, extent, span)) break;
       extent += items.extentAt(a);
     }
     return extent;
