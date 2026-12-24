@@ -86,7 +86,7 @@ class MzCheckboxColumn with Diagnosticable {
 
   /// The accessible column title displayed in column menus and panels.
   ///
-  /// Defaults to `'Select'` when `null`.
+  /// When `null`, falls back to [MzTableLocalizations.selectionColumnTitle].
   final String? title;
 
   /// Custom checkbox geometry and colors for this column.
@@ -156,19 +156,23 @@ const Set<MzColumnAction> _kCheckboxActions = {
   MzColumnAction.menu,
 };
 
-/// Returns a new column list with the checkbox column described by [settings]
-/// inserted at [MzCheckboxColumn.index] and painted by [paint].
+/// Returns [columns] with the column that [checkbox] describes inserted at
+/// [MzCheckboxColumn.index] and painted by [paint], or [columns] without one.
+///
+/// The string of [checkbox] names a column without [MzCheckboxColumn.title].
 @internal
 List<MzColumnNode> mzWithCheckboxColumn(
   List<MzColumnNode> columns,
-  MzCheckboxColumn settings,
+  (MzCheckboxColumn?, String) checkbox,
   MzCellPaintCallback paint,
 ) {
+  final (settings, name) = checkbox;
+  if (settings == null) return columns;
   final column = MzColumn(
     id: settings.id,
     width: settings.width,
     pin: settings.pin,
-    title: settings.title ?? 'Select',
+    title: settings.title ?? name,
     actions: _kCheckboxActions,
     paint: paint,
     headerBuilder: settings.selectAll ? _selectAllHeader : _noHeader,

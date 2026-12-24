@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kDoubleTapTimeout, kSecondaryButton;
 import 'package:flutter/rendering.dart'
@@ -31,6 +32,28 @@ import '../support/value_semantics.dart';
 // == sees every field, and a new one the app passes shows.
 
 const _activeColor = Color(0xFF123456);
+
+class _WordsDelegate extends LocalizationsDelegate<MzTableLocalizations> {
+  const _WordsDelegate(this.words);
+
+  final MzTableLocalizations words;
+
+  @override
+  bool isSupported(Locale locale) => true;
+
+  @override
+  Future<MzTableLocalizations> load(Locale locale) => SynchronousFuture(words);
+
+  @override
+  bool shouldReload(_WordsDelegate old) => old.words != words;
+}
+
+class _Picked extends DefaultMzTableLocalizations {
+  const _Picked(this.selectionColumnTitle);
+
+  @override
+  final String selectionColumnTitle;
+}
 
 late AppRows _rows;
 
@@ -547,6 +570,52 @@ void main() {
       await pumpApp(tester, _table(selectAllLabel: 'Rows'));
       expect(find.semantics.byLabel('Rows'), findsOne);
       expect(find.semantics.byLabel('All'), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('a checkbox column without a title has the name the '
+        'localizations give it', (tester) async {
+      final handle = tester.ensureSemantics();
+      Future<void> show(MzTableLocalizations words, {String? title}) => pumpApp(
+        tester,
+        Builder(
+          builder: (context) => Localizations.override(
+            context: context,
+            delegates: [_WordsDelegate(words)],
+            child: MzTable.builder(
+              rowCount: 1,
+              rowKey: (i) => i,
+              columns: _columns,
+              selection: MzTableSelection.rows(
+                selected: MzSelectedRows.none,
+                checkboxColumn: MzCheckboxColumn(title: title),
+              ),
+              semanticsLabels: MzTableSemanticsLabels(
+                cellPosition: ({
+                  required header,
+                  required row,
+                  required rowCount,
+                  required column,
+                  required columnCount,
+                }) => 'in $header',
+              ),
+            ),
+          ),
+        ),
+      );
+      void expectName(String name) => expect(
+        find.semantics.byPredicate((node) => node.hint.contains('in $name')),
+        findsOne,
+      );
+
+      await show(const _Picked('Auswahl'));
+      expectName('Auswahl');
+      await show(const _Picked('Sélection'));
+      expectName('Sélection');
+      await show(const DefaultMzTableLocalizations());
+      expectName('Select');
+      await show(const _Picked('Auswahl'), title: 'Pick');
+      expectName('Pick');
       handle.dispose();
     });
 

@@ -13,6 +13,7 @@ import 'package:mz_table/src/columns/mz_column_reordering.dart';
 import 'package:mz_table/src/columns/mz_column_resizing.dart';
 import 'package:mz_table/src/columns/mz_column_width.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
+import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/pinning/mz_pin_budget.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rendering/mz_text_cache.dart';
@@ -883,7 +884,7 @@ mixin MzColumnPlanning
   /// The flattened list of column nodes from which the current [columnPlan] was
   /// built.
   List<MzColumnNode> get planNodes => _planNodes;
-  MzCheckboxColumn? _planCheckbox;
+  (MzCheckboxColumn?, String)? _planCheckbox;
   bool _planHandle = false;
 
   // Sort-order and sortability snapshot for fit columns in the current plan.
@@ -972,7 +973,10 @@ mixin MzColumnPlanning
     final columns = widget.columns;
     final nodes = _nodesOf(columns);
     final pinning = widget.pinning;
-    final checkbox = widget.selection?.checkboxColumn;
+    final checkbox = (
+      widget.selection?.checkboxColumn,
+      MzTableLocalizations.of(context).selectionColumnTitle,
+    );
     final handle = showsRowHandle;
     final edited = _editedColumn;
     final looks = _fitLooks(nodes);
@@ -1005,11 +1009,7 @@ mixin MzColumnPlanning
     // fit widths only as the rows lay out ([MzColumnPlan.fit]).
     var widths = const <Object, double>{};
     MzColumnPlan planned() => MzColumnPlan.previewed(
-      withRowHandle(
-        checkbox == null
-            ? columns
-            : mzWithCheckboxColumn(columns, checkbox, paintCheckbox),
-      ),
+      withRowHandle(mzWithCheckboxColumn(columns, checkbox, paintCheckbox)),
       pinning: pinning,
       fit: fit == null ? null : (column) => widths[column.id],
       preview: columnPreview,
