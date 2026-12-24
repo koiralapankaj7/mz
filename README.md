@@ -2,11 +2,10 @@
 
 # MZ Packages
 
-**High-performance, modular Dart & Flutter packages — from pure-Dart foundations and collection state to 120 FPS virtualized slivers and enterprise data tables.**
+**Modular Dart & Flutter packages — from pure-Dart foundations and collection state to virtualized slivers and enterprise data tables.**
 
 [![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![Flutter & Dart](https://img.shields.io/badge/Flutter%20%26%20Dart-120%20FPS%20Ready-02569B?logo=flutter&logoColor=white)
 
 [Packages](#packages) • [Showcase](#showcase) • [Architecture](#architecture) • [Quick Start](#quick-start) • [Development](#development) • [Contributing](#contributing)
 
