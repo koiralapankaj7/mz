@@ -120,6 +120,7 @@ final class SourceItems<T> {
 
   /// [next] by key and ranked, as [replaceAll] takes them.
   ({Map<String, T> byKey, Map<String, int> ranks}) index(List<T> next) {
+    final keyOf = this.keyOf;
     final byKey = <String, T>{};
     final ranks = <String, int>{};
     for (var index = 0; index < next.length; index++) {
