@@ -165,3 +165,12 @@ List<bool> longestIncreasing(List<int> values) {
   }
   return inSeries;
 }
+
+/// Calls [call] with each of [listeners] that is still among them when its
+/// turn comes: one may add and remove others.
+@internal
+void callEach<F>(List<F> listeners, void Function(F listener) call) {
+  for (final listener in List.of(listeners)) {
+    if (listeners.contains(listener)) call(listener);
+  }
+}

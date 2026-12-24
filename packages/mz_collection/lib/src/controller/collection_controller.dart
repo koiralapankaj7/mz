@@ -118,6 +118,7 @@ import 'collection_snapshot.dart';
 import 'collection_stream.dart';
 import 'item_order.dart';
 import 'item_places.dart';
+import 'queued_updates.dart';
 import 'row_walk.dart';
 import 'section_order.dart';
 import 'sliced_rebuilds.dart';
@@ -356,9 +357,6 @@ class CollectionController<T> with ChangeListenable {
 
   final _slicedRebuilds = SlicedRebuilds();
 
-  // Whether [flushUpdates] left the queue for the end of the rebuild.
-  bool _flushWaits = false;
-
   /// Whether a sliced rebuild ([sliceThreshold]) is still in progress: the
   /// structure does not reflect the latest filter, sort or grouping yet.
   bool get isRebuilding => _slicedRebuilds.isRunning;
@@ -401,9 +399,9 @@ class CollectionController<T> with ChangeListenable {
   // [error] when it failed).
   void _releaseWaiters([Object? error, StackTrace? stack]) {
     _slicedRebuilds.end();
-    if (_flushWaits && !_isDisposed) {
-      _flushWaits = false;
-      if (queuedUpdateCount > 0) _requestFlush();
+    if (_updates.waitsForRebuild && !_isDisposed) {
+      _updates.waitsForRebuild = false;
+      if (queuedUpdateCount > 0) _updates.requestFlush();
     }
     _slicedRebuilds.release(error, stack);
   }
@@ -2134,11 +2132,7 @@ class CollectionController<T> with ChangeListenable {
     final refreshing = refresh();
     unawaited(refreshing.catchError((Object _) {}));
     if (_remoteRefreshListeners.isEmpty) return;
-    // A snapshot: a listener may add, remove listeners, or dispose.
-    for (final listener in List.of(_remoteRefreshListeners)) {
-      if (_isDisposed || !_remoteRefreshListeners.contains(listener)) continue;
-      listener(refreshing);
-    }
+    callEach(_remoteRefreshListeners, (listener) => listener(refreshing));
   }
 
   // The remote filters' ids and values when the server last saw them.
@@ -2627,17 +2621,10 @@ class CollectionController<T> with ChangeListenable {
   /// even one stored meanwhile by [update], a page load or [replaceAll].
   Comparable<Object?> Function(T item)? revisionOf;
 
-  // The latest queued update of each key, until [flushUpdates]; null
-  // until the first [queueUpdate].
-  Map<String, T>? _queued;
-
-  // The emptied map of the last flush, reused by the next queued update.
-  Map<String, T>? _spareQueue;
-
-  List<void Function()>? _flushRequestListeners;
-
   /// The number of items with a queued update ([queueUpdate]).
-  int get queuedUpdateCount => _queued?.length ?? 0;
+  int get queuedUpdateCount => _updates.length;
+
+  final _updates = QueuedUpdates<T>();
 
   /// Queues [item] to replace the stored item with its key at the next
   /// [flushUpdates], merged with the other updates queued for that key.
@@ -2659,10 +2646,7 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     final key = keyOf(item);
     _requireOpen();
-    final queued = _openQueue();
-    final requests = queued.isEmpty;
-    _merge(queued, key, item);
-    if (requests) _requestFlush();
+    if (_updates.add(key, item, revisionOf)) _updates.requestFlush();
   }
 
   /// Queues each of [items] as [queueUpdate] does, asking for one flush.
@@ -2676,35 +2660,16 @@ class CollectionController<T> with ChangeListenable {
       for (final item in items) {
         final key = keyOf(item);
         _requireOpen();
-        // Not before the loop: what gives the items may flush those so far.
-        final queued = _openQueue();
-        requests |= queued.isEmpty;
-        _merge(queued, key, item);
+        // What gives the items may flush those so far.
+        requests |= _updates.add(key, item, revisionOf);
       }
     } finally {
       // Also when [items] or [keyOf] throws midway: the updates queued
       // before it would otherwise wait for a flush nobody asked for, and
       // every later one with them (a queue that is not empty asks no
       // more).
-      if (requests && queuedUpdateCount > 0) _requestFlush();
+      if (requests && queuedUpdateCount > 0) _updates.requestFlush();
     }
-  }
-
-  Map<String, T> _openQueue() {
-    final queued = _queued ??= _spareQueue ?? <String, T>{};
-    _spareQueue = null;
-    return queued;
-  }
-
-  // Keeps [item] as the queued update of [key] unless the one queued
-  // already is newer.
-  void _merge(Map<String, T> queued, String key, T item) {
-    if (revisionOf case final revision?
-        when queued.containsKey(key) &&
-            revision(item).compareTo(revision(queued[key] as T)) < 0) {
-      return;
-    }
-    queued[key] = item;
   }
 
   /// Applies all queued updates from [queueUpdate] as a single batch, empties
@@ -2727,15 +2692,14 @@ class CollectionController<T> with ChangeListenable {
   /// first lets the updates apply immediately.
   int flushUpdates() {
     _requireOpen();
-    final queued = _queued;
-    if (queued == null || queued.isEmpty) return 0;
+    if (queuedUpdateCount == 0) return 0;
     if (isRebuilding) {
       // A data change restarts the rebuild: a feed faster than the rebuild
       // would restart it forever, and the new query would never show.
-      _flushWaits = true;
+      _updates.waitsForRebuild = true;
       return 0;
     }
-    _queued = null;
+    final queued = _updates.take();
     var applied = 0;
     try {
       final revision = revisionOf;
@@ -2772,8 +2736,7 @@ class CollectionController<T> with ChangeListenable {
         }
       });
     } finally {
-      queued.clear();
-      if (!_isDisposed) _spareQueue = queued;
+      _updates.recycle(queued);
     }
     return applied;
   }
@@ -2793,7 +2756,7 @@ class CollectionController<T> with ChangeListenable {
   ///  * [removeFlushRequestListener], which stops calling [listener].
   void addFlushRequestListener(void Function() listener) {
     if (_isDisposed) throw StateError('Owner has been disposed');
-    (_flushRequestListeners ??= []).add(listener);
+    _updates.flushRequestListeners.add(listener);
   }
 
   /// Removes a [listener] added with [addFlushRequestListener].
@@ -2802,21 +2765,7 @@ class CollectionController<T> with ChangeListenable {
   /// Returns silently when it was not registered, and may be called after
   /// [dispose].
   void removeFlushRequestListener(void Function() listener) {
-    _flushRequestListeners?.remove(listener);
-  }
-
-  void _requestFlush() {
-    final listeners = _flushRequestListeners;
-    if (listeners == null || listeners.isEmpty) return;
-    // A snapshot: a listener may add, remove listeners, or dispose.
-    for (final listener in List.of(listeners)) {
-      if (_isDisposed ||
-          _flushRequestListeners == null ||
-          !_flushRequestListeners!.contains(listener)) {
-        continue;
-      }
-      listener();
-    }
+    _updates.flushRequestListeners.remove(listener);
   }
 
   // ===========================================================================
@@ -3631,9 +3580,7 @@ class CollectionController<T> with ChangeListenable {
     _isDisposed = true;
     _remoteRefreshListeners.clear();
     _keyListeners.clear();
-    _flushRequestListeners = null;
-    _queued = null;
-    _spareQueue = null;
+    _updates.close();
     _streams.close();
     _dataVersion++;
     for (final adapters in [_edgeAdapters, _nodeAdapters]) {
