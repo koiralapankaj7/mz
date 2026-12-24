@@ -605,6 +605,7 @@ class CollectionEdits<T> with ChangeListenable {
         }
         _track((change: _ofRowNow(change), before: turn.isOf!.shown));
         _doAgain(cell, change);
+        _letGo(cell);
         return true;
       }
       if (!(unsettled?.turns.contains(turn) ?? false)) return false;
@@ -636,12 +637,22 @@ class CollectionEdits<T> with ChangeListenable {
       unsettled
         ..late.clear()
         ..hasLost = false;
-      if (unsettled.takenBack.isEmpty) _unsettled[key]!.remove(field.id);
-      if (_unsettled[key]!.isEmpty) _unsettled.remove(key);
+      _letGo(cell);
     }
     if (!hasLost) return false;
     _dropIdle(cell, isSettled: isSettled);
     return true;
+  }
+
+  // Forgets the turns of [cell] once none of them counts any more.
+  void _letGo((String, Object) cell) {
+    final (key, field) = cell;
+    final fields = _unsettled[key];
+    final unsettled = fields?[field];
+    if (unsettled == null) return;
+    if (unsettled.turns.isNotEmpty || unsettled.takenBack.isNotEmpty) return;
+    fields!.remove(field);
+    if (fields.isEmpty) _unsettled.remove(key);
   }
 
   // Does the opposite of [turn], the last one of [cell].
