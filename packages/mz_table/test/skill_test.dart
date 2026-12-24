@@ -573,14 +573,26 @@ dependencies:
         'analyze',
         '--fatal-infos',
         '--fatal-warnings',
+        '--format=machine',
         testDir.path,
       ], workingDirectory: tempDir.path);
+      final found = [
+        for (final line in const LineSplitter().convert('${result.stdout}'))
+          if (line.contains('|')) line,
+      ];
+      // Flutter 3.50 deprecates its Material library for a package that apps on
+      // the older versions this package supports do not depend on.
+      const moved = "'package:flutter/material.dart' is deprecated";
       expect(
-        result.exitCode,
-        0,
+        found.where((line) => !line.contains(moved)),
+        isEmpty,
         reason:
-            'Strict analysis failed on skill snippets ($snippetCount total):\n'
-            '${result.stdout}\n${result.stderr}',
+            'Strict analysis failed on skill snippets ($snippetCount total)',
+      );
+      expect(
+        result.exitCode == 0 || found.isNotEmpty,
+        isTrue,
+        reason: '${result.stdout}\n${result.stderr}',
       );
     } finally {
       tempDir.deleteSync(recursive: true);
