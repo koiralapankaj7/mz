@@ -1186,56 +1186,6 @@ void main() {
       });
     });
 
-    group('add of a sort that was switched off', () {
-      for (final (name, switchOff) in <(String, void Function())>[
-        ('in the chain', () => manager.toggleOrder()),
-        (
-          'in the chain without telling',
-          () => manager.setCurrentById('name', silent: true),
-        ),
-        (
-          'before another one',
-          () => manager
-            ..toggleOrder()
-            ..add(ageSort, reset: true),
-        ),
-        (
-          'and removed from the chain',
-          () => manager
-            ..toggleOrder()
-            ..removeFromChain('name'),
-        ),
-        (
-          'and cleared',
-          () => manager
-            ..toggleOrder()
-            ..clearSorts(),
-        ),
-      ]) {
-        test('sorts again: $name', () {
-          manager.add(nameSort, order: SortOrder.descending);
-          switchOff();
-          expect(nameSort.sortOrder, SortOrder.none);
-          var told = 0;
-          manager
-            ..addChangeListener(() => told++)
-            ..add(nameSort);
-          expect(manager.activeSorts, contains(nameSort));
-          expect(nameSort.sortOrder, SortOrder.ascending);
-          expect(told, 1);
-          manager.add(nameSort);
-          expect(told, 1, reason: 'it is on already');
-        });
-      }
-
-      test('keeps it off when asked to', () {
-        manager
-          ..add(nameSort, order: SortOrder.none)
-          ..add(nameSort, order: SortOrder.none);
-        expect(nameSort.sortOrder, SortOrder.none);
-      });
-    });
-
     group('allOptions getter', () {
       test('should return all registered options', () {
         manager.add(nameSort);
@@ -2971,7 +2921,8 @@ void main() {
     });
 
     test('keeps input order for a none sort in a large list', () {
-      manager.add(prioritySort, order: SortOrder.none);
+      prioritySort.sortOrder = SortOrder.none;
+      manager.add(prioritySort);
 
       final users = List.generate(
         1100,
@@ -2982,8 +2933,9 @@ void main() {
     });
 
     test('skips a none level in a large multi-level sort', () {
+      prioritySort.sortOrder = SortOrder.none;
       manager
-        ..add(prioritySort, order: SortOrder.none)
+        ..add(prioritySort)
         ..add(nameSort);
 
       final users = List.generate(
@@ -3002,7 +2954,8 @@ void main() {
     });
 
     test('sortSliced keeps input order for a none sort', () async {
-      manager.add(prioritySort, order: SortOrder.none);
+      prioritySort.sortOrder = SortOrder.none;
+      manager.add(prioritySort);
 
       final users = List.generate(
         1100,

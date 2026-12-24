@@ -1500,8 +1500,7 @@ class SortManager<T> with ChangeListenable {
   ///   header repeatedly).
   ///
   /// - [order]: Sets the sort order for this option. If not specified,
-  ///   uses the option's current sort order, or [SortOrder.ascending] if it
-  ///   was switched off ([SortOrder.none]).
+  ///   uses the option's current sort order.
   ///
   /// - [triState]: Overrides the manager's [triState] for toggle behavior.
   ///   Only applies when toggling (same option with `reset: true`).
@@ -1510,7 +1509,7 @@ class SortManager<T> with ChangeListenable {
   ///
   /// ## Behavior
   ///
-  /// - If option is already in chain: updates its sort order
+  /// - If option is already in chain: updates its sort order (if specified)
   /// - If option is not in chain: appends to the chain
   /// - Always registers the option for lookup via `operator[]`
   ///
@@ -1546,16 +1545,27 @@ class SortManager<T> with ChangeListenable {
       _clearActive();
     }
 
-    final active = _activeSorts.where((o) => o.id == option.id).firstOrNull;
-    final current = (active ?? option).sortOrder;
-    final newOrder = order ?? (current.isNone ? SortOrder.ascending : current);
-    if (active != null) {
-      silent ? active.silentUpdate(newOrder) : active.sortOrder = newOrder;
+    // Check if already in chain
+    final existingIndex = _activeSorts.indexWhere((o) => o.id == option.id);
+    if (existingIndex >= 0) {
+      // Update order if specified
+      if (order != null) {
+        if (silent) {
+          _activeSorts[existingIndex].silentUpdate(order);
+        } else {
+          _activeSorts[existingIndex].sortOrder = order;
+        }
+      }
       return true;
     }
 
     // Add to registry and chain
-    _options[option.id] = option..silentUpdate(newOrder);
+    _options[option.id] = option;
+    if (order != null) {
+      option.silentUpdate(order);
+    } else if (reset && option.sortOrder.isNone) {
+      option.silentUpdate(SortOrder.ascending);
+    }
     _activeSorts.add(option);
     _addOptionListener(option);
     if (!silent) {
