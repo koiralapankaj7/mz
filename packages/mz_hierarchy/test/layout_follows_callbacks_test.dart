@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_hierarchy/mz_hierarchy.dart';
 
+import 'support/fuzz_seeds.dart';
 import 'support/org_chart.dart';
 
 MzHierarchyView<Person> _chart(
@@ -244,7 +245,7 @@ void main() {
     expect(shownLayout(tester), isNot(same(layout)), reason: 'forced');
   });
 
-  for (var seed = 0; seed < 30; seed++) {
+  for (final seed in fuzzSeeds(30)) {
     testWidgets('Random app state shows the layout made from scratch, '
         'seed $seed', (tester) async {
       final random = math.Random(seed);

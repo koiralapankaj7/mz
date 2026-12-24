@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_hierarchy/mz_hierarchy.dart';
 
+import 'support/fuzz_seeds.dart';
 import 'support/org_chart.dart';
 
 /// Below the LOD threshold people are painted boxes instead of cards. They
@@ -232,7 +233,7 @@ void main() {
     expect(tapped, <String>['root']);
   });
 
-  for (var seed = 0; seed < 10; seed++) {
+  for (final seed in fuzzSeeds(10)) {
     testWidgets('Everybody in view can be read and tapped, seed $seed', (
       tester,
     ) async {

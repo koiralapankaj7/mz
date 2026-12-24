@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_hierarchy/mz_hierarchy.dart';
 
+import 'support/fuzz_seeds.dart';
 import 'support/org_chart.dart';
 
 const _red = Color(0xFFFF0000);
@@ -340,7 +341,7 @@ void main() {
     expect(positionOf(controller, 'c2'), const Offset(400, 200));
   });
 
-  for (var seed = 0; seed < 30; seed++) {
+  for (final seed in fuzzSeeds(30)) {
     testWidgets('Random changes keep who is in view on screen, seed $seed', (
       tester,
     ) async {

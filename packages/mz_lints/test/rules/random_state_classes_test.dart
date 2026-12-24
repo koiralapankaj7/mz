@@ -9,6 +9,7 @@ import 'package:mz_lints/src/rules/remove_listener.dart';
 import 'package:test/test.dart';
 import 'package:test_reflective_loader/test_reflective_loader.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/state_class.dart';
 
 void main() {
@@ -18,8 +19,6 @@ void main() {
     defineReflectiveTests(RandomDuplicateListenerTest);
   });
 }
-
-const _seeds = 40;
 
 /// A `State` class that reaches its controllers under many names, with a record
 /// of what each statement does to which controller.
@@ -131,7 +130,7 @@ abstract class RandomStateClassTest extends StateClassTest {
   Future<void> test_reports_what_is_left() async {
     final failed = <int>[];
     Object? first;
-    for (var seed = 0; seed < _seeds; seed++) {
+    for (final seed in fuzzSeeds(40)) {
       try {
         await expectIn(membersOf(RandomState(seed)), file: 'seed_$seed');
       } on TestFailure catch (failure) {
