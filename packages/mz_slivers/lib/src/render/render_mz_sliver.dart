@@ -2715,12 +2715,7 @@ class RenderMzSliver extends RenderMzSliverBase
     final aliveSorted = _scratchAliveSorted..clear();
     if (anyPins) {
       computeActiveChains(scrollOffset);
-      for (var d = 0; d <= index.maxPinDepth; d++) {
-        final h = activeHeaderByDepth[d];
-        if (h >= 0) alive.add(h);
-        final f = activeFooterByDepth[d];
-        if (f >= 0) alive.add(f);
-      }
+      visitChains(alive.add);
       final pinned = index.pinnedIndicesSorted;
       for (
         var k = firstBottomPast(pinned, cacheStart);
@@ -2973,8 +2968,7 @@ class RenderMzSliver extends RenderMzSliverBase
   double? _recoverActivePins(double line) {
     _scratchMissingActive.clear();
     _scratchRest.clear();
-    void check(int i) {
-      if (i < 0) return;
+    visitChains((i) {
       final c = itemChildren[i];
       if (c == null) {
         _scratchMissingActive.add(i);
@@ -2982,12 +2976,7 @@ class RenderMzSliver extends RenderMzSliverBase
         _leaveBucket(c);
         _scratchRest.add(i);
       }
-    }
-
-    for (var d = 0; d <= compiledIndex.maxPinDepth; d++) {
-      check(activeHeaderByDepth[d]);
-      check(activeFooterByDepth[d]);
-    }
+    });
     return _buildAndMeasure(_scratchMissingActive, _scratchRest, line: line);
   }
 

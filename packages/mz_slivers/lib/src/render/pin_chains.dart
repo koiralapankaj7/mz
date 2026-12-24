@@ -59,6 +59,26 @@ mixin MzPinChains on RenderMzSliverBase {
   double chainLeading = 0;
   double chainTrailing = 0;
 
+  // The measured header and footer that would take the last of the view where
+  // the chains were last computed, or -1.
+  int _headerLeftOut = -1;
+  int _footerLeftOut = -1;
+
+  /// Visits the items [computeActiveChains] needs mounted: those that pin, and
+  /// the two left out for their extent, which may have changed since they were
+  /// last measured.
+  void visitChains(void Function(int item) visit) {
+    for (var d = 0; d <= compiledIndex.maxPinDepth; d++) {
+      if (activeHeaderByDepth[d] >= 0) visit(activeHeaderByDepth[d]);
+      if (activeFooterByDepth[d] >= 0) visit(activeFooterByDepth[d]);
+    }
+    if (_headerLeftOut >= 0) visit(_headerLeftOut);
+    if (_footerLeftOut >= 0) visit(_footerLeftOut);
+  }
+
+  // [item], or -1 if its extent is declared.
+  int _ifMeasured(int item) => compiledIndex.declaredAt(item).isNaN ? item : -1;
+
   /// Fills `activeHeaderByDepth` / `activeFooterByDepth`, [chainLeading] and
   /// [chainTrailing] for the given scroll position, at which the list has
   /// [remaining] of the view (what it has now by default).
@@ -73,6 +93,7 @@ mixin MzPinChains on RenderMzSliverBase {
     final maxDepth = compiledIndex.maxPinDepth;
     chainLeading = constraints.overlap;
     chainTrailing = 0;
+    _headerLeftOut = _footerLeftOut = -1;
     if (maxDepth < 0) return;
 
     activeHeaderByDepth.fillRange(0, maxDepth + 1, -1);
@@ -147,10 +168,12 @@ mixin MzPinChains on RenderMzSliverBase {
         final nextBoundary = compiledIndex.nextHeaderBoundaryOf(header);
         final end = sectionEnd(compiledIndex, header);
         final closedEarly = end < itemCount && end != nextBoundary;
-        if ((closedEarly &&
+        final fits = _pinFits(header, stackedTop - constraints.overlap, span);
+        if (!fits) _headerLeftOut = _ifMeasured(header);
+        if (!fits ||
+            closedEarly &&
                 items.offsetAt(end) - spaceBefore(end) - scrollOffset <=
-                    coveredBottom) ||
-            !_pinFits(header, stackedTop - constraints.overlap, span)) {
+                    coveredBottom) {
           activeHeaderByDepth.fillRange(d, maxDepth + 1, -1);
           break;
         }
@@ -208,7 +231,10 @@ mixin MzPinChains on RenderMzSliverBase {
             a == null || activeHeaderByDepth[compiledIndex.depthAt(a)] == a
             ? headersTake
             : chainExtentOver(a);
-        if (!_pinFits(candidate, headers + stackedBottom, span)) break;
+        if (!_pinFits(candidate, headers + stackedBottom, span)) {
+          _footerLeftOut = _ifMeasured(candidate);
+          break;
+        }
         final anchorBottom = a == null
             ? 0.0
             : items.offsetAt(a) + items.extentAt(a);
