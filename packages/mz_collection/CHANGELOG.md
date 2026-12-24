@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the snapshot is restored.
 - **Breaking**: removed `rowsPerSlice` from `ExportGrid.toXlsxAsync`. It works in
   slices of a few milliseconds and no longer blocks at the end.
+- Added `CollectionController.afterBatch`, which calls back once no batch is in
+  progress and the listeners know the rows.
 - Fixed a filter with a nullable type that restored unknown text as `null`.
 - Fixed `FilterCriteria.fromQueryParams`, which threw for a value with both a
   comma or percent sign and a non-ASCII letter, such as `Café, Inc.`.

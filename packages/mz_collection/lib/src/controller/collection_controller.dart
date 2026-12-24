@@ -1467,12 +1467,31 @@ class CollectionController<T> with ChangeListenable {
       return edits();
     } finally {
       if (--_batchDepth == 0) {
-        _grouped(settled: true);
-        _flushBatch();
-        _checkRemoteQuery();
+        try {
+          _grouped(settled: true);
+          _flushBatch();
+          _checkRemoteQuery();
+        } finally {
+          final callbacks = [..._afterBatch];
+          _afterBatch.clear();
+          for (final callback in callbacks) {
+            callback();
+          }
+        }
       }
     }
   }
+
+  final _afterBatch = <void Function()>[];
+
+  /// Calls [callback] when no [batch] is in progress: now, or once the
+  /// outermost one has ended and its listeners were told.
+  ///
+  /// Use it to tell others of something that goes with a change of this
+  /// collection. They can read its rows then; the views of a collection do not
+  /// know those that a batch has changed so far.
+  void afterBatch(void Function() callback) =>
+      isBatching ? _afterBatch.add(callback) : callback();
 
   // Whether the [batch] in progress changed the remote filters or sorts:
   // [_checkRemoteQuery] compares the final query when it ends.

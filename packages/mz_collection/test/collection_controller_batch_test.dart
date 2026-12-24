@@ -532,5 +532,44 @@ void main() {
         });
       }
     });
+
+    test(
+      'afterBatch calls once the outermost batch has told its listeners',
+      () {
+        final controller = _controller();
+        final projection = CollectionProjection<_Row>(controller: controller);
+        addTearDown(projection.dispose);
+        final calls = <String>[];
+        controller.addListener(() => calls.add('listener'));
+        void call(String name) => controller.afterBatch(() {
+          calls.add(name);
+          _expectMatchesRebuild(projection);
+        });
+
+        call('now');
+        expect(calls, ['now']);
+        controller.batch(() {
+          controller.batch(() {
+            controller.removeAll(['1', '2', '3']);
+            call('first');
+          });
+          controller.remove('4');
+          call('second');
+          expect(calls, ['now']);
+        });
+        expect(calls, ['now', 'listener', 'first', 'second']);
+
+        expect(
+          () => controller.batch(() {
+            call('third');
+            throw StateError('Edits');
+          }),
+          throwsStateError,
+        );
+        expect(calls.last, 'third');
+        controller.batch(() {});
+        expect(calls, ['now', 'listener', 'first', 'second', 'third']);
+      },
+    );
   });
 }
