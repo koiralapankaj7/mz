@@ -638,6 +638,10 @@ class MzColumn extends MzColumnNode {
   /// resolves to `false` for single-line text columns (`maxLines == 1`) and
   /// paint-only columns, and `true` otherwise. Setting this to `false` on
   /// fixed-height widget columns allows them to window horizontally as well.
+  ///
+  /// The text, [cellFormat] and cell style of a driving column are read for
+  /// every row in view whenever the table builds, wherever the column is. In a
+  /// table with many columns, let only those with long texts drive the height.
   final bool? drivesHeight;
 
   /// Whether this column's header cell remains built while scrolled outside the

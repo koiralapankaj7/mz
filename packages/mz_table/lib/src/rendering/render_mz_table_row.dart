@@ -962,7 +962,7 @@ class RenderMzTableRow extends RenderBox
       repaint = true;
       if (enabledChanged) markNeedsSemanticsUpdate();
     }
-    relayout = relayout || _measured.any(_measuresAnew);
+    relayout = relayout || _textMeasured.any(_measuresAnew);
     if (relayout) {
       markNeedsLayout();
       markNeedsSemanticsUpdate();
@@ -1588,6 +1588,9 @@ class RenderMzTableRow extends RenderBox
   // measured (MzColumn.drivesHeight): their widgets are mounted where
   // the columns are, unpainted.
   List<MzRowCell> _measured = const [];
+
+  // Those of them whose text the last layout measured.
+  final _textMeasured = <MzRowCell>[];
 
   // The cells whose layout the next layout may keep: [_cells], until a
   // change of what the cells show lets go of them (as a new
@@ -2293,6 +2296,7 @@ class RenderMzTableRow extends RenderBox
     _askForWidgets(window, measured, width);
 
     var height = _showTexts(window, fixed, fixed ?? least);
+    _textMeasured.clear();
     if (fixed == null) height = _measureTexts(measured, height);
     _releaseAllBut(window, shown);
     if (firstChild != null) {
@@ -2648,10 +2652,9 @@ class RenderMzTableRow extends RenderBox
   TextStyle _ownTextStyle(MzRowCell cell) =>
       _rowText.merge(cell.style?.textStyle?.resolve(_rowStates));
 
-  // Whether [cell], measured out of the window, has another text or layout
-  // style now.
+  // Whether [cell], whose text was measured out of the window, has another text
+  // or layout style now.
   bool _measuresAnew(MzRowCell cell) {
-    if (cell.child != null || !_drives(cell)) return false;
     final text = _text.textOf(cell.column);
     return (text == '' ? null : text) != cell.content ||
         !MzRowText.laysOutSame(cell.style, _text.cellStyleOf(cell));
@@ -2663,6 +2666,7 @@ class RenderMzTableRow extends RenderBox
     for (final cell in measured) {
       final id = cell.column.id;
       if ((_childManager?.hasCell(id) ?? false) || !_drives(cell)) continue;
+      _textMeasured.add(cell);
       final text = _readText(cell);
       if (text == null || text == '') continue;
       final key = markKey;

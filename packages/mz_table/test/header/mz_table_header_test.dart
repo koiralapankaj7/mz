@@ -7,6 +7,7 @@ import 'package:mz_slivers/mz_slivers.dart'
     show MzSliverCounters, debugMzSliverCounters;
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 
 import '../support/perf_harness.dart';
 import '../support/semantics.dart';
@@ -1275,6 +1276,51 @@ void _run4() {
     // Laid out where its column is: past the table's right edge.
     expect(tester.getTopLeft(find.text('Hfar')).dx, greaterThanOrEqualTo(5000));
   });
+
+  for (final itemExtent in [null, 30.0]) {
+    testWidgets('a kept header cell without a builder asks for no layout when '
+        'the table builds again, item extent $itemExtent', (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final columns = [
+        for (var i = 0; i < 9; i++)
+          MzColumn(
+            id: i,
+            title: 'Title $i',
+            width: const MzColumnWidth.fixed(100),
+            maintainHeaderState: true,
+            text: _t,
+          ),
+      ];
+      Widget table() => MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 300,
+            height: 300,
+            child: MzTable.builder(
+              rowCount: 3,
+              itemExtent: itemExtent,
+              horizontalDetails: ScrollableDetails.horizontal(
+                controller: controller,
+              ),
+              columns: columns,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(table());
+      controller.jumpTo(400);
+      await tester.pump();
+      await tester.pumpWidget(table());
+      await tester.pumpWidget(table(), phase: EnginePhase.build);
+      final header = tester
+          .renderObjectList<RenderMzTableRow>(find.byType(RawMzTableRow))
+          .singleWhere((row) => row.role == MzTableRowRole.header);
+      expect(header.debugNeedsLayout, isFalse);
+      await tester.pumpAndSettle();
+    });
+  }
 
   test('copyWith keeps it', () {
     const column = MzColumn(id: 'a', maintainHeaderState: true, text: _t);
