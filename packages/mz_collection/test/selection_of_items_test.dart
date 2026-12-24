@@ -35,7 +35,7 @@ class _Server {
   }
 }
 
-/// A selection as plain sets of keys, beside the one of a collection.
+/// A selection as plain sets of keys, beside the one two collections share.
 class _Model {
   _Model(this.random, {required this.grouped})
     : group = grouped
@@ -52,6 +52,7 @@ class _Model {
       keyOf: (row) => row.id,
       filter: filter,
       group: group,
+      selection: selection,
     )..addAll(_rows(0, 8));
     _next = 8;
   }
@@ -61,21 +62,33 @@ class _Model {
   final GroupManager<_Row>? group;
   final cat = Filter<_Row, int>(id: 'cat', test: (row, v) => row.cat != v);
   late final filter = FilterManager<_Row>(filters: [cat]);
+  final selection = SelectionManager();
   late final CollectionController<_Row> controller;
+  late final other = CollectionController<_Row>(
+    keyOf: (row) => row.id,
+    selection: selection,
+  )..addAll(_rows(4, 8));
   late int _next;
 
   /// The selected keys of each scope.
   final Map<Object?, Set<String>> ticks = {null: {}, 'tab': {}};
 
-  /// The keys selected together with their item, or kept with it.
+  /// The keys selected together with their item.
   final Set<String> own = {};
 
-  SelectionManager get selection => controller.selection;
+  /// The keys kept with their item for the collection that lost it last.
+  final Map<String, CollectionController<_Row>> kept = {};
 
-  Set<String> get held => {for (final row in controller.sourceItems) row.id};
+  static Set<String> heldBy(CollectionController<_Row> collection) => {
+    for (final row in collection.sourceItems) row.id,
+  };
+
+  Set<String> get held => heldBy(controller);
 
   void dispose() {
+    other.dispose();
     controller.dispose();
+    selection.dispose();
     filter.dispose();
     group?.dispose();
   }
@@ -90,18 +103,72 @@ class _Model {
 
   _Row _fresh() => _row('r${_next++}', cat: random.nextInt(3));
 
-  void _gone(Iterable<String> keys, {bool deleted = true}) {
+  void _deleted(Iterable<String> keys) {
     for (final keysOfScope in ticks.values) {
-      keysOfScope.removeWhere(
-        (key) => keys.contains(key) && (deleted || !own.contains(key)),
-      );
+      keysOfScope.removeAll({...keys}.difference(own));
+    }
+  }
+
+  /// [collection] lists other rows, without the ones of [keys].
+  void _missing(
+    CollectionController<_Row> collection,
+    Set<String> keys, {
+    required bool keep,
+  }) {
+    for (final key in keys) {
+      if (keep) {
+        kept[key] = collection;
+      } else if (kept[key] == null || kept[key] == collection) {
+        _deleted([key]);
+      }
+    }
+  }
+
+  String _replace(CollectionController<_Row> collection) {
+    final keep = random.nextBool();
+    final before = heldBy(collection);
+    collection.replaceAll([
+      for (final row in collection.sourceItems)
+        if (random.nextInt(4) > 0) row,
+      _fresh(),
+      if (random.nextBool()) _row(_key()),
+      for (final key in kept.keys)
+        if (random.nextBool()) _row(key),
+    ], keepSelection: keep);
+    final held = heldBy(collection);
+    _missing(collection, before.difference(held), keep: keep);
+    return 'replaced${keep ? ', ticks kept' : ''}: $held';
+  }
+
+  String _stepOfOther(Object? scope) {
+    switch (random.nextInt(6)) {
+      case 0 || 1:
+        return 'other ${_replace(other)}';
+      case 2:
+        final key = _key();
+        other.remove(key);
+        _deleted([key]);
+        return 'other: remove $key';
+      case 3:
+        other.selectAll(scope: scope);
+        ticks[scope]!.addAll(heldBy(other));
+        return 'other: select all in $scope';
+      case 4:
+        final row = _row(_key());
+        other.add(row);
+        return 'other: add ${row.id}';
+      default:
+        final before = heldBy(other);
+        other.clear();
+        _missing(other, before, keep: false);
+        return 'other: clear';
     }
   }
 
   String step() {
     final scope = random.nextInt(3) == 0 ? 'tab' : null;
     final mine = ticks[scope]!;
-    switch (random.nextInt(18)) {
+    switch (random.nextInt(24)) {
       case 0 || 1 || 2:
         final key = _key();
         selection.select(key, scope: scope);
@@ -154,7 +221,7 @@ class _Model {
       case 11:
         final key = _key();
         controller.remove(key);
-        _gone([key]);
+        _deleted([key]);
         return 'remove $key';
       case 12:
         final keys = {_key(), _key()};
@@ -162,44 +229,44 @@ class _Model {
         random.nextBool()
             ? controller.applyDiff(upserts: [row], removals: keys)
             : controller.removeAll(keys);
-        _gone(keys);
+        _deleted(keys);
         return 'remove $keys';
       case 13 || 14:
-        final keep = random.nextBool();
-        final before = held;
-        final next = [
-          for (final row in controller.sourceItems)
-            if (random.nextInt(4) > 0) row,
-          _fresh(),
-          if (random.nextBool()) _row(_key()),
-        ];
-        controller.replaceAll(next, keepSelection: keep);
-        final missing = before.difference(held);
-        if (keep) {
-          own.addAll([
-            for (final key in missing)
-              if (ticks.values.any((keys) => keys.contains(key))) key,
-          ]);
-        }
-        _gone(missing, deleted: false);
-        return 'replaced${keep ? ', ticks kept' : ''}: $held';
+        return _replace(controller);
       case 15 || 16:
         final value = random.nextInt(3);
         cat.contains(value) ? cat.remove(value) : cat.add(value);
         return 'filter ${cat.values}';
+      case 17 || 18 || 19 || 20:
+        return _stepOfOther(scope);
+      case 21 when random.nextInt(3) == 0:
+        selection.clearAll(keepGiven: true);
+        for (final keys in ticks.values) {
+          keys.retainAll(own);
+        }
+        return 'clear all but what was given';
+      case 22 when random.nextInt(3) == 0:
+        final before = held;
+        controller.clear();
+        _missing(controller, before, keep: false);
+        return 'clear the items';
       default:
         final state = controller.captureState();
         selection.clearAll();
         own.clear();
+        kept.clear();
         controller.restoreState(state);
-        ticks[null]!.retainAll(held);
+        // With no items yet, the ones saved may still come.
+        if (held.isNotEmpty) ticks[null]!.retainAll(held);
         ticks['tab']!.clear();
         return 'saved and restored';
     }
   }
 
   void check(String log) {
-    own.removeWhere((key) => !ticks.values.any((keys) => keys.contains(key)));
+    bool isTicked(String key) => ticks.values.any((keys) => keys.contains(key));
+    own.removeWhere((key) => !isTicked(key));
+    kept.removeWhere((key, _) => !isTicked(key));
     for (final MapEntry(key: scope, value: keys) in ticks.entries) {
       expect(selection.allSelectedIn(scope: scope), keys, reason: log);
       expect(selection.selectedKeys(scope: scope), hasLength(keys.length));
@@ -207,13 +274,21 @@ class _Model {
       expect(selection.isInverted(scope: scope), isFalse);
       final all = {for (var i = 0; i < _next + 2; i++) 'r$i'};
       expect(selection.selectedIn(all, scope: scope), keys, reason: log);
-      if (controller.keysLeftOut(scope: scope) case final left?) {
-        expect(left, held.difference(keys), reason: '$log\nleft out');
+      for (final collection in [controller, other]) {
+        if (collection.keysLeftOut(scope: scope) case final left?) {
+          final held = heldBy(collection);
+          expect(left, held.difference(keys), reason: '$log\nleft out');
+          expect(keys, held.difference(left), reason: '$log\nselected');
+        }
       }
     }
     for (var i = 0; i < _next; i++) {
       final item = selection.itemOf('r$i');
-      expect(item != null, own.contains('r$i'), reason: '$log\nitem of r$i');
+      expect(
+        item != null,
+        own.contains('r$i') || kept.containsKey('r$i'),
+        reason: '$log\nitem of r$i',
+      );
     }
     expect(
       selection.captureState().keys,
@@ -431,6 +506,76 @@ void main() {
       selection.selectAllExcept(except: ['r6']);
       expect(a.keysLeftOut(), {'r6'});
       expect(b.keysLeftOut(), {'r6'});
+    });
+  });
+
+  group('a row kept while the collection lists others', () {
+    test('goes once it was back and is deleted', () {
+      final controller = CollectionController<_Row>(keyOf: (row) => row.id)
+        ..addAll(_rows(0, 3))
+        ..selection.selectAll(['r0', 'r1'])
+        ..selection.select('r2', item: _row('r2'))
+        ..replaceAll(_rows(5, 6), keepSelection: true)
+        ..replaceAll(_rows(0, 3), keepSelection: true);
+      addTearDown(controller.dispose);
+      expect(controller.selection.allSelected, {'r0', 'r1', 'r2'});
+      controller.replaceAll(_rows(1, 2));
+      expect(controller.selection.allSelected, {'r1', 'r2'});
+      controller.clear();
+      expect(controller.selection.allSelected, {'r2'}, reason: 'given');
+    });
+
+    test('goes too when another collection had kept it, which is gone', () {
+      final selection = SelectionManager();
+      addTearDown(selection.dispose);
+      CollectionController<_Row> build() => CollectionController<_Row>(
+        keyOf: (row) => row.id,
+        selection: selection,
+      );
+      final first = build()
+        ..addAll(_rows(0, 2))
+        ..selectAll()
+        ..replaceAll(_rows(5, 6), keepSelection: true);
+      final next = build()..addAll(first.sourceItems);
+      addTearDown(next.dispose);
+      first.dispose();
+      expect(selection.allSelected, {'r0', 'r1'});
+      next
+        ..replaceAll(_rows(0, 2), keepSelection: true)
+        ..replaceAll(_rows(1, 2));
+      expect(selection.allSelected, {'r1'});
+    });
+
+    test('goes when a refresh no longer brings it', () async {
+      var stored = _rows(0, 3);
+      final cat = Filter<_Row, int>(
+        id: 'cat',
+        test: (row, v) => row.cat == v,
+        source: TransformSource.remote,
+      );
+      final controller = CollectionController<_Row>(
+        keyOf: (row) => row.id,
+        filter: FilterManager(filters: [cat]),
+        dataLoader: (_) async => PageResponse(
+          items: [
+            for (final row in stored)
+              if (cat.values.isEmpty || cat.values.contains(row.cat)) row,
+          ],
+          nextToken: PageToken.end,
+        ),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      controller.selection.select('r1');
+      cat.add(2);
+      await pumpEventQueue();
+      expect(controller.length, 1);
+      cat.clear();
+      await pumpEventQueue();
+      expect(controller.selection.allSelected, {'r1'});
+      stored = [_row('r0'), _row('r2', cat: 2)];
+      await controller.refresh();
+      expect(controller.selection.isEmpty, isTrue);
     });
   });
 

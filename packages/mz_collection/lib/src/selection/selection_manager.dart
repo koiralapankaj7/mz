@@ -229,8 +229,9 @@ typedef ChildrenOf = Iterable<String> Function(String key);
 /// ## Items
 ///
 /// A key goes with its item when the collection no longer holds that. A key
-/// selected together with its item ([select]) stays, and [itemOf] gives the
-/// item: a dropdown shows what was picked while a search lists other rows.
+/// selected together with its item ([select]) belongs to whoever gave the item:
+/// it stays whatever becomes of the rows, and [itemOf] gives the item. So a
+/// dropdown shows what was picked while its app lists other options.
 /// {@endtemplate}
 class SelectionManager with ChangeListenable {
   /// Creates a selection manager with flat storage.
@@ -240,9 +241,12 @@ class SelectionManager with ChangeListenable {
   // selects something.
   final Map<Object?, _Ticks> _byScope = {};
 
-  // The items the selection keeps itself, by key: each is selected in some
-  // scope.
-  final Map<String, Object?> _items = {};
+  // The items the selection keeps itself, by key, each selected in some scope.
+  // The keeper is who it is kept for: the app that gave it, a collection that
+  // no longer held it, or null once that collection has gone.
+  final Map<String, ({Object? item, Object? keeper})> _items = {};
+
+  static const Object _app = Object();
 
   int _version = 0;
 
@@ -255,8 +259,10 @@ class SelectionManager with ChangeListenable {
   int get version => _version;
 
   /// The keys the change that made the current [version] selected and
-  /// deselected, or `null` when that change is not described key by key
-  /// ([clearAll] over several scopes, [removeKeys], [restoreState]).
+  /// deselected, or `null` when that change is not described key by key: a
+  /// "select all" ([selectAllExcept]) and the end of one, [clearAll] over
+  /// several scopes, [removeKeys], [restoreState], and items that joined or
+  /// left a collection.
   ///
   /// A reader that mirrors the selection elsewhere (a table's row
   /// selection) applies it in O(changed) when the last version it saw is
@@ -302,8 +308,8 @@ class SelectionManager with ChangeListenable {
   /// - [Tristate.toggle] - Toggle current state (default)
   ///
   /// With an [item], the selection keeps the item of [key] as long as the key
-  /// is selected ([itemOf]), and the key stays selected when the collection's
-  /// items are replaced by others.
+  /// is selected ([itemOf]), and the key stays selected when a collection loses
+  /// the item: when it is replaced by others, cleared or deleted.
   ///
   /// Returns the new selection state of the key.
   ///
@@ -328,7 +334,9 @@ class SelectionManager with ChangeListenable {
       Tristate.toggle => !wasSelected,
     };
 
-    if (shouldSelect && item != null) _items[key] = item;
+    if (shouldSelect && item != null) {
+      _items[key] = (item: item, keeper: _app);
+    }
     if (shouldSelect == wasSelected) return wasSelected;
     _ticksOf(scope).set(key, selected: shouldSelect);
     if (!shouldSelect) _tidy([key]);
@@ -415,7 +423,7 @@ class SelectionManager with ChangeListenable {
   /// was given none ([select]).
   ///
   /// The collection's own item, where it holds one, is the newer of the two.
-  Object? itemOf(String key) => _items[key];
+  Object? itemOf(String key) => _items[key]?.item;
 
   /// Selects every row of the query in [scope], also rows not loaded yet,
   /// except [except]: "select all" over a collection that is not all in
@@ -501,9 +509,32 @@ class SelectionManager with ChangeListenable {
   }
 
   /// Clears all selections across all scopes.
-  void clearAll() {
+  ///
+  /// With [keepGiven] the keys selected together with their item ([select])
+  /// stay: for a collection that is filled from another source, whose rows say
+  /// nothing about what was given. Defaults to `false`.
+  void clearAll({bool keepGiven = false}) {
     ensureActive();
     if (_byScope.isEmpty) return;
+    final given = [
+      if (keepGiven)
+        for (final MapEntry(:key, :value) in _items.entries)
+          if (value.keeper == _app) key,
+    ];
+    if (given.isNotEmpty) {
+      var changed = false;
+      _byScope.updateAll((_, ticks) {
+        final left = _Ticks({
+          if (!ticks.isQuery) ...given.where(ticks.contains),
+        });
+        changed = changed || ticks.leavesOut || left.length < ticks.length;
+        return left;
+      });
+      if (!changed) return;
+      _tidy();
+      _changed(null);
+      return;
+    }
     final only = _byScope.length == 1 ? _byScope.entries.single : null;
     _byScope.clear();
     _items.clear();
@@ -807,6 +838,16 @@ class SelectionManager with ChangeListenable {
     _changed(null, notify: notify);
   }
 
+  /// Follows a collection whose items with [keys] were deleted, held or not.
+  ///
+  /// Their keys go too, but for those the app gave the item of.
+  @internal
+  void itemsDeleted(Iterable<String> keys, {required bool notify}) =>
+      removeKeys([
+        for (final key in keys)
+          if (_items[key]?.keeper != _app) key,
+      ], notify: notify);
+
   /// Selects the items of [held] but [except], next to the keys selected
   /// before.
   ///
@@ -861,9 +902,10 @@ class SelectionManager with ChangeListenable {
 
   /// Follows a collection that no longer holds [items], by key.
   ///
-  /// Their keys go too, but for those the selection keeps an item of; with
-  /// [keep] it keeps the items of all of them. A key left out of every row of
-  /// the query stays out: its row may come again.
+  /// Their keys go too, but for those the selection keeps an item of for the
+  /// app or for another collection; with [keep] it keeps the items of all of
+  /// them. A key left out of every row of the query stays out: its row may come
+  /// again.
   @internal
   void itemsLeft(
     HeldItems held,
@@ -881,15 +923,22 @@ class SelectionManager with ChangeListenable {
           if (isOwn ? !ticks.keys.remove(key) : ticks.contains(key)) key,
       ];
       for (final key in selected) {
-        if (keep) _items[key] = items[key];
-        final stays = _items.containsKey(key);
+        final keeper = _items[key]?.keeper;
+        if (keep) {
+          _items[key] = (
+            item: items[key],
+            keeper: keeper == _app ? _app : held,
+          );
+        }
+        // An item kept for [held] had come back, or it could not go again.
+        final stays = keep || keeper != null && keeper != held;
         if (stays || !isOwn) ticks.set(key, selected: stays);
         // A scope of its own that keeps a key lists them all from now on.
         if (isOwn || !stays) changed = true;
       }
     }
     if (!changed) return;
-    _tidy(const []);
+    _tidy(items.keys);
     _changed(null, notify: false);
   }
 
@@ -913,6 +962,9 @@ class SelectionManager with ChangeListenable {
       ticks.list();
       listed = true;
     }
+    _items.updateAll(
+      (_, kept) => kept.keeper == held ? (item: kept.item, keeper: null) : kept,
+    );
     // [keysLeftOutOf] answers otherwise now.
     if (listed) _changed(null, notify: false);
   }

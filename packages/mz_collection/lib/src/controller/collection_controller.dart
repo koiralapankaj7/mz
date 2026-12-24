@@ -3423,13 +3423,14 @@ class CollectionController<T> with ChangeListenable {
     return null;
   }
 
-  // A deleted item takes its tick along, also one the selection keeps itself.
+  // A deleted item takes its tick along, held or not.
   void _unselect(Iterable<String> keys) {
     if (_selection.isEmpty) return;
-    _selection.removeKeys(keys, notify: !keys.any(_itemIndex.containsKey));
+    _selection.itemsDeleted(keys, notify: !keys.any(_itemIndex.containsKey));
   }
 
-  /// Removes an item by key, and [key] from the [selection].
+  /// Removes an item by key, and [key] from the [selection] unless it was
+  /// selected together with its item ([SelectionManager.select]).
   T? remove(String key) {
     _requireOpen();
     overlay?.removed([key]);
