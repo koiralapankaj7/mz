@@ -230,6 +230,10 @@ final class MzHierarchyStyle with Diagnosticable {
 
   /// Alternating `[dash, gap]` lengths in world logical pixels for secondary
   /// connectors.
+  ///
+  /// The ends of a dash are round, so a dash shorter than a pixel is a dot.
+  /// Where dash and gap together are shorter than a pixel on screen, the
+  /// connector is a line without gaps, as pale as the gaps make it.
   final List<double> secondaryEdgeDashPattern;
 
   /// Default fill color for nodes painted in low-zoom LOD mode.

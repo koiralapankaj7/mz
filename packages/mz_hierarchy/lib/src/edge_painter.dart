@@ -382,6 +382,11 @@ abstract final class MzHierarchyEdgePainter {
       final dashScale = safeScale < 0.5 ? (0.5 / safeScale) : 1.0;
       final dash = rawDash * dashScale;
       final gap = rawGap * dashScale;
+      final period = dash + gap;
+      // Dashes that repeat within a pixel cannot be told apart: every pixel of
+      // the line gets the share of it that they cover.
+      final isLine = period * safeScale < 1;
+      final share = isLine ? _shareOfDashes(dash, gap, strokeWidth) : 1.0;
       final clipRect = visibleWorldRect.inflate(strokeWidth + dash);
       final flatnessTol = math.max<double>(0.75 / safeScale, 0.5);
       final flatnessThresholdSq = 16.0 * flatnessTol * flatnessTol;
@@ -396,14 +401,15 @@ abstract final class MzHierarchyEdgePainter {
           secondaryPath,
           edge: edge,
           clipRect: clipRect,
-          dash: dash,
-          gap: gap,
+          dashes: isLine ? null : (dash: dash, period: period),
           flatnessThresholdSq: flatnessThresholdSq,
         );
       }
       if (secondaryPath != null) {
         final secondaryPaint = Paint()
-          ..color = style.secondaryEdgeColor
+          ..color = style.secondaryEdgeColor.withValues(
+            alpha: style.secondaryEdgeColor.a * share,
+          )
           ..strokeWidth = strokeWidth
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round;
@@ -773,20 +779,29 @@ abstract final class MzHierarchyEdgePainter {
     );
   }
 
+  /// The share of a line [width] wide that dashes with round caps cover.
+  static double _shareOfDashes(double dash, double gap, double width) {
+    final radius = width / 2;
+    // Caps that are wider than the gap meet in the middle of it.
+    final reach = math.min(gap / 2, radius);
+    final caps =
+        2 *
+        (reach * math.sqrt(radius * radius - reach * reach) +
+            radius * radius * math.asin(reach / radius));
+    return math.min(1, (dash + caps / width) / (dash + gap));
+  }
+
   /// Clips a cubic Bezier curve to [clipRect] via iterative de Casteljau
   /// subdivision + Liang-Barsky segment clipping, emitting only the visible
-  /// dash segments into [targetPath].
+  /// [dashes], or a line without gaps when null, into [targetPath].
   static void _appendClippedDashedCubic(
     Path targetPath, {
     required _SecondaryEdge edge,
     required Rect clipRect,
-    required double dash,
-    required double gap,
+    required _Dashes? dashes,
     required double flatnessThresholdSq,
   }) {
     const maxDepth = 12;
-    final period = dash + gap;
-    if (!period.isFinite || period <= 0) return;
 
     final clipL = clipRect.left;
     final clipT = clipRect.top;
@@ -806,7 +821,8 @@ abstract final class MzHierarchyEdgePainter {
       edge.y1,
     ];
     final depths = <int>[0];
-    var phase = 0.0;
+    // How far along the edge the piece at hand starts.
+    var walked = 0.0;
 
     while (depths.isNotEmpty) {
       final depth = depths.removeLast();
@@ -842,7 +858,7 @@ abstract final class MzHierarchyEdgePainter {
       final dy = y1 - y0;
 
       if (bMaxX < clipL || bMinX > clipR || bMaxY < clipT || bMinY > clipB) {
-        phase = (phase + math.sqrt(dx * dx + dy * dy)) % period;
+        walked += math.sqrt(dx * dx + dy * dy);
         continue;
       }
 
@@ -858,7 +874,7 @@ abstract final class MzHierarchyEdgePainter {
       if (depth >= maxDepth || maxDevSq <= flatnessThresholdSq) {
         final segLen = math.sqrt(dx * dx + dy * dy);
         if (segLen > 1e-6) {
-          phase = _appendClippedDashedSegment(
+          _appendClippedDashedSegment(
             targetPath,
             x0: x0,
             y0: y0,
@@ -869,10 +885,10 @@ abstract final class MzHierarchyEdgePainter {
             clipT: clipT,
             clipR: clipR,
             clipB: clipB,
-            dash: dash,
-            period: period,
-            phase: phase,
+            dashes: dashes,
+            walked: walked,
           );
+          walked += segLen;
         }
         continue;
       }
@@ -904,7 +920,7 @@ abstract final class MzHierarchyEdgePainter {
 
   /// Clips a straight segment against `[clipL, clipT, clipR, clipB]` using
   /// Liang-Barsky and emits dashes only along the visible span.
-  static double _appendClippedDashedSegment(
+  static void _appendClippedDashedSegment(
     Path targetPath, {
     required double x0,
     required double y0,
@@ -915,9 +931,8 @@ abstract final class MzHierarchyEdgePainter {
     required double clipT,
     required double clipR,
     required double clipB,
-    required double dash,
-    required double period,
-    required double phase,
+    required _Dashes? dashes,
+    required double walked,
   }) {
     var t0 = 0.0;
     var t1 = 1.0;
@@ -940,34 +955,26 @@ abstract final class MzHierarchyEdgePainter {
         !clipTest(-dy, y0 - clipT) ||
         !clipTest(dy, clipB - y0) ||
         t1 <= t0) {
-      return (phase + segLen) % period;
+      return;
     }
 
     final startDist = t0 * segLen;
     final endDist = t1 * segLen;
-    final invLen = 1.0 / segLen;
-    final ux = dx * invLen;
-    final uy = dy * invLen;
+    void append(double from, double to) => targetPath
+      ..moveTo(x0 + dx * from / segLen, y0 + dy * from / segLen)
+      ..lineTo(x0 + dx * to / segLen, y0 + dy * to / segLen);
 
-    var cursor = startDist;
-    var p = (phase + startDist) % period;
-    while (cursor < endDist - 1e-6) {
-      if (p < dash - 1e-9) {
-        final segEnd = math.min(endDist, cursor + (dash - p));
-        if (segEnd > cursor + 1e-6) {
-          targetPath
-            ..moveTo(x0 + ux * cursor, y0 + uy * cursor)
-            ..lineTo(x0 + ux * segEnd, y0 + uy * segEnd);
-        }
-        cursor = segEnd;
-        p = dash;
-      } else {
-        final skip = period - p;
-        cursor += skip > 1e-9 ? skip : period;
-        p = 0;
-      }
+    if (dashes == null) return append(startDist, endDist);
+    final (:dash, :period) = dashes;
+    final first = startDist - (walked + startDist) % period;
+    final count = ((endDist - first) / period).ceil();
+    for (var i = 0; i < count; i++) {
+      final from = first + i * period;
+      if (from + dash < startDist) continue;
+      append(math.max(from, startDist), math.min(from + dash, endDist));
     }
-
-    return (phase + segLen) % period;
   }
 }
+
+/// How long a dash is, and how far after it the next one starts.
+typedef _Dashes = ({double dash, double period});
