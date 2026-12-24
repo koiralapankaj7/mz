@@ -168,6 +168,15 @@ final class OptimisticRecord<K, V> {
     }
   }
 
+  /// Tells that [write] was refused or given up under a later one, if there is
+  /// one.
+  void _tellReplaced(OptimisticWrite<K, V> write) {
+    final onSettled = _ledger._onSettled;
+    if (onSettled == null) return;
+    final later = _writes.where((other) => other.sequence > write.sequence);
+    if (later.firstOrNull case final by?) onSettled(key, write, by);
+  }
+
   /// Drops the failed writes that never count again, because a later one was
   /// refused as well.
   void _dropHidden() {
@@ -178,6 +187,7 @@ final class OptimisticRecord<K, V> {
       if (write._status != OptimisticWriteStatus.failed) continue;
       if (hasKept || hasFailed && !write.keepsFailure) {
         _writes.removeAt(i);
+        if (write.keepsFailure) _tellReplaced(write);
         continue;
       }
       // Until its reply has come, a failed write can still be given up.
@@ -293,14 +303,35 @@ final class OptimisticLedger<K, V> {
   /// A refused value is no failure when the server holds an equal one. [equals]
   /// compares two values of a key. Without it `==` does, which is not enough
   /// when that compares only a part of a value, such as the id of a row.
+  ///
+  /// [onSettled] is told of a value that was stored, without a `by`. It is also
+  /// told of one that is not shown or marked again because of a newer write
+  /// `by` of its key: it was refused or given up while `by` lies on it, or it
+  /// was marked until `by` was stored or refused as well. The
+  /// [OptimisticWrite.status] says which. A value that was given up can still
+  /// be stored, and is told of again then. It is called while the ledger
+  /// changes, so it must not use the ledger.
   OptimisticLedger({
     Object? Function(K key)? scopeOf,
     bool Function(K key, V a, V b)? equals,
-  }) : _scopeOf = scopeOf ?? _ownScope,
+    void Function(
+      K key,
+      OptimisticWrite<K, V> write,
+      OptimisticWrite<K, V>? by,
+    )?
+    onSettled,
+  }) : _onSettled = onSettled,
+       _scopeOf = scopeOf ?? _ownScope,
        _equals = equals ?? _areEqual;
 
   final Object? Function(K key) _scopeOf;
   final bool Function(K key, V a, V b) _equals;
+  final void Function(
+    K key,
+    OptimisticWrite<K, V> write,
+    OptimisticWrite<K, V>? by,
+  )?
+  _onSettled;
   final _scopes = <Object?, _Scope<K, V>>{};
   final _reads = LinkedList<OptimisticRead>();
 
@@ -472,6 +503,12 @@ final class OptimisticLedger<K, V> {
         }
       }
       for (final record in part.records) {
+        for (final other in record.failedWrites) {
+          if (other.keepsFailure && other.sequence < write.sequence) {
+            _onSettled?.call(record.key, other, write);
+          }
+        }
+        _onSettled?.call(record.key, write, null);
         if (record._confirmedBy > write.sequence) continue;
         record
           .._confirmedBy = write.sequence
@@ -502,6 +539,7 @@ final class OptimisticLedger<K, V> {
     write._error = error;
     if (write._status == OptimisticWriteStatus.pending) {
       write._status = OptimisticWriteStatus.failed;
+      if (!write.keepsFailure) _tellReplaced(write);
     }
     return _settle(write, isOpen: isOpen);
   }
@@ -513,7 +551,10 @@ final class OptimisticLedger<K, V> {
   /// stored it all the same.
   Map<K, V> abandon(OptimisticWrite<K, V> write, {bool isOpen = false}) {
     if (!write._isOpen) return const {};
+    final isNews =
+        write._status == OptimisticWriteStatus.pending || write.keepsFailure;
     write._status = OptimisticWriteStatus.abandoned;
+    if (isNews) _tellReplaced(write);
     for (final part in _partsOf(write)) {
       for (final record in part.records) {
         record._writes.remove(write);
@@ -685,11 +726,14 @@ final class OptimisticLedger<K, V> {
     final scope = _scopes[_scopeOf(key)];
     final record = scope?.records[key];
     if (record == null) return const {};
-    record._writes.removeWhere(
-      (write) =>
-          write._status == OptimisticWriteStatus.failed &&
-          (only == null || identical(write, only)),
-    );
+    final reverted = [
+      for (final write in record.failedWrites)
+        if (only == null || identical(write, only)) write,
+    ];
+    record._writes.removeWhere(reverted.contains);
+    for (final write in reverted) {
+      if (write.keepsFailure) record._tellReplaced(write);
+    }
     return _show(scope!, [record]);
   }
 
@@ -705,6 +749,15 @@ final class OptimisticLedger<K, V> {
       ._parts
       .values
       .where((part) => identical(_scopes[part.scope.id], part.scope));
+
+  /// Tells that [write] was given up, for each key that a later one lies on.
+  void _tellReplaced(OptimisticWrite<K, V> write) {
+    for (final part in _partsOf(write)) {
+      for (final record in part.records) {
+        record._tellReplaced(write);
+      }
+    }
+  }
 
   Map<K, V> _settle(OptimisticWrite<K, V> write, {required bool isOpen}) {
     write._isOpen = isOpen;
