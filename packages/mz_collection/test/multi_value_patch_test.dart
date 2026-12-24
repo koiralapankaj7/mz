@@ -134,6 +134,20 @@ void main() {
     expect(_shape(c.root), _shape(fx.make(c.sourceItems.toList()).root));
   });
 
+  for (final (name, to) in [('its neighbour', 2), ('all of them', 0)]) {
+    test('an item that moves before $name in two shared sections', () {
+      final fx = _Fx(() => [_tags()]);
+      addTearDown(fx.dispose);
+      final c = fx.make([
+        (id: 'p', team: 't', tags: ['x', 'y'], n: 0),
+        (id: 'q', team: 't', tags: ['z'], n: 0),
+        (id: 'r', team: 't', tags: ['w', 'v'], n: 0),
+        (id: 's', team: 't', tags: ['v', 'w', 'y', 'x'], n: 0),
+      ])..move(3, to);
+      expect(_shape(c.root), _shape(fx.make(c.sourceItems.toList()).root));
+    });
+  }
+
   test('a projection over the patched structure is a fresh one', () {
     final fx = _Fx(() => [_team(), _tags()], sorted: true);
     addTearDown(fx.dispose);

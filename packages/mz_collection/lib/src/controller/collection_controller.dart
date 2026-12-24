@@ -2243,8 +2243,9 @@ class CollectionController<T> with ChangeListenable {
         unsettled.addAll(_sectionsUpFrom(node).where(_isSorted));
       }
     }
+    // The item can have taken the rank of the next one, which moved up.
     ranks.forEach((section, first) {
-      if (first == rank || moved < first) unsettled.add(section);
+      if (first == rank || moved <= first) unsettled.add(section);
     });
     final settled = _settle(unsettled);
     _commitPatch(
