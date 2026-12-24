@@ -22,7 +22,7 @@ import '../support/row_runs.dart';
 import '../support/table_harness.dart';
 
 const _viewport = 400.0;
-const _cacheExtent = RenderAbstractViewport.defaultCacheExtent;
+const double _cacheExtent = RenderAbstractViewport.defaultCacheExtent;
 const _rowHeight = 30.0;
 const _headerHeight = 44.0;
 const _footerHeight = 26.0;
@@ -369,22 +369,23 @@ class _Run {
       final topExtent = rows.take(lead).every(_exact) ? _topExtent : _topBefore;
       final known = _offsets(knownOf, topOf: topExtent);
       // The first row on screen that was there before holds: the ones after
-      // it are laid out below it, at their real extents. A row that the edit
-      // moved away from the rows above it holds nothing, but the last of those
-      // does, as in SliverList ("The layout offset of the child being moved is
-      // no longer accurate", SliverMultiBoxAdaptorElement.performRebuild), if
-      // it is near enough for all rows after it to be laid out.
+      // it are laid out below it, at their real extents. A row after a new one
+      // that is not measured holds nothing, as only an estimate says where it
+      // is now. The last row before the new one does, if it is near enough for
+      // all rows after it to be laid out, and the new one moves the rows after
+      // it by its extent, as in SliverList.
+      bool isKnown(int row) =>
+          _exact(rows[row]) || _measured.containsKey(rows[row].id);
       var held = lead;
       int? above;
-      double? shift;
       for (; held < rows.length - trail; held++) {
-        final id = rows[held].id;
         final end = known[held] + knownOf(held);
-        if (!there.contains(id) || end <= scrolled - _cacheExtent) continue;
-        final moved = known[held] - _offsetsBefore[id]!;
-        if ((moved - (shift ??= moved)).abs() > 1e-3) {
-          held = above!;
+        if (above != null && !isKnown(held)) {
+          held = above;
           break;
+        }
+        if (!there.contains(rows[held].id) || end <= scrolled - _cacheExtent) {
+          continue;
         }
         above = held;
         if (end > scrolled) break;
