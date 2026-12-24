@@ -43,9 +43,18 @@ class _Saves {
   late final CollectionEdits<_Row> edits;
   final underWay = <FieldChange<_Row>>[];
 
-  /// The ones that were sent and given up. The server can still store them.
+  /// The ones that were given up after they were sent, or timed out. The server
+  /// can still store them.
   final givenUp = <FieldChange<_Row>>[];
   final stored = <(String, Object), Object?>{};
+
+  /// The number of each change, and of the last one of a cell that was stored.
+  /// One before that says nothing about the cell any more.
+  final _numberOf = Map<FieldChange<_Row>, int>.identity();
+  final _storedLast = <(String, Object), int>{};
+
+  /// The change that each cell is marked as failed for.
+  final failed = <(String, Object), FieldChange<_Row>>{};
 
   /// The values that the server was asked to store and always refused.
   final _onlyRefused = <((String, Object), Object?)>{};
@@ -86,6 +95,8 @@ class _Saves {
         () => change.field.read(rows[change.key]!),
       );
       underWay.add(change);
+      _numberOf[change] = _numberOf.length;
+      failed.remove(_cell(change));
       _show(change);
     }
     if (refusesAtOnce) refuse(changes);
@@ -93,7 +104,7 @@ class _Saves {
 
   void _show(FieldChange<_Row> change) {
     final value = underWay
-        .where((other) => _cell(other) == _cell(change))
+        .where((other) => _cell(other) == _cell(change) && _isNewer(other))
         .fold(stored[_cell(change)], (_, other) => other.value);
     rows.update(change.key, (row) => change.field.write(row, value));
   }
@@ -106,9 +117,17 @@ class _Saves {
     }
   }
 
+  bool _isNewer(FieldChange<_Row> change) =>
+      _numberOf[change]! > (_storedLast[_cell(change)] ?? -1);
+
   void _store(FieldChange<_Row> change) {
-    stored[_cell(change)] = change.value;
     _possible.add((_cell(change), change.value));
+    if (!_isNewer(change)) return;
+    stored[_cell(change)] = change.value;
+    _storedLast[_cell(change)] = _numberOf[change]!;
+    if (failed[_cell(change)]?.value == change.value) {
+      failed.remove(_cell(change));
+    }
   }
 
   void _refused(FieldChange<_Row> change) =>
@@ -117,16 +136,41 @@ class _Saves {
   void refuse([List<FieldChange<_Row>>? changes, bool isFinal = false]) {
     final refused = changes ?? [...underWay]
       ..forEach(_refused);
-    edits.forget(
-      refused,
-      restore: () {
-        for (final change in refused) {
-          underWay.remove(change);
-          _show(change);
+    _takeBack(refused, isFinal: isFinal);
+  }
+
+  /// [change] gets no answer in time. The server can still store it.
+  void timeOut(FieldChange<_Row> change) {
+    givenUp.add(change);
+    if (underWay.lastWhere((it) => _cell(it) == _cell(change)) == change) {
+      return _takeBack([change]);
+    }
+    underWay.remove(change);
+    edits.settle([change], isStored: false, isOpen: true);
+  }
+
+  void _takeBack(
+    List<FieldChange<_Row>> changes, {
+    bool isFinal = false,
+  }) => edits.forget(
+    changes,
+    restore: () {
+      for (final change in changes) {
+        underWay.remove(change);
+        _show(change);
+        final isCovered = underWay.any((it) => _cell(it) == _cell(change));
+        if (!isCovered && change.value != stored[_cell(change)]) {
+          failed[_cell(change)] = change;
         }
-      },
-      isFinal: isFinal,
-    );
+      }
+    },
+    isFinal: isFinal,
+  );
+
+  /// Makes a [change] that failed again.
+  void retry(FieldChange<_Row> change) {
+    final again = FieldChange(change.key, change.field, change.value);
+    edits.setFields([again], again: {again: stored[_cell(change)]});
   }
 
   List<FieldChange<_Row>> _olderThan(FieldChange<_Row> change) => [
@@ -863,6 +907,114 @@ void main() {
     });
   }
 
+  for (final isAnsweredFirst in [false, true]) {
+    test(
+      'a value that timed out under a newer one is a step when it is stored '
+      '${isAnsweredFirst ? 'before' : 'after'} that one is refused',
+      () async {
+        final saves = _Saves()
+          ..set('0', _a, 1)
+          ..set('0', _a, 2);
+        final [first, second] = [...saves.underWay];
+        saves.timeOut(first);
+        if (isAnsweredFirst) saves.answerGivenUp(first, isStored: true);
+        saves.refuse([second]);
+        if (!isAnsweredFirst) saves.answerGivenUp(first, isStored: true);
+        expect(saves.rows['0']!.a, 1);
+        expect(saves.edits.undoCount, 1);
+        await saves.edits.undo();
+        expect(saves.rows['0']!.a, 0);
+        expect(saves.edits.isDirty, isFalse);
+      },
+    );
+  }
+
+  test('a value that timed out is no step once it is refused', () {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..set('0', _a, 2);
+    final [first, second] = [...saves.underWay];
+    saves
+      ..timeOut(first)
+      ..accept([second]);
+    expect(saves.edits.undoCount, 2, reason: 'it can still be stored');
+    saves.answerGivenUp(first, isStored: false);
+    expect(saves.edits.undoCount, 1);
+  });
+
+  test('a refused value that is entered again and replaced before it is sent '
+      'is no step', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..refuse();
+    saves
+      ..retry(saves.failed.values.single)
+      ..set('0', _a, 2);
+    expect(saves.edits.undoCount, 2);
+    saves
+      ..giveUpOlder(saves.underWay.last)
+      ..accept();
+    expect(saves.edits.undoCount, 1);
+    await saves.edits.undo();
+    expect(saves.rows['0']!.a, 0);
+  });
+
+  test('a value that is still shown and entered again is one step', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..retry(FieldChange('0', _a, 1));
+    expect(saves.edits.undoCount, 1);
+    final [first, second] = [...saves.underWay];
+    // The first one is stored after all, and the second refused.
+    saves
+      ..accept([first])
+      ..refuse([second]);
+    expect(saves.rows['0']!.a, 1);
+    expect(saves.edits.undoCount, 1);
+    await saves.edits.undo();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.isDirty, isFalse);
+  });
+
+  test('a value that an undo shows and that is entered again does not take the '
+      'place of the edit that made it', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..set('0', _a, 2);
+    await saves.edits.undo();
+    final [first, second, undone] = [...saves.underWay];
+    saves.accept([first, second]);
+    final again = FieldChange('0', _a, 1);
+    // The undo failed, and the row shows its value all the same.
+    saves.edits.setFields([again], again: {again: 2});
+    saves
+      ..refuse([undone])
+      ..accept();
+    expect(saves.rows['0']!.a, 1);
+    final shown = <int>[];
+    while (saves.edits.canUndo) {
+      await saves.edits.undo();
+      saves.accept();
+      shown.add(saves.rows['0']!.a);
+    }
+    expect(shown, [2, 0]);
+  });
+
+  test('an edit back to a stored value is no step once the one in between is '
+      'refused, whatever becomes of it', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..set('0', _a, 2)
+      ..set('0', _a, 1);
+    final [first, second, _] = [...saves.underWay];
+    saves
+      ..accept([first])
+      ..refuse([second]);
+    expect(saves.edits.undoCount, 1);
+    await saves.edits.undo();
+    expect(saves.rows['0']!.a, 0);
+  });
+
   test('with several saves on their way, each undo and each redo changes what '
       'is shown, and together they lead there and back', () async {
     for (final seed in fuzzSeeds(3000)) {
@@ -875,6 +1027,22 @@ void main() {
       final tellsLate = random.nextBool();
       final untold = <FieldChange<_Row>>[];
       final steps = <String>[];
+      bool isOfCell(FieldChange<_Row> change, FieldChange<_Row> other) =>
+          _Saves._cell(other) == _Saves._cell(change);
+      bool isUnderNewer(FieldChange<_Row> change) =>
+          saves.underWay.lastWhere((it) => isOfCell(change, it)) != change;
+
+      // Runs [answer] to [change], and tells of those that were refused under
+      // it before or after that.
+      void tellWith(FieldChange<_Row> change, void Function() answer) {
+        final older = [...untold.where((it) => isOfCell(change, it))];
+        untold.removeWhere((it) => isOfCell(change, it));
+        final isAnsweredFirst = random.nextBool();
+        if (!isAnsweredFirst) saves.refuse(older);
+        answer();
+        if (isAnsweredFirst) saves.refuse(older);
+      }
+
       // The cells of a step are answered each on its own, a cell in the order
       // of its changes.
       void answerOne({required bool isStored}) {
@@ -884,38 +1052,42 @@ void main() {
         }.values.toList();
         final change = oldest[random.nextInt(oldest.length)];
         steps.add('${isStored ? 'stored' : 'refused'} $change');
-        // The server takes the changes of a cell in their order.
-        if (isStored) {
-          for (final older in [...saves.givenUp]) {
-            if (_Saves._cell(older) != _Saves._cell(change)) continue;
-            saves.answerGivenUp(older, isStored: false);
-          }
-        }
-        bool isOfCell(FieldChange<_Row> other) =>
-            _Saves._cell(other) == _Saves._cell(change);
-        final isUnderNewer = saves.underWay.where(isOfCell).length > 1;
-        if (tellsLate && isUnderNewer && !isStored) {
+        if (isStored) return tellWith(change, () => saves.accept([change]));
+        if (tellsLate && isUnderNewer(change)) {
           untold.add(change);
           saves.underWay.remove(change);
           return;
         }
-        final older = [...untold.where(isOfCell)];
-        untold.removeWhere(isOfCell);
-        if (!isStored) return saves.refuse([...older, change]);
-        final isStoredFirst = random.nextBool();
-        if (!isStoredFirst) saves.refuse(older);
-        saves.accept([change]);
-        if (isStoredFirst) saves.refuse(older);
+        tellWith(change, () => saves.refuse([change]));
+      }
+
+      void timeOutOne() {
+        final change = saves.underWay[random.nextInt(saves.underWay.length)];
+        steps.add('no answer to $change');
+        isUnderNewer(change)
+            ? saves.timeOut(change)
+            : tellWith(change, () => saves.timeOut(change));
       }
 
       void answerGivenUp({required bool isStored}) {
-        final change = saves.givenUp.first;
+        final change = saves.givenUp[random.nextInt(saves.givenUp.length)];
         steps.add('${isStored ? 'stored' : 'not stored'} after all $change');
         saves.answerGivenUp(change, isStored: isStored);
       }
 
+      Future<void> move(
+        Future<void> Function() move, {
+        required bool canMove,
+      }) async {
+        final before = saves.values;
+        steps.add(move == edits.undo ? 'undo' : 'redo');
+        await move();
+        if (!canMove) return;
+        expect(saves.values, isNot(before), reason: 'seed $seed: $steps');
+      }
+
       for (var i = 0; i < 20; i++) {
-        switch (random.nextInt(9)) {
+        switch (random.nextInt(11)) {
           case 0 || 1 || 2:
             final changes = [
               for (var n = random.nextInt(3); n >= 0; n--)
@@ -928,11 +1100,16 @@ void main() {
             steps.add('$changes');
             saves.enter(changes);
           case 3 || 4:
-            steps.add('undo');
-            await edits.undo();
+            await move(edits.undo, canMove: edits.canUndo);
           case 5:
-            steps.add('redo');
-            await edits.redo();
+            await move(edits.redo, canMove: edits.canRedo);
+          case 6 when saves.failed.isNotEmpty:
+            final failed = [...saves.failed.values];
+            final change = failed[random.nextInt(failed.length)];
+            steps.add('retry $change');
+            saves.retry(change);
+          case 7 when saves.underWay.isNotEmpty:
+            timeOutOne();
           case _ when saves.underWay.isNotEmpty:
             answerOne(isStored: random.nextBool());
         }

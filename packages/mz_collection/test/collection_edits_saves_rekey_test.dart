@@ -48,8 +48,14 @@ class _Side {
   final Map<(String, Object), Object?> stored = {};
   List<FieldChange<_Row>> underWay = [];
 
-  /// The row that each change is really of.
+  /// The row that each change is really of, and which one it is in the order
+  /// they were made.
   final idOf = Map<FieldChange<_Row>, String>.identity();
+  final numberOf = Map<FieldChange<_Row>, int>.identity();
+
+  /// The number of the last change of each cell that was stored. Those before
+  /// it can still be answered, but show no more.
+  final storedLast = <(String, Object), int>{};
 
   String keyOf(String id) =>
       isTemporary && rows.containsKey('tmp$id') ? 'tmp$id' : id;
@@ -59,6 +65,7 @@ class _Side {
   void _save(List<FieldChange<_Row>> changes) {
     for (final change in changes) {
       idOf[change] = _final(change.key);
+      numberOf[change] = numberOf.length;
       // By cell, so that a place means the same save on both sides.
       final cell = '${_cell(change)}';
       final at = underWay.indexWhere(
@@ -71,15 +78,21 @@ class _Side {
 
   void _show((String, Object) cell, ItemField<_Row> field) {
     final value = underWay
-        .where((other) => _cell(other) == cell)
+        .where((other) => _cell(other) == cell && _isNewer(other))
         .fold(stored[cell], (_, other) => other.value);
     if (!rows.containsKey(keyOf(cell.$1))) return;
     rows.update(keyOf(cell.$1), (row) => field.write(row, value));
   }
 
+  bool _isNewer(FieldChange<_Row> change) =>
+      numberOf[change]! > (storedLast[_cell(change)] ?? -1);
+
   void accept(int at) {
     final change = underWay.removeAt(at);
-    stored[_cell(change)] = change.value;
+    if (_isNewer(change)) {
+      stored[_cell(change)] = change.value;
+      storedLast[_cell(change)] = numberOf[change]!;
+    }
     _show(_cell(change), change.field);
     edits.settle([change], isStored: true);
   }
@@ -118,6 +131,7 @@ class _Side {
   FieldChange<_Row> _renamed(FieldChange<_Row> change, String id) {
     final renamed = change.withKey(id);
     idOf[renamed] = id;
+    numberOf[renamed] = numberOf[change]!;
     return renamed;
   }
 
