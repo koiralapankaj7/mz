@@ -23,11 +23,19 @@ import 'package:mz_slivers/src/widgets/tree_guides.dart';
 ///   for (var i = first; i <= last; i++) {
 ///     if (treeInfoAt(i) case final info?) {
 ///       guidePainter.moveTo(i, info);
-///       guidePainter.paint(context.canvas, rowRectOf(i).shift(offset));
+///       guidePainter.paint(
+///         context.canvas,
+///         rowRectOf(i).shift(offset),
+///         restingShader: guidePainter.restingShaderFor(offset & size),
+///       );
 ///     }
 ///   }
 /// }
 /// ```
+///
+/// The gradients and the glow of a highlighted branch are the caller's too:
+/// give [paint] the shaders of [MzTreeGuides.buildBranchShaders] where
+/// [isInActiveBranch], [isInHoveredBranch] or [alwaysGlows].
 ///
 /// Keep one for as long as the rows show, as a [BoxPainter]: it keeps its
 /// paints and the shader of [MzTreeGuides.gradient] from row to row and from
@@ -48,6 +56,7 @@ final class MzTreeGuideRowPainter {
   bool _restingMirrored = false;
 
   int _first = 0;
+  int _last = -1;
   int _itemCount = 0;
   MzTreeItemInfo? Function(int index)? _treeInfoAt;
   List<int> _hoveredBits = <int>[];
@@ -75,12 +84,6 @@ final class MzTreeGuideRowPainter {
   /// Whether [MzTreeGuideHighlight.alwaysGlowWhen] holds for the row.
   bool get alwaysGlows => _alwaysGlows;
 
-  /// The shader the last [restingShaderFor] gave, for tests.
-  Shader? get debugRestingShader => _restingShader;
-
-  /// The bounds of [debugRestingShader], for tests.
-  Rect? get debugRestingRect => _restingRect;
-
   /// Starts a paint of the rows [first] to [last] of [itemCount], and finds
   /// the hovered and the active branch among them.
   ///
@@ -107,6 +110,7 @@ final class MzTreeGuideRowPainter {
     bool isReversed = false,
   }) {
     _first = first;
+    _last = last;
     _itemCount = itemCount;
     _treeInfoAt = treeInfoAt;
     _row
@@ -178,6 +182,10 @@ final class MzTreeGuideRowPainter {
   /// Goes on to the row of [index], one of those given to [start], and works
   /// out which of its guides are highlighted.
   void moveTo(int index, MzTreeItemInfo info) {
+    assert(
+      index >= _first && index <= _last,
+      'Row $index is not one of the rows $_first to $_last given to start.',
+    );
     final guides = _row.guides;
     final hovered = _hoveredBits[index - _first];
     final active = _activeBits[index - _first];

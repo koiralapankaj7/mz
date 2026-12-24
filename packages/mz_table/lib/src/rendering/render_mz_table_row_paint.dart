@@ -89,9 +89,12 @@ final class MzRowCellPainter {
     }
   }
 
-  Shader? get debugCachedRestingShader => _guides?.debugRestingShader;
-
-  Rect? get debugCachedRestingRect => _guides?.debugRestingRect;
+  /// The shader of the gradient the row's guides last painted with, and its
+  /// place, for tests.
+  Shader? get debugCachedRestingShader => _restingShader;
+  Rect? get debugCachedRestingRect => _restingRect;
+  Shader? _restingShader;
+  Rect? _restingRect;
 
   /// Releases retained minimized-strip clip layers and cached guide shaders.
   void clearStripClips() {
@@ -698,7 +701,8 @@ final class MzRowCellPainter {
       final band = _continuousGradientBand(place, row.treeItemCount);
       Shader? restingShader;
       if (!isCustom) {
-        restingShader = painter.restingShaderFor(
+        _restingRect = band.rect;
+        restingShader = _restingShader = painter.restingShaderFor(
           band.rect,
           mirrored: band.mirrored,
         );

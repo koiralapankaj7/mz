@@ -61,7 +61,8 @@ final class MzSliverTreeGuidesController {
   MzTreeGuides get guides => _guides;
 
   @visibleForTesting
-  Shader? get debugCachedRestingShader => _rows?.debugRestingShader;
+  Shader? get debugCachedRestingShader => _restingShader;
+  Shader? _restingShader;
 
   @visibleForTesting
   bool get debugIsGlowAnimating => _glowController?.isAnimating ?? false;
@@ -672,7 +673,7 @@ final class MzSliverTreeGuidesController {
     try {
       Shader? restingShader;
       if (_guides.painter == null) {
-        restingShader = rows.restingShaderFor(gradientRect);
+        restingShader = _restingShader = rows.restingShaderFor(gradientRect);
         if (isActive || rows.isInHoveredBranch) {
           _shine(
             light,
@@ -842,7 +843,9 @@ final class MzSliverTreeGuidesController {
     final scroll = _sliver.constraints.scrollOffset;
     final isBuiltIn = _guides.painter == null;
     final viewport = _viewportRect(offset);
-    final restingShader = isBuiltIn ? rows.restingShaderFor(viewport) : null;
+    final restingShader = _restingShader = isBuiltIn
+        ? rows.restingShaderFor(viewport)
+        : null;
     var sawConditionalGlow = false;
     for (var i = first; i <= last; i++) {
       if (_sliver.skipEmpty(i) case final next when next > i) {

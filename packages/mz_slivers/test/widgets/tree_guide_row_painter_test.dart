@@ -29,6 +29,7 @@ class _RenderRows extends RenderBox {
   MzTreeGuides guides;
   int? hoveredIndex;
   final MzTreeGuideRowPainter painter = MzTreeGuideRowPainter();
+  Shader? shader;
 
   static const _infos = [
     MzTreeItemInfo(hasChildren: true, expanded: true),
@@ -59,7 +60,7 @@ class _RenderRows extends RenderBox {
         ..paint(
           context.canvas,
           offset + Offset(0, i * 40) & const Size(200, 40),
-          restingShader: painter.restingShaderFor(offset & size),
+          restingShader: shader = painter.restingShaderFor(offset & size),
         );
     }
   }
@@ -151,6 +152,48 @@ void main() {
     expect(painter.hasActiveGuide, isTrue);
   });
 
+  test('the hovered and the active row are in their branch without a guide of '
+      'their own', () {
+    final painter = MzTreeGuideRowPainter();
+    addTearDown(painter.dispose);
+    for (final (hovered, active) in [(3, null), (null, 3), (3, 3)]) {
+      painter.start(
+        MzTreeGuides.solid(activeIndex: active),
+        first: 0,
+        last: 3,
+        itemCount: 4,
+        treeInfoAt: (i) => _RenderRows._infos[i],
+        hoveredIndex: hovered,
+      );
+      for (var i = 0; i < 4; i++) {
+        painter.moveTo(i, _RenderRows._infos[i]);
+        expect(painter.isInHoveredBranch, i == hovered);
+        expect(painter.isInActiveBranch, i == active);
+        expect(painter.hasHoveredGuide || painter.hasActiveGuide, isFalse);
+      }
+    }
+  });
+
+  test('only the rows given to start can be gone to', () {
+    final painter = MzTreeGuideRowPainter();
+    addTearDown(painter.dispose);
+    void start(int first, int last) => painter.start(
+      const MzTreeGuides.solid(activeIndex: 0),
+      first: first,
+      last: last,
+      itemCount: 4,
+      treeInfoAt: (i) => _RenderRows._infos[i],
+    );
+    void moveTo(int index) => painter.moveTo(index, _RenderRows._infos[index]);
+    start(0, 3);
+    moveTo(3);
+    start(1, 2);
+    moveTo(1);
+    moveTo(2);
+    expect(() => moveTo(0), throwsAssertionError);
+    expect(() => moveTo(3), throwsAssertionError);
+  });
+
   testWidgets('the shader of the gradient stays until the gradient or its '
       'place changes', (tester) async {
     const first = LinearGradient(colors: [_rest, _active]);
@@ -159,17 +202,17 @@ void main() {
       tester,
       const _Rows(MzTreeGuides.solid(gradient: first)),
     );
-    final shader = box.painter.debugRestingShader;
+    final shader = box.shader;
     expect(shader, isNotNull);
     box.markNeedsPaint();
     await tester.pump();
-    expect(box.painter.debugRestingShader, same(shader));
+    expect(box.shader, same(shader));
 
     await _pump(tester, const _Rows(MzTreeGuides.solid(gradient: second)));
-    expect(box.painter.debugRestingShader, isNot(same(shader)));
+    expect(box.shader, isNot(same(shader)));
     expect(shader!.debugDisposed, isTrue);
 
-    final last = box.painter.debugRestingShader!;
+    final last = box.shader!;
     await tester.pumpWidget(const SizedBox());
     expect(last.debugDisposed, isTrue);
   });
