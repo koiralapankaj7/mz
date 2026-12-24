@@ -614,24 +614,42 @@ abstract final class MzRowSelect {
   /// selects, or over the [MzTableSelection.selectableRowCount] rows of the
   /// source: `false` for none selected, `true` for all, or `null` for partial
   /// selection.
-  static bool? selectAllState(MzTableSelection s, MzSelectionRows rows) {
+  static bool? selectAllState(MzTableSelection s, MzSelectionRows rows) =>
+      selectAllStateFrom(s, rows, const []).$1;
+
+  /// Returns [selectAllState], and the first of those rows found that is not
+  /// among the selection's keys. The rows [known] to be of them are asked
+  /// first, to spare reading the others.
+  static (bool?, Object?) selectAllStateFrom(
+    MzTableSelection s,
+    MzSelectionRows rows,
+    List<Object> known,
+  ) {
     final MzSelectedRows(:keys, :all) = s.selected!;
+    final places = rows.placesOf(keys);
     if (s.selectableRowCount case final total? when s.selectAll == .all) {
+      if (keys.length < total && places.any(rows.selectable)) {
+        return (null, null);
+      }
       // A disabled row is no row to select, listed or not.
-      final refused = rows.placesOf(keys).where((i) => !rows.selectable(i));
+      final refused = places.where((i) => !rows.selectable(i));
       final listed = keys.length - refused.length;
-      if (listed == 0) return all;
-      return listed < total ? null : !all;
+      if (listed == 0) return (all, null);
+      return (listed < total ? null : !all, null);
     }
     // A row shown that the selection lists is looked for on the shorter side.
     final listed =
         keys.isNotEmpty &&
         ((keys.length < rows.rowCount
-                ? rows.placesOf(keys).any(rows.selectable)
+                ? places.any(rows.selectable)
                 : _keysOf(rows).any(keys.contains)) ||
             rows.hidden(0, rows.rowCount).any(keys.contains));
-    if (!listed) return all && _everyKey(rows).isNotEmpty;
-    return _everyKey(rows).every(keys.contains) ? !all : null;
+    final open = known
+        .followedBy(_everyKey(rows))
+        .where((key) => !keys.contains(key))
+        .firstOrNull;
+    if (!listed) return (all && open != null, open);
+    return (open == null ? !all : null, open);
   }
 
   /// Returns whether select-all has a row to select in [s] and [rows].
@@ -656,18 +674,12 @@ abstract final class MzRowSelect {
     MzTableSelection s,
     MzSelectionRows rows,
     SelectionChangedCause cause,
-  ) => switch (s.selectAll) {
-    .loaded => MzRowSelectionChange(
-      selected: _everyKey(rows),
-      scope: .loaded,
-      cause: cause,
-    ),
-    .all => MzRowSelectionChange(
-      allExcept: const <Object>{},
-      scope: .all,
-      cause: cause,
-    ),
-  };
+  ) => MzRowSelectionChange(
+    selected: s.selectAll == .loaded ? _everyKey(rows) : const [],
+    allExcept: s.selectAll == .all ? const {} : null,
+    scope: s.selectAll,
+    cause: cause,
+  );
 
   /// Returns the select-all change for Control/Command+A, or `null` when every
   /// row is already selected.
@@ -692,18 +704,12 @@ abstract final class MzRowSelect {
     required bool? value,
   }) => !(value ?? false)
       ? _all(s, rows, _tap)
-      : switch (s.selectAll) {
-          .loaded => MzRowSelectionChange(
-            deselected: _everyKey(rows),
-            scope: .loaded,
-            cause: _tap,
-          ),
-          .all => const MzRowSelectionChange(
-            only: true,
-            scope: .all,
-            cause: _tap,
-          ),
-        };
+      : MzRowSelectionChange(
+          deselected: s.selectAll == .loaded ? _everyKey(rows) : const [],
+          only: s.selectAll == .all,
+          scope: s.selectAll,
+          cause: _tap,
+        );
 }
 
 /// Stateful gesture coordinator tracking the row-selection Shift anchor and
@@ -830,9 +836,10 @@ class MzRowSelectionInput {
     rowCount: delegate.rowCount,
     selectable: (i) => takesRowAt(delegate, style, i),
     keyAt: (i) => delegate.rowKey(i) ?? i,
-    placesOf: (keys) => mzRowsOfKeys(delegate, [
-      for (final key in keys) (key, key is int ? key : -1),
-    ]).map((at) => at.value),
+    placesOf: (keys) => mzRowsOfKeys(
+      delegate,
+      keys.map((key) => (key, key is int ? key : -1)),
+    ).map((at) => at.value),
     hidden: delegate.hiddenRowKeys,
     itemRowCount: delegate.itemRowCount,
   );
@@ -958,6 +965,11 @@ class MzRowSelectionInput {
   MzSelectedRows? _allOf;
   Object? _allFrom;
 
+  // A row that was not among the selected keys then. It mostly still is not,
+  // and else the row ticked last tells: the rows are read through only where
+  // every one of them is ticked.
+  Object? _allOpen;
+
   static const _noBox = (value: false, enabled: false);
 
   /// Returns the header checkbox: its tri-state value, and whether it has a row
@@ -978,13 +990,16 @@ class MzRowSelectionInput {
       s.selectableRowCount,
     );
     if (_allFrom != from || !identical(_allOf, s.selected)) {
+      final rows = rowsOf(delegate, style);
+      final last = _anchor?.row ?? rows.rowCount;
+      final (value, open) = MzRowSelect.selectAllStateFrom(s, rows, [
+        if (_allFrom == from) ?_allOpen,
+        if (last < rows.rowCount && rows.selectable(last)) rows.keyAt(last),
+      ]);
       _allFrom = from;
       _allOf = s.selected;
-      final rows = rowsOf(delegate, style);
-      _allBox = (
-        value: MzRowSelect.selectAllState(s, rows),
-        enabled: MzRowSelect.canSelectAll(s, rows),
-      );
+      _allOpen = open;
+      _allBox = (value: value, enabled: MzRowSelect.canSelectAll(s, rows));
     }
     return _allBox;
   }

@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kDoubleTapTimeout;
@@ -9,12 +10,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart'
-    show MzRowSelect, MzSelectionRows;
+    show MzRowSelect, MzRowSelectionInput, MzSelectionRows;
 
 import '../support/action_cost_budgets.dart' show ActionBudget, ActionKeys;
 import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
 import '../support/counting_delegate.dart';
 import '../support/feature_table.dart';
+import '../support/fuzz_seeds.dart';
 import '../support/perf_harness.dart';
 import '../support/selection_harness.dart';
 import '../support/semantics.dart';
@@ -715,6 +717,71 @@ void main() {
         expect(MzRowSelect.canSelectAll(none, _rows(0, hidden: ['x'])), isTrue);
         expect(MzRowSelect.keysBetween(rows, 0, 1), [0]);
       });
+
+      for (final seed in fuzzSeeds(60)) {
+        test('the header box shows the state of the rows after any changes '
+            '(seed $seed)', () {
+          final random = math.Random(seed);
+          final input = MzRowSelectionInput();
+          final delegate = CountingDelegate(bigRows.sublist(0, 6), .new());
+          var disabled = {random.nextInt(6)};
+          MzRowStyle? style(int row) =>
+              MzRowStyle(enabled: !disabled.contains(row));
+          var selected = MzSelectedRows.none;
+          var stamp = 0;
+          for (var step = 0; step < 40; step++) {
+            final table = MzTableSelection.rows(
+              selected: selected,
+              checkboxColumn: const MzCheckboxColumn(),
+              onChanged: (change) => selected = change.applyTo(selected),
+            );
+            final row = random.nextInt(6);
+            switch (random.nextInt(6)) {
+              case 0:
+                stamp++;
+                disabled = {row, random.nextInt(6)};
+              case 1:
+                selected = MzSelectedRows({
+                  for (var key = 0; key < 8; key++)
+                    if (random.nextInt(4) > 0) key,
+                });
+              case 2:
+                selected = MzSelectedRows.allExcept({row});
+              default:
+                if (disabled.contains(row)) continue;
+                input.tap(
+                  table,
+                  delegate,
+                  MzTableStyle(row: style),
+                  row,
+                  checkbox: true,
+                  shift: random.nextInt(4) == 0,
+                  command: false,
+                );
+            }
+            final now = MzTableSelection.rows(
+              selected: selected,
+              checkboxColumn: const MzCheckboxColumn(),
+            );
+            final open = {
+              for (var i = 0; i < 6; i++)
+                if (!disabled.contains(i)) selected.contains(i),
+            };
+            expect(
+              input
+                  .selectAllBox(
+                    now,
+                    delegate,
+                    MzTableStyle(row: style),
+                    stamp: stamp,
+                  )
+                  .value,
+              open.length == 2 ? isNull : open.contains(true),
+              reason: 'step $step: $selected, disabled $disabled',
+            );
+          }
+        });
+      }
 
       test('the all scope speaks for the rows of the source the app '
           'counts, else for the rows shown', () {
@@ -1716,6 +1783,51 @@ void main() {
             );
           },
         );
+      }
+    }
+
+    // The header checkbox tells "some" from the rows that told it before, or
+    // from the row ticked last; the rows are read through only where every one
+    // of them is ticked.
+    for (final scope in MzSelectAllScope.values) {
+      for (final (name, open) in [
+        ('half of the rows', bigRows.length ~/ 2),
+        ('all rows but the last', bigRows.length - 1),
+        ('all rows', bigRows.length),
+      ]) {
+        testWidgets('$scope: a box tapped with $name ticked reads O(shown) '
+            'rows', (tester) async {
+          final calls = DelegateCalls();
+          final delegate = CountingDelegate(bigRows, calls);
+          var selected = MzSelectedRows({
+            for (final row in bigRows.take(open)) row.id,
+          });
+          await pumpBigTable(
+            tester,
+            StatefulBuilder(
+              builder: (context, setState) => MzTable(
+                delegate: delegate,
+                columns: _s8Cols,
+                selection: MzTableSelection.rows(
+                  selected: selected,
+                  selectAll: scope,
+                  selectableRowCount: bigRows.length,
+                  checkboxColumn: const MzCheckboxColumn(),
+                  onChanged: (change) =>
+                      setState(() => selected = change.applyTo(selected)),
+                ),
+              ),
+            ),
+          );
+          // Off, and with an open row left elsewhere on again.
+          for (final now in [open - 1, if (open < bigRows.length) open]) {
+            calls.reset();
+            await tester.tapAt(_s8OnRow(tester, 3, dx: 20));
+            await tester.pump(kDoubleTapTimeout);
+            expect(selected.keys, hasLength(now));
+            expect(calls.total, lessThan(visibleRows * 16), reason: '$calls');
+          }
+        });
       }
     }
 
