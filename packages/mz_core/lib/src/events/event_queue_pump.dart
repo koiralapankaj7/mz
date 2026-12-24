@@ -7,10 +7,9 @@ import 'dart:collection';
 
 import 'package:meta/meta.dart';
 
-import 'package:mz_core/src/events/event_engine.dart'
-    show Concurrent, ExecutionMode, Keyed, RateLimited, Sequential;
 import 'package:mz_core/src/events/event_ownership.dart'
     show EventCallbackErrors;
+import 'package:mz_core/src/events/execution_mode.dart';
 import 'package:mz_core/src/scheduling/event_turn.dart';
 
 /// Adapter protocol for an attached event admission.

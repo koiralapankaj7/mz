@@ -38,6 +38,7 @@
 /// @docImport 'src/controllers/value_state.dart';
 /// @docImport 'src/disposal_scope.dart';
 /// @docImport 'src/events/event_engine.dart';
+/// @docImport 'src/events/execution_mode.dart';
 /// @docImport 'src/logging/log_models.dart';
 /// @docImport 'src/logging/logger.dart';
 /// @docImport 'src/logging/queued_log_output.dart';
@@ -56,6 +57,7 @@ export 'src/controllers/value_state.dart';
 export 'src/disposal_scope.dart';
 export 'src/events/event_batch_execution.dart';
 export 'src/events/event_engine.dart';
+export 'src/events/execution_mode.dart';
 export 'src/events/retry_policy.dart';
 export 'src/extensions.dart';
 export 'src/logging/log_models.dart';
