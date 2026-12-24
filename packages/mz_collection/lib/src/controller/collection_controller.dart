@@ -1244,10 +1244,15 @@ class CollectionController<T> with ChangeListenable {
   // Source-order rank of every key: ties in sorted sections break by it,
   // so single-item patches order items exactly like a rebuild.
   Map<String, int> _sequence = {};
+
+  // How far apart neighbours are ranked: an item that goes between two takes a
+  // rank between theirs, and no stored item needs another one.
+  static const int _rankStep = 1 << 16;
+
+  // The rank of the next item appended.
   int _nextSequence = 0;
 
-  // Rank given to the next prepended item minus one (ranks below every
-  // committed item's).
+  // The lowest rank given.
   int _firstSequence = 0;
 
   List<CollectionChange> _changes = const [];
@@ -2025,7 +2030,7 @@ class CollectionController<T> with ChangeListenable {
         throw ArgumentError('Duplicate identity: $key');
       }
       keys[key] = item;
-      ranks[key] = index;
+      ranks[key] = index * _rankStep;
     }
     _lastSorted = null;
     _buildKeys = keys;
@@ -2063,7 +2068,7 @@ class CollectionController<T> with ChangeListenable {
     _lastSorted = null;
     _sequence = ranks;
     _rankEpoch++;
-    _nextSequence = next.length;
+    _nextSequence = next.length * _rankStep;
     _firstSequence = 0;
     _positions.clear();
     _positionsReady = false;
@@ -2181,12 +2186,12 @@ class CollectionController<T> with ChangeListenable {
     int rankAt(int index) => _sequence[keyOf(itemAt(index))]!;
     final next = rankAt(position);
     if (position == 0) {
-      final rank = next - 1;
+      final rank = next - _rankStep;
       if (rank < _firstSequence) _firstSequence = rank;
       return rank;
     }
     final previous = rankAt(position - 1);
-    if (next - previous > 1) return previous + ((next - previous) >> 1);
+    if (next - previous > 1) return previous + (next - previous) ~/ 2;
     var up = position;
     var down = position - 1;
     // Stored items take new ranks: no kept first rank holds.
@@ -2198,7 +2203,7 @@ class CollectionController<T> with ChangeListenable {
           _sequence[shifted] = _sequence[shifted]! + 1;
         }
         final last = rankAt(up);
-        if (last >= _nextSequence) _nextSequence = last + 1;
+        if (last >= _nextSequence) _nextSequence = last + _rankStep;
         return next;
       }
       if (down == 0 || rankAt(down) - rankAt(down - 1) > 1) {
@@ -2272,6 +2277,12 @@ class CollectionController<T> with ChangeListenable {
     final sortedIndex = sorted == null
         ? -1
         : _sortedIndexOf((i) => sorted[i], sorted.length, item);
+    int appended() {
+      final rank = _nextSequence;
+      _nextSequence += _rankStep;
+      return rank;
+    }
+
     int put(int from, int to) {
       moveWithin(_items, from, to, item);
       _rankEpoch++;
@@ -2281,7 +2292,7 @@ class CollectionController<T> with ChangeListenable {
         }
       }
       return _sequence[key] = to == _items.length - 1
-          ? _nextSequence++
+          ? appended()
           : _rankBefore(to, skip: to);
     }
 
@@ -4973,10 +4984,10 @@ class CollectionController<T> with ChangeListenable {
   /// Ranks order items as [sourceItems] lists them (lower first) and break
   /// ties in sorted sections. They are not positions: a prepended page gets
   /// ranks below every other item's (negative ones), and a removal leaves a
-  /// gap until a rebuild ranks every item by its position again; an
-  /// [insertInSection] may shift a few neighbors' ranks by one while keeping
-  /// their order. For the zero-based position, see [sourceIndexOf]. Runs in
-  /// O(1).
+  /// gap until a rebuild ranks every item anew. Neighbors are ranked apart, so
+  /// that an item put between two takes a rank between theirs; after many at
+  /// one place a few neighbors' ranks shift, keeping their order. For the
+  /// zero-based position, see [sourceIndexOf]. Runs in O(1).
   ///
   /// ```dart
   /// controller.addAll([a, b]);
@@ -5085,9 +5096,9 @@ class CollectionController<T> with ChangeListenable {
         ? newest
         : added.length == 1
         ? _rankBefore(at)
-        : _firstSequence - added.length;
+        : _firstSequence - added.length * _rankStep;
     for (var i = 0; i < fresh.length; i++) {
-      _sequence[fresh[i]] = rank + i;
+      _sequence[fresh[i]] = rank + i * _rankStep;
     }
     final _Orders<T> sorted;
     try {
@@ -5124,7 +5135,7 @@ class CollectionController<T> with ChangeListenable {
     if (fresh.isNotEmpty) _selection.itemsJoined(_heldItems, fresh);
     if (last) {
       _items.addAll(added);
-      _nextSequence = rank + added.length;
+      _nextSequence = rank + added.length * _rankStep;
     } else {
       _items.insertAll(at, added);
       _firstSequence = math.min(_firstSequence, rank);

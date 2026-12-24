@@ -1,0 +1,57 @@
+import 'package:mz_collection/mz_collection.dart';
+import 'package:test/test.dart';
+
+typedef _Row = ({String id, String? parent, String team});
+
+int _reads = 0;
+
+CollectionController<_Row> _controller() => CollectionController<_Row>(
+  keyOf: (row) {
+    _reads++;
+    return row.id;
+  },
+);
+
+_Row _row(int i, {String? parent}) =>
+    (id: '$i', parent: parent, team: 't${i ~/ 100}');
+
+/// What [edit] reads of [count] rows, once the first edit is done.
+int _readsOf(
+  CollectionController<_Row> Function() make,
+  int count,
+  void Function(CollectionController<_Row> controller, int middle, String id)
+  edit,
+) {
+  final controller = make()..addAll([for (var i = 0; i < count; i++) _row(i)]);
+  final projection = CollectionProjection<_Row>(controller: controller);
+  addTearDown(projection.dispose);
+  addTearDown(controller.dispose);
+  final middle = count ~/ 2;
+  edit(controller, middle, 'first');
+  expect(projection.totalSlots, isPositive);
+  _reads = 0;
+  edit(controller, middle, 'second');
+  expect(projection.indexOfKey('second'), isNonNegative);
+  return _reads;
+}
+
+/// Expects [edit] to read about as much of 16,000 rows as of 1,000.
+void _expectSteady(
+  CollectionController<_Row> Function() make,
+  void Function(CollectionController<_Row> controller, int middle, String id)
+  edit,
+) {
+  final few = _readsOf(make, 1000, edit);
+  final many = _readsOf(make, 16000, edit);
+  // A search reads a few rows more for each time the rows double.
+  expect(many, lessThan(few + 100), reason: '$few reads of 1,000 rows');
+}
+
+void main() {
+  test('an item put between others of a list loaded at once', () {
+    _expectSteady(
+      _controller,
+      (c, middle, id) => c.insert(middle, (id: id, parent: null, team: 't0')),
+    );
+  });
+}
