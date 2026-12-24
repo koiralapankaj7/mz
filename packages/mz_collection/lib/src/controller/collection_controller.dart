@@ -109,8 +109,8 @@ import '../structure/group_id.dart';
 import '../structure/group_id.dart' as group_id show groupKeysOf;
 import '../structure/item_forest.dart';
 import '../structure/node.dart';
-import '../structure/tree_build.dart';
 import '../utils/list_utils.dart';
+import 'built_structure.dart';
 import 'change_reports.dart';
 import 'collection_change.dart';
 import 'collection_overlay.dart';
@@ -238,8 +238,16 @@ class CollectionController<T> with ChangeListenable {
     );
     _order = ItemOrder(_source, sort: sort);
     _sections = SectionOrder(_source, _order);
+    _structure = BuiltStructure(
+      _source,
+      _places,
+      _order,
+      _sections,
+      _expansion,
+      _pagination,
+    );
     _setupListeners();
-    _initRoot();
+    _structure.rebuild();
   }
 
   // What the listeners are told, and when.
@@ -264,6 +272,9 @@ class CollectionController<T> with ChangeListenable {
 
   // The order of the sections, by the group sorts or the source order.
   late final SectionOrder<T> _sections;
+
+  // The nodes that show the items, as they were built last.
+  late final BuiltStructure<T> _structure;
 
   /// The live identity callback; terminal cleanup releases its captures.
   ///
@@ -305,10 +316,16 @@ class CollectionController<T> with ChangeListenable {
   // [sliceBudget], restarting when the data changes meanwhile and giving
   // up when a newer rebuild starts.
   Future<void> _rebuildSliced(CollectionRebuildCause cause) async {
-    _isOutdated = true;
+    _structure.isOutdated = true;
     final version = _slicedRebuilds.start(cause);
     try {
-      await _runSliced(version);
+      await _structure.rebuildInSlices(
+        goesOn: () => !_isDisposed && _slicedRebuilds.isCurrent(version),
+        dataVersion: () => _dataVersion,
+        budget: () => sliceBudget,
+        pause: () => yieldSlice(),
+        onBuilt: _sliceDone,
+      );
     } catch (error, stack) {
       if (_isDisposed) return;
       if (_slicedRebuilds.isCurrent(version)) {
@@ -324,124 +341,6 @@ class CollectionController<T> with ChangeListenable {
     // Superseded by a synchronous rebuild (no newer sliced one): settled.
     if (!_isDisposed && !_slicedRebuilds.isCurrent(version) && !isRebuilding) {
       _releaseWaiters();
-    }
-  }
-
-  Future<void> _runSliced(int version) async {
-    while (true) {
-      final data = _dataVersion;
-      final watch = Stopwatch()..start();
-      bool goesOn() => !_isDisposed && _slicedRebuilds.isCurrent(version);
-      bool current() => goesOn() && data == _dataVersion;
-      Future<bool> keepGoing() async {
-        if (watch.elapsed < sliceBudget) return current();
-        await yieldSlice();
-        watch
-          ..reset()
-          ..start();
-        return current();
-      }
-
-      if (isTree) {
-        final job = _treeJob(_source.items, filtered: true);
-        var abandoned = false;
-        try {
-          while (!job.step(1024)) {
-            if (!await keepGoing()) {
-              abandoned = true;
-              break;
-            }
-          }
-        } catch (_) {
-          job.root.dispose();
-          rethrow;
-        }
-        if (abandoned || !current()) {
-          job.root.dispose();
-          if (!goesOn()) return;
-          continue;
-        }
-        _cachedFilteredItems = job.kept;
-        final previous = _root;
-        _root = job.root;
-        _structureBuilt();
-        previous.dispose();
-        _sliceDone();
-        return;
-      }
-      var sorted = _order.sorted;
-      if (sorted == null) {
-        final sort = _order.sort;
-        final result = sort == null
-            ? _source.items
-            : await sort.sortSliced(_source.items, keepGoing);
-        if (result == null || !current()) {
-          if (!goesOn()) return;
-          continue;
-        }
-        sorted = result;
-        if (!identical(sorted, _source.items)) _order.keep(sorted);
-      }
-      final filter = _places.filter;
-      var filtered = sorted;
-      if (filter != null && filter.hasActiveLocalFilters) {
-        filtered = <T>[];
-        var aborted = false;
-        for (var i = 0; i < sorted.length; i++) {
-          final item = sorted[i];
-          if (filter.apply(item)) filtered.add(item);
-          if (i & 1023 == 1023 && !await keepGoing()) {
-            aborted = true;
-            break;
-          }
-        }
-        if (aborted || !current()) {
-          if (!goesOn()) return;
-          continue;
-        }
-      }
-      if (!await keepGoing()) {
-        if (!goesOn()) return;
-        continue;
-      }
-      final group = _places.group;
-      Node<T>? built;
-      if (group != null && group.hasActiveGroups) {
-        final job = GroupBuild<T>(
-          items: filtered,
-          options: group.options.toList(),
-          keyOf: keyOf,
-          source: (_order.sort?.isNotEmpty ?? false) ? _source.items : null,
-          include: _places.filterTest,
-          declared: [..._places.declared],
-          expansion: _expansion,
-        );
-        var abandoned = false;
-        try {
-          while (!job.step(1024)) {
-            if (!await keepGoing()) {
-              abandoned = true;
-              break;
-            }
-          }
-        } catch (_) {
-          job.root.dispose();
-          rethrow;
-        }
-        if (abandoned || !current()) {
-          job.root.dispose();
-          if (!goesOn()) return;
-          continue;
-        }
-        built = job.root;
-      }
-      _cachedFilteredItems = filtered;
-      final previous = _root;
-      _root = built ?? _buildWithRanks(filtered);
-      _structureBuilt();
-      previous.dispose();
-      _sliceDone();
-      return;
     }
   }
 
@@ -471,8 +370,8 @@ class CollectionController<T> with ChangeListenable {
     if (!isRebuilding) return;
     _slicedRebuilds.stop();
     try {
-      _invalidateFilteredCache();
-      _rebuildRoot();
+      _structure.forgetItems();
+      _structure.rebuild();
     } catch (error, stack) {
       _slicedRebuilds.dropCauses();
       _releaseWaiters(error, stack);
@@ -506,7 +405,7 @@ class CollectionController<T> with ChangeListenable {
     void Function()? rebuild,
   ]) {
     final superseded = _slicedRebuilds.supersede();
-    rebuild == null ? _rebuildRoot() : rebuild();
+    rebuild == null ? _structure.rebuild() : rebuild();
     _reports.report(_slicedRebuilds.takeChanges(cause));
     if (superseded && !isRebuilding) _releaseWaiters();
   }
@@ -518,19 +417,6 @@ class CollectionController<T> with ChangeListenable {
   // The one record of which groups and tree branches are open: nodes read
   // it, and it outlives them.
   final ExpansionState _expansion;
-
-  late final _rootExpansion = NodeExpansion(_expansion, .root);
-  late final _branchExpansion = NodeExpansion(_expansion, .branch);
-
-  // Whether the structure is not the one of the current queries and settings:
-  // the rebuild for them runs in slices, or threw.
-  bool _isOutdated = false;
-
-  // Whether the current structure was built as an item tree.
-  bool _builtAsTree = false;
-
-  // Whether the current structure was built with an active filter.
-  bool _builtFiltered = false;
 
   /// Whether this controller holds an item tree ([parentKeyOf] was given).
   ///
@@ -555,20 +441,19 @@ class CollectionController<T> with ChangeListenable {
   /// by its item key; [setExpanded] opens and closes it).
   bool get isGroupedTree => _places.isGroupedTree;
 
-  /// Whether the currently built [_root] structure is an item tree (stays
-  /// consistent with [_root] while a sliced rebuild runs).
+  /// Whether the currently built [root] structure is an item tree (stays
+  /// consistent with [root] while a sliced rebuild runs).
   @internal
-  bool get structureIsTree => !_isDisposed && _builtAsTree;
+  bool get structureIsTree => !_isDisposed && _structure.isTree;
 
-  /// Whether the currently built [_root] structure is a grouped tree (stays
-  /// consistent with [_root] while a sliced rebuild runs).
+  /// Whether the currently built [root] structure is a grouped tree (stays
+  /// consistent with [root] while a sliced rebuild runs).
   @internal
   bool get structureIsGroupedTree =>
       !_isDisposed &&
       _places.treeInGroups &&
       _places.givenParentOf != null &&
-      !_builtAsTree &&
-      _root is GroupedRoot<T>;
+      _structure.isGrouped;
 
   /// Whether all tree branches start expanded.
   bool get initiallyExpanded =>
@@ -593,7 +478,7 @@ class CollectionController<T> with ChangeListenable {
     _places
       ..givenParentOf = parentKeyOf
       ..treeInGroups = treeInGroups ?? _places.treeInGroups;
-    _isOutdated = true;
+    _structure.isOutdated = true;
     final next = _prepare(items ?? _source.items);
     final joining = {
       for (final MapEntry(:key, value: item) in next.entries)
@@ -635,8 +520,8 @@ class CollectionController<T> with ChangeListenable {
     if (found == null) return null;
     final (item,) = found;
     if (item != null) {
-      if (sectionIdOf(key) == null) return null;
-      final node = _sectionOfKey[key]!;
+      final node = _structure.sectionOf(key);
+      if (node == null) return null;
       if (identical(node[key], item)) return node;
     }
     final node = sectionCandidate(key);
@@ -663,20 +548,8 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// controller.sectionIdOf(task.id); // 'status:open'
   /// ```
-  String? sectionIdOf(String key) {
-    if (_isDisposed) return null;
-    final cached = _sectionOfKey[key];
-    if (cached != null && cached.containsKey(key) && _inStructure(cached)) {
-      return cached.id;
-    }
-    final node = _source.containsKey(key) ? sectionCandidate(key) : null;
-    if (node == null || !node.containsKey(key)) {
-      _sectionOfKey.remove(key);
-      return null;
-    }
-    _sectionOfKey[key] = node;
-    return node.id;
-  }
+  String? sectionIdOf(String key) =>
+      _isDisposed ? null : _structure.sectionOf(key)?.id;
 
   /// The position of the item with [key] among the own items of its
   /// section ([sectionIdOf]), as [Node.at] counts; -1 when it has none.
@@ -692,25 +565,13 @@ class CollectionController<T> with ChangeListenable {
   /// controller.sectionIndexOf(c.id); // 2
   /// ```
   int sectionIndexOf(String key) {
-    if (sectionIdOf(key) == null) return -1;
-    final node = _sectionOfKey[key]!;
+    final node = _structure.sectionOf(key);
+    if (node == null) return -1;
     final item = _source[key] as T;
     // Tree levels keep their own order: scan.
     return structureIsTree
         ? indexByScan(node, item)
         : _order.indexOf(node, item);
-  }
-
-  // The section last found for each key ([sectionIdOf]); checked on read,
-  // cleared with the structure and when a key leaves.
-  final Map<String, Node<T>> _sectionOfKey = {};
-
-  // Whether [node] is part of the current structure (reaches [_root]).
-  bool _inStructure(Node<T> node) {
-    for (Node<T>? level = node; level != null; level = level.parent) {
-      if (identical(level, _root)) return true;
-    }
-    return false;
   }
 
   /// Returns [item]'s index among the own items of [node] via binary search in
@@ -729,19 +590,7 @@ class CollectionController<T> with ChangeListenable {
   /// Uses the grouping captured when the current structure was built so
   /// results remain consistent while a sliced rebuild ([isRebuilding]) runs.
   @internal
-  Node<T>? sectionCandidate(String key) {
-    final found = _source.find(key);
-    if (found == null) return null;
-    final (item,) = found;
-    final Node<T>? node;
-    if (structureIsTree) {
-      final parent = parentKeyOf(item);
-      node = parent == null ? _root : (_root.findNode(parent) ?? _root);
-    } else {
-      node = _builtSectionOf(item);
-    }
-    return node;
-  }
+  Node<T>? sectionCandidate(String key) => _structure.sectionFor(key);
 
   /// The grouping levels the structure was built with, outermost first;
   /// empty when it is not grouped (and in item trees).
@@ -749,11 +598,8 @@ class CollectionController<T> with ChangeListenable {
   /// Read from the structure, not from the group manager: while a sliced
   /// rebuild runs ([isRebuilding]) the manager already holds the grouping
   /// the structure takes when it ends. O(1).
-  List<GroupOption<T, dynamic>> get structureGrouping => switch (_root) {
-    GroupedRoot<T>(:final levels) when !structureIsTree && !_isDisposed =>
-      levels,
-    _ => const [],
-  };
+  List<GroupOption<T, dynamic>> get structureGrouping =>
+      _isDisposed ? const [] : _structure.levels;
 
   /// Whether the structure groups by a multi-value option at some level
   /// ([GroupOption.multi]: an item may show in several sections).
@@ -763,44 +609,17 @@ class CollectionController<T> with ChangeListenable {
   /// sub-sections, seeded empty ones), not from the group manager: while a
   /// sliced rebuild runs ([isRebuilding]) the manager already holds the
   /// grouping the structure takes when it ends. False in item trees. O(1).
-  bool get hasMultiValueSections =>
-      !structureIsTree &&
-      !_isDisposed &&
-      switch (_root) {
-        GroupedRoot<T>(:final multiValue) => multiValue,
-        _ => false,
-      };
-
-  // The section the structure holds [item] in by its group path, each
-  // level read by the option the structure was built with:
-  // the structure's own grouping, also while a sliced rebuild runs. Null
-  // when a level has no section for the item, or with multi-value
-  // grouping (an item may be in several sections). O(depth).
-  Node<T>? _builtSectionOf(T item) {
-    final root = _root;
-    if (root is! GroupedRoot<T>) return root;
-    if (root.multiValue) return null;
-    Node<T> node = root;
-    for (final option in root.levels) {
-      if (!node.hasChildren) break;
-      final key = option.groupKeyFor(item);
-      if (key == null) break;
-      final child = node.child(groupNodeId(node, option, key));
-      if (child == null) return null;
-      node = child;
-    }
-    return node;
-  }
+  bool get hasMultiValueSections => !_isDisposed && _structure.isMultiValue;
 
   /// Keys of the direct children of the item with [key] in the current
   /// (filtered) tree, in display order; empty for leaves and non-trees.
   Iterable<String> childKeysOf(String key) => structureIsTree
-      ? (_root.findNode(key)?.keys ?? const <String>[])
+      ? (_structure.root.findNode(key)?.keys ?? const <String>[])
       : const [];
 
   /// Keys of every descendant of the item with [key] in the current tree.
   Iterable<String> descendantKeysOf(String key) => structureIsTree
-      ? (_root.findNode(key)?.flattenedKeys ?? const <String>[])
+      ? (_structure.root.findNode(key)?.flattenedKeys ?? const <String>[])
       : const [];
 
   /// Selects the items the filters let through, next to the ones selected
@@ -1126,7 +945,7 @@ class CollectionController<T> with ChangeListenable {
   /// The items shown, in display order: the [items] without those of collapsed
   /// sections and branches.
   Iterable<T> get visibleItems =>
-      _isDisposed ? const [] : WalkedItems(this, _root, all: false);
+      _isDisposed ? const [] : WalkedItems(this, _structure.root, all: false);
 
   /// The items in [section] and everything below it, in display order, those of
   /// collapsed sections and branches as well.
@@ -1213,15 +1032,11 @@ class CollectionController<T> with ChangeListenable {
   // before. The others go after all.
   Map<String, String> _nextOf = const {};
 
-  // Whether an item that is stored was nested in another one since the
-  // structure was built, which then does not say where the item is.
-  bool _isNestedAnew = false;
-
   Iterable<T> _flatten(Iterable<T> input, {required bool replaces}) {
     final given = flatten?.call(input, replaces: replaces);
     _nextOf = given?.nextOf ?? const {};
     if (given == null) return input;
-    _isNestedAnew |= given.movesStored;
+    _structure.isNestedAnew |= given.movesStored;
     return given.items;
   }
 
@@ -1267,7 +1082,7 @@ class CollectionController<T> with ChangeListenable {
   // Calls [onReplacing] before others take the place of the stored items.
   bool _readsAnew() {
     final readsAnew = onReplacing?.call() ?? false;
-    if (readsAnew) _isOutdated = true;
+    if (readsAnew) _structure.isOutdated = true;
     return readsAnew;
   }
 
@@ -1299,8 +1114,6 @@ class CollectionController<T> with ChangeListenable {
     batch(() => overlay.startLoad()(store));
   }
 
-  Map<String, T>? _buildKeys;
-
   void _commitItems(
     List<T> next,
     CollectionRebuildCause cause, {
@@ -1310,20 +1123,10 @@ class CollectionController<T> with ChangeListenable {
     final revision = _dataVersion;
     final indexed = _source.index(next);
     final keys = indexed.byKey;
-    _buildKeys = keys;
-    final Node<T> root;
-    final ({List<T> kept, List<T>? sorted}) structured;
-    try {
-      structured = _structureItems(next);
-      _buildSource = next;
-      root = _buildNodeStructure(structured.kept);
-    } finally {
-      _buildSource = null;
-      _buildKeys = null;
-    }
+    final built = _structure.buildFor(next, keys);
     _requireOpen();
     if (revision != _dataVersion) {
-      root.dispose();
+      built.root.dispose();
       throw StateError('Collection changed during preparation');
     }
     final removed = {
@@ -1331,13 +1134,8 @@ class CollectionController<T> with ChangeListenable {
         if (!keys.containsKey(key)) key: item,
     };
     final previousIndex = _source.byKey;
-    final previousRoot = _root;
     _source.replaceAll(next, indexed);
-    _sectionOfKey.clear();
-    _order.keep(structured.sorted);
-    _cachedFilteredItems = structured.kept;
-    _root = root;
-    _structureBuilt();
+    final previousRoot = _structure.take(built);
     _dataVersion++;
     final superseded = _slicedRebuilds.supersede();
     if (_places.loadedParents.isNotEmpty) {
@@ -1418,8 +1216,8 @@ class CollectionController<T> with ChangeListenable {
 
   void _insertInSection(String nodeId, int index, T item) {
     final place = _places.placesOf(item).first;
-    final node = _nodeAtPlace(place);
-    final id = place.lastOrNull ?? _root.id;
+    final node = _structure.nodeAt(place);
+    final id = place.lastOrNull ?? _structure.root.id;
     if (id != nodeId) {
       throw ArgumentError.value(nodeId, 'nodeId', 'the item belongs in $id');
     }
@@ -1443,7 +1241,8 @@ class CollectionController<T> with ChangeListenable {
   }
 
   void _prepend(List<T> fresh) {
-    if (fresh.isEmpty && !_isNestedAnew || _patchPrepend(fresh)) return;
+    if (fresh.isEmpty && !_structure.isNestedAnew) return;
+    if (_patchPrepend(fresh)) return;
     _commitItems([...fresh, ..._source.items], .added);
   }
 
@@ -1473,11 +1272,11 @@ class CollectionController<T> with ChangeListenable {
   // sections' moves. Returns false, changing nothing, when a rebuild is
   // needed.
   bool _patchMove(int from, int to) {
-    if (!_canPatch) return false;
+    if (!_structure.canPatch) return false;
     final item = _source.items[from];
     final key = keyOf(item);
     final rank = _source.rankOf(item);
-    final shown = _shownIn(item);
+    final shown = _structure.shownIn(item);
     if (shown == null) return false;
     // The unsorted groups above it, with their first ranks: they go in the
     // order of their first-appearing items, which it may stop or start
@@ -1532,7 +1331,7 @@ class CollectionController<T> with ChangeListenable {
   // take their moved items out and merge them in again. Returns false, changing
   // nothing, when a rebuild is needed.
   bool _patchOrder(List<T> next, Set<String> moved) {
-    if (!_canPatch) return false;
+    if (!_structure.canPatch) return false;
     final ranked = _Edit<T>();
     void find(Node<T> node) {
       for (var i = 0; i < node.length; i++) {
@@ -1542,7 +1341,7 @@ class CollectionController<T> with ChangeListenable {
       node.children.forEach(find);
     }
 
-    find(_root);
+    find(_structure.root);
     final restoreRanks = _source.rankAs(next);
     final edit = _Edit<T>();
     final SectionOrders<T> orders;
@@ -1668,7 +1467,10 @@ class CollectionController<T> with ChangeListenable {
         updates.add((stored, item));
       }
     }
-    if (removed.isEmpty && fresh.isEmpty && updates.isEmpty && !_isNestedAnew) {
+    if (removed.isEmpty &&
+        fresh.isEmpty &&
+        updates.isEmpty &&
+        !_structure.isNestedAnew) {
       return 0;
     }
     final (added, at) = _placed(fresh);
@@ -1740,7 +1542,7 @@ class CollectionController<T> with ChangeListenable {
   /// ```
   void setExpanded(String nodeId, {required bool expanded}) {
     _requireOpen();
-    if (nodeId == _root.id && !_source.containsKey(nodeId)) {
+    if (nodeId == _structure.root.id && !_source.containsKey(nodeId)) {
       return; // The root is always open.
     } else if (_namesBranch(nodeId)) {
       setBranchExpanded(nodeId, expanded: expanded);
@@ -1788,7 +1590,7 @@ class CollectionController<T> with ChangeListenable {
   Node<T>? _branchAt(String key) => structureIsTree ? _nodeAt(key) : null;
 
   Node<T>? _nodeAt(String id) {
-    final node = _root.findNode(id);
+    final node = _structure.root.findNode(id);
     return node != null && node.hasParent ? node : null;
   }
 
@@ -1866,7 +1668,7 @@ class CollectionController<T> with ChangeListenable {
   /// item has the id of a group as its key, [nodeId] names the group, as in
   /// [setExpanded].
   bool isExpanded(String nodeId) {
-    if (nodeId == _root.id && !_source.containsKey(nodeId)) return true;
+    if (nodeId == root.id && !_source.containsKey(nodeId)) return true;
     if (_namesBranch(nodeId)) return isBranchExpanded(nodeId);
     if (_groupAt(nodeId) case final node?) return node.isExpanded;
     if (!isGroupId(nodeId)) return false;
@@ -1932,7 +1734,7 @@ class CollectionController<T> with ChangeListenable {
   Node<T>? _sectionHolding(String key) => _sectionsHolding(key).firstOrNull;
 
   Iterable<Node<T>> _sectionsHolding(String key) => hasMultiValueSections
-      ? _root.descendants().where((node) => node.containsKey(key))
+      ? _structure.root.descendants().where((node) => node.containsKey(key))
       : [?sectionOf(key)];
 
   // The keys of the items above the one with [key] in the item tree that
@@ -1987,7 +1789,7 @@ class CollectionController<T> with ChangeListenable {
   // [before] has it.
   bool _isShownOpenAsIn(ExpansionState before) {
     final isGroupedTree = structureIsGroupedTree;
-    for (final node in _root.descendants()) {
+    for (final node in _structure.root.descendants()) {
       if (!node.isExpandedAsIn(before)) return false;
       if (!isGroupedTree) continue;
       final forest = forestOf(node);
@@ -2151,20 +1953,13 @@ class CollectionController<T> with ChangeListenable {
   // Tree Building State
   // ===========================================================================
 
-  late Node<T> _root;
-  List<T>? _cachedFilteredItems;
-
-  // The items in source order while building the structure (orders
-  // unsorted groups by first appearance).
-  List<T>? _buildSource;
-
   /// The root node containing the controller-managed structure.
   ///
   /// Treat this node and its descendants as a read-only view owned by this
   /// controller. Mutating [root] directly (`add`, `remove`, `detach`,
   /// `dispose`, etc.) bypasses controller indices, sequence ranks, and change
   /// notifications; use [CollectionController] mutation methods instead.
-  Node<T> get root => _root;
+  Node<T> get root => _structure.root;
 
   // ===========================================================================
   // Public API - Root Node (Output)
@@ -2182,18 +1977,21 @@ class CollectionController<T> with ChangeListenable {
   /// not read the others. As with a [List], changing the collection while an
   /// iteration runs throws a [ConcurrentModificationError]; iterate over
   /// `items.toList()` to change it on the way.
-  Iterable<T> get items => itemsIn(_root);
+  Iterable<T> get items => itemsIn(_structure.root);
 
   /// Total number of items (after filtering); see [items] for multi-value
   /// grouping.
-  int get length => _root.hasChildren ? _root.flattenedLength : _root.length;
+  int get length => _structure.root.hasChildren
+      ? _structure.root.flattenedLength
+      : _structure.root.length;
 
   /// Whether the collection is empty (after filtering).
   ///
   /// Stops at the first item: in a grouped collection or a tree it does
   /// not count the items as [length] does.
-  bool get isEmpty =>
-      _root.hasChildren ? _root.flattenedItems.isEmpty : _root.isEmpty;
+  bool get isEmpty => _structure.root.hasChildren
+      ? _structure.root.flattenedItems.isEmpty
+      : _structure.root.isEmpty;
 
   /// Whether the collection has items (after filtering); see [isEmpty].
   bool get isNotEmpty => !isEmpty;
@@ -2216,11 +2014,6 @@ class CollectionController<T> with ChangeListenable {
   // Initialization
   // ===========================================================================
 
-  void _initRoot() {
-    _root = Node<T>(id: 'root', keyOf: keyOf, expansion: _rootExpansion);
-    _rebuildRoot();
-  }
-
   void _setupListeners() {
     _places.filter?.addChangeListener(_onQueryChanged);
     _lastRemoteFilterState = _remoteFilterState();
@@ -2232,28 +2025,13 @@ class CollectionController<T> with ChangeListenable {
     _pagination.addChangeListener(_onPaginationChanged);
   }
 
-  // Hinted keys the current tree structure was built with.
-  Set<String> _builtHints = const {};
-
   static String _stateIdOf(String nodeId) => PaginationEdge.node(nodeId).id;
-
-  // Whether a paging hint says that the node with [nodeId] has more children.
-  bool _isHinted(String nodeId) => _pagination.hasHint(_stateIdOf(nodeId));
-
-  Set<String> _activeHints() => {
-    for (final id in _pagination.hintedIds)
-      if (_pagination.hasHint(id)) id,
-  };
 
   void _onPaginationChanged() {
     if (_isDisposed) return;
     if (isTree) {
-      final hints = _activeHints();
-      if (hints.length != _builtHints.length ||
-          !hints.containsAll(_builtHints)) {
-        // Hinted items become (or stop being) expandable branches.
-        return _rebuildAtOnce(.paging);
-      }
+      // Hinted items become (or stop being) expandable branches.
+      if (_structure.hintsChanged) return _rebuildAtOnce(.paging);
     }
     _reports.report(const [CollectionPagingChanged()]);
   }
@@ -2286,7 +2064,7 @@ class CollectionController<T> with ChangeListenable {
   }
 
   void _filterAnew() {
-    _invalidateFilteredCache();
+    _structure.forgetItems();
     if (_slices) {
       unawaited(_rebuildSliced(.filter));
     } else {
@@ -2382,7 +2160,7 @@ class CollectionController<T> with ChangeListenable {
     // so no single block runs long).
     final canFlip = !_slices && _order.isReverseOf(before.by);
     final willResortSections =
-        !_slices && !isTree && _places.isGrouped && _canPatch;
+        !_slices && !isTree && _places.isGrouped && _structure.canPatch;
     if (canFlip && !willResortSections) {
       if (before.sorted case final sorted?) {
         _order.keep(sort!.reverseOrder(sorted));
@@ -2412,69 +2190,13 @@ class CollectionController<T> with ChangeListenable {
     }
     // Synchronous like filter and group changes: the structure is sorted
     // when setSortOrder / setCurrent return.
-    _rebuildAtOnce(.sort, () {
-      _invalidateFilteredCache();
-      if (_resortSections(flip: canFlip)) return _order.sectionsSorted();
-      final sorted = _order.sorted;
-      final filter = _places.filter;
-      if (!isTree &&
-          !_places.isGrouped &&
-          !_root.hasChildren &&
-          _root is! GroupedRoot<T> &&
-          sorted != null &&
-          (filter == null || filter.isEmpty)) {
-        _root.replaceItemsUnique(List<T>.of(sorted), takeOwnership: true);
-        _cachedFilteredItems = sorted;
-        _isOutdated = false;
-      } else {
-        _rebuildRoot();
-      }
-    });
-  }
-
-  // Re-sorts the items of each existing section in place (a sort never
-  // changes which section an item is in), without grouping again. False
-  // for item trees and ungrouped collections, which rebuild.
-  bool _resortSections({bool flip = false}) {
-    final group = _places.group;
-    if (isTree || group == null || group.isEmpty || !_canPatch) return false;
-    _isOutdated = true;
-    final sort = _order.sort;
-    final sorted = LinkedHashMap<Node<T>, List<T>>.identity();
-    for (final node in _root.descendants()) {
-      if (flip && sort != null) {
-        final sectionItems = List<T>.generate(
-          node.length,
-          node.at,
-          growable: false,
-        );
-        sorted[node] = sort.reverseOrder(sectionItems);
-      } else {
-        // Source-rank order first, so equal sort keys keep rank order.
-        final ranks = [
-          for (var i = 0; i < node.length; i++) _source.rankOf(node.at(i)),
-        ];
-        final order = List<int>.generate(node.length, (i) => i)
-          ..sort((a, b) => ranks[a] - ranks[b]);
-        final byRank = [for (final i in order) node.at(i)];
-        sorted[node] = sort == null ? byRank : sort.sort(byRank);
-      }
-    }
-    // Sections that tie under their group sort follow their new first items.
-    final orders = _sections.sortedOrders({
-      for (final MapEntry(key: node, value: items) in sorted.entries)
-        node: items.isEmpty ? null : (items.first,),
-    });
-    sorted.forEach((node, items) => node.reorderUnique(items));
-    _sections.settle(orders);
-    _isOutdated = false;
-    return true;
+    _rebuildAtOnce(.sort, () => _structure.sortAnew(flip: canFlip));
   }
 
   void _onGroupChanged() {
     if (_isDisposed) return;
     _grouped(settled: !isBatching);
-    if (_builtAsTree != isTree) _invalidateFilteredCache();
+    if (_structure.isTree != isTree) _structure.forgetItems();
     if (_slices) {
       unawaited(_rebuildSliced(.group));
       return;
@@ -2551,10 +2273,10 @@ class CollectionController<T> with ChangeListenable {
   // does not exist; the root in an item tree or while ungrouped.
   Node<T>? _sectionAt(List<Object?> values) {
     final group = _places.group;
-    if (isTree || group == null || group.isEmpty) return _root;
+    if (isTree || group == null || group.isEmpty) return _structure.root;
     final options = group.options.toList();
     final levels = math.min(values.length, options.length);
-    var node = _root;
+    var node = _structure.root;
     for (var i = 0; i < levels; i++) {
       final key = options[i].groupKeyForValue(values[i]);
       if (key == null) break;
@@ -3354,11 +3076,11 @@ class CollectionController<T> with ChangeListenable {
 
   /// Returns whether the node with [nodeId] may have unloaded children.
   bool mayHaveChildren(String nodeId) {
-    final node = _root.findNode(nodeId);
-    if (node == null) return isTree && _isHinted(nodeId);
+    final node = _structure.root.findNode(nodeId);
+    if (node == null) return isTree && _structure.isHinted(nodeId);
 
     if (node.children.isNotEmpty || node.isNotEmpty) return true;
-    return _isHinted(nodeId);
+    return _structure.isHinted(nodeId);
   }
 
   /// Loads children for a specific node.
@@ -3424,7 +3146,7 @@ class CollectionController<T> with ChangeListenable {
     Map<String, dynamic>? extra,
   }) async {
     _requireOpen();
-    final node = _root.findNode(nodeId);
+    final node = _structure.root.findNode(nodeId);
     if (_dataLoader == null || node == null) return;
     final waiting = <Completer<void>>[];
     // One change for the paging's listeners, as in [refresh]: the node and
@@ -3562,30 +3284,6 @@ class CollectionController<T> with ChangeListenable {
   // [_groupEdit] and [_treeEdit] find the places an edit takes items from and
   // puts them in, before anything changes; [_patch] then does it.
 
-  // Whether an edit can change the structure in place now. Not one of earlier
-  // queries, settings or parents, not while a query is evaluated remotely, and
-  // not for declared sections on a sorted level: the ones without items go by
-  // their declared value there.
-  bool get _canPatch {
-    if (_isOutdated || _isNestedAnew || _builtAsTree != isTree) return false;
-    if (_places.filter?.remoteFilters.isNotEmpty ?? false) return false;
-    if (_order.sort?.remoteSorts.isNotEmpty ?? false) return false;
-    if (isTree) return _builtFiltered == _places.isFiltered;
-    // The structure is grouped as the group manager says.
-    final levels = structureGrouping;
-    var level = 0;
-    for (final option
-        in _places.group?.options ?? <GroupOption<T, dynamic>>[]) {
-      if (level == levels.length || !identical(levels[level], option)) {
-        return false;
-      }
-      level++;
-    }
-    return level == levels.length &&
-        !(_places.declared.isNotEmpty &&
-            levels.any((option) => option.sortOption != null));
-  }
-
   /// Returns the section IDs (outermost first) that [item] maps to under the
   /// current grouping, or an empty list when ungrouped or in an item tree.
   ///
@@ -3593,43 +3291,6 @@ class CollectionController<T> with ChangeListenable {
   /// of whether [item] is currently stored in the collection.
   List<String> groupPathOf(T item) =>
       isTree ? const [] : _places.placesOf(item).first;
-
-  // The node at [place], or null when there is none.
-  Node<T>? _nodeAtPlace(List<String> place) {
-    var node = _root;
-    for (final id in place) {
-      final child = node.child(id);
-      if (child == null) return null;
-      node = child;
-    }
-    return node;
-  }
-
-  // The nodes that show the stored [item], each with its index there: none
-  // when the filter hides it. Null when it is not where it belongs (it changed
-  // in place, say), which only a rebuild finds.
-  List<(Node<T>, int)>? _shownIn(T item) {
-    final passes = _places.passes(item);
-    final shown = <(Node<T>, int)>[];
-    if (isTree) {
-      final place = _places.ancestorsOf(item);
-      final node = place == null ? null : _nodeAtPlace(place);
-      // A filter keeps the items above a match.
-      if (!passes && !(node?.child(keyOf(item))?.isNotEmpty ?? false)) {
-        return shown;
-      }
-      final index = node == null ? -1 : _order.indexOf(node, item);
-      return index < 0 ? null : [(node!, index)];
-    }
-    if (!passes) return shown;
-    for (final place in _places.placesOf(item)) {
-      final node = _nodeAtPlace(place);
-      final index = node == null ? -1 : _order.indexOf(node, item);
-      if (index < 0) return null;
-      shown.add((node!, index));
-    }
-    return shown;
-  }
 
   /// Returns the source-order rank of the item with [key], or `null` when
   /// absent.
@@ -3659,7 +3320,7 @@ class CollectionController<T> with ChangeListenable {
   }
 
   void _commitPatch(List<CollectionChange> changes) {
-    _cachedFilteredItems = null;
+    _structure.forgetItems();
     _dataVersion++;
     _reports.report(changes);
   }
@@ -3678,7 +3339,7 @@ class CollectionController<T> with ChangeListenable {
     List<T> added = const [],
     List<int>? at,
   }) {
-    if (!_canPatch) return null;
+    if (!_structure.canPatch) return null;
     final changedAt = [
       for (final (stored, _) in updates) _source.indexOf(stored),
     ];
@@ -3738,7 +3399,7 @@ class CollectionController<T> with ChangeListenable {
       final left = {for (final item in removed) keyOf(item): item};
       _source.forget(left.keys);
       left.keys.forEach(_places.loadedParents.remove);
-      left.keys.forEach(_sectionOfKey.remove);
+      left.keys.forEach(_structure.forgetSectionOf);
       _selection.itemsLeft(_heldItems, left);
     }
     return changes ??
@@ -3758,14 +3419,14 @@ class CollectionController<T> with ChangeListenable {
   _Edit<T>? _groupEdit(List<T> removed, List<(T, T)> updates, List<T> added) {
     final edit = _Edit<T>();
     for (final item in removed) {
-      final shown = _shownIn(item);
+      final shown = _structure.shownIn(item);
       if (shown == null) return null;
       for (final (node, index) in shown) {
         edit.leave(node, index, item);
       }
     }
     for (final (stored, item) in updates) {
-      final shown = _shownIn(stored);
+      final shown = _structure.shownIn(stored);
       if (shown == null) return null;
       if (isGroupedTree && parentKeyOf(stored) != parentKeyOf(item)) {
         edit.reparented.add(keyOf(item));
@@ -3808,7 +3469,7 @@ class CollectionController<T> with ChangeListenable {
   // were declared in.
   bool _movesDeclared(_Edit<T> edit) =>
       edit.joining.values.any((join) {
-        final node = _nodeAtPlace(join.$1);
+        final node = _structure.nodeAt(join.$1);
         return node == null || node.hasParent && !_holdsItems(node);
       }) ||
       edit.leaving.entries.any(
@@ -3846,7 +3507,7 @@ class CollectionController<T> with ChangeListenable {
     // Where the items that may move are shown now, as they are stored.
     final shown = <String, (Node<T>, int, T)?>{};
     bool look(String key, T stored) {
-      final at = _shownIn(stored);
+      final at = _structure.shownIn(stored);
       if (at == null) return false;
       shown[key] = at.isEmpty ? null : (at.single.$1, at.single.$2, stored);
       return true;
@@ -3894,7 +3555,7 @@ class CollectionController<T> with ChangeListenable {
     // A filter hides or shows the item of a branch with its children.
     void grow(String? branch, int by) {
       growth[branch] = (growth[branch] ?? 0) + by;
-      if (_builtFiltered && branch != null && find(branch) != null) {
+      if (_structure.isFiltered && branch != null && find(branch) != null) {
         place(branch);
       }
     }
@@ -3937,7 +3598,7 @@ class CollectionController<T> with ChangeListenable {
         final above = places[key]!;
         final at = shown[key];
         final stays = at != null && _Edit.idOf(at.$1) == above.lastOrNull;
-        if (_builtFiltered && !_places.passes(item)) {
+        if (_structure.isFiltered && !_places.passes(item)) {
           final children = at?.$1.child(key)?.length ?? 0;
           if (children + (growth[key] ?? 0) == 0) {
             if (stays) leave(at);
@@ -3961,13 +3622,13 @@ class CollectionController<T> with ChangeListenable {
   _Waiting<T>? _waiting;
 
   _Waiting<T>? get _knownWaiting =>
-      identical(_waiting?.root, _root) ? _waiting : null;
+      identical(_waiting?.root, _structure.root) ? _waiting : null;
 
   _Waiting<T> _readWaiting() {
     if (_knownWaiting case final waiting?) return waiting;
-    final waiting = _Waiting<T>(_root);
-    for (var i = 0; i < _root.length; i++) {
-      final item = _root.at(i);
+    final waiting = _Waiting<T>(_structure.root);
+    for (var i = 0; i < _structure.root.length; i++) {
+      final item = _structure.root.at(i);
       if (parentKeyOf(item) case final parent?) {
         waiting.put(keyOf(item), parent);
       }
@@ -3980,7 +3641,7 @@ class CollectionController<T> with ChangeListenable {
   void _checkOrder(_Edit<T> edit) {
     for (final (place, items) in edit.joining.values) {
       _order.sortInPlace(items);
-      final node = _nodeAtPlace(place);
+      final node = _structure.nodeAt(place);
       if (node == null || node.isEmpty) {
         _order.compare(items.first, items.first);
       } else {
@@ -4047,7 +3708,7 @@ class CollectionController<T> with ChangeListenable {
     for (final (place, items) in edit.joining.values) {
       if (items.every((item) => newest.contains(keyOf(item)))) continue;
       // The part of the place that exists.
-      var node = _root;
+      var node = _structure.root;
       for (final id in place) {
         node = node.child(id) ?? node;
       }
@@ -4208,7 +3869,7 @@ class CollectionController<T> with ChangeListenable {
       sections.addAll(nodes.values);
     }
     for (final place in edit.reordered) {
-      sections.addAll(sectionsUpFrom(_nodeAtPlace(place)!));
+      sections.addAll(sectionsUpFrom(_structure.nodeAt(place)!));
     }
     sections.removeWhere(isSortedSection);
     ranks.forEach((section, rank) {
@@ -4228,7 +3889,7 @@ class CollectionController<T> with ChangeListenable {
     Map<String, Node<T>>? branches,
   ]) {
     final levels = structureGrouping;
-    var node = _root;
+    var node = _structure.root;
     for (var level = 0; level < place.length; level++) {
       final id = place[level];
       node =
@@ -4240,7 +3901,7 @@ class CollectionController<T> with ChangeListenable {
                 keyOf: keyOf,
                 extra: isTree ? null : levels[level],
                 expansion: isTree
-                    ? _branchExpansion
+                    ? _structure.branchExpansion
                     : groupExpansionOf(_expansion, levels[level]),
               ));
     }
@@ -4258,7 +3919,7 @@ class CollectionController<T> with ChangeListenable {
     for (final (node, items) in joined) {
       for (final item in items) {
         final key = keyOf(item);
-        final hinted = _isHinted(key);
+        final hinted = _structure.isHinted(key);
         if (node.child(key) != null) continue;
         final branch = branches.remove(key);
         if (branch == null && !hinted) continue;
@@ -4267,7 +3928,12 @@ class CollectionController<T> with ChangeListenable {
           continue;
         }
         node.addChild(
-          branch ?? Node<T>(id: key, keyOf: keyOf, expansion: _branchExpansion),
+          branch ??
+              Node<T>(
+                id: key,
+                keyOf: keyOf,
+                expansion: _structure.branchExpansion,
+              ),
           notify: false,
         );
         opened = true;
@@ -4285,7 +3951,7 @@ class CollectionController<T> with ChangeListenable {
       node.hasParent &&
       node.isEmpty &&
       !node.hasChildren &&
-      !(isTree && _isHinted(node.id));
+      !(isTree && _structure.isHinted(node.id));
 
   bool _commitEdit(List<CollectionChange>? changes) {
     if (changes == null) return false;
@@ -4333,67 +3999,6 @@ class CollectionController<T> with ChangeListenable {
   // Tree Building - Internal
   // ===========================================================================
 
-  void _invalidateFilteredCache() {
-    _cachedFilteredItems = null;
-  }
-
-  void _rebuildRoot() {
-    if (_isDisposed) return;
-    _isOutdated = true;
-    final previous = _root;
-    if (_cachedFilteredItems != null) {
-      _root = _buildWithRanks(_cachedFilteredItems!);
-      _structureBuilt();
-      previous.dispose();
-      return;
-    }
-
-    final filteredList = _structureItems(_source.items).kept;
-    _cachedFilteredItems = filteredList;
-
-    _root = _buildWithRanks(filteredList);
-    _structureBuilt();
-    previous.dispose();
-  }
-
-  Node<T> _buildWithRanks(List<T> items) {
-    _buildSource = _source.items;
-    try {
-      return _buildNodeStructure(items);
-    } finally {
-      _buildSource = null;
-    }
-  }
-
-  // The items the structure holds: filtered items, or in a tree the items
-  // that pass the filter plus their ancestors. And all of [items] in the order
-  // of the local sorts, if there are any and it is not a tree.
-  ({List<T> kept, List<T>? sorted}) _structureItems(List<T> items) {
-    if (isTree) return (kept: _treeKept(items), sorted: null);
-    final isStored = identical(items, _source.items);
-    final known = isStored ? _order.sorted : null;
-    final sorted = known ?? _order.sortAll(items);
-    // Without a local sort the source list is the order: keep no copy (and
-    // never alias the source list).
-    if (identical(sorted, items)) {
-      return (kept: _places.filtered(items), sorted: null);
-    }
-    if (isStored && known == null) _order.keep(sorted);
-    return (kept: _places.filtered(sorted), sorted: sorted);
-  }
-
-  // [_root] was built anew for the items and queries of now.
-  void _structureBuilt() {
-    _isOutdated = false;
-    _isNestedAnew = false;
-    _builtAsTree = isTree;
-    _builtFiltered = _places.isFiltered;
-    _expansion.structureBuilt(
-      filtered: _builtFiltered,
-      opensMatches: isTree && _builtFiltered,
-    );
-  }
-
   // Tells [_expansion] what the collection is grouped by.
   void _grouped({required bool settled}) {
     if (_isDisposed) return;
@@ -4403,87 +4008,12 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 
-  // A tree built by [_treeKept] for the [_buildTreeNodes] call that follows.
-  Node<T>? _pendingTree;
-
-  TreeBuild<T> _treeJob(List<T> items, {required bool filtered}) {
-    _builtHints = _activeHints();
-    final filter = _places.filter;
-    final prebuilt = _buildKeys;
-    return TreeBuild<T>(
-      items: items,
-      keyOf: keyOf,
-      prebuiltIndex: prebuilt != null && prebuilt.length == items.length
-          ? prebuilt
-          : null,
-      parentKeyOf: parentKeyOf,
-      filter: filtered && filter != null && filter.isNotEmpty ? filter : null,
-      sortItems: _order.sortAll,
-      hasHint: _isHinted,
-      rootExpansion: _rootExpansion,
-      branchExpansion: _branchExpansion,
-    );
-  }
-
-  // Items passing the filter plus every ancestor of a passing item, in
-  // source order (orphans count as roots); builds the tree on the way.
-  List<T> _treeKept(List<T> items) {
-    final job = _treeJob(items, filtered: true);
-    while (!job.step(1 << 30)) {}
-    _pendingTree?.dispose();
-    _pendingTree = job.root;
-    return job.kept;
-  }
-
-  // Builds the item tree: roots in the root node; each item with children
-  // (or a child hint) owns a node keyed by its key holding its children.
-  // Siblings are sorted per level.
-  Node<T> _buildTreeNodes(List<T> items) {
-    final pending = _pendingTree;
-    if (pending != null) {
-      _pendingTree = null;
-      return pending;
-    }
-    final job = _treeJob(items, filtered: false);
-    while (!job.step(1 << 30)) {}
-    return job.root;
-  }
-
-  Node<T> _buildNodeStructure(List<T> items) {
-    if (isTree) return _buildTreeNodes(items);
-    final groupMgr = _places.group;
-
-    // Items arrive in local sort order (see _structureItems).
-    if (groupMgr == null || !groupMgr.isNotEmpty) {
-      return Node<T>(
-        id: 'root',
-        keyOf: keyOf,
-        expansion: _rootExpansion,
-      )..adoptUnique(items);
-    }
-
-    return _buildGroupedNodes(items, groupMgr);
-  }
-
-  Node<T> _buildGroupedNodes(List<T> items, GroupManager<T> groupMgr) {
-    final job = GroupBuild<T>(
-      items: items,
-      options: groupMgr.options.toList(),
-      keyOf: keyOf,
-      source: (_order.sort?.isNotEmpty ?? false) ? _buildSource : null,
-      include: _places.filterTest,
-      declared: [..._places.declared],
-      expansion: _expansion,
-    );
-    while (!job.step(1 << 30)) {}
-    return job.root;
-  }
-
   // Keys of the rows below [nodeId]: in a tree its stored descendants,
   // hidden ones included; otherwise the rows its section shows.
   Set<String> _keysBelow(String nodeId) {
     if (!isTree || nodeId == 'root') {
-      return _root.findNode(nodeId)?.flattenedKeys.toSet() ?? <String>{};
+      return _structure.root.findNode(nodeId)?.flattenedKeys.toSet() ??
+          <String>{};
     }
     final children = <String, List<String>>{};
     for (final item in _source.items) {
@@ -4643,7 +4173,6 @@ class CollectionController<T> with ChangeListenable {
       adapters.clear();
     }
     _staleIds.clear();
-    _cachedFilteredItems = null;
     _places.filter?.removeChangeListener(_onQueryChanged);
     _order.sort?.removeChangeListener(_onSortChanged);
     _places.group?.removeChangeListener(_onGroupChanged);
@@ -4659,21 +4188,15 @@ class CollectionController<T> with ChangeListenable {
     final contexts = {..._pagination.ids, ..._pagination.hintedIds};
     contexts.forEach(_pagination.unregister);
     _pagination.close();
-    _root.dispose();
-    _root = Node<T>(id: 'root', keyOf: _disposedKey)..close();
+    _structure.dispose();
     _dataLoader = null;
     _places.givenParentOf = null;
-    _builtAsTree = false;
     _places.loadedParents.clear();
     _places.declared.clear();
 
     _source.release();
-    _sectionOfKey.clear();
     // Derived lists hold domain objects too: drop them with the source.
     _order.forget();
-    _buildSource = null;
-    _pendingTree?.dispose();
-    _pendingTree = null;
 
     super.dispose();
     close();
@@ -4765,7 +4288,8 @@ class CollectionController<T> with ChangeListenable {
       return true;
     }
     final count = changed.length + gone.length + misplaced.length;
-    if (!_canPatch || (count > 1 && count * 4 > _source.items.length)) {
+    if (!_structure.canPatch ||
+        (count > 1 && count * 4 > _source.items.length)) {
       return false;
     }
     batch(() {
@@ -4912,9 +4436,6 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 }
-
-String _disposedKey<T>(T _) =>
-    throw StateError('CollectionController identity has been released');
 
 // The items among the roots of the tree under [root] whose parent is not
 // stored.

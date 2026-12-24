@@ -109,6 +109,11 @@ final class GroupBuild<T> {
   Node<T>? _lastParent;
   Map<String, _Bucket<T>>? _lastChildren;
 
+  // Does all work that is left.
+  void finish() {
+    while (!step(1 << 30)) {}
+  }
+
   // Processes up to [budget] placements; true when the structure is done.
   bool step(int budget) {
     if (_done) return true;

@@ -53,6 +53,11 @@ final class TreeBuild<T> {
   int _stage = 0;
   int _cursor = 0;
 
+  // Does all work that is left.
+  void finish() {
+    while (!step(1 << 30)) {}
+  }
+
   // Does up to about [budget] units of work; true when the tree is done.
   bool step(int budget) {
     var left = budget;
