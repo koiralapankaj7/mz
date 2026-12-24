@@ -412,16 +412,7 @@ class EventManager<T> {
   int _fastRunGen = 0;
   int _fastActiveRunGen = 0;
   Completer<Object?>? _fastActiveCompleter;
-  BaseEvent<T>? _fastActiveLogEvent;
-  EventLogger<T>? _fastActiveLog;
-  int _fastActiveLogGen = 0;
-  int _fastActiveLogStartMicros = 0;
-  DateTime? _fastActiveLogQTs;
-  DateTime? _fastActiveLogSTs;
-  String? _fastActiveLogEventId;
-  String? _fastActiveLogEventLabel;
-  String? _fastActiveLogEventName;
-  String? _fastActiveLogEventDescription;
+  _FastLoggedRun<T>? _fastLoggedRun;
 
   @pragma('vm:prefer-inline')
   bool _stillOwnsFastRun(BaseEvent<T> event, int runGen) =>
@@ -444,23 +435,8 @@ class EventManager<T> {
     }
   }
 
-  @pragma('vm:prefer-inline')
-  void _clearFastActiveLog() {
-    _fastActiveLogEvent = null;
-    _fastActiveLog = null;
-    _fastActiveLogQTs = null;
-    _fastActiveLogSTs = null;
-    _fastActiveLogEventId = null;
-    _fastActiveLogEventLabel = null;
-    _fastActiveLogEventName = null;
-    _fastActiveLogEventDescription = null;
-  }
-
-  @pragma('vm:prefer-inline')
-  void _clearFastActiveLogIf(BaseEvent<T> event, int logGen) {
-    if (identical(_fastActiveLogEvent, event) && _fastActiveLogGen == logGen) {
-      _clearFastActiveLog();
-    }
+  void _forgetFastLoggedRun(_FastLoggedRun<T> run) {
+    if (identical(_fastLoggedRun, run)) _fastLoggedRun = null;
   }
 
   @pragma('vm:prefer-inline')
@@ -476,42 +452,19 @@ class EventManager<T> {
     EventController controller,
     EventCancel cancelState,
   ) {
-    final fast = _fastActiveLogEvent;
-    final log = _fastActiveLog;
-    if (fast == null ||
-        log == null ||
-        !identical(fast._stateControllerField, controller)) {
+    final run = _fastLoggedRun;
+    if (run == null ||
+        !identical(run.event._stateControllerField, controller)) {
       return null;
     }
-    final logGen = _fastActiveLogGen;
-    if (!isFastTrackedEvent(log, fast, logGen)) {
-      _clearFastActiveLog();
-      return null;
-    }
-    final startMicros = _fastActiveLogStartMicros;
-    final qTs = _fastActiveLogQTs;
-    final sTs = _fastActiveLogSTs;
-    final eventId = _fastActiveLogEventId;
-    final eventLabel = _fastActiveLogEventLabel;
-    final eventName = _fastActiveLogEventName;
-    final eventDescription = _fastActiveLogEventDescription;
-    _clearFastActiveLog();
-    return () {
-      final elapsedMicros = readFastEventClockMicros(log) - startMicros;
-      log._logFastSyncCancel(
-        fast,
-        logGen,
-        cancelState.reason,
-        qTs: qTs,
-        sTs: sTs,
-        cTs: cancelState.timeStamp,
-        durationMicros: elapsedMicros,
-        eventId: eventId,
-        eventLabel: eventLabel,
-        eventName: eventName,
-        eventDescription: eventDescription,
-      );
-    };
+    _fastLoggedRun = null;
+    if (!run.isTracked) return null;
+    return () => run.log._logFastSyncCancel(
+      run,
+      cancelState.reason,
+      cTs: cancelState.timeStamp,
+      durationMicros: run.elapsedMicros,
+    );
   }
 
   /// Physical actions executing, including logically canceled pending Futures.
@@ -613,7 +566,7 @@ class EventManager<T> {
       }
       if (onDone == null &&
           maxQueueSize == null &&
-          _fastActiveLogEvent == null &&
+          _fastLoggedRun == null &&
           log._canStartFastLogSync) {
         return _runFastLoggedNoDone(event, log, onError);
       }
@@ -658,8 +611,7 @@ class EventManager<T> {
   bool _isFastCancelled(
     BaseEvent<T> event, {
     required int runGen,
-    EventLogger<T>? log,
-    int? logGen,
+    _FastLoggedRun<T>? logged,
     Future<Object?>? pendingAction,
     Future<Object?>? pendingSettlement,
     bool requireActive = true,
@@ -681,8 +633,7 @@ class EventManager<T> {
         hookError,
         hookStack,
         runGen: runGen,
-        log: log,
-        logGen: logGen,
+        logged: logged,
         enteredPump: enteredPump,
       );
     }
@@ -832,7 +783,7 @@ class EventManager<T> {
         event._stateControllerField != null ||
         _fastActiveEvent != null ||
         !_pump.canRunFastSync ||
-        _fastActiveLogEvent != null ||
+        _fastLoggedRun != null ||
         !identical(logger, log) ||
         !log._canStartFastLogSync ||
         !identical(event._fastOwner, this)) {
@@ -842,9 +793,9 @@ class EventManager<T> {
       return _addEventGeneral(event, null, onError, precheckedEnabled: true);
     }
 
-    final int logGen;
+    final _FastLoggedRun<T> logged;
     try {
-      logGen = beginFastTrackedEvent(log, event);
+      logged = _FastLoggedRun(log, event);
     } on Object {
       if (identical(event._currentAdmissionOwner, this)) {
         event._setAdmissionOwner(null);
@@ -866,7 +817,7 @@ class EventManager<T> {
       } else if (identical(event._fastOwner, this)) {
         event._fastOwner = null;
       }
-      finishFastTrackedEvent(log, event, logGen);
+      logged.finish();
       return null;
     }
 
@@ -877,66 +828,36 @@ class EventManager<T> {
     if (event._inlineState != null) {
       event._clearStateRecords();
     }
-    final EventState qState;
-    DateTime? qTs;
-    if (_isDebug) {
-      qState = EventState.queue();
-      qTs = qState.timeStamp;
-    } else {
-      qState = EventQueue.instance;
-    }
-    event._inlineState = qState;
-
-    final String eventId;
-    final String eventLabel;
-    final String resolvedEventName;
-    final String resolvedEventDescription;
+    final queued = EventQueue.instance;
+    logged.queuedAt = queued.timeStamp;
+    event._inlineState = queued;
     try {
-      eventId = event.id;
-      eventLabel = '$event';
-      resolvedEventName = event.name;
-      resolvedEventDescription = event.description;
+      logged.describe();
     } on Object catch (error, stackTrace) {
       _abortFastSyncLifecycle(
         event,
         error,
         stackTrace,
         runGen: runGen,
-        log: log,
-        logGen: logGen,
+        logged: logged,
         reason: 'Event admission failed',
         enteredPump: false,
       );
     }
 
-    final startMicros = readFastEventClockMicros(log);
-    if (isFastTrackedEvent(log, event, logGen)) {
-      log._recordFastQueuedAndStarted();
-    }
+    logged.startClock();
+    if (logged.isTracked) log._recordFastQueuedAndStarted();
     _pump.enterFastSync();
 
-    DateTime? sTs;
+    final started = EventStart.instance;
+    logged.startedAt = started.timeStamp;
     if (_isDebug) {
-      final sState = EventState.start();
-      sTs = sState.timeStamp;
       event
-        .._recordState(qState)
-        .._recordState(sState)
-        .._inlineState = sState;
-    } else {
-      event._inlineState = EventStart.instance;
+        .._recordState(queued)
+        .._recordState(started);
     }
-
-    _fastActiveLogEvent = event;
-    _fastActiveLog = log;
-    _fastActiveLogGen = logGen;
-    _fastActiveLogStartMicros = startMicros;
-    _fastActiveLogQTs = qTs;
-    _fastActiveLogSTs = sTs;
-    _fastActiveLogEventId = eventId;
-    _fastActiveLogEventLabel = eventLabel;
-    _fastActiveLogEventName = resolvedEventName;
-    _fastActiveLogEventDescription = resolvedEventDescription;
+    event._inlineState = started;
+    _fastLoggedRun = logged;
 
     FutureOr<Object?> action;
     try {
@@ -945,462 +866,138 @@ class EventManager<T> {
       }
       action = event.buildAction(this);
     } on Object catch (error, stackTrace) {
-      final elapsedMicros = readFastEventClockMicros(log) - startMicros;
-      final stillOwned = _stillOwnsFastRun(event, runGen);
-      if (!stillOwned || _closed || _isFastStateTerminal(event)) {
-        _endCancelledFastRun(event, runGen);
-        _clearFastActiveLogIf(event, logGen);
-        try {
-          if (isFastTrackedEvent(log, event, logGen)) {
-            final cancelState = event.state;
-            log._logFastSyncCancel(
-              event,
-              logGen,
-              cancelState is EventCancel ? cancelState.reason : null,
-              qTs: qTs,
-              sTs: sTs,
-              cTs: cancelState?.timeStamp,
-              durationMicros: elapsedMicros,
-              eventId: eventId,
-              eventLabel: eventLabel,
-              eventName: resolvedEventName,
-              eventDescription: resolvedEventDescription,
-            );
-          }
-        } on Object {
-          // Preserve original action error if logging fails during teardown.
-        }
-        _pump.exitFastSync(failed: true);
-        Error.throwWithStackTrace(error, stackTrace);
-      }
-      if (_isFastCancelled(event, runGen: runGen, log: log, logGen: logGen)) {
-        _endCancelledFastRun(event, runGen);
-        _clearFastActiveLogIf(event, logGen);
-        var callbackFailed = false;
-        try {
-          if (isFastTrackedEvent(log, event, logGen)) {
-            final cancelState = event.state;
-            log._logFastSyncCancel(
-              event,
-              logGen,
-              cancelState is EventCancel ? cancelState.reason : null,
-              qTs: qTs,
-              sTs: sTs,
-              cTs: cancelState?.timeStamp,
-              durationMicros: elapsedMicros,
-              eventId: eventId,
-              eventLabel: eventLabel,
-              eventName: resolvedEventName,
-              eventDescription: resolvedEventDescription,
-            );
-          }
-        } on Object {
-          callbackFailed = true;
-          rethrow;
-        } finally {
-          _pump.exitFastSync(failed: callbackFailed);
-        }
-        return null;
-      }
-
-      final BaseError baseError;
-      try {
-        baseError = error is BaseError
-            ? error
-            : event.buildError(error, stackTrace, this);
-      } on Object catch (hookError, hookStack) {
-        _abortFastSyncLifecycle(
-          event,
-          hookError,
-          hookStack,
-          runGen: runGen,
-          log: log,
-          logGen: logGen,
-        );
-      }
-      if (!_stillOwnsFastRun(event, runGen) ||
-          _closed ||
-          _isFastCancelled(event, runGen: runGen, log: log, logGen: logGen)) {
-        _endCancelledFastRun(event, runGen);
-        _clearFastActiveLogIf(event, logGen);
-        var callbackFailed = false;
-        try {
-          if (isFastTrackedEvent(log, event, logGen)) {
-            final cancelState = event.state;
-            log._logFastSyncCancel(
-              event,
-              logGen,
-              cancelState is EventCancel ? cancelState.reason : null,
-              qTs: qTs,
-              sTs: sTs,
-              cTs: cancelState?.timeStamp,
-              durationMicros: elapsedMicros,
-              eventId: eventId,
-              eventLabel: eventLabel,
-              eventName: resolvedEventName,
-              eventDescription: resolvedEventDescription,
-            );
-          }
-        } on Object {
-          callbackFailed = true;
-          rethrow;
-        } finally {
-          _pump.exitFastSync(failed: callbackFailed);
-        }
-        return null;
-      }
-
-      RetryPolicy? policy;
-      try {
-        policy = event.retryPolicy;
-      } on Object catch (hookError, hookStack) {
-        _abortFastSyncLifecycle(
-          event,
-          hookError,
-          hookStack,
-          runGen: runGen,
-          log: log,
-          logGen: logGen,
-        );
-      }
-      if (!_stillOwnsFastRun(event, runGen) ||
-          _closed ||
-          _isFastCancelled(event, runGen: runGen, log: log, logGen: logGen)) {
-        _endCancelledFastRun(event, runGen);
-        _clearFastActiveLogIf(event, logGen);
-        var callbackFailed = false;
-        try {
-          if (isFastTrackedEvent(log, event, logGen)) {
-            final cancelState = event.state;
-            log._logFastSyncCancel(
-              event,
-              logGen,
-              cancelState is EventCancel ? cancelState.reason : null,
-              qTs: qTs,
-              sTs: sTs,
-              cTs: cancelState?.timeStamp,
-              durationMicros: elapsedMicros,
-              eventId: eventId,
-              eventLabel: eventLabel,
-              eventName: resolvedEventName,
-              eventDescription: resolvedEventDescription,
-            );
-          }
-        } on Object {
-          callbackFailed = true;
-          rethrow;
-        } finally {
-          _pump.exitFastSync(failed: callbackFailed);
-        }
-        return null;
-      }
-
-      if (policy != null) {
-        _clearFastActiveLogIf(event, logGen);
-        try {
-          log._materializeFastToTracked(
-            event,
-            logGen,
-            manager: this,
-            runGen: runGen,
-            qTs: qTs,
-            sTs: sTs,
-            eventId: eventId,
-            eventLabel: eventLabel,
-            eventName: resolvedEventName,
-            eventDescription: resolvedEventDescription,
-          );
-        } on Object catch (hookError, hookStack) {
-          _abortFastSyncLifecycle(
-            event,
-            hookError,
-            hookStack,
-            runGen: runGen,
-            log: log,
-            logGen: logGen,
-          );
-        }
-        if (!_stillOwnsFastRun(event, runGen) ||
-            _closed ||
-            _isFastCancelled(event, runGen: runGen)) {
-          _endCancelledFastRun(event, runGen);
-          _pump.exitFastSync(failed: false);
-          return null;
-        }
-        return _handleFastSyncThrow(
-          event,
-          error,
-          stackTrace,
-          null,
-          onError,
-          runGen: runGen,
-          precomputedFailure: baseError,
-          precomputedPolicy: policy,
-        );
-      }
-
-      return _finishFastLoggedError(
+      return _handleFastSyncThrow(
         event,
-        log,
-        logGen,
-        baseError,
+        error,
+        stackTrace,
+        null,
         onError,
         runGen: runGen,
-        qTs: qTs,
-        sTs: sTs,
-        elapsedMicros: elapsedMicros,
-        eventId: eventId,
-        eventLabel: eventLabel,
-        eventName: resolvedEventName,
-        eventDescription: resolvedEventDescription,
+        logged: logged,
       );
     }
 
     if (action is Future<Object?>) {
-      final stillOwned = _stillOwnsFastRun(event, runGen);
-      if (!stillOwned ||
+      final isCancelled =
+          !_stillOwnsFastRun(event, runGen) ||
           _closed ||
           _isFastCancelled(
             event,
             runGen: runGen,
-            log: log,
-            logGen: logGen,
+            logged: logged,
             pendingAction: action,
-          )) {
-        final elapsedMicros = readFastEventClockMicros(log) - startMicros;
-        if (_stillOwnsFastRun(event, runGen)) {
-          _finalizeFastCancellation(event);
-        }
-        _clearFastActiveLogIf(event, logGen);
-        try {
-          if (isFastTrackedEvent(log, event, logGen)) {
-            final cancelState = event.state;
-            log._logFastSyncCancel(
-              event,
-              logGen,
-              cancelState is EventCancel ? cancelState.reason : null,
-              qTs: qTs,
-              sTs: sTs,
-              cTs: cancelState?.timeStamp,
-              durationMicros: elapsedMicros,
-              eventId: eventId,
-              eventLabel: eventLabel,
-              eventName: resolvedEventName,
-              eventDescription: resolvedEventDescription,
-            );
-          }
-        } on Object catch (hookError, hookStack) {
-          _ignoreFutureSafe(action);
-          _abortFastSyncLifecycle(
-            event,
-            hookError,
-            hookStack,
-            runGen: runGen,
-            log: log,
-            logGen: logGen,
           );
+      final elapsedMicros = logged.elapsedMicros;
+      if (isCancelled && _stillOwnsFastRun(event, runGen)) {
+        _finalizeFastCancellation(event);
+      }
+      _forgetFastLoggedRun(logged);
+      try {
+        if (isCancelled) {
+          _logFastCancellation(logged, elapsedMicros);
+        } else {
+          log._materializeFastToTracked(logged, manager: this, runGen: runGen);
         }
-      } else {
-        _clearFastActiveLogIf(event, logGen);
-        try {
-          log._materializeFastToTracked(
-            event,
-            logGen,
-            manager: this,
-            runGen: runGen,
-            qTs: qTs,
-            sTs: sTs,
-            eventId: eventId,
-            eventLabel: eventLabel,
-            eventName: resolvedEventName,
-            eventDescription: resolvedEventDescription,
-          );
-        } on Object catch (hookError, hookStack) {
-          _ignoreFutureSafe(action);
-          _abortFastSyncLifecycle(
-            event,
-            hookError,
-            hookStack,
-            runGen: runGen,
-            log: log,
-            logGen: logGen,
-          );
-        }
+      } on Object catch (hookError, hookStack) {
+        _ignoreFutureSafe(action);
+        _abortFastSyncLifecycle(
+          event,
+          hookError,
+          hookStack,
+          runGen: runGen,
+          logged: logged,
+        );
       }
       return _promoteFastAsync(event, action, null, onError, runGen: runGen);
     }
 
-    final elapsedMicros = readFastEventClockMicros(log) - startMicros;
-    final stillOwned = _stillOwnsFastRun(event, runGen);
-    if (!stillOwned ||
+    final elapsedMicros = logged.elapsedMicros;
+    if (!_stillOwnsFastRun(event, runGen) ||
         _closed ||
-        _isFastCancelled(event, runGen: runGen, log: log, logGen: logGen)) {
-      _endCancelledFastRun(event, runGen);
-      _clearFastActiveLogIf(event, logGen);
-      var callbackFailed = false;
-      try {
-        if (isFastTrackedEvent(log, event, logGen)) {
-          final cancelState = event.state;
-          log._logFastSyncCancel(
-            event,
-            logGen,
-            cancelState is EventCancel ? cancelState.reason : null,
-            qTs: qTs,
-            sTs: sTs,
-            cTs: cancelState?.timeStamp,
-            durationMicros: elapsedMicros,
-            eventId: eventId,
-            eventLabel: eventLabel,
-            eventName: resolvedEventName,
-            eventDescription: resolvedEventDescription,
-          );
-        }
-      } on Object {
-        callbackFailed = true;
-        rethrow;
-      } finally {
-        _pump.exitFastSync(failed: callbackFailed);
-      }
+        _isFastCancelled(event, runGen: runGen, logged: logged)) {
+      _dropCancelledFastRun(event, runGen, logged, elapsedMicros);
       return null;
     }
     _clearFastActiveRun();
-    _clearFastActiveLog();
+    _fastLoggedRun = null;
 
     event._setAdmissionOwner(null);
     final doneState = EventComplete(data: action);
-    if (event._stateControllerField case final ctrl?) {
-      final emitGroup = isFastTrackedEvent(log, event, logGen);
-      var callbackFailed = false;
-      try {
-        if (_isDebug) event._recordState(doneState);
-        if (emitGroup) {
-          ctrl._setWithLeadingObserver(
-            doneState,
-            () => log._logFastSyncCompleted(
-              event,
-              logGen,
-              action,
-              qTs: qTs,
-              sTs: sTs,
-              cTs: doneState.timeStamp,
-              durationMicros: elapsedMicros,
-              eventId: eventId,
-              eventLabel: eventLabel,
-              eventName: resolvedEventName,
-              eventDescription: resolvedEventDescription,
-            ),
-          );
-        } else {
-          ctrl.value = doneState;
-        }
-      } on Object {
-        callbackFailed = true;
-        rethrow;
-      } finally {
-        _pump.exitFastSync(failed: callbackFailed);
-      }
-      return action;
-    }
-
-    event._inlineState = doneState;
-    if (_isDebug) event._recordState(doneState);
-    if (isFastTrackedEvent(log, event, logGen)) {
-      var callbackFailed = false;
-      try {
-        log._logFastSyncCompleted(
-          event,
-          logGen,
+    var callbackFailed = false;
+    try {
+      _setFinalLoggedState(
+        logged,
+        doneState,
+        () => log._logFastSyncCompleted(
+          logged,
           action,
-          qTs: qTs,
-          sTs: sTs,
           cTs: doneState.timeStamp,
           durationMicros: elapsedMicros,
-          eventId: eventId,
-          eventLabel: eventLabel,
-          eventName: resolvedEventName,
-          eventDescription: resolvedEventDescription,
-        );
-      } on Object {
-        callbackFailed = true;
-        rethrow;
-      } finally {
-        _pump.exitFastSync(failed: callbackFailed);
-      }
-      return action;
+        ),
+      );
+    } on Object {
+      callbackFailed = true;
+      rethrow;
+    } finally {
+      _pump.exitFastSync(failed: callbackFailed);
     }
-    _pump.exitFastSync(failed: false);
     return action;
   }
 
-  FutureOr<Object?> _finishFastLoggedError(
+  /// Sets the last [state] of a [logged] run. The [log] of it is written before
+  /// a listener hears of the state.
+  void _setFinalLoggedState(
+    _FastLoggedRun<T> logged,
+    EventState state,
+    void Function() log,
+  ) {
+    final event = logged.event;
+    final isTracked = logged.isTracked;
+    if (_isDebug) event._recordState(state);
+    if (event._stateControllerField case final ctrl?) {
+      if (isTracked) {
+        ctrl._setWithLeadingObserver(state, log);
+      } else {
+        ctrl.value = state;
+      }
+    } else {
+      event._inlineState = state;
+      if (isTracked) log();
+    }
+  }
+
+  void _logFastCancellation(_FastLoggedRun<T> logged, int elapsedMicros) {
+    if (!logged.isTracked) return;
+    final state = logged.event.state;
+    logged.log._logFastSyncCancel(
+      logged,
+      state is EventCancel ? state.reason : null,
+      cTs: state?.timeStamp,
+      durationMicros: elapsedMicros,
+    );
+  }
+
+  /// Ends the run of an [event] that was canceled while it ran, logs that, and
+  /// gives up its place.
+  void _dropCancelledFastRun(
     BaseEvent<T> event,
-    EventLogger<T> log,
-    int logGen,
-    BaseError baseError,
-    OnError<T>? onError, {
-    required int runGen,
-    required DateTime? qTs,
-    required DateTime? sTs,
-    required int elapsedMicros,
-    required String eventId,
-    required String eventLabel,
-    required String eventName,
-    required String eventDescription,
-  }) {
-    if (_stillOwnsFastRun(event, runGen)) _clearFastActiveRun();
-    _clearFastActiveLogIf(event, logGen);
-    final emitGroup = isFastTrackedEvent(log, event, logGen);
-    Object? hookError;
-    StackTrace? hookStack;
+    int runGen,
+    _FastLoggedRun<T>? logged,
+    int elapsedMicros,
+  ) {
+    _endCancelledFastRun(event, runGen);
+    var callbackFailed = false;
     try {
-      if (identical(event._currentAdmissionOwner, this)) {
-        event._setAdmissionOwner(null);
+      if (logged != null) {
+        _forgetFastLoggedRun(logged);
+        _logFastCancellation(logged, elapsedMicros);
       }
-      final errState = EventError(baseError);
-      if (_isDebug) event._recordState(errState);
-      void logError() => log._logFastSyncError(
-        event,
-        logGen,
-        errState,
-        qTs: qTs,
-        sTs: sTs,
-        durationMicros: elapsedMicros,
-        eventId: eventId,
-        eventLabel: eventLabel,
-        eventName: eventName,
-        eventDescription: eventDescription,
-      );
-      _publishFailure(
-        event,
-        errState,
-        onError,
-        publish: () {
-          if (event._stateControllerField case final ctrl?) {
-            if (emitGroup) {
-              ctrl._setWithLeadingObserver(errState, logError);
-            } else {
-              ctrl.value = errState;
-            }
-          } else {
-            event._inlineState = errState;
-            if (emitGroup) logError();
-          }
-        },
-      );
-    } on Object catch (e, s) {
-      hookError = e;
-      hookStack = s;
+    } on Object {
+      callbackFailed = true;
+      rethrow;
+    } finally {
+      _pump.exitFastSync(failed: callbackFailed);
     }
-    if (hookError != null) {
-      try {
-        finishFastTrackedEvent(log, event, logGen);
-      } finally {
-        _pump.exitFastSync(failed: true);
-      }
-      Error.throwWithStackTrace(hookError, hookStack!);
-    }
-    _pump.exitFastSync(failed: false);
-    return null;
   }
 
   FutureOr<Object?> _handleFastSyncThrow(
@@ -1410,54 +1007,90 @@ class EventManager<T> {
     OnDone<T, BaseEvent<T>>? onDone,
     OnError<T>? onError, {
     required int runGen,
-    BaseError? precomputedFailure,
-    RetryPolicy? precomputedPolicy,
+    _FastLoggedRun<T>? logged,
   }) {
-    final stillOwned = _stillOwnsFastRun(event, runGen);
-    if (!stillOwned || _closed || _isFastStateTerminal(event)) {
+    final elapsedMicros = logged?.elapsedMicros ?? 0;
+    if (!_stillOwnsFastRun(event, runGen) ||
+        _closed ||
+        _isFastStateTerminal(event)) {
       _endCancelledFastRun(event, runGen);
+      if (logged != null) {
+        _forgetFastLoggedRun(logged);
+        try {
+          _logFastCancellation(logged, elapsedMicros);
+        } on Object {
+          // The error of the action came first.
+        }
+      }
       _pump.exitFastSync(failed: true);
       Error.throwWithStackTrace(error, stackTrace);
     }
-    if (_isFastCancelled(event, runGen: runGen)) {
-      _endCancelledFastRun(event, runGen);
-      _pump.exitFastSync(failed: false);
+    if (_isFastCancelled(event, runGen: runGen, logged: logged)) {
+      _dropCancelledFastRun(event, runGen, logged, elapsedMicros);
       return null;
     }
     final BaseError baseError;
-    if (precomputedFailure != null) {
-      baseError = precomputedFailure;
-    } else {
-      try {
-        baseError = error is BaseError
-            ? error
-            : event.buildError(error, stackTrace, this);
-      } on Object catch (hookError, hookStack) {
-        _abortFastSyncLifecycle(event, hookError, hookStack, runGen: runGen);
-      }
-      if (!_stillOwnsFastRun(event, runGen) ||
-          _closed ||
-          _isFastCancelled(event, runGen: runGen)) {
-        _endCancelledFastRun(event, runGen);
-        _pump.exitFastSync(failed: false);
-        return null;
-      }
+    try {
+      baseError = error is BaseError
+          ? error
+          : event.buildError(error, stackTrace, this);
+    } on Object catch (hookError, hookStack) {
+      _abortFastSyncLifecycle(
+        event,
+        hookError,
+        hookStack,
+        runGen: runGen,
+        logged: logged,
+      );
+    }
+    if (!_stillOwnsFastRun(event, runGen) ||
+        _closed ||
+        _isFastCancelled(event, runGen: runGen, logged: logged)) {
+      _dropCancelledFastRun(event, runGen, logged, elapsedMicros);
+      return null;
     }
     RetryPolicy? policy;
-    if (precomputedPolicy != null) {
-      policy = precomputedPolicy;
-    } else {
-      try {
-        policy = event.retryPolicy;
-      } on Object catch (hookError, hookStack) {
-        _abortFastSyncLifecycle(event, hookError, hookStack, runGen: runGen);
-      }
-      if (!_stillOwnsFastRun(event, runGen) ||
-          _closed ||
-          _isFastCancelled(event, runGen: runGen)) {
-        _endCancelledFastRun(event, runGen);
-        _pump.exitFastSync(failed: false);
-        return null;
+    try {
+      policy = event.retryPolicy;
+    } on Object catch (hookError, hookStack) {
+      _abortFastSyncLifecycle(
+        event,
+        hookError,
+        hookStack,
+        runGen: runGen,
+        logged: logged,
+      );
+    }
+    if (!_stillOwnsFastRun(event, runGen) ||
+        _closed ||
+        _isFastCancelled(event, runGen: runGen, logged: logged)) {
+      _dropCancelledFastRun(event, runGen, logged, elapsedMicros);
+      return null;
+    }
+    if (logged != null) {
+      _forgetFastLoggedRun(logged);
+      if (policy != null) {
+        try {
+          logged.log._materializeFastToTracked(
+            logged,
+            manager: this,
+            runGen: runGen,
+          );
+        } on Object catch (hookError, hookStack) {
+          _abortFastSyncLifecycle(
+            event,
+            hookError,
+            hookStack,
+            runGen: runGen,
+            logged: logged,
+          );
+        }
+        if (!_stillOwnsFastRun(event, runGen) ||
+            _closed ||
+            _isFastCancelled(event, runGen: runGen)) {
+          _dropCancelledFastRun(event, runGen, null, elapsedMicros);
+          return null;
+        }
       }
     }
     _clearFastActiveRun();
@@ -1499,21 +1132,34 @@ class EventManager<T> {
       _pump.exitFastSync(failed: false);
       return res;
     }
-    Object? hookError;
-    StackTrace? hookStack;
     try {
       if (identical(event._currentAdmissionOwner, this)) {
         event._setAdmissionOwner(null);
       }
       final errState = EventError(baseError);
-      _publishFailure(event, errState, onError);
-    } on Object catch (e, s) {
-      hookError = e;
-      hookStack = s;
-    }
-    if (hookError != null) {
-      _pump.exitFastSync(failed: true);
-      Error.throwWithStackTrace(hookError, hookStack!);
+      _publishFailure(
+        event,
+        errState,
+        onError,
+        publish: logged == null
+            ? null
+            : () => _setFinalLoggedState(
+                logged,
+                errState,
+                () => logged.log._logFastSyncError(
+                  logged,
+                  errState,
+                  durationMicros: elapsedMicros,
+                ),
+              ),
+      );
+    } on Object {
+      try {
+        logged?.finish();
+      } finally {
+        _pump.exitFastSync(failed: true);
+      }
+      rethrow;
     }
     _pump.exitFastSync(failed: false);
     return null;
@@ -2183,22 +1829,16 @@ class EventManager<T> {
     Object hookError,
     StackTrace hookStack, {
     required int runGen,
-    EventLogger<T>? log,
-    int? logGen,
+    _FastLoggedRun<T>? logged,
     String reason = 'Event lifecycle failed',
     bool enteredPump = true,
   }) {
     final stillOwned = _stillOwnsFastRun(event, runGen);
     if (stillOwned) {
       _clearFastActiveRun();
-      if (logGen != null) {
-        _clearFastActiveLogIf(event, logGen);
-      } else if (identical(_fastActiveLogEvent, event)) {
-        _clearFastActiveLog();
-      }
-    } else if (logGen != null) {
-      _clearFastActiveLogIf(event, logGen);
+      if (identical(_fastLoggedRun?.event, event)) _fastLoggedRun = null;
     }
+    if (logged != null) _forgetFastLoggedRun(logged);
     try {
       if (stillOwned && !event.isUsed) {
         _cancelFastEventSafe(event, reason, retriable: false);
@@ -2211,9 +1851,9 @@ class EventManager<T> {
           event._fastOwner = null;
         }
       }
-      if (log != null && logGen != null) {
+      if (logged != null) {
         try {
-          finishFastTrackedEvent(log, event, logGen);
+          logged.finish();
         } on Object {
           // Preserve lifecycle failure during teardown.
         }
@@ -2408,35 +2048,19 @@ class EventManager<T> {
           ),
         );
       }
-      if (identical(_fastActiveLogEvent, fast)) {
-        final log = _fastActiveLog;
-        final logGen = _fastActiveLogGen;
-        final startMicros = _fastActiveLogStartMicros;
-        final qTs = _fastActiveLogQTs;
-        final sTs = _fastActiveLogSTs;
-        final eventId = _fastActiveLogEventId;
-        final eventLabel = _fastActiveLogEventLabel;
-        final eventName = _fastActiveLogEventName;
-        final eventDescription = _fastActiveLogEventDescription;
-        _clearFastActiveLog();
-        if (log != null && isFastTrackedEvent(log, fast, logGen)) {
+      if (_fastLoggedRun case final run? when identical(run.event, fast)) {
+        _fastLoggedRun = null;
+        if (run.isTracked) {
           final cancelState = fast.state;
-          final elapsedMicros = readFastEventClockMicros(log) - startMicros;
+          final elapsedMicros = run.elapsedMicros;
           errors.invoke(
-            () => log._logFastSyncCancel(
-              fast,
-              logGen,
+            () => run.log._logFastSyncCancel(
+              run,
               cancelState is EventCancel
                   ? cancelState.reason
                   : 'Event manager disposed',
-              qTs: qTs,
-              sTs: sTs,
               cTs: cancelState?.timeStamp,
               durationMicros: elapsedMicros,
-              eventId: eventId,
-              eventLabel: eventLabel,
-              eventName: eventName,
-              eventDescription: eventDescription,
             ),
           );
         }

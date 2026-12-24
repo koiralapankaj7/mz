@@ -508,10 +508,9 @@ void main() {
               //   read is _isFastCancelled after retryPolicy (1), then
               //   _fromRunningFast -> attach (2).
               // - syncLoggedNoDone: retryPolicy arms counting; reads are
-              //   _isFastCancelled after retryPolicy (1), observeEvent in
-              //   _materializeFastToTracked (2), _isFastCancelled after
-              //   materialize (3), _isFastCancelled in
-              //   _handleFastSyncThrow (4), then _fromRunningFast ->
+              //   _isFastCancelled after retryPolicy (1), isCancelled (2) and
+              //   observeEvent (3) in _materializeFastToTracked,
+              //   _isFastCancelled after it (4), then _fromRunningFast ->
               //   attach (5).
               // For async return:
               // - asyncNoDone (with timeout so inline fast async is skipped):

@@ -346,20 +346,14 @@ class EventLogger<T> extends MZLogger
   }
 
   void _materializeFastToTracked(
-    BaseEvent<T> event,
-    int logGen, {
+    _FastLoggedRun<T> run, {
     required EventManager<T> manager,
     required int runGen,
-    required DateTime? qTs,
-    required DateTime? sTs,
-    required String eventId,
-    required String eventLabel,
-    required String eventName,
-    required String eventDescription,
   }) {
-    if (!isFastTrackedEvent(this, event, logGen)) return;
+    final event = run.event;
+    if (!run.isTracked) return;
     if (isDisposed || !isEnabled || manager._closed) {
-      finishFastTrackedEvent(this, event, logGen);
+      run.finish();
       return;
     }
     final now = DateTime.timestamp();
@@ -369,15 +363,15 @@ class EventLogger<T> extends MZLogger
         !manager._stillOwnsFastRun(event, runGen) ||
         event.isUsed ||
         event.isCancelled) {
-      finishFastTrackedEvent(this, event, logGen);
+      run.finish();
       return;
     }
-    if (!_materializePreassignedObserver(event, logGen)) return;
+    if (!_materializePreassignedObserver(event, run._generation)) return;
     if (isDisposed || !isEnabled || manager._closed) return;
     final group = tryTrackedEventGroup(
       event,
-      title: eventName,
-      description: eventDescription,
+      title: run.name,
+      description: run.description,
     );
     if (group == null) return;
     // Queued & Started already advanced changeVersion before buildAction ran
@@ -386,11 +380,11 @@ class EventLogger<T> extends MZLogger
     // retroactively notifying listeners attached inside buildAction.
     super.logEntry(
       LogEntry(
-        id: eventId,
+        id: run.id,
         name: 'Queued',
-        message: eventLabel,
+        message: run.label,
         level: LogLevel.info,
-        timestamp: qTs ?? now,
+        timestamp: run.queuedAt ?? now,
         color: '${_ansiEsc}33m',
       ),
       groupId: group.id,
@@ -398,10 +392,10 @@ class EventLogger<T> extends MZLogger
     markTrackedEventStarted(event);
     super.logEntry(
       LogEntry(
-        id: eventId,
+        id: run.id,
         name: 'Started',
         level: LogLevel.info,
-        timestamp: sTs ?? now,
+        timestamp: run.startedAt ?? now,
         color: '${_ansiEsc}36m',
       ),
       groupId: group.id,
@@ -418,28 +412,21 @@ class EventLogger<T> extends MZLogger
   }
 
   void _logFastSyncCompleted(
-    BaseEvent<T> event,
-    int logGen,
+    _FastLoggedRun<T> run,
     Object? data, {
-    required DateTime? qTs,
-    required DateTime? sTs,
     required DateTime? cTs,
     required int durationMicros,
-    required String eventId,
-    required String eventLabel,
-    required String eventName,
-    required String eventDescription,
   }) {
-    if (!isFastTrackedEvent(this, event, logGen)) return;
+    if (!run.isTracked) return;
     try {
       if (!isEnabled || isDisposed) return;
       final now = cTs ?? DateTime.timestamp();
-      final id = eventId;
+      final id = run.id;
       final groupId = 'event-log-${nextEventLogGroupNumber()}';
       final group = LogGroup(
         id: groupId,
-        title: eventName,
-        description: eventDescription,
+        title: run.name,
+        description: run.description,
       );
       if (LogLevel.info.severity < minimumLevel.severity) {
         if (hasListeners) {
@@ -468,32 +455,28 @@ class EventLogger<T> extends MZLogger
         LogEntry(
           id: id,
           name: 'Queued',
-          message: eventLabel,
+          message: run.label,
           level: LogLevel.info,
-          timestamp: qTs ?? now,
+          timestamp: run.queuedAt ?? now,
           color: '${_ansiEsc}33m',
         ),
         LogEntry(
           id: id,
           name: 'Started',
           level: LogLevel.info,
-          timestamp: sTs ?? now,
+          timestamp: run.startedAt ?? now,
           color: '${_ansiEsc}36m',
         ),
         completedEntry,
       ];
-      if (!isFastTrackedEvent(this, event, logGen) ||
-          !isEnabled ||
-          isDisposed) {
+      if (!run.isTracked || !isEnabled || isDisposed) {
         return;
       }
       if (!hasListeners) {
         notifyListeners();
       } else {
         notifyListeners(key: 'Completed', value: completedEntry);
-        if (!isFastTrackedEvent(this, event, logGen) ||
-            !isEnabled ||
-            isDisposed) {
+        if (!run.isTracked || !isEnabled || isDisposed) {
           return;
         }
       }
@@ -508,33 +491,26 @@ class EventLogger<T> extends MZLogger
         notifyListeners();
       }
     } finally {
-      finishFastTrackedEvent(this, event, logGen);
+      run.finish();
     }
   }
 
   void _logFastSyncError(
-    BaseEvent<T> event,
-    int logGen,
+    _FastLoggedRun<T> run,
     EventError state, {
-    required DateTime? qTs,
-    required DateTime? sTs,
     required int durationMicros,
-    required String eventId,
-    required String eventLabel,
-    required String eventName,
-    required String eventDescription,
   }) {
-    if (!isFastTrackedEvent(this, event, logGen)) return;
+    if (!run.isTracked) return;
     try {
       if (!isEnabled || isDisposed) return;
       final error = state.error;
       final now = state.timeStamp ?? DateTime.timestamp();
-      final id = eventId;
+      final id = run.id;
       final groupId = 'event-log-${nextEventLogGroupNumber()}';
       final group = LogGroup(
         id: groupId,
-        title: eventName,
-        description: eventDescription,
+        title: run.name,
+        description: run.description,
       );
       final duration = durationMicros <= 0
           ? Duration.zero
@@ -546,9 +522,9 @@ class EventLogger<T> extends MZLogger
             LogEntry(
               id: id,
               name: 'Queued',
-              message: eventLabel,
+              message: run.label,
               level: LogLevel.info,
-              timestamp: qTs ?? now,
+              timestamp: run.queuedAt ?? now,
               color: '${_ansiEsc}33m',
             ),
           )
@@ -557,7 +533,7 @@ class EventLogger<T> extends MZLogger
               id: id,
               name: 'Started',
               level: LogLevel.info,
-              timestamp: sTs ?? now,
+              timestamp: run.startedAt ?? now,
               color: '${_ansiEsc}36m',
             ),
           );
@@ -576,9 +552,7 @@ class EventLogger<T> extends MZLogger
         );
         entries.add(errorEntry);
       }
-      if (!isFastTrackedEvent(this, event, logGen) ||
-          !isEnabled ||
-          isDisposed) {
+      if (!run.isTracked || !isEnabled || isDisposed) {
         return;
       }
       if (errorEntry != null) {
@@ -586,9 +560,7 @@ class EventLogger<T> extends MZLogger
           notifyListeners();
         } else {
           notifyListeners(key: errorEntry.name, value: errorEntry);
-          if (!isFastTrackedEvent(this, event, logGen) ||
-              !isEnabled ||
-              isDisposed) {
+          if (!run.isTracked || !isEnabled || isDisposed) {
             return;
           }
         }
@@ -607,33 +579,26 @@ class EventLogger<T> extends MZLogger
         notifyListeners();
       }
     } finally {
-      finishFastTrackedEvent(this, event, logGen);
+      run.finish();
     }
   }
 
   void _logFastSyncCancel(
-    BaseEvent<T> event,
-    int logGen,
+    _FastLoggedRun<T> run,
     Object? reason, {
-    required DateTime? qTs,
-    required DateTime? sTs,
     required DateTime? cTs,
     required int durationMicros,
-    String? eventId,
-    String? eventLabel,
-    String? eventName,
-    String? eventDescription,
   }) {
-    if (!isFastTrackedEvent(this, event, logGen)) return;
+    if (!run.isTracked) return;
     try {
       if (!isEnabled || isDisposed) return;
       final now = cTs ?? DateTime.timestamp();
-      final id = eventId ?? event.id;
+      final id = run.id;
       final groupId = 'event-log-${nextEventLogGroupNumber()}';
       final group = LogGroup(
         id: groupId,
-        title: eventName ?? event.name,
-        description: eventDescription ?? event.description,
+        title: run.name,
+        description: run.description,
       );
       final duration = durationMicros <= 0
           ? Duration.zero
@@ -645,9 +610,9 @@ class EventLogger<T> extends MZLogger
             LogEntry(
               id: id,
               name: 'Queued',
-              message: eventLabel ?? '$event',
+              message: run.label,
               level: LogLevel.info,
-              timestamp: qTs ?? now,
+              timestamp: run.queuedAt ?? now,
               color: '${_ansiEsc}33m',
             ),
           )
@@ -656,7 +621,7 @@ class EventLogger<T> extends MZLogger
               id: id,
               name: 'Started',
               level: LogLevel.info,
-              timestamp: sTs ?? now,
+              timestamp: run.startedAt ?? now,
               color: '${_ansiEsc}36m',
             ),
           );
@@ -675,9 +640,7 @@ class EventLogger<T> extends MZLogger
         );
         entries.add(cancelEntry);
       }
-      if (!isFastTrackedEvent(this, event, logGen) ||
-          !isEnabled ||
-          isDisposed) {
+      if (!run.isTracked || !isEnabled || isDisposed) {
         return;
       }
       if (cancelEntry != null) {
@@ -685,9 +648,7 @@ class EventLogger<T> extends MZLogger
           notifyListeners();
         } else {
           notifyListeners(key: cancelEntry.name, value: cancelEntry);
-          if (!isFastTrackedEvent(this, event, logGen) ||
-              !isEnabled ||
-              isDisposed) {
+          if (!run.isTracked || !isEnabled || isDisposed) {
             return;
           }
         }
@@ -705,7 +666,7 @@ class EventLogger<T> extends MZLogger
         notifyListeners();
       }
     } finally {
-      finishFastTrackedEvent(this, event, logGen);
+      run.finish();
     }
   }
 
@@ -729,3 +690,40 @@ Object? _loggableReason(Object? reason) =>
     reason is num || reason is bool || reason == null
     ? reason
     : logTextOf(reason);
+
+/// One run of an [event] that starts at once, with what its log entries say.
+///
+/// They are written when the run ends, and [event] can change until then.
+final class _FastLoggedRun<T> {
+  _FastLoggedRun(this.log, this.event)
+    : _generation = beginFastTrackedEvent(log, event);
+
+  final EventLogger<T> log;
+  final BaseEvent<T> event;
+  final int _generation;
+
+  late final String id;
+  late final String label;
+  late final String name;
+  late final String description;
+  DateTime? queuedAt;
+  DateTime? startedAt;
+  int _startMicros = 0;
+
+  /// Reads what the entries call [event].
+  void describe() {
+    id = event.id;
+    label = '$event';
+    name = event.name;
+    description = event.description;
+  }
+
+  void startClock() => _startMicros = readFastEventClockMicros(log);
+
+  int get elapsedMicros => readFastEventClockMicros(log) - _startMicros;
+
+  /// Whether [log] still waits for the end of this run.
+  bool get isTracked => isFastTrackedEvent(log, event, _generation);
+
+  void finish() => finishFastTrackedEvent(log, event, _generation);
+}
