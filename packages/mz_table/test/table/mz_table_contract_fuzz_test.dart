@@ -1743,7 +1743,7 @@ class _Run {
             onPaste: (paste) {
               final into = a.pasteInto;
               a.pasteInto = null;
-              final at = a.keyed && paste.rowKey != null
+              final at = paste.rowKey != null
                   ? a.indexOfId(paste.rowKey!)
                   : paste.row;
               final rec = at >= 0 ? a.recAt(at) : null;
@@ -1944,6 +1944,15 @@ class _Run {
     return top;
   }
 
+  /// The bottom of the rows' view (above the scrollbar and the footer).
+  double get bodyBottom => [
+    tableRect.bottom - 14,
+    for (final e in find.byType(RawMzTableRow).evaluate())
+      if (e.renderObject case final RenderMzTableRow row
+          when row.attached && row.role == MzTableRowRole.footer)
+        rowRect(row).top,
+  ].reduce(min);
+
   Rect rowRect(RenderMzTableRow row) =>
       row.localToGlobal(Offset.zero) & row.size;
 
@@ -1955,7 +1964,7 @@ class _Run {
     final view = tableRect;
     final left = view.left + (cfg.selection && id != 'select' ? 40 : 0);
     if (rect.top < bodyTop ||
-        rect.bottom > view.bottom - 14 ||
+        rect.bottom > bodyBottom ||
         rect.left < left ||
         rect.right > view.right - 14 ||
         rect.width < 20) {
@@ -1971,7 +1980,7 @@ class _Run {
   /// Data rows wholly in the view, top to bottom.
   List<RenderMzTableRow> get rowsInView {
     final top = bodyTop;
-    final bottom = tableRect.bottom - 14;
+    final bottom = bodyBottom;
     final rows = [
       for (final row in dataRows)
         if (rowRect(row) case final r when r.top >= top && r.bottom <= bottom)
@@ -2240,7 +2249,7 @@ class _Run {
         final groups = [
           for (final (row, _) in _Screen(tester).groups)
             if (rowRect(row) case final r
-                when r.top >= bodyTop && r.bottom <= tableRect.bottom - 14)
+                when r.top >= bodyTop && r.bottom <= bodyBottom)
               r,
         ];
         if (groups.isEmpty) return;
@@ -2340,7 +2349,7 @@ class _Run {
   Future<void> _dragRow(_Step s) async {
     final screen = _Screen(tester);
     final top = bodyTop;
-    final bottom = tableRect.bottom - 14;
+    final bottom = bodyBottom;
     final rows = [
       for (final row in [...screen.rows, for (final (g, _) in screen.groups) g])
         if (rowRect(row) case final r when r.top >= top && r.bottom <= bottom)
@@ -2383,6 +2392,13 @@ class _Run {
 
   /// The user puts the cursor on a cell (a tap) and pastes one value.
   Future<void> _paste(_Step s) async {
+    // A press on a view that still scrolls (the row of an edit coming into
+    // view) reaches no cell, as in every Flutter list: the user clicks when
+    // it stands still.
+    while (vScroll.position.isScrollingNotifier.value ||
+        hScroll.position.isScrollingNotifier.value) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     final rows = rowsInView;
     if (rows.isEmpty) return;
     final row = rows[min((s.a * rows.length).floor(), rows.length - 1)];
@@ -2615,9 +2631,7 @@ class _Run {
       }
       final index =
           row?.index ??
-          (a.keyed && cell!.rowKey != null
-              ? a.indexOfId(cell.rowKey!)
-              : cell!.row);
+          (cell!.rowKey != null ? a.indexOfId(cell.rowKey!) : cell.row);
       final rec = index < 0 ? null : a.recAt(index);
       if (rec == null) {
         return _Violation(
@@ -2629,7 +2643,7 @@ class _Run {
       final d = a.draft;
       if (d != null &&
           d.column == column &&
-          (a.keyed && cell!.rowKey != null ? d.id == rec.id : d.row == index)) {
+          (cell!.rowKey != null ? d.id == rec.id : d.row == index)) {
         if (text != d.text) {
           return _Violation('draft-text', '$d: the editor shows "$text"');
         }
@@ -2657,15 +2671,13 @@ class _Run {
     }
     if (cell != null && a.draft != null && cursor != null && cursor.active) {
       final d = a.draft!;
-      final index = a.keyed && cell.rowKey != null
-          ? a.indexOfId(cell.rowKey!)
-          : cell.row;
+      // The key of an edit names its record (`MzCellEdit.rowId`), also when
+      // the app stopped giving keys meanwhile.
+      final index = cell.rowKey != null ? a.indexOfId(cell.rowKey!) : cell.row;
       if (cell.column == d.column &&
           index >= 0 &&
           a.recAt(index) != null &&
-          (a.keyed && cell.rowKey != null
-              ? a.recAt(index)!.id != d.id
-              : index != d.row)) {
+          (cell.rowKey != null ? a.recAt(index)!.id != d.id : index != d.row)) {
         return _Violation(
           'draft-on-other-record',
           '$d is held for ${a.recAt(index)} (row ${cell.row}, key '
