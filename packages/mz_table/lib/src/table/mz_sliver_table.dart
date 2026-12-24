@@ -1023,10 +1023,14 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   /// The row selection's input (its anchor); created only while
   /// selection is on so unused selection tree-shakes out of bare bundles.
+  @pragma('dart2js:prefer-inline')
+  @pragma('wasm:prefer-inline')
   @override
-  MzRowSelectionInput? get rowSelection => widget.selection == null
-      ? null
-      : (_rowSelection ??= MzRowSelectionInput(() => controller.existingRange));
+  MzRowSelectionInput? get rowSelection =>
+      widget.selection == null ? null : _madeRowSelection;
+
+  MzRowSelectionInput get _madeRowSelection =>
+      _rowSelection ??= MzRowSelectionInput(() => controller.existingRange);
 
   // The row whose swipe actions are open ([MzTableRowShape.row]): opening one
   // closes the others (`MzRowSwiping`).
