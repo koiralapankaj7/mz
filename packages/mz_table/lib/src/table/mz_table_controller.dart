@@ -36,8 +36,7 @@ abstract interface class MzTableViewClient {
   /// changing vertical scroll position.
   void revealHeaderCell(Object columnId);
 
-  /// Whether a fill-handle, column-resize, column-reorder, or row drag is
-  /// active.
+  /// Whether a fill-handle, column-resize, or column-reorder drag is active.
   bool get hasActiveDrag;
 
   /// Cancels any active fill-handle, column-resize, or column-reorder drag and

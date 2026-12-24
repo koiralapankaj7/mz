@@ -1133,7 +1133,7 @@ final class MzReorderEngine {
     _sessionCrossExtent = r?.constraints.crossAxisExtent;
     _sessionCrossDirection = r?.constraints.crossAxisDirection;
     _sessionPaintAxis = r?.paintAxisDirection;
-    HardwareKeyboard.instance.addHandler(_onKeyDuringDrag);
+    FocusManager.instance.addEarlyKeyEventHandler(_onKeyDuringDrag);
     _insertIndex = item.index;
     r
       ?..onRendererDetached = endDragForConfiguration
@@ -1234,20 +1234,17 @@ final class MzReorderEngine {
     _notifyHandles();
   }
 
-  // Escape during a pointer drag returns the dragged item home. The focused
-  // widget hears the same key after this: the drag ends after that, so that a
-  // list whose drag takes no time to end can tell what the key was for.
-  bool _onKeyDuringDrag(KeyEvent event) {
+  // Escape during a pointer drag returns the dragged item home, and does
+  // nothing else: the focused widget does not hear it.
+  KeyEventResult _onKeyDuringDrag(KeyEvent event) {
     if (session case final s?
         when !s.returning &&
             event is KeyDownEvent &&
             event.logicalKey == .escape) {
-      scheduleMicrotask(() {
-        if (identical(session, s) && !s.returning) _returnHome(s);
-      });
-      return true;
+      _returnHome(s);
+      return .handled;
     }
-    return false;
+    return .ignored;
   }
 
   // Ends pointer tracking for [session]: no more drag updates, and the
@@ -2235,7 +2232,7 @@ final class MzReorderEngine {
     _announcer.dragEnded();
     final (s, r, p) = (session!, renderer, paint);
     reflowShifts = _lastSectionIndex = null;
-    HardwareKeyboard.instance.removeHandler(_onKeyDuringDrag);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKeyDuringDrag);
     final inLayout = configured || (r?.attached ?? false);
     for (final item in _items.values) {
       if (!inLayout) {

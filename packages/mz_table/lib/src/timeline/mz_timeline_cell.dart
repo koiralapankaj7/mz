@@ -1230,9 +1230,9 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
     if (want == _escapeRegistered) return;
     _escapeRegistered = want;
     if (want) {
-      HardwareKeyboard.instance.addHandler(_onEscape);
+      FocusManager.instance.addEarlyKeyEventHandler(_onEscape);
     } else {
-      HardwareKeyboard.instance.removeHandler(_onEscape);
+      FocusManager.instance.removeEarlyKeyEventHandler(_onEscape);
     }
   }
 
@@ -1291,7 +1291,7 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
     FocusManager.instance.removeHighlightModeListener(_onHighlightModeChanged);
     _clearDrag(_controller);
     if (_escapeRegistered) {
-      HardwareKeyboard.instance.removeHandler(_onEscape);
+      FocusManager.instance.removeEarlyKeyEventHandler(_onEscape);
       _escapeRegistered = false;
     }
     _edgeTicker?.dispose();
@@ -1525,10 +1525,10 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
   /// Escape while dragging or while a hover/focus card is open: cancels the
   /// drag (with a screen reader announcement) or dismisses the card (WCAG
   /// 1.4.13).
-  bool _onEscape(KeyEvent event) {
+  KeyEventResult _onEscape(KeyEvent event) {
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape) {
-      return false;
+      return .ignored;
     }
     if (_dragZone != null) {
       _dragStop();
@@ -1536,7 +1536,7 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
         final words = widget.labels ?? MzTimelineLocalizations.of(context);
         mzTimelineAnnounce(context, words.editCancelledAnnouncement);
       }
-      return true;
+      return .handled;
     }
     if (_portal.isShowing) {
       _cardDismissed = true;
@@ -1549,9 +1549,9 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
       final hasCancelAction =
           _controller.linkFrom.value != null ||
           (_controller.effectiveTableController.cursor.value?.active ?? false);
-      return !hasCancelAction;
+      return hasCancelAction ? .ignored : .handled;
     }
-    return false;
+    return .ignored;
   }
 
   /// The pointer's x in the cell now: the cell's place on screen follows

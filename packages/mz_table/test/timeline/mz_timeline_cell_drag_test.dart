@@ -133,6 +133,45 @@ void main() {
       expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isFalse);
     });
 
+    testWidgets('that cancels a drag or closes a card goes no further', (
+      tester,
+    ) async {
+      await pumpTimeline(tester);
+      final heard = <LogicalKeyboardKey>[];
+      KeyEventResult hear(FocusNode _, KeyEvent event) {
+        if (event is KeyDownEvent) heard.add(event.logicalKey);
+        return KeyEventResult.ignored;
+      }
+
+      FocusManager.instance.rootScope.onKeyEvent = hear;
+      addTearDown(() => FocusManager.instance.rootScope.onKeyEvent = null);
+
+      final gesture = await tester.startGesture(
+        at(DateTime(2026, 1, 8), 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(28 * 3, 0));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(heard, isEmpty);
+      await gesture.up();
+      await gesture.removePointer();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      heard.clear();
+      expect(cardDates(tester), isNotNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(cardDates(tester), isNull);
+      expect(heard, isEmpty);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(heard, [LogicalKeyboardKey.escape]);
+    });
+
     testWidgets('cancels drawing a bar and drawing a dependency', (
       tester,
     ) async {

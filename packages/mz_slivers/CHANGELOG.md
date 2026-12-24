@@ -25,6 +25,8 @@
   handle, as soon as it moves (`MzItemPickup`).
 - An item that is held is picked up also when items arrive or go above it
   meanwhile, as long as it stays under the finger.
+- `Escape` that ends a drag goes no further: the focused widget no longer hears
+  it, and a dialog around the list stays open.
 - Added `MzDismissIntent`, which a list or table sends on `Escape` to the
   `Actions` around it before it clears its selection, so that something open
   beside it can close first.
