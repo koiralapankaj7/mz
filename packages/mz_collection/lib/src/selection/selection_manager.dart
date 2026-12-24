@@ -942,6 +942,41 @@ class SelectionManager with ChangeListenable {
     _changed(null, notify: false);
   }
 
+  /// Follows a collection in which [edit] puts [item], keyed [newKey], in the
+  /// place of the one keyed [key].
+  ///
+  /// It is selected where that one was, or where the one was that had its key
+  /// before, if the collection [hasNew]. Returns what [edit] does: `false` when
+  /// the item is not there.
+  @internal
+  bool rekey(
+    String key,
+    String newKey,
+    Object? item,
+    bool Function() edit, {
+    required bool hasNew,
+  }) {
+    if (isEmpty) return edit();
+    final selected = {
+      for (final MapEntry(key: scope, value: ticks) in _byScope.entries)
+        scope:
+            ticks.contains(key) ||
+            (hasNew || !ticks.isQuery) && ticks.contains(newKey),
+    };
+    final kept = _items[key] ?? _items[newKey];
+    if (!edit()) return false;
+    selected.forEach((scope, isSelected) {
+      if (!isSelected && !_byScope.containsKey(scope)) return;
+      final ticks = _ticksOf(scope);
+      ticks.keys.remove(key);
+      ticks.set(newKey, selected: isSelected);
+    });
+    if (kept != null) _items[newKey] = (item: item, keeper: kept.keeper);
+    _tidy([key, newKey]);
+    if (selected.values.any((isSelected) => isSelected)) _changed(null);
+    return true;
+  }
+
   /// Follows a collection that asks another question of its server: every row
   /// of the query before is no longer a selection.
   @internal

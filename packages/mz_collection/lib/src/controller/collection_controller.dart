@@ -152,6 +152,10 @@ typedef DataLoader<T> = Future<PageResponse<T>> Function(PageRequest request);
 /// [refresh] that a change to the remote filters or sorts starts.
 typedef RemoteRefreshListener = void Function(Future<void> refresh);
 
+/// Signature of the listeners of [CollectionController.addKeyListener]: the
+/// item that was keyed [oldKey] is keyed [newKey] from now on.
+typedef KeyChangeListener = void Function(String oldKey, String newKey);
+
 /// The items given to a [CollectionController] and the ones nested in them, as
 /// [CollectionController.flatten] tells them.
 typedef CollectionFlatItems<T> = ({
@@ -3635,6 +3639,70 @@ class CollectionController<T> with ChangeListenable {
     _commitItems([..._items]..[index] = item, .updated);
   }
 
+  /// Puts [item] in the place of the item keyed [key], which goes on under the
+  /// key of [item].
+  ///
+  /// For an item that was shown under a key of its own until its server gave it
+  /// another. It is still the same one to all that know items by their key: it
+  /// stays selected in each scope, its branch open or closed, and the
+  /// [addKeyListener] listeners are told, such as the steps of a
+  /// `CollectionEdits`. An item that has the new key already gives way to it.
+  ///
+  /// Returns `false`, changing nothing, when no item is keyed [key].
+  ///
+  /// ```dart
+  /// controller.add((id: 'draft-1', title: 'New'));
+  /// final created = await api.create(title: 'New');
+  /// controller.rekey('draft-1', created);
+  /// ```
+  bool rekey(String key, T item) {
+    final newKey = _prepareSingle(item);
+    if (!_itemIndex.containsKey(key)) return false;
+    if (newKey == key) {
+      update(key, (_) => item);
+      return true;
+    }
+    final hasNew = _itemIndex.containsKey(newKey);
+    batch(() {
+      final parent = _loadedParents[key];
+      final isThere = _selection.rekey(key, newKey, item, hasNew: hasNew, () {
+        remove(newKey);
+        final index = sourceIndexOf(key);
+        remove(key);
+        if (parent != null) _loadedParents[newKey] = parent;
+        _expansion.renameBranch(key, newKey);
+        return insert(index, item);
+      });
+      if (!isThere) return;
+      for (final listener in [..._keyListeners]) {
+        listener(key, newKey);
+      }
+    });
+    return true;
+  }
+
+  final _keyListeners = <KeyChangeListener>[];
+
+  /// Registers [listener] to be called when an item goes on under another key
+  /// ([rekey]), before the listeners of the change hear of it.
+  ///
+  /// Whoever keeps something by the key of an item keeps it by the new one from
+  /// then on. The same listener can be added more than once, and is then called
+  /// once per registration.
+  ///
+  /// See also:
+  ///
+  ///  * [removeKeyListener], which stops calling [listener].
+  void addKeyListener(KeyChangeListener listener) {
+    if (_isDisposed) throw StateError('Owner has been disposed');
+    _keyListeners.add(listener);
+  }
+
+  /// Removes one registration of a [listener] added with [addKeyListener], if
+  /// there is one. May be called after [dispose].
+  void removeKeyListener(KeyChangeListener listener) =>
+      _keyListeners.remove(listener);
+
   /// Clears all items from the collection.
   ///
   /// They are no longer selected, unless the [selection] keeps an item itself
@@ -6256,6 +6324,7 @@ class CollectionController<T> with ChangeListenable {
     if (_isDisposed) return;
     _isDisposed = true;
     _remoteRefreshListeners.clear();
+    _keyListeners.clear();
     _flushRequestListeners = null;
     _queued = null;
     _spareQueue = null;

@@ -57,6 +57,9 @@ final class FieldChange<T> {
   /// The value to write.
   final Object? value;
 
+  /// This change of an item that is keyed [key] now.
+  FieldChange<T> withKey(String key) => FieldChange(key, field, value);
+
   @override
   String toString() => 'FieldChange($key, ${field.id}: $value)';
 }
@@ -90,6 +93,9 @@ typedef _Move<T> = ({FieldChange<T> change, Object? before});
 /// step, and so does one that a callback or a listener of an [undo] or a [redo]
 /// makes: it is no step of its own.
 ///
+/// The edits of a row that goes on under another key
+/// ([CollectionController.rekey]) go on with it.
+///
 /// Calling [dispose] is terminal and idempotent: it releases undo history and
 /// dirty tracking, and subsequent writes, [record], [transaction], [undo],
 /// [redo], or [revert] throw a [StateError] without mutating [controller].
@@ -120,7 +126,9 @@ class CollectionEdits<T> with ChangeListenable {
     int maxEntries = 100,
     void Function(List<FieldChange<T>> changes)? write,
   }) : _writer = write,
-       _history = _UndoHistory<_Edit<T>>(maxEntries: maxEntries);
+       _history = _UndoHistory<_Edit<T>>(maxEntries: maxEntries) {
+    if (!controller.isDisposed) controller.addKeyListener(_onKeyChanged);
+  }
 
   /// The [CollectionController] mutated by this edit tracker.
   final CollectionController<T> controller;
@@ -590,6 +598,76 @@ class CollectionEdits<T> with ChangeListenable {
     }
   }
 
+  // The row keyed [key] is keyed [newKey] from now on, also in the steps. When
+  // a row with that key was edited too, it is the one that is shown: its edits
+  // go on, and the others are no steps any more.
+  void _onKeyChanged(String key, String newKey) {
+    final steps = [..._history.steps, ..._toBaseline];
+    final edits = [...steps.expand(_fieldsEditsIn)];
+    final isKnown =
+        isDirtyAt(newKey) || edits.any((edit) => edit.rowOf(newKey).isNotEmpty);
+    for (final step in edits) {
+      for (final cell in step.rowOf(key)) {
+        final edit = step.fields.remove(cell)!;
+        if (!isKnown) step.fields[(newKey, cell.$2)] = edit;
+      }
+      if (isKnown) _removeIfEmpty(step);
+    }
+    if (_originals.remove(key) case final fields? when !isKnown) {
+      _originals[newKey] = _withKey(fields, newKey)!;
+    }
+    for (final keys in [_added, _returned, _editedByCallbacks]) {
+      if (!keys.remove(key) || isKnown) continue;
+      keys.add(newKey);
+    }
+    if (_replaced.remove(key) case (_, final fields)? when !isKnown) {
+      _replaced[newKey] = (
+        controller[newKey] as T,
+        _withKey(fields, newKey),
+      );
+    }
+    if (_acceptedOrder case final order? when order.contains(key)) {
+      _acceptedOrder = [
+        for (final other in order)
+          if (other == key) newKey else if (other != newKey) other,
+      ];
+    }
+    _rekeyRowEdits(key, newKey);
+  }
+
+  // A step that adds or removes the row puts back the item that is there now,
+  // with the values from before the edits made since.
+  void _rekeyRowEdits(String key, String newKey) {
+    bool isOfRow(_Edit<T> edit) => edit is _RowEdit<T> && edit.key == key;
+    final steps = _history.steps;
+    final done = steps.take(_history.undoCount).expand(_editsIn).toList();
+    final others = _toBaseline
+        .followedBy(steps.skip(_history.undoCount))
+        .expand(_editsIn);
+    if (!done.followedBy(others).any(isOfRow)) return;
+    final item = controller[newKey] as T;
+    void follow(Iterable<_Edit<T>> edits, {required bool forward}) {
+      final values = <Object, FieldChange<T>>{};
+      for (final edit in edits) {
+        if (edit is _RowEdit<T> && isOfRow(edit)) {
+          edit.rekey(newKey, item, [...values.values]);
+        }
+        if (edit is! _FieldsEdit<T>) continue;
+        for (final cell in edit.rowOf(newKey)) {
+          final _FieldEdit(:field, :before, :after) = edit.fields[cell]!;
+          values[field.id] = FieldChange(
+            newKey,
+            field,
+            forward ? after : before,
+          );
+        }
+      }
+    }
+
+    follow(done.reversed, forward: false);
+    follow(others, forward: true);
+  }
+
   /// Adds [item] as an undoable step.
   ///
   /// Returns `false` if an item with the same key already exists.
@@ -906,13 +984,13 @@ class CollectionEdits<T> with ChangeListenable {
           _trackRemove(row.key, item, fields: _originals[row.key]);
           return;
         }
-        final index = row.index;
+        final _RowEdit(:index, :item) = row;
         if (index == null || index >= controller.sourceItems.length) {
-          controller.add(row.item);
+          controller.add(item);
         } else {
-          controller.insert(index, row.item);
+          controller.insert(index, item);
         }
-        _trackInsert(row.key, row.item);
+        _trackInsert(row.key, item);
     }
   }
 
@@ -1059,6 +1137,7 @@ class CollectionEdits<T> with ChangeListenable {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    controller.removeKeyListener(_onKeyChanged);
     _history.dispose();
     _transaction = null;
     _refused.clear();
@@ -1070,6 +1149,11 @@ class CollectionEdits<T> with ChangeListenable {
     close();
   }
 }
+
+Map<Object, FieldChange<T>>? _withKey<T>(
+  Map<Object, FieldChange<T>>? fields,
+  String key,
+) => fields?.map((id, change) => MapEntry(id, change.withKey(key)));
 
 sealed class _Edit<T> {
   const _Edit();
@@ -1098,6 +1182,12 @@ final class _FieldsEdit<T> extends _Edit<T> {
 
   /// The step that took over the edits whose undo or redo was refused.
   _FieldsEdit<T>? refused;
+
+  /// The cells of the row keyed [key].
+  List<(String, Object)> rowOf(String key) => [
+    for (final cell in fields.keys)
+      if (cell.$1 == key) cell,
+  ];
 
   void add(FieldChange<T> change, {required Object? before}) {
     final cell = (change.key, change.field.id);
@@ -1131,24 +1221,43 @@ final class _StepChange<T> extends FieldChange<T> {
 
   /// `true` for a redo and `false` for an undo.
   final bool? repeats;
+
+  @override
+  _StepChange<T> withKey(String key) =>
+      _StepChange(key, field, value, step, repeats: repeats);
 }
 
 final class _RowEdit<T> extends _Edit<T> {
-  const _RowEdit({
+  _RowEdit({
     required this.key,
-    required this.item,
+    required T item,
     required this.added,
     required this.index,
     this.fields,
-  });
-  final String key;
-  final T item;
+  }) : _item = item;
+  String key;
+  T _item;
+  List<FieldChange<T>> _values = const [];
+
+  /// The item to put into the list.
+  T get item => _values.fold(
+    _item,
+    (item, change) => change.field.write(item, change.value),
+  );
   final bool added;
   final int? index;
 
   // What puts the accepted values of the row's edited fields back, captured at
   // removal time.
-  final Map<Object, FieldChange<T>>? fields;
+  Map<Object, FieldChange<T>>? fields;
+
+  void rekey(String key, T item, List<FieldChange<T>> values) {
+    this
+      ..key = key
+      .._item = item
+      .._values = values
+      ..fields = _withKey(fields, key);
+  }
 }
 
 class _UndoHistory<E> {

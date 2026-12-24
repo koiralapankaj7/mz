@@ -158,6 +158,17 @@ final class ExpansionState {
     _nextView?.decided?.add(key);
   }
 
+  /// The tree branch [key] goes on as [newKey], which keeps what was decided
+  /// for it itself.
+  void renameBranch(String key, String newKey) {
+    if (_branches.remove(key) case final expanded?) {
+      _branches.putIfAbsent(newKey, () => expanded);
+    }
+    for (final decided in [_view?.decided, _nextView?.decided].nonNulls) {
+      if (decided.remove(key)) decided.add(newKey);
+    }
+  }
+
   /// Opens everything down to [depth] and closes the rest, whatever was
   /// decided before.
   void setAll(int depth) {
