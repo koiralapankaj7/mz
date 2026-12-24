@@ -4858,6 +4858,8 @@ class CollectionController<T> with ChangeListenable {
   // Smallest source rank among [node]'s own items (not its children's),
   // under a local sort: read once, then kept by the patches.
   int _ownFirstRank(Node<T> node) {
+    // After every item, which is another rank once there are more of them.
+    if (node.isEmpty) return _nextSequence;
     final ranks = _firstRanks ??= Expando<_FirstRank>('first rank');
     final entry = ranks[node];
     if (entry != null &&
