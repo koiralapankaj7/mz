@@ -3661,6 +3661,9 @@ class CollectionController<T> with ChangeListenable {
   /// controller.rekey('draft-1', created);
   /// ```
   bool rekey(String key, T item) {
+    if (_tellsNewKey) {
+      throw StateError('A key listener cannot give an item another key');
+    }
     final newKey = _prepareSingle(item);
     if (!_itemIndex.containsKey(key)) return false;
     if (newKey == key) {
@@ -3678,18 +3681,33 @@ class CollectionController<T> with ChangeListenable {
         _expansion.renameBranch(key, newKey);
         return insert(index, item);
       });
-      if (!isThere) return;
-      for (final listener in [..._keyListeners]) {
-        listener(key, newKey);
-      }
+      if (isThere) _tellNewKey(key, newKey);
     });
     return true;
   }
+
+  // Tells all, also when one of them throws: each keeps something by the key.
+  void _tellNewKey(String key, String newKey) {
+    _tellsNewKey = true;
+    for (final listener in [..._keyListeners]) {
+      try {
+        listener(key, newKey);
+      } on Object catch (error, stack) {
+        Zone.current.handleUncaughtError(error, stack);
+      }
+    }
+    _tellsNewKey = false;
+  }
+
+  bool _tellsNewKey = false;
 
   final _keyListeners = <KeyChangeListener>[];
 
   /// Registers [listener] to be called when an item goes on under another key
   /// ([rekey]), before the listeners of the change hear of it.
+  ///
+  /// It cannot call [rekey]: the listeners after it do not know the key yet
+  /// that it would change.
   ///
   /// Whoever keeps something by the key of an item keeps it by the new one from
   /// then on. The same listener can be added more than once, and is then called

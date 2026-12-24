@@ -768,80 +768,94 @@ class CollectionEdits<T> with ChangeListenable {
     _removeIfEmpty(step);
   }
 
-  // The row keyed [key] is keyed [newKey] from now on, also in the steps. When
-  // a row with that key was edited too, it is the one that is shown: its edits
-  // go on, and the others are no steps any more.
+  // The row keyed [key] is keyed [newKey] from now on, also in the steps made
+  // while it was there. When a row with that key was edited too, it is the one
+  // that is shown: its edits go on, and the others are no steps any more.
   void _onKeyChanged(String key, String newKey) {
-    final steps = [..._history.steps, ..._toBaseline];
-    final edits = [...steps.expand(_fieldsEditsIn)];
+    final steps = _history.steps;
+    final done = steps.sublist(0, _history.undoCount);
+    final undone = steps.sublist(_history.undoCount);
+    final making = [
+      for (final edit in _transaction ?? <_Edit<T>>[])
+        if (!done.expand(_editsIn).contains(edit)) edit,
+    ];
     final isKnown =
-        isDirtyAt(newKey) || edits.any((edit) => edit.rowOf(newKey).isNotEmpty);
-    for (final step in edits) {
-      for (final cell in step.rowOf(key)) {
-        final edit = step.fields.remove(cell)!;
-        if (!isKnown) step.fields[(newKey, cell.$2)] = edit;
-      }
-      if (isKnown) _removeIfEmpty(step);
-    }
-    if (_originals.remove(key) case final fields? when !isKnown) {
-      _originals[newKey] = _withKey(fields, newKey)!;
-    }
-    for (final keys in [_added, _returned, _editedByCallbacks]) {
-      if (!keys.remove(key) || isKnown) continue;
-      keys.add(newKey);
-    }
-    if (_replaced.remove(key) case (_, final fields)? when !isKnown) {
-      _replaced[newKey] = (
-        controller[newKey] as T,
-        _withKey(fields, newKey),
+        isDirtyAt(newKey) ||
+        [
+          ...steps,
+          ...making,
+          ..._toBaseline,
+        ].expand(_fieldsEditsIn).any((edit) => edit.rowOf(newKey).isNotEmpty);
+    final row = _RenamedRow<T>(
+      key,
+      newKey,
+      now: controller.containsKey(newKey)
+          ? (item: controller[newKey] as T)
+          : null,
+      isKnown: isKnown,
+    );
+
+    // The steps to the accepted rows begin so many steps from here.
+    final back = _sinceAccept.clamp(0, done.length);
+    final ahead = (-_sinceAccept).clamp(0, undone.length);
+    final now = row.goBack(making, from: const {});
+    final before = row.goBack(done.sublist(done.length - back), from: now);
+    row.goBack(done.sublist(0, done.length - back), from: before);
+    final after = row.goAhead(undone.sublist(0, ahead), from: now);
+    row.goAhead(undone.sublist(ahead), from: after);
+    final accepted = row.goAhead(
+      _toBaseline,
+      from: _sinceAccept < 0 ? after : before,
+    );
+    row.emptied.forEach(_removeIfEmpty);
+    _rekeyTracking(key, newKey, row, isAccepted: accepted != null);
+  }
+
+  // Without [isAccepted], the accepted row keyed [key], if there was one, is
+  // another one than [row]. It is still missing, and [row] is new.
+  void _rekeyTracking(
+    String key,
+    String newKey,
+    _RenamedRow<T> row, {
+    required bool isAccepted,
+  }) {
+    final fields = _originals.remove(key);
+    final replaced = _replaced.remove(key);
+    final returned = !isAccepted && _returned.remove(key) ? row.added : null;
+    if (replaced != null) {
+      _removed[key] = replaced;
+    } else if (returned != null) {
+      _removed[key] = (
+        returned,
+        {
+          for (final MapEntry(key: id, value: change) in {...?fields}.entries)
+            if (!_sameValue(change.field.read(returned), change.value))
+              id: change,
+        },
       );
-    }
-    if (_unsettled.remove(key) case final fields? when !isKnown) {
-      _unsettled[newKey] = fields;
-      for (final unsettled in fields.values) {
-        unsettled.key = newKey;
-      }
-    }
-    if (_acceptedOrder case final order? when order.contains(key)) {
+    } else if (_acceptedOrder case final order? when order.contains(key)) {
       _acceptedOrder = [
         for (final other in order)
           if (other == key) newKey else if (other != newKey) other,
       ];
     }
-    _rekeyRowEdits(key, newKey);
-  }
-
-  // A step that adds or removes the row puts back the item that is there now,
-  // with the values from before the edits made since.
-  void _rekeyRowEdits(String key, String newKey) {
-    bool isOfRow(_Edit<T> edit) => edit is _RowEdit<T> && edit.key == key;
-    final steps = _history.steps;
-    final done = steps.take(_history.undoCount).expand(_editsIn).toList();
-    final others = _toBaseline
-        .followedBy(steps.skip(_history.undoCount))
-        .expand(_editsIn);
-    if (!done.followedBy(others).any(isOfRow)) return;
-    final item = controller[newKey] as T;
-    void follow(Iterable<_Edit<T>> edits, {required bool forward}) {
-      final values = <Object, FieldChange<T>>{};
-      for (final edit in edits) {
-        if (edit is _RowEdit<T> && isOfRow(edit)) {
-          edit.rekey(newKey, item, [...values.values]);
-        }
-        if (edit is! _FieldsEdit<T>) continue;
-        for (final cell in edit.rowOf(newKey)) {
-          final _FieldEdit(:field, :before, :after) = edit.fields[cell]!;
-          values[field.id] = FieldChange(
-            newKey,
-            field,
-            forward ? after : before,
-          );
-        }
-      }
+    final unsettled = _unsettled.remove(key);
+    final isAdded = _added.remove(key) || replaced != null || returned != null;
+    final isReturned = _returned.remove(key);
+    final isEditedByCallback = _editedByCallbacks.remove(key);
+    if (row.isKnown) return;
+    if (isAdded) {
+      _added.add(newKey);
+    } else if (fields != null) {
+      _originals[newKey] = _withKey(fields, newKey)!;
     }
-
-    follow(done.reversed, forward: false);
-    follow(others, forward: true);
+    if (isReturned) _returned.add(newKey);
+    if (isEditedByCallback) _editedByCallbacks.add(newKey);
+    if (unsettled == null) return;
+    _unsettled[newKey] = unsettled;
+    for (final turns in unsettled.values) {
+      turns.key = newKey;
+    }
   }
 
   /// Adds [item] as an undoable step.
@@ -1502,6 +1516,84 @@ final class _Unsettled<T> {
 
   /// Whether one of them was refused or given up.
   bool hasLost = false;
+}
+
+/// Gives a row its new key in the steps made while it was there. The steps
+/// before and after it can be about another row that had the same key.
+final class _RenamedRow<T> {
+  _RenamedRow(
+    this.key,
+    this.newKey, {
+    required this.now,
+    required this.isKnown,
+  });
+
+  final String key;
+  final String newKey;
+
+  /// The item that is there now.
+  final ({T item})? now;
+
+  /// Whether the steps have edits of a row with the new key already, which go
+  /// on instead of those of this one.
+  final bool isKnown;
+
+  /// The steps that have edits less now.
+  final emptied = <_FieldsEdit<T>>[];
+
+  /// The item that the step which it came with added, if one was found.
+  T? added;
+
+  /// Goes back over [steps] with the values that the row has after them, and
+  /// returns those from before. They are `null` where it is not there.
+  Map<Object, FieldChange<T>>? goBack(
+    List<_Edit<T>> steps, {
+    required Map<Object, FieldChange<T>>? from,
+  }) => _follow(
+    steps.expand(CollectionEdits._editsIn).toList().reversed,
+    from,
+    isAhead: false,
+  );
+
+  /// Goes on over [steps] with the values that the row has before them, and
+  /// returns those from after.
+  Map<Object, FieldChange<T>>? goAhead(
+    List<_Edit<T>> steps, {
+    required Map<Object, FieldChange<T>>? from,
+  }) => _follow(steps.expand(CollectionEdits._editsIn), from, isAhead: true);
+
+  Map<Object, FieldChange<T>>? _follow(
+    Iterable<_Edit<T>> edits,
+    Map<Object, FieldChange<T>>? from, {
+    required bool isAhead,
+  }) {
+    if (from == null) return null;
+    final values = {...from};
+    for (final edit in edits) {
+      if (edit is _RowEdit<T> && edit.key == key) {
+        // Else it is about the row before or after this one.
+        if (edit.added != isAhead) {
+          if (edit.added) added = edit.item;
+          if (now case (:final item)?) {
+            edit.rekey(newKey, item, [...values.values]);
+          }
+        }
+        return null;
+      }
+      if (edit is! _FieldsEdit<T>) continue;
+      final cells = edit.rowOf(key);
+      for (final cell in cells) {
+        final change = edit.fields.remove(cell)!;
+        if (!isKnown) edit.fields[(newKey, cell.$2)] = change;
+      }
+      if (cells.isNotEmpty && isKnown) emptied.add(edit);
+      for (final cell in edit.rowOf(newKey)) {
+        final _FieldEdit(:field, :before, :after) = edit.fields[cell]!;
+        values[field.id] = FieldChange(newKey, field, isAhead ? after : before);
+      }
+    }
+    return values;
+  }
 }
 
 final class _RowEdit<T> extends _Edit<T> {
