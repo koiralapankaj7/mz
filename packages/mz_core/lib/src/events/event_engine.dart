@@ -2759,8 +2759,9 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
 /// last.
 ///
 /// Adding a failed event again, as [BaseError.onRetry] and
-/// [OperationTracker.retryKey] do, writes the values that still show as failed.
-/// It is canceled when there are none.
+/// [OperationTracker.retryKey] do, writes the values that still show as failed,
+/// and so does a [BatchEvent] that runs it again. What a later event has written
+/// stays. It is canceled when there are none.
 ///
 /// ## Example
 ///
@@ -2804,7 +2805,12 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   /// token.
   OptimisticEvent({super.debugKey, super.token});
 
-  OptimisticWrite<K, V>? _write;
+  /// What this event failed to save the last time, which it is to make good when
+  /// it is added again. The reply to it can still come.
+  OptimisticWrite<K, V>? _failedWrite;
+
+  /// Whether the last admission of this event has stored its values.
+  bool _isStored = false;
 
   @override
   bool get _isOptimistic => true;
@@ -2925,12 +2931,6 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
         _ => KeyConflictPolicy.queue,
       };
 
-  /// The failed write to make good, or `null` when there is none.
-  OptimisticWrite<K, V>? get _failedWrite => switch (_write) {
-    final write? when write.status == OptimisticWriteStatus.failed => write,
-    _ => null,
-  };
-
   /// What to save now.
   Map<K, V> get _toSave => switch (_failedWrite) {
     final failed? => valuesForRetry(ledger.failedValuesOf(failed)),
@@ -2962,7 +2962,11 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   @override
   BaseEvent<T> _forRetry() {
     final next = cloneForRetry();
-    if (next is OptimisticEvent<T, K, V>) next._write = _write;
+    if (next is OptimisticEvent<T, K, V>) {
+      next
+        .._failedWrite = _failedWrite
+        .._isStored = _isStored;
+    }
     return next;
   }
 
@@ -3025,7 +3029,7 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     } on Object catch (error, stackTrace) {
       _showError = AsyncError(error, stackTrace);
       if (_write case final write?) {
-        _write = _event._write = null;
+        _write = null;
         _event._changing(_manager, write.values.keys, () {
           _report(() => _event.show(_ledger.abandon(write)));
         });
@@ -3045,11 +3049,13 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
 
   /// Records what to save and shows it. Returns whether there is anything.
   bool _show() {
+    // It has failed before that, and is only now tried again because of it.
+    if (_admission.isAgain && _event._isStored) return false;
     _failed = _event._failedWrite;
     final values = _event._toSave;
     if (values.isEmpty) return false;
     _event._changing(_manager, values.keys, () {
-      final write = _write = _event._write = _ledger.begin(
+      final write = _write = _ledger.begin(
         values,
         before: {for (final key in values.keys) key: _event.read(key)},
         keepsFailure: _event.keepsFailure,
@@ -3224,13 +3230,16 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     final failure = state is EventError ? state.error : _admission.failure;
     _error = failure ?? _canceled(state ?? _event.state);
     final write = _write;
+    _event._isStored = state is EventComplete;
+    _event._failedWrite = switch (state) {
+      EventComplete() => null,
+      _ => failure == null ? _failed : write,
+    };
     if (write == null || write.status != OptimisticWriteStatus.pending) return;
     _event._changing(_manager, write.values.keys, () {
       final values = failure != null
           ? _ledger.fail(write, failure, isOpen: _isCalling)
           : _ledger.abandon(write, isOpen: _isCalling);
-      // The one from before is marked again.
-      if (failure == null) _event._write = _failed ?? write;
       _admission._superseded ? _event.show(values) : _event.showRefused(values);
     });
   }

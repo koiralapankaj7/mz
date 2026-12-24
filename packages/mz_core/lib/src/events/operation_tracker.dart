@@ -537,7 +537,8 @@ final class OperationTracker<T> implements Listenable {
 final class _Failure<T> {
   _Failure(this.event, this.snapshot)
     : write = switch (event) {
-        OptimisticEvent<T, Object?, Object?>(:final _write) => _write,
+        OptimisticEvent<T, Object?, Object?>(:final _failedWrite) =>
+          _failedWrite,
         _ => null,
       };
 

@@ -207,6 +207,19 @@ void main() {
       expect(save.told, ['failed', 'stored']);
     });
 
+    _test('that was stored can be added again', (page) {
+      final save = _Save(page, {_title: 't1'});
+      page
+        ..add(save)
+        ..store(0)
+        ..add(save)
+        ..store(1);
+      expect(page.sent, [
+        {_title: 't1'},
+        {_title: 't1'},
+      ]);
+    });
+
     _test('that was canceled on its way counts when it is stored', (page) {
       final save = _Save(page, {_title: 't1'});
       page.add(save);
@@ -1087,6 +1100,67 @@ void main() {
       page.store(2);
       expect(page.sent.last, {_hours: 'h2'});
     }, mode: const Concurrent(maxConcurrency: 2));
+
+    _test('that fails, what it never sent has failed as well', (page) {
+      page
+        ..add(
+          BatchEvent<void, _Save>([
+            _Save(page, {_title: 't1'}),
+            _Save(page, {_hours: 'h1', _other: 'o1'}),
+          ]),
+        )
+        ..refuse(0);
+      expect(page.screen, {_title: 't0', _hours: 'h0', _other: 'o0'});
+      expect(page.ledger[_hours]!.failure, isNotNull);
+      page
+        ..add(_Save(page, {_hours: 'h2'}))
+        ..store(1)
+        ..retry()
+        ..store(2)
+        ..store(3);
+      expect(page.sent.skip(2), [
+        {_title: 't1'},
+        {_other: 'o1'},
+      ]);
+      expect(page.screen, {_title: 't1', _hours: 'h2', _other: 'o1'});
+    });
+
+    _test('that was stored since is not sent again when the batch that failed '
+        'with it is', (page) {
+      final save = _Save(page, {_title: 't1'});
+      page
+        ..add(BatchEvent<void, _Save>([save]))
+        ..refuse(0);
+      final batchError = page.errors.single;
+      page
+        ..add(save)
+        ..store(1)
+        ..add(_Save(page, {_title: 't2'}))
+        ..store(2);
+      unawaited(Future<void>.value(batchError.onRetry?.call()));
+      page.clock.flushMicrotasks();
+      expect(page.sent, hasLength(3));
+      expect(save.state, isA<EventCancel>());
+      expect(page.screen[_title], 't2');
+    });
+
+    _test('that is tried again, what was stored after all is not sent again', (
+      page,
+    ) {
+      page
+        ..add(
+          BatchEvent<void, _Save>([
+            _Save(page, {_title: 't1'}, timeout: const Duration(seconds: 1)),
+          ]),
+        )
+        ..clock.elapse(const Duration(seconds: 2))
+        ..store(0)
+        ..add(_Save(page, {_title: 't2'}))
+        ..store(1)
+        ..retry();
+      expect(page.calls, hasLength(2));
+      expect(page.screen, containsPair(_title, 't2'));
+    });
 
     _test('that is tried again, a value from after it stays', (page) {
       page

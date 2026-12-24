@@ -22,6 +22,7 @@ class _Call {
 
   final _Save save;
   final OptimisticWrite<_Cell, int> write;
+  late final Map<_Cell, int> begun = {...save.begun};
   final reply = Completer<Object?>();
 
   /// What the server answers: the rows it wrote, or `null` when it refused.
@@ -42,6 +43,9 @@ class _Server {
   /// The writes in the order they arrived.
   final arrived = <OptimisticWrite<_Cell, int>>[];
 
+  /// When the save began whose value of a cell was the last to be confirmed.
+  final storedAt = <_Cell, int>{};
+
   Future<Object?> receive(_Call call) {
     arrived.add(call.write);
     open.add(call);
@@ -55,7 +59,12 @@ class _Server {
           },
       };
     }
-    return call.reply.future;
+    return call.reply.future.then((rows) {
+      for (final cell in call.write.values.keys) {
+        storedAt[cell] = call.begun[cell]!;
+      }
+      return rows;
+    });
   }
 
   void answer(_Call call) {
@@ -98,6 +107,11 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
   final bool keepsFailure;
   final bool returnsRows;
 
+  /// When it last began to save each cell.
+  final begun = <_Cell, int>{};
+
+  bool get hasEnded => state?.isTerminal ?? true;
+
   /// What it was told last.
   bool? isStored;
 
@@ -118,7 +132,11 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
   OptimisticLedger<_Cell, int> get ledger => walk.ledger;
 
   @override
-  int read(_Cell key) => walk.screen[key]!;
+  int read(_Cell key) {
+    walk.checkIsNewest(this, key);
+    begun[key] = ++walk.time;
+    return walk.screen[key]!;
+  }
 
   @override
   void show(Map<_Cell, int> values) => walk.screen.addAll(values);
@@ -155,6 +173,32 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
   }
 }
 
+class _Batch extends BatchEvent<void, BaseEvent<void>> {
+  _Batch(
+    super.events, {
+    required super.eagerError,
+    required super.concurrent,
+    required this.retries,
+  });
+
+  final int retries;
+
+  @override
+  RetryPolicy? get retryPolicy => retries == 0
+      ? null
+      : RetryPolicy(
+          maxAttempts: retries,
+          backoff: const RetryBackoff.constant(Duration(seconds: 2)),
+        );
+}
+
+/// The saves of [event], in their order.
+Iterable<_Save> _savesOf(BaseEvent<void> event) => switch (event) {
+  _Save() => [event],
+  BatchEvent<void, BaseEvent<void>>(:final events) => events.expand(_savesOf),
+  _ => const [],
+};
+
 class _Walk {
   _Walk(this.seed, this.mode)
     : random = Random(seed),
@@ -168,10 +212,19 @@ class _Walk {
   final ledger = OptimisticLedger<_Cell, int>(scopeOf: (cell) => cell.$1);
   late final Map<_Cell, int> screen = {...server.cells};
   final saves = <_Save>[];
-  final batches = <BatchEvent<void, BaseEvent<void>>>[];
+  final batches = <_Batch>[];
 
-  final errors = <BaseError>[];
+  final errors = <({BaseEvent<void> event, BaseError error})>[];
   int _value = 0;
+
+  /// What went wrong in a callback, where the engine would catch it.
+  final faults = <String>[];
+
+  /// Counts what happens.
+  int time = 0;
+
+  /// The place of each save among all that were added.
+  final places = <_Save, int>{};
 
   String get name => 'seed $seed, $mode';
 
@@ -204,12 +257,27 @@ class _Walk {
     return save;
   }
 
-  void add(BaseEvent<void> event) => unawaited(
-    Future<Object?>.value(manager.addEventToQueue(event, onError: errors.add)),
-  );
+  void add(BaseEvent<void> event) {
+    place(event);
+    unawaited(
+      Future<Object?>.value(
+        manager.addEventToQueue(
+          event,
+          onError: (error) => errors.add((event: event, error: error)),
+        ),
+      ),
+    );
+  }
 
-  BatchEvent<void, BaseEvent<void>> batch({int depth = 0}) {
-    final batch = BatchEvent<void, BaseEvent<void>>(
+  /// [event] takes its place behind all others, but for what is under way.
+  void place(BaseEvent<void> event) {
+    for (final save in _savesOf(event)) {
+      if (save.hasEnded) places[save] = ++time;
+    }
+  }
+
+  _Batch batch({int depth = 0}) {
+    final batch = _Batch(
       [
         for (var i = random.nextInt(4); i >= 0; i--)
           if (depth == 0 && random.nextInt(6) == 0)
@@ -219,17 +287,40 @@ class _Walk {
       ],
       eagerError: random.nextBool(),
       concurrent: random.nextBool(),
+      retries: random.nextBool() ? 1 + random.nextInt(2) : 0,
     );
     batches.add(batch);
     return batch;
   }
 
-  /// A call goes out only when no earlier one of its rows has yet to go out or
-  /// is on its way.
+  /// A call goes out only when none of its rows is on its way or has a save
+  /// before it that has yet to go out.
   void checkOrder(OptimisticWrite<_Cell, int> write) {
+    final place = places[write.tag! as _Save]!;
     for (final scope in write.scopes) {
-      final earlier = ledger.pendingBefore(write, scope: scope);
-      expect(earlier, isEmpty, reason: '$write went too soon, $name');
+      final earlier = ledger
+          .pendingBefore(write, scope: scope)
+          .where(
+            (other) =>
+                places[other.tag! as _Save]! < place ||
+                server.arrived.contains(other),
+          );
+      if (earlier.isNotEmpty) faults.add('$write went before $earlier');
+    }
+  }
+
+  /// When [save] is tried again, it leaves alone what a later one has written.
+  void checkIsNewest(_Save save, _Cell cell) {
+    final last = save.begun[cell];
+    if (last == null) return;
+    final later = saves.where(
+      (other) =>
+          !identical(other, save) &&
+          (other.begun[cell] ?? 0) > last &&
+          !other.hasEnded,
+    );
+    if (later.isNotEmpty || (server.storedAt[cell] ?? 0) > last) {
+      faults.add('$cell of ${save.values} is saved over a later value');
     }
   }
 
@@ -251,7 +342,18 @@ class _Walk {
       case 9 when batches.isNotEmpty:
         batches[random.nextInt(batches.length)].cancel();
       case 10 when errors.isNotEmpty:
-        final error = errors.removeAt(random.nextInt(errors.length));
+        final (:event, :error) = errors.removeAt(
+          random.nextInt(errors.length),
+        );
+        if (error case BatchError<void, BaseEvent<void>>(
+          :final pendingEvents,
+        )) {
+          for (final pending in pendingEvents) {
+            place(pending.event);
+          }
+        } else {
+          place(event);
+        }
         unawaited(Future<void>.value(error.onRetry?.call()));
       case 11:
         final records = [...ledger.records];
@@ -268,6 +370,9 @@ class _Walk {
           case 1:
             manager.operations.dismissKey(key);
           case _:
+            if (manager.operations.statusOf(key).event case final event?) {
+              place(event);
+            }
             final retried = Future<Object?>.sync(
               () => manager.operations.retryKey(key),
             );
@@ -281,11 +386,11 @@ class _Walk {
   }
 
   void check() {
+    expect(faults, isEmpty, reason: name);
     for (final cell in screen.keys) {
       final record = ledger[cell];
-      if (record != null) {
-        expect(screen[cell], record.shown, reason: '$cell, $name');
-      }
+      if (record == null) continue;
+      expect(screen[cell], record.shown, reason: '$cell, $name');
     }
     checkOperations();
   }
