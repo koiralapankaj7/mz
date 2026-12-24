@@ -1,0 +1,446 @@
+/// Shares with the engine the admission of one event: the manager, the batches
+/// and the saves all run their events through `_QueuedEvent`.
+part of 'event_engine.dart';
+
+/// What an event needs from being accepted by a manager to its end.
+abstract interface class _EventRun<T> {
+  /// The event is accepted.
+  void begin();
+
+  /// Completes when the events outside of its batch that it comes after have
+  /// ended, or `null` when there are none.
+  Future<void>? get turn;
+
+  /// Runs [action] when all events that it comes after have ended.
+  FutureOr<Object?> inTurn(FutureOr<Object?> Function() action);
+
+  /// The admission ends, in [state] unless the event was canceled directly or
+  /// its lifecycle failed.
+  void end(EventState? state);
+
+  /// The state it ended in is known to those who watch the event.
+  void ended();
+}
+
+// Wraps an event for queue processing with lifecycle management.
+// Handles the full event lifecycle: queue -> run -> complete/error/cancel.
+// Optimized to keep synchronous events synchronous (no Future overhead).
+class _QueuedEvent<T, E extends BaseEvent<T>>
+    extends EventAdmission<EventManager<T>, EventState, BaseError>
+    implements EventQueueKeyedWork, EventQueueOrderedWork {
+  _QueuedEvent({
+    required E event,
+    this.onDone,
+    this.onError,
+    this.batch,
+    this.isAgain = false,
+    int? order,
+  }) : _event = event,
+       order = order ?? _accepted++,
+       _attemptCount = 0,
+       super(initiallyTerminated: !event.canRetry) {
+    if (!isTerminated) {
+      final ctrl = event._stateControllerField;
+      if (ctrl != null) {
+        if (ctrl.isTerminal) {
+          ctrl._state.reset();
+          event._clearStateRecords();
+        }
+        event._setAdmissionOwner(this);
+        _observingState = true;
+        ctrl.addListener(_onStateChange);
+      } else {
+        if (event._inlineState?.isTerminal ?? false) {
+          event
+            .._inlineState = null
+            .._clearStateRecords();
+        }
+        event._setAdmissionOwner(this);
+      }
+    }
+  }
+
+  _QueuedEvent._fromRunningFast({
+    required E event,
+    required this.onDone,
+    required this.onError,
+    required EventManager<T> manager,
+    required bool alreadyTerminated,
+  }) : _event = event,
+       batch = null,
+       isAgain = false,
+       order = _accepted++,
+       _attemptCount = 1,
+       super(initiallyTerminated: alreadyTerminated) {
+    if (alreadyTerminated) {
+      giveUpSlot();
+    } else {
+      event._setAdmissionOwner(this);
+      if (event._stateControllerField case final ctrl?) {
+        ctrl.addListener(_onStateChange);
+        _observingState = true;
+      }
+      try {
+        if (!attach(manager) && !isTerminated) {
+          terminate(manager);
+        }
+      } on Object {
+        if (!isTerminated) {
+          final owned = identical(event._currentAdmissionOwner, this);
+          try {
+            terminate(manager);
+          } on Object {
+            // Preserve lifecycle failure during teardown.
+          }
+          if (owned && !event.isUsed) {
+            manager._cancelFastEventSafe(
+              event,
+              'Event lifecycle failed',
+              retriable: false,
+            );
+          }
+        }
+        rethrow;
+      }
+    }
+  }
+
+  final E _event;
+  final OnDone<T, E>? onDone;
+  final OnError<T>? onError;
+
+  /// The batch it runs in, beside the queue.
+  final _BatchRun<T, BaseEvent<T>>? batch;
+
+  /// Whether the event was added again because it failed.
+  bool isAgain;
+
+  /// The admission of the batch around all batches, or this one.
+  _QueuedEvent<T, BaseEvent<T>> get outermost =>
+      batch?._admission.outermost ?? this;
+  _EventRun<T>? _run;
+  bool _observingState = false;
+  EventManager<T>? _owningManager;
+  _UndoableEvents<T>? _undoTurn;
+  bool _superseded = false;
+  int _attemptCount;
+  BaseError? _lastFailure;
+  late EventError _errorState;
+
+  @override
+  Object? get concurrencyKey => _key ?? (_event._isOptimistic ? _event : null);
+
+  // The key it was accepted with, which its operation has as well.
+  late final Object? _key = _event.concurrencyKey;
+
+  static int _accepted = 0;
+
+  /// When it was accepted or, in a batch, its place there.
+  @override
+  final int order;
+
+  List<int> get _places => [...?batch?._admission._places, order];
+
+  /// Whether the turn of this comes before that of [other].
+  bool precedes(_QueuedEvent<T, BaseEvent<T>> other) {
+    if (batch == null && other.batch == null) return order < other.order;
+    final places = _places;
+    final others = other._places;
+    for (var i = 0; i < places.length && i < others.length; i++) {
+      if (places[i] != others[i]) return places[i] < others[i];
+    }
+    return false;
+  }
+
+  Completer<void>? _ended;
+
+  /// Completes when this has ended.
+  Future<void> get whenEnded => isTerminated
+      ? Future<void>.value()
+      : (_ended ??= Completer<void>()).future;
+
+  @override
+  Future<void>? get turn => _undoTurn?.turn ?? _run?.turn;
+
+  /// Whether its action has started and it has not ended.
+  bool get isRunning => _attemptCount > 0 && !isTerminated;
+
+  /// Whether it has ended, with everything it started.
+  bool get isSettled =>
+      isTerminated &&
+      switch (_run) {
+        _BatchRun(:final isSettled) => isSettled,
+        _ => true,
+      };
+
+  /// Why the event has failed or timed out for good, or `null`.
+  BaseError? get failure => _failure ??= hasTimedOut
+      ? _event.buildError(
+          TimeoutException('Event timed out', _event.timeout),
+          StackTrace.current,
+          _owningManager!,
+        )
+      : null;
+  BaseError? _failure;
+  @override
+  bool get isPaused => _event.isPaused;
+  @override
+  int get priority => _event.priority;
+  @override
+  EventToken? get token => _event.token;
+  @override
+  bool get isCancelled => _event.isCancelled;
+  @override
+  bool get needsCancelState => !_event.isUsed;
+  @override
+  Duration? get timeout => _event.timeout;
+  @override
+  RetryPolicy? get retryPolicy => _event.retryPolicy;
+  @override
+  bool isManagerClosed(EventManager<T> manager) => manager._closed;
+  @override
+  bool isManagerPaused(EventManager<T> manager) => manager._isPaused;
+  @override
+  void onRetryDeferred(EventManager<T> manager) {
+    manager._deferredRetries.add(this);
+  }
+
+  @override
+  void onRetryCleared(EventManager<T>? manager) {
+    manager?._deferredRetries.remove(this);
+  }
+
+  @override
+  void attachToOwner(EventManager<T> manager) {
+    _owningManager = manager;
+    manager._ownership.attach(this, _event.token);
+    if (batch == null && _event._isUndoable) {
+      if (manager.undoManager case final history?) {
+        _undoTurn = history._newest..add(this);
+      }
+    }
+    if (identical(manager._addedAgain, _event)) isAgain = true;
+    (_run = _event._accept(this, manager))?.begin();
+  }
+
+  @override
+  void ending(EventState? state) {
+    if (state is EventError) _failure = state.error;
+    if (state is EventError || hasTimedOut) batch?.hasFailed = true;
+    _run?.end(state);
+  }
+
+  void _leaveUndoTurn() {
+    _undoTurn?.remove(this);
+    batch?.settle();
+  }
+
+  void _recordUndo(UndoableEvent<T> event, EventManager<T> manager) {
+    if (batch case final batch?) {
+      batch._undoable.add(event);
+    } else {
+      manager.undoManager?.record(event);
+    }
+  }
+
+  @override
+  void detachFromOwner(EventManager<T>? manager, {required bool wasQueued}) {
+    try {
+      if (wasQueued) manager?._pump.remove(this);
+      manager?._ownership.detach(this);
+    } finally {
+      _ended?.complete();
+      if (isSettled) _leaveUndoTurn();
+      if (identical(_event._currentAdmissionOwner, this)) {
+        _event._setAdmissionOwner(null);
+      }
+    }
+  }
+
+  @override
+  void removeStateObserver() {
+    if (_observingState) {
+      _observingState = false;
+      _event._stateControllerField?.removeListener(_onStateChange);
+    }
+  }
+
+  @override
+  void publishState(EventState state) {
+    final ctrl = _event._stateControllerField;
+    if (ctrl != null) {
+      // A reentrant release cannot replace the terminal state that caused it.
+      if (state.isTerminal && ctrl.isTerminal) return;
+      ctrl.value = state;
+    } else {
+      if (state.isTerminal && (_event._inlineState?.isTerminal ?? false)) {
+        return;
+      }
+      _event._inlineState = state;
+    }
+    if (EventManager._isDebug) _event._recordState(state);
+    final isLive = !isTerminated && !isCancelled;
+    if (state is EventStart && isLive) _attemptCount++;
+    // Who hears it can cancel this, so it is told before the action starts.
+    if (_key case final key?) {
+      final manager = _owningManager;
+      switch (state) {
+        case EventStart() when isLive:
+          manager!.operations._markRunning(key, this, attempt: _attemptCount);
+        case EventRetry(:final attempt) when isLive:
+          manager!.operations._markRetrying(
+            key,
+            this,
+            attempt: attempt,
+            error: _lastFailure,
+          );
+        case EventCancel():
+          manager?._operations?._markCancelled(key, this);
+        case _:
+      }
+    }
+    if (state is EventCancel) _run?.ended();
+  }
+
+  @override
+  EventState startState() => EventState.start();
+  @override
+  EventState completeState(Object? data) => EventState.complete(data: data);
+  @override
+  EventState errorState(BaseError failure) => _errorState = EventError(failure);
+  @override
+  EventState cancelState({Object? reason, bool retriable = true}) =>
+      EventState.cancel(reason: reason, retriable: retriable);
+  @override
+  EventState retryState(int attempt, Duration delay) =>
+      EventState.retry(attempt: attempt, delay: delay);
+
+  void _onStateChange(EventState? state) {
+    if (isTerminated) return;
+    if (state is EventCancel) {
+      EventCallbackErrors()
+        ..invoke(() => terminate(attachedManager))
+        ..invoke(() {
+          if (_key case final key?) {
+            _owningManager?._operations?._markCancelled(key, this);
+          }
+        })
+        ..invoke(() => _run?.ended())
+        ..rethrowIfPresent();
+    }
+  }
+
+  void _onResumed() {
+    if (!isTerminated) attachedManager?._onEventResumed();
+  }
+
+  bool _checkCancellation(EventManager<T> manager) =>
+      checkCancellation(manager);
+
+  @override
+  void prepareQueue(EventManager<T> manager) {
+    final pausedBeforeAdmission = _event._stateControllerField != null
+        ? _event._stateControllerField!.isPaused
+        : (_event._inlineState?.isPaused ?? false);
+    if (batch == null) manager.logger?.addEvent(_event);
+    publishState(EventState.queue());
+    if (_key case final key?) {
+      manager.operations._markQueued(key, this);
+    }
+    if (pausedBeforeAdmission) _event._stateController._onPause();
+  }
+
+  @override
+  void insertIntoQueue(EventManager<T> manager) {
+    if (batch == null) manager._pump.add(this);
+  }
+
+  @override
+  Future<Object?> physicalCompletion(Future<Object?> action) =>
+      _event.physicalCompletion(action);
+
+  @override
+  Future<void> trackAction(EventManager<T> manager, Future<Object?> action) =>
+      batch == null
+      ? manager._actions.track(action)
+      : super.trackAction(manager, action);
+
+  @override
+  bool beginInlineAction(EventManager<T> manager) {
+    if (batch == null) manager._actions.beginInline();
+    return true;
+  }
+
+  @override
+  void endInlineAction(EventManager<T> manager) {
+    if (batch == null) manager._actions.endInline();
+  }
+
+  @override
+  FutureOr<Object?> buildAction(EventManager<T> manager) {
+    if (_undoTurn != null && manager.undoManager!.isDisposed) {
+      throw StateError('Undo history is disposed');
+    }
+    if (_event case final UndoableEvent<T> undoableEvent
+        when _attemptCount == 1 &&
+            !(manager.undoManager?._containsInUndo(undoableEvent) ?? false)) {
+      undoableEvent._capture(manager, isAgain: isAgain);
+    }
+    return _event.buildAction(manager);
+  }
+
+  @override
+  void recordCompletion(EventManager<T> manager) {
+    if (_event case final UndoableEvent<T> undoableEvent) {
+      _recordUndo(undoableEvent, manager);
+    }
+  }
+
+  @override
+  BaseError buildFailure(
+    Object error,
+    StackTrace stackTrace,
+    EventManager<T> manager,
+  ) {
+    final failure = error is BaseError
+        ? error
+        : _event.buildError(error, stackTrace, manager);
+    _lastFailure = failure;
+    return failure;
+  }
+
+  @override
+  void completed(Object? data) {
+    EventCallbackErrors()
+      ..invoke(() => _track((ops, key) => ops._markCompleted(key, this)))
+      ..invoke(() => _run?.ended())
+      ..invoke(() => onDone?.call(_event, data))
+      ..rethrowIfPresent();
+  }
+
+  @override
+  void failed(BaseError failure) {
+    final attempt = math.max(_attemptCount, 1);
+    EventCallbackErrors()
+      ..invoke(
+        () => _track(
+          (ops, key) =>
+              ops._markFailed(key, this, _errorState, attempt: attempt),
+        ),
+      )
+      ..invoke(() => _run?.ended())
+      ..invoke(
+        () => _owningManager!._deliverFailure(_event, _errorState, onError),
+      )
+      ..rethrowIfPresent();
+  }
+
+  /// Tells the operations of the manager how this ended.
+  void _track(void Function(OperationTracker<T> operations, Object key) mark) {
+    final manager = _owningManager;
+    if (_superseded || manager == null || manager._closed) return;
+    if (manager._operations case final operations?) {
+      if (_key case final key?) mark(operations, key);
+    }
+  }
+}
