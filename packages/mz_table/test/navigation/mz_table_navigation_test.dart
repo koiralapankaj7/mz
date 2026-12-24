@@ -1443,6 +1443,62 @@ void main() {
     });
   });
   group('mz_table_navigation_widget_cells_test', () {
+    testWidgets('Escape closes the menu of a widget cell, then returns to the '
+        'cell', (tester) async {
+      final menus = [MenuController(), MenuController()];
+      final controller = MzTableController();
+      addTearDown(controller.dispose);
+      var left = 0;
+      await pumpKeys(
+        tester,
+        CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () => left++,
+          },
+          child: MzTable.builder(
+            rowCount: 2,
+            rowKey: (i) => i,
+            controller: controller,
+            navigation: const MzTableNavigation.cells(),
+            columns: [
+              MzColumn(
+                id: 'action',
+                width: const MzColumnWidth.fixed(120),
+                cellBuilder: (_, at) => RawMenuAnchor(
+                  controller: menus[at.row],
+                  overlayBuilder: (_, _) => const Focus(child: Text('Item')),
+                  builder: (_, menu, _) => TextButton(
+                    onPressed: menu.open,
+                    child: Text('More ${at.row}'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await key(tester, LogicalKeyboardKey.tab);
+      await key(tester, LogicalKeyboardKey.arrowDown);
+      final cell = FocusManager.instance.primaryFocus;
+      final row = controller.cursor.value!.row;
+      await key(tester, LogicalKeyboardKey.enter);
+      final button = Focus.of(tester.element(find.text('More $row')));
+      expect(button.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(find.text('Item'))).requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Item'), findsNothing);
+      expect(button.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, cell);
+      expect(left, 0);
+    });
+
     testWidgets('Enter on a focused widget cell focuses its button, Escape '
         'returns', (tester) async {
       _s9Pressed.clear();

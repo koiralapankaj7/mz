@@ -1201,10 +1201,9 @@ class MzTableKeysState extends State<MzTableKeys>
   // Enter on a widget cell with controls moves the focus to its first
   // one (the grid pattern); whether it did.
   bool _enterCell() {
-    final controls = _cellControls();
-    if (controls.isEmpty) return false;
-    controls.first.requestFocus();
-    return true;
+    final control = _cellControls().firstOrNull;
+    control?.requestFocus();
+    return control != null;
   }
 
   // Reports the cell at the cursor activated; true.
@@ -1224,8 +1223,7 @@ class MzTableKeysState extends State<MzTableKeys>
   @override
   void dismiss() {
     if (menuOpen) return closeMenu();
-    if (!(MzDismissIntent.takesKey(context) ?? false)) return reduceRanges();
-    Actions.invoke(context, const MzDismissIntent());
+    if (!MzDismissIntent.dismiss(context)) reduceRanges();
   }
 
   void _leave({required bool forward}) {
@@ -1454,8 +1452,12 @@ class MzTableKeysState extends State<MzTableKeys>
       MzResizeColumnIntent: act<MzResizeColumnIntent>((_) => false, (_) {}),
       MzMoveColumnIntent: act<MzMoveColumnIntent>((_) => false, (_) {}),
       _MzLeaveCellIntent: _MzAction<_MzLeaveCellIntent>(
-        (i) => i.table._inCellControl,
-        (i) => i.table.widget.focusNode.requestFocus(),
+        (i) =>
+            i.table._inCellControl ||
+            MzDismissIntent.isOpenInside(i.table.context),
+        (i) => MzDismissIntent.isOpenInside(i.table.context)
+            ? MzDismissIntent.dismiss(i.table.context)
+            : i.table.widget.focusNode.requestFocus(),
       ),
       MzUndoIntent: act<MzUndoIntent>(
         (_) => widget.editing?.onUndo != null,
@@ -1624,9 +1626,9 @@ class MzTableKeysState extends State<MzTableKeys>
   }
 }
 
-// Escape in a control of the focused widget cell of [table]: the focus goes
-// back to the cell (the grid pattern). The control can be a table, whose
-// actions are the first to hear it.
+// Escape in a control of the focused widget cell of [table] closes its menu,
+// else the focus goes back to the cell (the grid pattern). The control can be a
+// table, whose actions are the first to hear it.
 class _MzLeaveCellIntent extends Intent {
   const _MzLeaveCellIntent(this.table);
 

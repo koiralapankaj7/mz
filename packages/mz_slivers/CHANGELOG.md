@@ -29,7 +29,8 @@
   focused widget no longer hears it, and a dialog around the list stays open.
 - Added `MzDismissIntent`, which a list or table sends on `Escape` to the
   `Actions` around it before it clears its selection, so that something open
-  beside it can close first.
+  beside it can close first. The nearest thing around the focus comes first: a
+  menu in a row before the detail beside the list.
 - Added `MzEscapeHandler`, which hears `Escape` before the focused widget does,
   for a drag or another thing under way without a focus of its own.
 - Added `MzSliverFocus.isItemNode`, which tells the focus of an item from that of

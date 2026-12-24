@@ -50,7 +50,7 @@
 - Alt+Shift+Down and Up go on past a disabled row, and Ctrl/Cmd+D no longer
   reads from one.
 - `Escape` asks what is open beside the table to close (`MzDismissIntent`) before
-  it drops the selected cells. `Escape`
+  it drops the selected cells. A menu that a cell opened comes first. `Escape`
   that ends a drag (a row, a column, the fill handle or a timeline bar) does
   nothing else, also while the key is held.
 - **Breaking:** `MzTableController.range` holds the selected cells as one list,

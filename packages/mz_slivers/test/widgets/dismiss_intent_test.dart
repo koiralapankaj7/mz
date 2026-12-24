@@ -14,8 +14,20 @@ class _Dismiss extends Action<MzDismissIntent> {
   @override
   bool consumesKey(MzDismissIntent intent) => takesKey;
 
+  int calls = 0;
+
   @override
-  void invoke(MzDismissIntent intent) {}
+  void invoke(MzDismissIntent intent) => calls++;
+}
+
+class _Overlay extends DismissAction {
+  bool isOpen = true;
+
+  @override
+  bool isEnabled(DismissIntent intent) => isOpen;
+
+  @override
+  void invoke(DismissIntent intent) => isOpen = false;
 }
 
 void main() {
@@ -37,5 +49,82 @@ void main() {
     expect(await takesKey(_Dismiss(isOpen: false, takesKey: true)), isNull);
     expect(await takesKey(_Dismiss(isOpen: true, takesKey: true)), isTrue);
     expect(await takesKey(_Dismiss(isOpen: true, takesKey: false)), isFalse);
+  });
+
+  testWidgets('the nearest thing around the focus that is open closes first', (
+    tester,
+  ) async {
+    final list = GlobalKey();
+    final field = FocusNode();
+    addTearDown(field.dispose);
+    final (inRow, aroundList) = (_Overlay(), _Overlay());
+    final detail = _Dismiss(isOpen: true, takesKey: true);
+    var forwarded = 0;
+    await tester.pumpWidget(
+      Actions(
+        actions: {MzDismissIntent: detail},
+        child: Actions(
+          actions: {DismissIntent: aroundList},
+          child: SizedBox(
+            key: list,
+            child: Actions(
+              actions: {
+                MzDismissIntent: _Dismiss(isOpen: false, takesKey: true),
+              },
+              child: Actions(
+                actions: {DismissIntent: inRow},
+                child: Actions(
+                  actions: {
+                    DismissIntent: CallbackAction<DismissIntent>(
+                      onInvoke: (_) => forwarded++,
+                    ),
+                  },
+                  child: Focus(focusNode: field, child: const SizedBox()),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final context = list.currentContext!;
+    (bool?, bool) state() => (
+      MzDismissIntent.takesKey(context),
+      MzDismissIntent.isOpenInside(context),
+    );
+
+    // Without the focus inside, what is open there is not in the way.
+    expect(state(), (null, false));
+    field.requestFocus();
+    await tester.pump();
+    expect(state(), (true, true));
+    expect(MzDismissIntent.dismiss(context), isTrue);
+    expect((inRow.isOpen, aroundList.isOpen), (false, true));
+
+    // The menu or dialog around the list waits for the selection of the list,
+    // and hides the detail beside it.
+    expect(state(), (null, false));
+    expect(MzDismissIntent.dismiss(context), isFalse);
+    expect((aroundList.isOpen, detail.calls), (true, 0));
+
+    aroundList.isOpen = false;
+    expect(state(), (true, false));
+    expect(MzDismissIntent.dismiss(context), isTrue);
+    expect((detail.calls, forwarded), (1, 0));
+  });
+
+  testWidgets('what leaves the key to the widgets around is not closed', (
+    tester,
+  ) async {
+    final list = GlobalKey();
+    final page = _Dismiss(isOpen: true, takesKey: false);
+    await tester.pumpWidget(
+      Actions(
+        actions: {MzDismissIntent: page},
+        child: SizedBox(key: list),
+      ),
+    );
+    expect(MzDismissIntent.dismiss(list.currentContext!), isFalse);
+    expect(page.calls, 0);
   });
 }

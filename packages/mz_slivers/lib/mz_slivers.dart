@@ -18,7 +18,8 @@
 ///   [MzItemLayoutSink], [MzSliverPaintContext], and [MzSliverDivider].
 /// * **Widget & Features:** [MzSliver], [MzSliverState], [MzSliverPinning],
 ///   [MzPinRelease], [MzSliverFocus], [MzTabStopCallback],
-///   [MzSectionDecoration], [MzSectionSpacing], [MzSectionInfo],
+///   [MzDismissIntent], [MzSectionDecoration], [MzSectionSpacing],
+///   [MzSectionInfo],
 ///   [MzSliverSkeleton], [MzSliverItemReuse], [MzExtentEasing],
 ///   [MzMountPacing], [MzTreeGuides], [MzSemanticsResolver],
 ///   [MzSemanticsAnnotation], [MzSliverSemanticsAnnotation],
