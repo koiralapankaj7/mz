@@ -460,17 +460,23 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     null => (column.parse ?? (text) => text)(text),
   };
 
-  // What the open edit of [cell] leaves in it with [input], and the check's
-  // result (an error refuses it). An input that changes nothing leaves [held],
-  // the value the table has for the cell: nothing is parsed, which could lose
-  // what its text does not show, and nothing is checked, so a cell or row that
-  // was invalid before can be left.
+  // What the open edit of [cell] leaves in it with the input of [intent] (else
+  // what the draft holds), and the check's result (an error refuses it). An
+  // input that changes nothing leaves [held], the value the table has for the
+  // cell: nothing is parsed, which could lose what its text does not show, and
+  // nothing is checked, so a cell or row that was invalid before can be left. A
+  // value the user picked is one to have, also when the edit began with it and
+  // the cell holds another by now.
   (Object?, MzValidation?) _accept(
     MzTableVicinity cell,
-    MzEditInput input,
+    MzCommitEditIntent? intent,
     Object? held,
   ) {
-    if (draft.keeps(input)) return (held, null);
+    final (picked, given) = (intent?.picked ?? false, intent?.input);
+    final input = intent?.fromDraft ?? true
+        ? draft.input
+        : (text: !picked && given is String ? given : null, value: given);
+    if (!picked && draft.keeps(input)) return (held, null);
     final Object? value;
     try {
       final column = leafOf(cell.column)!;
@@ -543,15 +549,8 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
   String? commitEdit(MzCommitEditIntent intent) {
     final open = openCell;
     if (open == null || !draft.holds(intent.cell)) return null;
-    final MzCommitEditIntent(:input, :reason, :picked) = intent;
-    final given = intent.fromDraft
-        ? draft.input
-        : !picked && input is String
-        ? (text: input, value: null)
-        : (text: null, value: input);
-    if (rowMode && picked) {
-      return commitOpen(open, reason, input: given, goesOn: true);
-    }
+    final MzCommitEditIntent(:reason, :picked) = intent;
+    if (rowMode && picked) return commitOpen(open, reason, intent: intent);
     final target = switch (_editing!.enterMove) {
       _ when rowMode || reason != MzCellEditEndReason.enter => null,
       MzEnterMove.stay => null,
@@ -562,7 +561,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
         editable: true,
       ),
     };
-    return _leave(open, target, reason, input: given);
+    return _leave(open, target, reason, intent: intent);
   }
 
   // Commits [open] by [reason] and goes on to the cell at [target], wherever
@@ -572,7 +571,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     MzTableVicinity open,
     MzCellMove? target,
     MzCellEditEndReason reason, {
-    MzEditInput? input,
+    MzCommitEditIntent? intent,
     bool edit = false,
     bool? endsRow,
     SelectionChangedCause cause = SelectionChangedCause.keyboard,
@@ -590,7 +589,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     final error = commitOpen(
       open,
       reason,
-      input: input,
+      intent: intent,
       focusTable: reason != MzCellEditEndReason.focusLeft,
       close: !edits,
       endsRow: endsRow,
@@ -636,12 +635,12 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
 
   Object _idAt(MzCellMove target) => widget.leaves[target.column].id;
 
-  /// Commits [input] (else what the draft holds) for the open cell [open]:
-  /// reported ([MzCellEditEnd]) and the edit closed, the table taking the focus
-  /// back with [focusTable]; in row mode the row's edit ends too with [endsRow]
-  /// ([MzRowEditEnd]).
+  /// Commits the input of [intent] (else what the draft holds) for the open
+  /// cell [open]: reported ([MzCellEditEnd]) and the edit closed, the table
+  /// taking the focus back with [focusTable]; in row mode the row's edit ends
+  /// too with [endsRow] ([MzRowEditEnd]).
   ///
-  /// A row's edit [goesOn] in the cell after a pick (a toggled checkbox, an
+  /// A row's edit goes on in the cell after a pick (a toggled checkbox, an
   /// option, a date): the draft keeps the value.
   ///
   /// When the app gives the focus to something else as it hears of the end, no
@@ -652,19 +651,19 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
   String? commitOpen(
     MzTableVicinity open,
     MzCellEditEndReason reason, {
-    MzEditInput? input,
+    MzCommitEditIntent? intent,
     bool focusTable = true,
     bool close = true,
-    bool goesOn = false,
     bool? endsRow,
   }) {
     if (_committing) return null;
     final oldValue = editValueOf(open);
-    final (value, result) = _accept(open, input ?? draft.input, oldValue);
+    final (value, result) = _accept(open, intent, oldValue);
     if (result != null && result.isError) {
       return draft.error = result.message;
     }
     final onEdit = _editing?.onEdit;
+    final goesOn = rowMode && (intent?.picked ?? false);
     if (rowMode && !mzSameValue(value, oldValue)) {
       draft.reported.value = _told(open, value);
     }

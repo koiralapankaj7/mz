@@ -299,7 +299,6 @@ Future<String?> _run(WidgetTester tester, int seed) async {
       (Object?,)? typed;
       final before = page.draft.text?.text ?? '';
       final opened = cell.value;
-      final picking = page.picking;
       await meanwhile(row, touched: false);
       switch (act) {
         case _Act.typeOver || _Act.change || _Act.changeBack when page.canType:
@@ -319,9 +318,7 @@ Future<String?> _run(WidgetTester tester, int seed) async {
           await tester.pumpAndSettle();
           await press(label);
           await page.settle();
-          // The option that the list opened on is no change, also when another
-          // value came in since.
-          picked(sameStored(opened, chosen) ? cell.value : chosen);
+          picked(chosen);
         case _Act.change || _Act.changeBack when kind.isCheckbox:
           for (final _ in [1, if (act == _Act.changeBack) 2]) {
             if (ended) break;
@@ -338,16 +335,11 @@ Future<String?> _run(WidgetTester tester, int seed) async {
           await tester.pumpAndSettle();
           await press('OK');
           await tester.pumpAndSettle();
-          // The day is one of the month that the calendar opened on; the time
-          // of day stays the cell's.
+          // The day is one of the month that the editor shows, also when
+          // another value came in since; the time of day stays the cell's.
           final held = cell.value! as DateTime;
-          final from = picking ? opened! as DateTime : held;
-          final DateTime(:year, :month, :day) = from;
-          // As with an option: the day that the calendar opened on is no
-          // change, also when another value came in since.
-          picked(
-            day == 15 ? held : held.copyWith(year: year, month: month, day: 15),
-          );
+          final DateTime(:year, :month) = opened! as DateTime;
+          picked(held.copyWith(year: year, month: month, day: 15));
         case _:
       }
       if (ended) return false;

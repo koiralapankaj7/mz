@@ -1045,8 +1045,13 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
     final table = context
         .getElementForInheritedWidgetOfExactType<MzTableEditScope>()!;
     MzTableEditScope scope() => table.widget as MzTableEditScope;
+    // The day the editor shows, also when another date arrived since.
     final shown =
-        scope().ofOpen((r, p) => MzTableEditScope.shownDayOf(column, r, p)) ??
+        scope().ofOpen((r, p) {
+          final held = MzTableEditScope.startOf(column, r, p).$1;
+          final own = {...?p, if (held != draft.value) column.id: draft.value};
+          return MzTableEditScope.shownDayOf(column, r, own);
+        }) ??
         mzDateIn(draft.text?.text ?? '', column.parse) ??
         now;
     var initial = DateTime(shown.year, shown.month, shown.day);
