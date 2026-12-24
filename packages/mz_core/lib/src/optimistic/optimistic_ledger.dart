@@ -228,9 +228,12 @@ final class OptimisticRead extends LinkedListEntry<OptimisticRead> {
 }
 
 final class _Scope<K, V> {
-  _Scope(this.id);
+  _Scope(this.id, {required this.number});
 
   Object? id;
+
+  /// Which of the scopes it is, in the order they began.
+  final int number;
   final records = <K, OptimisticRecord<K, V>>{};
 
   // The writes that can still be answered, oldest first.
@@ -339,6 +342,7 @@ final class OptimisticLedger<K, V> {
   // oldest first.
   final _heldByReads = Queue<({_Scope<K, V> scope, int at})>();
   int _clock = 0;
+  int _lastScope = 0;
 
   static Object? _ownScope(Object? key) => key;
 
@@ -630,11 +634,9 @@ final class OptimisticLedger<K, V> {
   /// then, and not by all that is recorded. One of them that gets the name of a
   /// scope that is not among them ends, and that one goes on.
   void rename(K Function(K key) newKeyOf, {Iterable<Object?>? scopes}) {
-    final renamed = scopes == null
-        ? [..._scopes.values]
-        : [
-            for (final id in {...scopes}) ?_scopes[id],
-          ];
+    final renamed = [
+      for (final id in {...scopes ?? _scopes.keys}) ?_scopes[id],
+    ]..sort((a, b) => a.number.compareTo(b.number));
     final writes = {
       for (final scope in renamed) ...[
         for (final part in scope.open) part.write,
@@ -739,7 +741,7 @@ final class OptimisticLedger<K, V> {
 
   /// Makes the scope [id] wait for the reply to [write].
   _Part<K, V> _partFor(OptimisticWrite<K, V> write, Object? id) {
-    final scope = _scopes[id] ??= _Scope<K, V>(id);
+    final scope = _scopes[id] ??= _Scope(id, number: ++_lastScope);
     scope.open.add(_Part<K, V>(scope, write));
     return scope.open.last;
   }

@@ -120,6 +120,20 @@ void main() {
     expect(ledger.fail(write, 'no'), {('a', 'x'): 0, ('b', 'x'): 0});
   });
 
+  test('of scopes that become one, the first that began goes on', () {
+    OptimisticLedger<(String, String), int> make() =>
+        OptimisticLedger(scopeOf: (cell) => cell.$1)
+          ..begin({('a', 'x'): 1}, before: {('a', 'x'): 0})
+          ..begin({('b', 'x'): 2}, before: {('b', 'x'): 0});
+    final named = make()..rename((cell) => ('c', cell.$2), scopes: ['b', 'a']);
+    expect(named[('c', 'x')]!.shown, 1);
+
+    final renamedBefore = make()
+      ..rename((c) => (c.$1 == 'a' ? 'd' : c.$1, c.$2), scopes: ['a'])
+      ..rename((cell) => ('c', cell.$2));
+    expect(renamedBefore[('c', 'x')]!.shown, 1);
+  });
+
   test('random writes end as they do when the names stay', () {
     fuzzSeeds(300).forEach(_run);
   });
