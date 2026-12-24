@@ -56,6 +56,69 @@ void main() {
     }
   });
 
+  test('rows told one by one are read once and make the same runs', () {
+    for (final seed in fuzzSeeds(50)) {
+      final random = math.Random(seed);
+      final kinds = _kinds(random, random.nextInt(60));
+      final starts = groupStartsOf(kinds.length, (i) => kinds[i]);
+      final reads = <String, int>{'kinds': 0, 'groups': 0};
+      final told = MzTableRowRuns.of(
+        MzTableBuilderDelegate(
+          rowCount: kinds.length,
+          rowKindAt: (i) {
+            reads['kinds'] = reads['kinds']! + 1;
+            return kinds[i];
+          },
+          groupRowOf: (i) {
+            reads['groups'] = reads['groups']! + 1;
+            return starts[i] < 0 ? null : starts[i];
+          },
+        ),
+      );
+      var groups = 0;
+      for (final (i, start) in starts.indexed) {
+        if (start >= 0 && (i == 0 || starts[i - 1] != start)) groups++;
+      }
+      expect(reads['kinds'], lessThanOrEqualTo(kinds.length + groups));
+      expect(reads['groups'], lessThanOrEqualTo(kinds.length));
+
+      List<Object> runsOf(MzTableRowRuns runs) {
+        final all = <Object>[];
+        runs.forEach(
+          (start, n, kind, level) => all.add((start, n, kind, level)),
+        );
+        return all;
+      }
+
+      final joined = MzTableRowRuns.build((add) {
+        for (var i = 0; i < kinds.length; i++) {
+          final level = starts[i] < 0 ? 0 : kinds[starts[i]].level + 1;
+          add(1, kind: kinds[i], level: level);
+        }
+      });
+      expect(runsOf(told), runsOf(joined), reason: 'seed $seed');
+      for (final (i, kind) in kinds.indexed) {
+        expect((told.kindAt(i), told.groupRowOf(i) ?? -1), (kind, starts[i]));
+      }
+    }
+  });
+
+  test('rows of one kind added one by one are one run', () {
+    final runs = MzTableRowRuns.build((add) {
+      for (var i = 0; i < 4; i++) {
+        add(1);
+      }
+      add(1, kind: const MzTableRowKind.group(level: 0));
+      for (var i = 0; i < 4; i++) {
+        add(1);
+      }
+      add(2, level: 0);
+    });
+    final counts = <int>[];
+    runs.forEach((_, count, _, _) => counts.add(count));
+    expect(counts, [4, 1, 4, 2]);
+  });
+
   test('rows after nested groups are in the group their level names', () {
     final runs = MzTableRowRuns.build((add) {
       add(1, kind: MzTableRowKind.custom);

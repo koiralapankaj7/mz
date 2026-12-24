@@ -144,11 +144,6 @@ mixin MzTableRowSlots
         MzColumnPlanning,
         MzTableThemeResolution,
         MzFilterRowSlot {
-  /// The slots' shape: the leading and trailing pinned rows, the slots
-  /// before the body rows and the body rows.
-  @protected
-  ({int lead, int trail, int top, int body}) get slotShape;
-
   /// The rows' merged cells, null when no cell merges.
   @protected
   MzCellGeometry? get cellGeometry;
@@ -344,8 +339,6 @@ mixin MzTableRowSlots
       return fits || !bodyKind(row).pinned ? extentOf(row) : null;
     }
 
-    final runs = grouping == null ? null : delegate.rowRuns;
-    assert(runs == null || runs.rowCount == count, 'rowRuns cover every row');
     // An extent or a pin of its own for each row: the list asks for it.
     final perRow = extents != null || rowPin != null;
     // What the slots are, never who tells: the list asks another extent
@@ -367,13 +360,18 @@ mixin MzTableRowSlots
       bottomExtent,
     );
     if (!perRow && _slots?.$1 != version) {
+      final told = delegate.rowRuns;
+      final runs = grouping == null
+          ? null
+          : told ?? MzTableRowRuns.of(delegate);
+      assert(runs == null || runs.rowCount == count, 'rowRuns cover every row');
+      if (!kReleaseMode && runs != told) {
+        debugMzSliverCounters?.indexItemsRead += count;
+      }
       final slots = MzSliverItemRuns.build((add) {
-        // Row by row where the groups are told by [MzTableDelegate.rowKindAt].
-        final told = grouping != null && runs == null ? body : 0;
-        for (var i = 0; i < top + told; i++) {
+        for (var i = 0; i < top; i++) {
           add(1, kind: kindAt(i), extent: extentAt(i));
         }
-        if (!kReleaseMode) debugMzSliverCounters?.indexItemsRead += told;
         if (grouping == null) add(body, extent: itemExtent);
         runs?.forEach((start, n, kind, level) {
           final end = lead + body;

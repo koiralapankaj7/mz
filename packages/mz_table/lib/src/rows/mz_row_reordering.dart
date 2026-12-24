@@ -703,6 +703,11 @@ mixin MzRowReorderSession on State<MzSliverTable> {
   @protected
   int? rowSlotOf(int row);
 
+  /// The slots' shape: the leading and trailing pinned rows, the slots
+  /// before the body rows and the body rows.
+  @protected
+  ({int lead, int trail, int top, int body}) get slotShape;
+
   /// Returns the delegate row index at sliver list slot [slot], or `null` if
   /// the slot does not correspond to a body row.
   @protected
@@ -836,10 +841,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       return MzIndexRange(index, mzGroupEnd(_rows, index) - index);
     }
     if (widget.rowReordering?.dragItems case final items? when _isRow(index)) {
-      return [
-        for (final i in {...items(index), index}.toList()..sort())
-          if (_isRow(i)) i,
-      ];
+      return {...items(index), index}.where(_isRow).toList()..sort();
     }
     return [index];
   }
@@ -896,13 +898,10 @@ mixin MzRowReorderSession on State<MzSliverTable> {
   }
 
   // Returns the innermost group containing index, or null outside groups.
-  MzTableGroup? _groupOf(int index) {
-    if (index < 0 || index >= _rows.rowCount) return null;
-    final row = _rows.groupRowOf(index);
-    return row != null && row >= 0 && row < _rows.rowCount
-        ? _rows.groupAt(row)
-        : null;
-  }
+  MzTableGroup? _groupOf(int index) => switch (mzGroupAround(_rows, index)) {
+    final row? => _rows.groupAt(row),
+    null => null,
+  };
 
   // Translates a sliver drop into an MzRowMove, or null outside body rows.
   MzRowMove? _moveOf(MzReorderDrop drop) {
@@ -928,14 +927,12 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     final dataRows = indexes.where(_isRow);
     final path = <MzTableGroup>[];
     if (_sections && before != null) {
-      var target = switch (before.kind) {
-        final k when k.isGroup => before.index,
-        final k when k.isGroupFooter =>
-          mzGroupAround(_rows, before.index) is int
-              ? mzGroupAround(_rows, mzGroupAround(_rows, before.index)!)
-              : null,
-        _ => mzGroupAround(_rows, before.index),
-      };
+      var target = before.kind.isGroup
+          ? before.index
+          : mzGroupAround(_rows, before.index);
+      if (before.kind.isGroupFooter && target != null) {
+        target = mzGroupAround(_rows, target);
+      }
       if (group != null) {
         while (target != null &&
             (_rows.groupAt(target)?.depth ?? 0) >= group.depth) {
@@ -965,8 +962,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     final before = move.before;
     final after = move.after;
     // Not beside rows still loading.
-    if (before?.kind == MzTableRowKind.placeholder ||
-        after?.kind == MzTableRowKind.placeholder) {
+    if (before?.kind == .placeholder || after?.kind == .placeholder) {
       return false;
     }
     if (move.group case final group?) {
@@ -1109,24 +1105,13 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     if (index == null || !_canDrag(index)) return null;
     final from = rowSlotOf(index);
     if (from == null) return null;
-    var first = 0;
-    while (rowSlotOf(first) == null) {
-      first++;
-    }
-    var last = _rows.rowCount - 1;
-    while (rowSlotOf(last) == null) {
-      last--;
-    }
-    first = rowSlotOf(first)!;
-    final end = rowSlotOf(last)! + 1;
+    final (lead: _, trail: _, top: first, :body) = slotShape;
+    final end = first + body;
     final indices = _dragSetOf(from);
-    bool moved(int slot) {
-      final at = _countBelow(indices, slot);
-      return at < indices.length && indices[at] == slot;
-    }
+    bool moved(int slot) =>
+        _countBelow(indices, slot) < _countBelow(indices, slot + 1);
 
     ({MzReorderDrop drop, MzRowMove move})? tryGap(int gap) {
-      if (gap < first || gap > end) return null;
       var (before, after) = (gap - 1, gap);
       while (before >= first && moved(before)) {
         before--;
@@ -1151,20 +1136,16 @@ mixin MzRowReorderSession on State<MzSliverTable> {
           : (drop: drop, move: move);
     }
 
-    ({MzReorderDrop drop, MzRowMove move})? scan(
-      int fromGap,
-      int step,
-      bool Function(int) ok,
-    ) {
-      for (var gap = fromGap; ok(gap); gap += step) {
+    ({MzReorderDrop drop, MzRowMove move})? scan(int start, int step) {
+      for (var gap = start; gap >= first && gap <= end; gap += step) {
         if (tryGap(gap) case final found?) return found;
       }
       return null;
     }
 
     return switch (intent.move) {
-      MzTableMove.up => scan(indices.first - 1, -1, (g) => g >= first),
-      MzTableMove.down => scan(indices.last + 2, 1, (g) => g <= end),
+      MzTableMove.up => scan(indices.first - 1, -1),
+      MzTableMove.down => scan(indices.last + 2, 1),
       MzTableMove.tableStart => tryGap(first),
       MzTableMove.tableEnd => tryGap(end),
       _ => null,

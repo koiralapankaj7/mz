@@ -177,7 +177,12 @@ class MzTableRowRuns {
       assert(single ? count == 1 : count >= 0, 'a group row is one row');
       final at = single ? kind.level + (footer ? 1 : 0) : level;
       if (at != null) close(at);
-      _groups.add(open.isEmpty ? null : _starts[open.last]);
+      final group = open.isEmpty ? null : _starts[open.last];
+      if (!single && _kinds.lastOrNull == kind && _groups.last == group) {
+        _starts.last += count;
+        return;
+      }
+      _groups.add(group);
       _levels.add(open.isEmpty ? 0 : _kinds[open.last].level + 1);
       if (footer) close(kind.level);
       if (kind.isGroup) open.add(_kinds.length);
@@ -185,6 +190,24 @@ class MzTableRowRuns {
       _starts.add(rowCount + count);
     });
   }
+
+  /// The rows of [delegate] as its [MzTableDelegate.rowKindAt] and
+  /// [MzTableDelegate.groupRowOf] tell them, each read once.
+  @internal
+  MzTableRowRuns.of(MzTableDelegate delegate)
+    : this.build((add) {
+        int? around;
+        var level = 0;
+        for (var i = 0; i < delegate.rowCount; i++) {
+          final kind = delegate.rowKindAt(i);
+          final group = kind.isGroup ? around : delegate.groupRowOf(i);
+          if (group != around) {
+            around = group;
+            level = group == null ? 0 : delegate.rowKindAt(group).level + 1;
+          }
+          add(1, kind: kind, level: level);
+        }
+      });
 
   // Of each run its kind, the group row around it, its level and its first row,
   // with the row after the last run at the end.
