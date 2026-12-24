@@ -53,7 +53,8 @@ typedef SectionOrders<T> =
 
 /// The order of the sections of a grouped collection among their siblings, as a
 /// rebuild has it: on a level with a group sort by their first items, on
-/// another one by which appears first in source order.
+/// another one the declared ones as they were declared, then the others by
+/// which appears first in source order ([goesByAppearance]).
 ///
 /// It keeps the first rank of the sections that had to look for it.
 @internal
@@ -208,9 +209,9 @@ final class SectionOrder<T> {
   }
 
   /// Puts the sections of [sorted] in their order and the [unsorted] ones,
-  /// whose first ranks may have changed, where a rebuild puts them among their
-  /// siblings (which are in order), deepest first. Returns the moves, or null
-  /// when they are too many to report ([maxReportedMoves]).
+  /// which go by first ranks that may have changed, where a rebuild puts them
+  /// among their siblings (which are in order), deepest first. Returns the
+  /// moves, or null when they are too many to report ([maxReportedMoves]).
   List<CollectionChange>? settle(
     SectionOrders<T> sorted, [
     Iterable<Node<T>> unsorted = const [],
@@ -223,9 +224,13 @@ final class SectionOrder<T> {
     }
     final orders = SectionOrders<T>.identity()..addAll(sorted);
     byParent.forEach((parent, moved) {
+      final declared = [
+        for (final section in parent.children)
+          if (!goesByAppearance(section)) section,
+      ];
       final order = _settledOrder(
         parent,
-        parent.children.toList(),
+        parent.children.skip(declared.length).toList(),
         moved,
         (section) => (
           section: section,
@@ -234,7 +239,9 @@ final class SectionOrder<T> {
           value: null,
         ),
       );
-      if (order != null) orders[parent] = (moved: moved, order: order);
+      if (order != null) {
+        orders[parent] = (moved: moved, order: [...declared, ...order]);
+      }
     });
     final parents = orders.keys.toList()
       ..sort((a, b) => b.depth.compareTo(a.depth));
@@ -404,11 +411,11 @@ final class SectionOrder<T> {
     entry._version = node.version;
   }
 
-  /// Reads the first ranks of [node] and the sections above it, where the level
-  /// goes by them, into [ranks].
+  /// Reads the first ranks of [node] and the sections above it, of those that
+  /// go by them ([goesByAppearance]), into [ranks].
   void readFirstRanks(Node<T> node, Map<Node<T>, int> ranks) {
     for (final section in sectionsUpFrom(node)) {
-      if (!isSortedSection(section)) ranks[section] ??= firstRankOf(section);
+      if (goesByAppearance(section)) ranks[section] ??= firstRankOf(section);
     }
   }
 }
@@ -449,3 +456,9 @@ bool isSortedSection(Node<Object?> section) => switch (section.extra) {
   GroupOption<Object?, dynamic>(:final sortOption) => sortOption != null,
   _ => false,
 };
+
+/// Whether [section] stands where it first appears in source order: its level
+/// has no group sort, and nobody declared it, which gives it a place before
+/// those that appear.
+bool goesByAppearance(Node<Object?> section) =>
+    section.sectionValue == null && !isSortedSection(section);

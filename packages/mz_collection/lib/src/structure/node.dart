@@ -228,9 +228,10 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// Additional data associated with this node.
   final Object? extra;
 
-  /// The group value of a section known without an item to read it from
-  /// (a declared section, `CollectionController.declareSection`); `null`
-  /// otherwise.
+  /// The group value of a declared section
+  /// (`CollectionController.declareSection`), known without an item to read
+  /// it from; `null` for the others, and under a group sort also for a declared
+  /// one that holds items.
   final Object? sectionValue;
 
   /// How this node reads whether it is open from its collection's record;

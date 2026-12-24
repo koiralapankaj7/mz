@@ -159,23 +159,8 @@ final class StructurePatcher<T> {
         edit.join(place, item);
       }
     }
-    return _places.declared.isNotEmpty && _movesDeclared(edit) ? null : edit;
+    return edit;
   }
-
-  // Whether [edit] opens a section or leaves one without items while there are
-  // declared ones: those without items go after the others, in the order they
-  // were declared in.
-  bool _movesDeclared(StructureEdit<T> edit) =>
-      edit.joining.values.any((join) {
-        final node = _structure.nodeAt(join.$1);
-        return node == null || node.hasParent && !holdsItems(node);
-      }) ||
-      edit.leaving.entries.any(
-        (left) =>
-            left.key.hasParent &&
-            left.value.length == left.key.length &&
-            !left.key.children.any(holdsItems),
-      );
 
   // What an edit changes in the branches of the item tree; null when only a
   // rebuild finds it (or finds the parent cycle it makes).
@@ -396,9 +381,10 @@ final class StructurePatcher<T> {
     return _sections.sortedOrders(firsts, edit.opened);
   }
 
-  /// The first ranks of the unsorted sections that may appear elsewhere in
-  /// source order after [edit]: those an item leaves, and those one joins that
-  /// is not among [newest], the keys of items that come after every stored one.
+  /// The first ranks of the sections that go by them and may appear elsewhere
+  /// in source order after [edit]: those an item leaves, and those one joins
+  /// that is not among [newest], the keys of items that come after every stored
+  /// one.
   Map<Node<T>, int> firstRanksAround(
     StructureEdit<T> edit,
     Set<String> newest,
@@ -562,10 +548,10 @@ final class StructurePatcher<T> {
     ];
   }
 
-  // The sections on the levels without a group sort that may go elsewhere among
-  // their siblings now that [edit] is applied: the ones it opened, those with
-  // another first rank than in [ranks], and those of an item that names its
-  // groups in another order.
+  // The sections that go by appearance and may go elsewhere among their
+  // siblings now that [edit] is applied: the ones it opened, those with another
+  // first rank than in [ranks], and those of an item that names its groups in
+  // another order.
   Set<Node<T>> _unsettled(StructureEdit<T> edit, Map<Node<T>, int> ranks) {
     final sections = LinkedHashSet<Node<T>>.identity();
     for (final nodes in edit.opened.values) {
@@ -574,7 +560,7 @@ final class StructurePatcher<T> {
     for (final place in edit.reordered) {
       sections.addAll(sectionsUpFrom(_structure.nodeAt(place)!));
     }
-    sections.removeWhere(isSortedSection);
+    sections.retainWhere(goesByAppearance);
     ranks.forEach((section, rank) {
       if (section.hasParent && _sections.firstRankOf(section) != rank) {
         sections.add(section);
@@ -648,10 +634,11 @@ final class StructurePatcher<T> {
     return opened;
   }
 
-  // Whether a rebuild would not build [node]: it holds nothing and no paging
-  // hint asks for it.
+  // Whether a rebuild would not build [node]: it holds nothing, nobody declared
+  // it and no paging hint asks for it.
   bool _isLeftOver(Node<T> node) =>
       node.hasParent &&
+      node.sectionValue == null &&
       node.isEmpty &&
       !node.hasChildren &&
       !(_places.isTree && _structure.isHinted(node.id));

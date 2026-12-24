@@ -1187,9 +1187,9 @@ class CollectionController<T> with ChangeListenable {
   /// shift of the source list): the item takes a source rank between its
   /// neighbors' ([sourceRankOf]); without one between them, a few items around
   /// it are ranked anew (ranks keep their order). Rebuilt when a patch cannot
-  /// keep a rebuild's structure (remote filters or sorts, declared sections it
-  /// would reorder). An unsorted group the item now appears first in moves
-  /// among its siblings.
+  /// keep a rebuild's structure (remote filters or sorts, declared sections
+  /// with a group sort). An unsorted group the item now appears first in moves
+  /// among its siblings, unless it is declared ([declareSection]).
   ///
   /// ```dart
   /// // Sections by status; insert a task second among the open ones.
@@ -2151,15 +2151,18 @@ class CollectionController<T> with ChangeListenable {
   /// Declares the section for the group [values] (one per grouping level,
   /// outermost first): it exists, and stays, while it holds no items.
   ///
-  /// A section holding items takes its place among its siblings as usual
-  /// (by the level's group sort, or by first appearance). A section that
-  /// holds no items takes its place by its declared value under the
-  /// level's group sort (a board whose columns sort by a user order keeps
-  /// an empty column in its place); without a group sort it follows its
-  /// siblings, in declaration order. Values
-  /// beyond the grouping levels are ignored, as are the values after a
+  /// Without a group sort on their level, declared sections stand in the order
+  /// they were declared in, whatever they hold, and stay there while items come
+  /// and go; the sections nobody declared follow them by first appearance. The
+  /// sections above the named one are declared with it. Under a group sort a
+  /// section goes by its value, the declared one while it holds no items (a
+  /// board whose columns sort by a user order keeps an empty column in its
+  /// place).
+  ///
+  /// Values beyond the grouping levels are ignored, as are the values after a
   /// `null` one; declarations have no effect in an item tree or while the
   /// collection is ungrouped. Returns whether [values] were newly declared.
+  /// [declareSections] declares several with a single rebuild.
   ///
   /// ```dart
   /// // A board keeps its columns while they are empty.
@@ -2169,28 +2172,48 @@ class CollectionController<T> with ChangeListenable {
   ///   ..declareSection([Status.done]);
   /// ```
   bool declareSection(List<Object?> values) {
+    final count = _places.declared.length;
+    declareSections([values]);
+    return _places.declared.length > count;
+  }
+
+  /// Declares the [sections] in their order, each as [declareSection] does,
+  /// after the ones declared before. With [replace] they take the place of
+  /// those, which are forgotten as by [clearDeclaredSections].
+  void declareSections(
+    Iterable<List<Object?>> sections, {
+    bool replace = false,
+  }) {
     _requireOpen();
-    if (values.isEmpty || values.first == null) {
-      throw ArgumentError.value(values, 'values', 'must name a section');
+    final added = [
+      for (final values in sections) List<Object?>.unmodifiable(values),
+    ];
+    for (final values in added) {
+      if (values.isEmpty || values.first == null) {
+        throw ArgumentError.value(values, 'values', 'must name a section');
+      }
     }
-    if (_places.indexOfDeclared(values) >= 0) return false;
-    _places.declared.add(List<Object?>.unmodifiable(values));
-    if (!_sectionExists(values)) _restructure();
-    return true;
+    var isChanged = replace && _places.declared.isNotEmpty;
+    if (replace) _places.declared.clear();
+    for (final values in added) {
+      if (_places.indexOfDeclared(values) >= 0) continue;
+      _places.declared.add(values);
+      isChanged = true;
+    }
+    if (isChanged) _restructure();
   }
 
   /// Removes the declared section for [values] and returns whether it was
   /// declared.
   ///
-  /// Sections that still hold items remain in the structure until emptied.
+  /// Sections that still hold items remain in the structure until emptied;
+  /// without a group sort they go by first appearance then.
   bool undeclareSection(List<Object?> values) {
     _requireOpen();
     final index = _places.indexOfDeclared(values);
     if (index < 0) return false;
     _places.declared.removeAt(index);
-    // A section holding items stays where it is.
-    final node = _sectionAt(values);
-    if (node == null || !holdsItems(node)) _restructure();
+    _restructure();
     return true;
   }
 
@@ -2205,27 +2228,6 @@ class CollectionController<T> with ChangeListenable {
   /// The declared sections' group values, in declaration order.
   List<List<Object?>> get declaredSections =>
       List<List<Object?>>.unmodifiable(_places.declared);
-
-  // Whether the section for [values] (cut to the grouping levels) exists.
-  bool _sectionExists(List<Object?> values) => _sectionAt(values) != null;
-
-  // The section for [values] (cut to the grouping levels), or null when it
-  // does not exist; the root in an item tree or while ungrouped.
-  Node<T>? _sectionAt(List<Object?> values) {
-    final group = _places.group;
-    if (isTree || group == null || group.isEmpty) return _structure.root;
-    final options = group.options.toList();
-    final levels = math.min(values.length, options.length);
-    var node = _structure.root;
-    for (var i = 0; i < levels; i++) {
-      final key = options[i].groupKeyForValue(values[i]);
-      if (key == null) break;
-      final child = node.child(groupNodeId(node, options[i], key));
-      if (child == null) return null;
-      node = child;
-    }
-    return node;
-  }
 
   // Rebuilds the structure after a declaration change (in slices from
   // [sliceThreshold]).

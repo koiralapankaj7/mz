@@ -312,6 +312,7 @@ void main() {
     'grouped-unsorted-2lvl',
     'grouped-multi',
     'grouped-declared',
+    'grouped-declared-unsorted',
     'tree-loadmore',
     'grouped-tree',
   ]) {
@@ -322,7 +323,11 @@ void main() {
 
         final useTree = mode == 'tree-loadmore';
         final useGroupedTree = mode == 'grouped-tree';
-        final useLoadMore = mode == 'tree-loadmore' || mode == 'grouped-sorted';
+        final useLoadMore = const [
+          'tree-loadmore',
+          'grouped-sorted',
+          'grouped-declared-unsorted',
+        ].contains(mode);
 
         var sortDesc = rng.nextBool();
         var sortActive = rng.nextBool();
@@ -342,7 +347,7 @@ void main() {
                 ),
               ),
             ],
-            'grouped-unsorted-2lvl' => [
+            'grouped-unsorted-2lvl' || 'grouped-declared-unsorted' => [
               GroupOption<_Item, String?>(id: 'g1', valueBuilder: (r) => r.g1),
               GroupOption<_Item, String?>(
                 id: 'g2',
@@ -421,7 +426,8 @@ void main() {
           sort: sort,
           filter: filter,
         );
-        if (mode == 'grouped-declared') {
+        final declares = mode.startsWith('grouped-declared');
+        if (declares) {
           controller
             ..declareSection(const ['a'])
             ..declareSection(const ['c']);
@@ -700,13 +706,17 @@ void main() {
                 }
               }
             case 16:
-              if (mode == 'grouped-declared') {
-                final cand = const ['a', 'b', 'c', 'd'][rng.nextInt(4)];
+              if (declares) {
+                final cand = [
+                  const ['a', 'b', 'c', 'd'][rng.nextInt(4)],
+                  if (mode == 'grouped-declared-unsorted' && rng.nextBool())
+                    const ['x', 'y', 'z'][rng.nextInt(3)],
+                ];
                 if (rng.nextBool()) {
-                  controller.declareSection([cand]);
+                  controller.declareSection(cand);
                   log.add('$step:declare($cand)');
                 } else {
-                  controller.undeclareSection([cand]);
+                  controller.undeclareSection(cand);
                   log.add('$step:undeclare($cand)');
                 }
               } else if (!useTree && !sortActive) {

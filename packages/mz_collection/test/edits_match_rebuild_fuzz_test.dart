@@ -1,5 +1,6 @@
 // Random edits, alone and in batches, in every shape of a collection, also
-// after its query was evaluated again and after it became a tree or a list.
+// after its query was evaluated again, after it became a tree or a list, and
+// while sections are declared and are no longer.
 // After each one the controller is what a new controller with the same items
 // is, and a copy kept only from the reported changes is the same too.
 
@@ -561,12 +562,25 @@ void _randomEdits(int seed) {
     collection.projection,
   );
   // Sections that stay without items: one that has some, one that has none.
-  final declared = [
+  final declared = <List<Object?>>[
     if (setUp.declared)
       for (final value
           in setUp.levels.first == 'tags' ? ['x', 'v'] : ['t1', 't9'])
         [value],
   ]..forEach(controller.declareSection);
+  // A section of any level, which can have items or not.
+  List<Object?> somePath() => [
+    for (final name in setUp.levels.take(
+      1 + random.nextInt(setUp.levels.length),
+    ))
+      switch (name) {
+        'team' => 't${random.nextInt(6)}',
+        'size' => 's${random.nextInt(4)}',
+        'parity' => '${random.nextInt(2)}',
+        'tags' => 'vwxyz'[random.nextInt(5)],
+        _ => 'abcd'[random.nextInt(4)],
+      },
+  ];
   final sections = _SectionsCopy(controller);
   final slots = _SlotsCopy(projection);
   final hidden = <int>{};
@@ -587,6 +601,15 @@ void _randomEdits(int seed) {
       } else {
         hidden.add(value);
         collection.hide.add(value);
+      }
+    }
+    if (setUp.declared && random.nextInt(4) == 0) {
+      if (declared.isNotEmpty && random.nextBool()) {
+        final gone = declared.removeAt(random.nextInt(declared.length));
+        controller.undeclareSection(gone);
+      } else {
+        final path = somePath();
+        if (controller.declareSection(path)) declared.add(path);
       }
     }
     if (random.nextInt(8) == 0) {
@@ -635,7 +658,8 @@ void _randomEdits(int seed) {
       expected = left;
       makesCycle |= setUp.canNest && _hasCycle(expected);
     }
-    final reason = 'seed $seed ($setUp, hidden: $hidden), step $step: $names';
+    final reason =
+        'seed $seed ($setUp $declared, hidden: $hidden), step $step: $names';
     if (makesCycle) {
       // A tree that hides items finds a cycle among those it shows only, and
       // a grouped one cuts it.

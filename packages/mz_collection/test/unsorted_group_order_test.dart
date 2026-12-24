@@ -73,6 +73,38 @@ void main() {
     );
   });
 
+  test('a filter that answers differently by now hides no group', () {
+    var least = 0;
+    final c = CollectionController<_Row>(
+      keyOf: (r) => r.id,
+      group: GroupManager<_Row>(),
+      filter: FilterManager<_Row>(
+        filters: [
+          Filter<_Row, int>(
+            id: 'v',
+            test: (r, _) => r.v >= least,
+            values: const [0],
+          ),
+        ],
+      ),
+      sort: SortManager<_Row>(
+        options: [
+          ValueSortOption<_Row, int>(id: 'v', sortIdentifier: (r) => -r.v),
+        ],
+      ),
+    )..addAll([for (var i = 0; i < 6; i++) (id: 'r$i', a: i ~/ 2, b: 0, v: i)]);
+    addTearDown(c.dispose);
+    expect(c.root, hasLength(6));
+    c.declareSection([2]);
+    // Nobody told the collection of it, so it has all of its items still.
+    least = 2;
+    c.group!.add(GroupOption<_Row, int>(id: 'a', valueBuilder: (r) => r.a));
+    expect(
+      [for (final s in c.root.children) (s.id, s.length)],
+      [('a:2', 2), ('a:1', 2), ('a:0', 2)],
+    );
+  });
+
   test('an update of a deeper group keeps the outer group in place', () {
     final c = make(
       sorted: false,

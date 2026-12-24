@@ -36,12 +36,12 @@ NodeExpansion groupExpansionOf(
 /// end; sliced rebuilds yield between steps).
 ///
 /// Groups of an option with a `sortOption` are ordered by it, and groups it
-/// ties by their first item in [items] (display) order; other groups keep
+/// ties by their first item in [items] (display) order. The [declared] ones of
+/// another option come first, in declaration order, and the others follow by
 /// their first appearance in source order ([source] when the items are
 /// sorted, otherwise the order of [items]). Items with no key at a level
 /// stay at that level as direct items. Multi-value options put an item in
-/// each of its groups. [declared] sections exist even without items;
-/// those that hold none follow their siblings, in declaration order.
+/// each of its groups. [declared] sections exist even without items.
 @internal
 final class GroupBuild<T> {
   GroupBuild({
@@ -63,7 +63,7 @@ final class GroupBuild<T> {
     final n = items.length;
     _indices = List<int>.generate(n, (i) => i);
     _at = List<Node<T>>.filled(n, root);
-    if (options.isEmpty) _level = options.length;
+    _startLevel();
   }
 
   // Items in local sort order.
@@ -133,6 +133,7 @@ final class GroupBuild<T> {
         _finishLevel(options[_level]);
         _level++;
         _cursor = 0;
+        _startLevel();
         continue;
       }
       // Leaves: the remaining placements, grouped by section in item order.
@@ -147,6 +148,14 @@ final class GroupBuild<T> {
       return true;
     }
     return false;
+  }
+
+  // Without a group sort the declared sections are there before the items, so
+  // that their place does not depend on what they hold.
+  void _startLevel() {
+    if (_level == options.length) return;
+    final option = options[_level];
+    if (option.sortOption == null) _seedDeclared(option);
   }
 
   void _place(int index, Node<T> parent, GroupOption<T, dynamic> option) {
@@ -208,13 +217,15 @@ final class GroupBuild<T> {
     }
   }
 
-  // Sets each bucket's [_Bucket.first] to the source position of its first
-  // item, scanning [source] only until every bucket is seen (instead of a
-  // rank lookup per placed item).
+  // Sets the [_Bucket.first] of each bucket nobody declared to the source
+  // position of its first item, scanning [source] only until every one is seen
+  // (instead of a rank lookup per placed item).
   void _markFirstAppearances(List<T> source) {
     var unseen = 0;
     for (final children in _buckets.values) {
-      unseen += children.length;
+      for (final bucket in children.values) {
+        if (bucket.first == null) unseen++;
+      }
     }
     final level = _level;
     final include = this.include;
@@ -226,7 +237,7 @@ final class GroupBuild<T> {
         var at = 0;
         void mark(String key) {
           final bucket = children[key];
-          if (bucket != null && bucket.first < 0) {
+          if (bucket != null && bucket.first == null) {
             bucket
               ..first = position
               ..firstKey = at;
@@ -267,9 +278,8 @@ final class GroupBuild<T> {
     }
   }
 
-  // Adds a bucket without items for each declared section at this level
-  // that no item entered (placed by the level's group sort, else after
-  // the others in declaration order).
+  // Adds a bucket without items for each declared section at this level that
+  // has none.
   void _seedDeclared(GroupOption<T, dynamic> option) {
     for (final values in declared) {
       if (values.length <= _level) continue;
@@ -288,7 +298,7 @@ final class GroupBuild<T> {
       final children = _buckets[parent] ??= {};
       children.putIfAbsent(
         key,
-        () => _Bucket<T>.seeded(
+        () => _Bucket<T>.declared(
           Node<T>(
             id: groupNodeId(parent, option, key),
             keyOf: keyOf,
@@ -297,6 +307,7 @@ final class GroupBuild<T> {
             sectionValue: values[_level],
           ),
           values[_level],
+          children.length,
         ),
       );
     }
@@ -308,19 +319,16 @@ final class GroupBuild<T> {
     }
     final sortOption = option.sortOption;
     final source = this.source;
-    if (sortOption == null && source != null) _markFirstAppearances(source);
-    if (declared.isNotEmpty) _seedDeclared(option);
+    if (sortOption != null) {
+      _seedDeclared(option);
+    } else if (source != null) {
+      _markFirstAppearances(source);
+    }
     for (final MapEntry(key: parent, value: children) in _buckets.entries) {
-      final all = children.values;
-      // With a group sort, declared sections that hold no items take their
-      // place among the others by their declared value.
-      var entries = [
-        for (final entry in all)
-          if (sortOption != null || !entry.seeded) entry,
-      ];
+      var entries = [...children.values];
       if (sortOption != null) {
         // Each group's value read once; ties keep the order of entry (of
-        // their first items in [items]).
+        // their first items in [items], those without any last).
         final values = [
           for (final entry in entries)
             if (entry.hasValue)
@@ -333,18 +341,14 @@ final class GroupBuild<T> {
         ];
       } else if (source != null) {
         // First appearance in source order; the sections one item is the
-        // first of in the order of its keys, as without a sort.
-        entries.sort(
-          (a, b) => a.first != b.first
-              ? a.first.compareTo(b.first)
-              : a.firstKey.compareTo(b.firstKey),
-        );
-      }
-      if (entries.length != all.length) {
-        entries.addAll([
-          for (final entry in all)
-            if (entry.seeded) entry,
-        ]);
+        // first of in the order of its keys, as without a sort. Last those
+        // whose items [include] hides by now: its test can read what nobody
+        // told of.
+        int firstOf(_Bucket<T> entry) => entry.first ?? source.length;
+        entries.sort((a, b) {
+          final order = firstOf(a).compareTo(firstOf(b));
+          return order != 0 ? order : a.firstKey.compareTo(b.firstKey);
+        });
       }
       for (final entry in entries) {
         if (entry.items.isNotEmpty) {
@@ -388,29 +392,26 @@ final class GroupedRoot<T> extends Node<T> {
 // One group being built by [GroupBuild].
 final class _Bucket<T> {
   _Bucket(this.node, T sample, {this.hasValue = false, this.value})
-    : _sample = sample,
-      seeded = false;
+    : _sample = sample;
 
-  // A declared section no item entered, of the group [value].
-  _Bucket.seeded(this.node, this.value)
+  // The declared section of the group [value], before every section that has
+  // to appear and after [firstKey] declared ones.
+  _Bucket.declared(this.node, this.value, this.firstKey)
     : _sample = null,
-      seeded = true,
-      hasValue = true;
+      hasValue = true,
+      first = -1;
 
   final Node<T> node;
 
-  // Whether it was declared and no item entered it.
-  final bool seeded;
-
-  // Whether [value] holds the bucket's explicit group value (seeded or
+  // Whether [value] holds the bucket's explicit group value (declared or
   // multi-value).
   final bool hasValue;
 
   // The explicit group value when [hasValue] is true.
   final Object? value;
 
-  // Source position of its first item (-1 until known).
-  int first = -1;
+  // Source position of its first item (null until known).
+  int? first;
 
   // Where its key is among its first item's keys at its level (a
   // multi-value option gives an item several): sections an item is the
@@ -420,7 +421,7 @@ final class _Bucket<T> {
   final Object? _sample;
 
   // Its first item in sort order (for the option's group sort); not for
-  // [seeded] buckets.
+  // [_Bucket.declared] ones.
   T get sample => _sample as T;
 
   // Its items when it is at the last level, in sort order.
