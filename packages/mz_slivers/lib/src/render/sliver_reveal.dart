@@ -1018,10 +1018,17 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
         moveAbove(trailingAfter(half)) > half ? short = half : move = half;
       }
       // The footers there tell the move without the rounding of the halves,
-      // unless one lets go right there and covers the item before: the item
-      // clears it by the tolerance, out of reach of rounding.
+      // unless one lets go right there. Those just before tell it if that one
+      // came to its own place, below the item. If it left all at once, it
+      // covers the item before: the item clears it by the tolerance, out of
+      // reach of rounding.
       final exact = moveAbove(trailingAfter(move));
-      move = suits(exact) ? exact : move + _kRevealTolerance;
+      if (suits(exact)) {
+        move = exact;
+      } else {
+        final before = moveAbove(trailingAfter(short));
+        move = math.min(before, move + _kRevealTolerance);
+      }
       computeActiveChains(constraints.scrollOffset);
     }
     final target = reverse ? pixels - move : pixels + move;

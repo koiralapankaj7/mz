@@ -112,6 +112,40 @@ void main() {
     });
   }
 
+  testWidgets('a row and the footer below it land right above the total', (
+    t,
+  ) async {
+    final key = GlobalKey<MzSliverState>();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await t.pumpWidget(
+      testHost(controller: controller, width: 300, height: 200, [
+        MzSliver.builder(
+          key: key,
+          itemCount: 21,
+          itemKindBuilder: (i) => switch (i) {
+            0 => const .header(level: 0),
+            1 => const .header(level: 1),
+            10 => const .footer(level: 1),
+            20 => const .footer(level: 0),
+            _ => MzSliverItemKind.item,
+          },
+          itemExtentBuilder: (_) => 30,
+          itemBuilder: (_, i) => Text('$i'),
+        ),
+      ]),
+    );
+    for (final alignment in [null, 1.0]) {
+      controller.jumpTo(0);
+      await t.pump();
+      key.currentState!.revealIndex(9, alignment: alignment).ignore();
+      await t.pump();
+      expect(controller.offset, 11 * 30 - 170, reason: 'alignment $alignment');
+      expect(_shown(t, 200)[9]!.bottom, 140);
+      expect(_shown(t, 200)[10]!.bottom, 170);
+    }
+  });
+
   testWidgets(
     'a footer a hair past the pin of the total goes back to its own',
     (t) async {
@@ -205,17 +239,27 @@ void main() {
             controller.offset > 0 &&
             controller.offset < controller.position.maxScrollExtent &&
             row!.height <= end - start) {
-          expect(
-            [
-              for (final MapEntry(key: i, value: rect) in shown.entries)
-                if (rect.top > row.bottom - 0.6 &&
-                    rect.top < end - 0.6 &&
-                    !kinds[i].isFooter)
-                  i,
-            ],
-            isEmpty,
-            reason: 'only footers below, $where',
-          );
+          final below = [
+            for (final MapEntry(key: i, value: rect) in shown.entries)
+              if (rect.top > row.bottom - 0.6 &&
+                  rect.top < end - 0.6 &&
+                  !kinds[i].isFooter)
+                i,
+          ];
+          if (below.isNotEmpty) {
+            // Only where a footer let go all at once: a pixel before, it covers
+            // the item.
+            final offset = controller.offset;
+            controller.jumpTo(offset - 1);
+            await t.pump();
+            expect(
+              _shown(t, height)[item]!.bottom,
+              greaterThan(height - render.activeTrailingExtent + 0.6),
+              reason: 'only footers below, not $below, $where',
+            );
+            controller.jumpTo(offset);
+            await t.pump();
+          }
         }
         if (render.pinnedHeaders.contains(item) ||
             render.pinnedFooters.contains(item) ||
