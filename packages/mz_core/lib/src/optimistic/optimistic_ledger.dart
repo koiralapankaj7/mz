@@ -314,8 +314,9 @@ final class OptimisticLedger<K, V> {
   /// when that compares only a part of a value, such as the id of a row.
   ///
   /// [onSettled] is told of a value that was stored, without a `by`. Then the
-  /// `value` is what came back for the key. It is the one of the write when
-  /// nothing did, or when a newer one was stored before. It is also told of one
+  /// `value` is what came back for the key, or the one of the write when nothing
+  /// did. The server can have read it after it stored a newer one, so it need
+  /// not be what has become of this one. It is also told of one
   /// that is not shown or marked again because of a newer write `by` of its
   /// key: it was refused or given up while `by` lies on it or after `by` was
   /// stored, or it was marked until `by` was stored or refused as well. The
@@ -540,11 +541,9 @@ final class OptimisticLedger<K, V> {
             _onSettled?.call(record.key, other, write, value);
           }
         }
-        // What came back is no news of [write] when a newer one was stored.
-        final isOld = record._isStoredAfter(write);
-        final value = (isOld ? write.values[record.key] : stored[record]) as V;
+        final value = stored[record] as V;
         _onSettled?.call(record.key, write, null, value);
-        if (isOld) continue;
+        if (record._isStoredAfter(write)) continue;
         record
           .._confirmedBy = write
           .._confirmedAt = ++_clock

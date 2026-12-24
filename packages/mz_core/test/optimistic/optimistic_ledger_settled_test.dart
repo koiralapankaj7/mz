@@ -255,13 +255,13 @@ void main() {
       expect(page.values, [1]);
     });
 
-    test('what was written, when a later one was stored before it', () {
+    test('what came back, also when a later one was stored before it', () {
       final page = _Page();
       final (first, second) = (page.write(1), page.write(2));
       page.ledger
         ..succeed(second, returned: {'title': (_) => 20})
         ..succeed(first, returned: {'title': (_) => 10});
-      expect(page.values, [20, 1]);
+      expect(page.values, [20, 10]);
       expect(page.told.map((it) => it.$2), [second, first]);
     });
   });

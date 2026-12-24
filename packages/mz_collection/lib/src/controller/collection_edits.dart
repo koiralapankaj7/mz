@@ -356,6 +356,10 @@ class CollectionEdits<T> with ChangeListenable {
                 ? last
                 : null,
           );
+          if (_undoneLast(change.key, change.field.id) case final undone?
+              when edit != null && _sameValue(undone.before, previous)) {
+            edit.startAt(undone);
+          }
           if (isAgain && edit != null) {
             edit.refuse();
             // The undo to a value that was refused did not make it.
@@ -417,6 +421,7 @@ class CollectionEdits<T> with ChangeListenable {
         _track((change: change, before: value));
       }
     }
+    _trackUnsettled(changes);
     return before;
   }
 
@@ -492,7 +497,11 @@ class CollectionEdits<T> with ChangeListenable {
     final (change: FieldChange(:key, :field, :value), :before) = move;
     if (_added.contains(key) || _replaced.containsKey(key)) return;
     final fields = _originals[key] ??= {};
-    final accepted = fields[field.id] ??= FieldChange(key, field, before);
+    final unsettled = _unsettled[key]?[field.id];
+    final accepted = fields[field.id] ??= switch (unsettled?.accepted) {
+      (:final value) => FieldChange(key, field, value),
+      null => FieldChange(key, field, before),
+    };
     if (_sameValue(accepted.value, value)) {
       fields.remove(field.id);
       if (fields.isEmpty) _originals.remove(key);
@@ -540,23 +549,15 @@ class CollectionEdits<T> with ChangeListenable {
         else
           held,
     ];
-    // A row can lose the change of another field with it, when the two do not
-    // go together without it.
-    final others = _changedBeside(cells);
-    final othersBefore = _valuesOf(others);
     _batched(restore);
     if (_disposed || refused.isEmpty) return;
-    final moves = [
-      ..._movesOf(cells, before),
-      ..._movesOf(others, othersBefore).where(
-        (move) => !_sameValue(move.change.value, move.before),
-      ),
-    ];
+    final moves = _movesOf(cells, before);
     _tell(() {
       moves.forEach(_track);
       for (final change in refused) {
         _settle(change, _TurnState.refused, isFinal: isFinal);
       }
+      _trackUnsettled(refused);
       return true;
     });
   }
@@ -605,6 +606,7 @@ class CollectionEdits<T> with ChangeListenable {
       for (final (change, :stored) in settled) {
         isChanged |= _settle(change, state, stored: stored);
       }
+      _trackUnsettled(settled.map((it) => _ofRowNow(it.$1)));
       return isChanged;
     });
   }
@@ -632,6 +634,7 @@ class CollectionEdits<T> with ChangeListenable {
         unsettled.receive(value);
         isChanged |= _layNewsOn(key, field, unsettled);
       }
+      _trackUnsettled(given);
       return isChanged;
     });
   }
@@ -644,9 +647,15 @@ class CollectionEdits<T> with ChangeListenable {
     // Those that were stored late never showed.
     final _Unsettled(:held, :before, :late) = unsettled;
     final from = late.isEmpty ? held : before;
-    if (_moveAccepted(key, field, unsettled, from: from, to: news.value)) {
-      news.accepted = (value: from);
-    }
+    final hasMoved = _moveAccepted(
+      key,
+      field,
+      unsettled,
+      from: from,
+      to: news.value,
+      isShown: unsettled.turns.isEmpty,
+    );
+    if (hasMoved) news.accepted = (value: from);
     unsettled.lay(news);
     return true;
   }
@@ -666,6 +675,9 @@ class CollectionEdits<T> with ChangeListenable {
         turn.edit!.now.newsOf(turn, value);
     if (news == null) return false;
     news.isOwn = true;
+    if (unsettled?.last case final last? when last.isMisledBy(news)) {
+      _undoAgain(key, field, last);
+    }
     final later = unsettled?.takeOff(news) ?? const [];
     if (news.accepted case final accepted?) {
       final next = later.where((it) => it.accepted != null).firstOrNull;
@@ -682,27 +694,49 @@ class CollectionEdits<T> with ChangeListenable {
     return true;
   }
 
+  // [turn] has undone something, but wrote what the server had made of that. So
+  // the value from before it is written now, if nothing else has followed.
+  void _undoAgain(String key, ItemField<T> field, _Turn<T> turn) => _run(() {
+    if (!identical(_unsettled[key]?[field.id]?.last, turn)) return;
+    if (_find(key) == null) return;
+    final again = _Turn<T>.revert([...turn.edits]);
+    final changes = [_StepChange(key, field, turn.after, turn: again)];
+    _applying = true;
+    try {
+      _batched(() => _expect(changes, _write(changes)));
+    } finally {
+      _applying = false;
+    }
+    if (_disposed) return;
+    _settleTold();
+    notifyChanged();
+  });
+
   // Makes [to] the accepted value of the field, if [from] is. Returns whether
-  // it was.
+  // it was. With [isShown] there is nothing over [to].
   bool _moveAccepted(
     String key,
     ItemField<T> field,
     _Unsettled<T>? unsettled, {
     required Object? from,
     required Object? to,
+    bool isShown = false,
   }) {
     // The row can be away, or get the value only after this.
     final (:shown, :isUntouched) = switch ((unsettled?.turns, _find(key))) {
-      ([], _) => (shown: to, isUntouched: true),
+      _ when isShown => (shown: to, isUntouched: true),
       (_, (:final item)?) => (shown: field.read(item), isUntouched: false),
       ([..., final last], null) => (shown: last.after, isUntouched: false),
-      (null, null) => (shown: from, isUntouched: true),
+      ([] || null, null) => (shown: from, isUntouched: true),
     };
     final accepted = _originals[key]?[field.id];
-    final isAccepted = accepted == null
-        ? isUntouched || _sameValue(shown, from)
-        : _sameValue(accepted.value, from);
+    final isAccepted = switch ((unsettled?.accepted, accepted)) {
+      ((:final value), _) => _sameValue(value, from),
+      (null, final accepted?) => _sameValue(accepted.value, from),
+      (null, null) => isUntouched || _sameValue(shown, from),
+    };
     if (!isAccepted) return false;
+    if (unsettled?.accepted != null) unsettled!.accepted = (value: to);
     _originals[key]?.remove(field.id);
     _track((change: FieldChange(key, field, shown), before: to));
     return true;
@@ -739,34 +773,51 @@ class CollectionEdits<T> with ChangeListenable {
         _editedByCallbacks.add(key);
         continue;
       }
-      final unsettled = (_unsettled[key] ??= {})[field.id] ??= _Unsettled(key);
+      final unsettled = (_unsettled[key] ??= {})[field.id] ??= _Unsettled(
+        key,
+        field,
+      );
       if (unsettled.turns.isEmpty) {
+        final accepted = _originals[key]?[field.id] ?? change;
+        unsettled.accepted = (value: accepted.value);
         final held = before[index];
         unsettled.startFrom(held == null ? turn.before : held.value);
       }
-      unsettled.add(turn);
+      unsettled.add(turn..value = change.value);
       turn.begin();
     }
   }
 
-  // The other fields of the rows of [changes] with a change that can still be
-  // refused, and the last one of each.
-  List<FieldChange<T>> _changedBeside(List<FieldChange<T>> changes) {
-    final cells = {for (final it in changes) (it.key, it.field.id)};
-    return [
-      for (final key in {for (final it in changes) it.key})
-        for (final _Unsettled(:turns) in (_unsettled[key] ?? const {}).values)
-          if (turns.lastOrNull case _Turn(
-            edit: _FieldEdit(:final field),
-            :final after,
-          ) when !cells.contains((key, field.id)))
-            FieldChange(key, field, after),
-    ];
+  // Tracks what the rows of [changes] show now in their fields with unsettled
+  // turns. A row can lose the change of another field with one that the two do
+  // not go together without, and get it back.
+  void _trackUnsettled(Iterable<FieldChange<T>> changes) {
+    for (final key in {for (final change in changes) change.key}) {
+      final row = _find(key);
+      if (row == null) continue;
+      for (final _Unsettled<T>(:field, :accepted) in [
+        ...?_unsettled[key]?.values,
+      ]) {
+        if (accepted == null) continue;
+        final shown = FieldChange(key, field, field.read(row.item));
+        _track((change: shown, before: accepted.value));
+      }
+    }
   }
 
   // The last change of a field, when that one can still be refused.
   _Turn<T>? _lastTurnOf(String key, Object field) =>
       _unsettled[key]?[field]?.turns.lastOrNull;
+
+  // What the last change of a field has undone, when a value from elsewhere lay
+  // under that which can still turn out to be what the server has made of it.
+  _FieldEdit<T>? _undoneLast(String key, Object field) =>
+      switch (_unsettled[key]?[field]?.last) {
+        _Turn(isUndo: true, isDone: true, edit: final edit?)
+            when edit._lastNews != null =>
+          edit,
+        _ => null,
+      };
 
   // [change] with the key that its row has now. Who saves it can hold it for
   // longer than the row has the one it was made with.
@@ -791,26 +842,29 @@ class CollectionEdits<T> with ChangeListenable {
     final unsettled = _unsettled[key]?[field.id];
     final isNews = turn.end(state);
     if (state == _TurnState.stored) {
-      final hadNews = _takeNewsOff(key, field, turn, stored);
-      turn.leadsTo?.storeAs(stored);
+      final hadNews =
+          !turn.isOf!.isOfStored(turn, stored) &&
+          _takeNewsOff(key, field, turn, stored);
+      final isOfLater = !hadNews && turn.isOf!.isOfLater(turn, stored);
+      final held = isOfLater ? change.value : stored;
+      isOfLater ? turn.leadsTo?.store() : turn.leadsTo?.storeAs(stored);
       if (turn.isTakenBack) {
-        turn.isOf!.passTo(change, stored: stored);
+        turn.isOf!.passTo(change, stored: held);
         if (unsettled?.turns.isNotEmpty ?? false) {
           unsettled!.late.add(change);
           return false;
         }
         final had = _doAgain(cell, change);
-        turn.isOf!.held = stored;
-        _track((change: FieldChange(key, field, stored), before: had));
+        turn.isOf!.held = held;
+        _track((change: FieldChange(key, field, held), before: had));
         _letGo(cell);
         return true;
       }
-      if (!(unsettled?.turns.contains(turn) ?? false)) return hadNews;
-      unsettled!.passTo(change, stored: stored);
-      if (!_sameValue(stored, change.value)) {
-        // It was accepted before the server had made another value of it.
-        _moveAccepted(key, field, unsettled, from: change.value, to: stored);
+      if (!(unsettled?.turns.contains(turn) ?? false)) {
+        _letGo(cell);
+        return hadNews;
       }
+      unsettled!.passTo(change, stored: held);
       // It was refused before, so it is no step any more.
       if (turn.leadsTo?.isDropped ?? false) unsettled.late.add(change);
     } else {
@@ -833,14 +887,28 @@ class CollectionEdits<T> with ChangeListenable {
       for (final change in unsettled.late) {
         _doAgain(cell, change);
       }
+      final _Unsettled(:held, :heldAs) = unsettled;
+      if (heldAs != null) {
+        // It was accepted before the server had made another value of it.
+        _moveAccepted(
+          key,
+          field,
+          unsettled,
+          from: heldAs.value,
+          to: held,
+          isShown: true,
+        );
+        unsettled.heldAs = null;
+      }
       // What somebody else has put there since is no change to take back.
       if (!_editedByCallbacks.contains(key)) {
-        final held = unsettled.held;
-        _track((change: FieldChange(key, field, held), before: held));
+        final shown = state == _TurnState.stored ? stored : held;
+        _track((change: FieldChange(key, field, shown), before: held));
       }
       unsettled
         ..late.clear()
-        ..hasLost = false;
+        ..hasLost = false
+        ..accepted = null;
       _letGo(cell);
     }
     if (!hasLost) return false;
@@ -1529,6 +1597,15 @@ class CollectionEdits<T> with ChangeListenable {
   void accept() {
     ensureActive();
     _clearTracking();
+    for (final MapEntry(:key, value: fields) in _unsettled.entries) {
+      for (final unsettled in fields.values) {
+        if (unsettled.turns.isEmpty) continue;
+        unsettled.accepted = switch (_find(key)) {
+          (:final item) => (value: unsettled.field.read(item)),
+          null => (value: unsettled.turns.last.after),
+        };
+      }
+    }
     _sinceAccept = 0;
     _toBaseline.clear();
     _acceptEpoch++;
@@ -1944,6 +2021,21 @@ final class _Turn<T> {
   Object? get before => isUndo ? edits.last.after : edit!.before;
   Object? get after => isUndo ? edit!.before : edit!.after;
 
+  /// Whether it was stored, or can still be, as far as is known.
+  bool get isDone => isOpen || _state == _TurnState.stored;
+
+  /// What it wrote.
+  Object? value;
+
+  /// Whether it is an undo that wrote the value of [news], which lay under what
+  /// it has undone and turned out not to be from elsewhere.
+  bool isMisledBy(_News<T> news) =>
+      isUndo &&
+      isDone &&
+      edit!._news.contains(news) &&
+      CollectionEdits._sameValue(value, news.value) &&
+      !CollectionEdits._sameValue(value, after);
+
   /// Whether one of the two undoes what the other one does or redoes, which was
   /// there before.
   bool isOppositeOf(_Turn<T> other) =>
@@ -2008,10 +2100,14 @@ enum _TurnState {
 /// The turns of a field, the oldest one first, that are not known to be stored
 /// and those before one of them.
 final class _Unsettled<T> {
-  _Unsettled(this.key);
+  _Unsettled(this.key, this.field);
 
   /// The key of the row.
   String key;
+  final ItemField<T> field;
+
+  /// The accepted value while there are [turns], also when the field shows it.
+  ({Object? value})? accepted;
   final turns = <_Turn<T>>[];
 
   /// The value that the history leads to without [turns], and the last edit
@@ -2035,6 +2131,7 @@ final class _Unsettled<T> {
   /// there.
   void startFrom(Object? value) {
     held = value;
+    heldAs = null;
     if (!CollectionEdits._sameValue(before, value)) startAt(value, null);
   }
 
@@ -2043,17 +2140,18 @@ final class _Unsettled<T> {
   final _news = <_News<T>>[];
 
   /// [value] came from elsewhere.
-  void receive(Object? value) =>
-      _news.add(_News(value, isOf: this, after: _last));
+  void receive(Object? value) => _news.add(
+    _News(value, isOf: this, from: _stored, after: _lastNumber),
+  );
 
   /// What came last from elsewhere, if it does not lie under the [turns] yet
-  /// and none of these can have put it there.
+  /// and nothing that can still be stored has put it there.
   _News<T>? get newsOfOthers => switch (_news.lastOrNull) {
     final news?
         when !news.isLaid &&
-            !turns.any(
-              (turn) => turn.isOpen && news.canBeOf(turn, turn.after),
-            ) =>
+            !turns
+                .followedBy(_givenUp)
+                .any((turn) => turn.isOpen && news.canBeOf(turn, turn.value)) =>
       news,
     _ => null,
   };
@@ -2122,15 +2220,52 @@ final class _Unsettled<T> {
   /// was before it.
   Object? held;
 
+  /// What was sent for [held], when the server has made another value of it.
+  ({Object? value})? heldAs;
+
   // The numbers of the last one there was, of the last one that was taken back
   // and of the last one that was stored. Who saves a turn can hold it for long
   // after it was taken back, but it is not held here.
-  int _last = 0;
+  int _lastNumber = 0;
   int _takenBack = 0;
   int _stored = 0;
 
+  /// The last one there was.
+  _Turn<T>? last;
+
+  // Those that a later one was stored before. What the server has made of them
+  // can still be news.
+  final _passed = <_Turn<T>>[];
+
   /// Whether none of them counts any more, whatever becomes of it.
-  bool get isDone => turns.isEmpty && _takenBack <= _stored;
+  bool get isDone =>
+      turns.isEmpty &&
+      _takenBack <= _stored &&
+      !_passed.any((turn) => turn.isOpen);
+
+  // What the last one was stored as.
+  Object? _storedAs;
+
+  /// Whether [value], which came back for [turn], is what the server holds
+  /// since it has stored a later one, which was known before.
+  bool isOfStored(_Turn<T> turn, Object? value) =>
+      turn._number < _stored && CollectionEdits._sameValue(value, _storedAs);
+
+  /// Whether [value], which came back for [turn], can say nothing about it: a
+  /// later one puts that there, or was stored before the answer came.
+  bool isOfLater(_Turn<T> turn, Object? value) =>
+      turn._number < _stored ||
+      turns
+          .followedBy(_givenUp)
+          .any(
+            (other) =>
+                other.isOpen &&
+                other._number > turn._number &&
+                CollectionEdits._sameValue(other.value, value),
+          );
+
+  // Those that were taken back when they could still be stored.
+  final _givenUp = <_Turn<T>>[];
 
   /// Those that were taken back and stored after all, while [turns] lie on
   /// them.
@@ -2142,8 +2277,9 @@ final class _Unsettled<T> {
   void add(_Turn<T> turn) {
     turn
       ..isOf = this
-      .._number = ++_last;
+      .._number = ++_lastNumber;
     turns.add(turn);
+    last = turn;
   }
 
   /// Takes back the last ones that are over, and returns them, the last one
@@ -2152,6 +2288,9 @@ final class _Unsettled<T> {
     final last = turns.lastIndexWhere((turn) => !turn.isOver) + 1;
     final over = turns.sublist(last);
     turns.length = last;
+    _givenUp
+      ..removeWhere((turn) => !turn.isOpen)
+      ..addAll(over.where((turn) => turn.isOpen));
     for (final turn in over) {
       turn._wasTakenBack = true;
       _takenBack = math.max(_takenBack, turn._number);
@@ -2171,24 +2310,36 @@ final class _Unsettled<T> {
       (news) => news.after <= turn._number || news.canBeOf(turn, stored),
     );
     _stored = math.max(_stored, turn._number);
+    _storedAs = stored;
     turns.removeWhere((other) {
       if (other._number > turn._number) return false;
       startAt(other.after, other.leadsTo);
+      if (other.isOpen) _passed.add(other);
       return true;
     });
+    _givenUp.removeWhere((other) => other._number <= turn._number);
+    _passed.removeWhere((other) => !other.isOpen);
     held = stored;
+    heldAs = CollectionEdits._sameValue(value, stored) ? null : (value: value);
     late.removeWhere((other) => other.turn._number < turn._number);
   }
 }
 
 /// A value that came from elsewhere into a field with unsettled turns.
 final class _News<T> {
-  _News(this.value, {required this.isOf, required this.after});
+  _News(
+    this.value, {
+    required this.isOf,
+    required this.from,
+    required this.after,
+  });
 
   final Object? value;
 
-  /// The turns that there were then, and the number of the last one.
+  /// The turns that there were then, and the numbers of the last one that was
+  /// stored and of the last one.
   final _Unsettled<T> isOf;
+  final int from;
   final int after;
 
   /// Whether it was put under the turns, as somebody else's.
@@ -2206,6 +2357,7 @@ final class _News<T> {
   /// Whether [turn] can have put it there, stored as [stored].
   bool canBeOf(_Turn<T> turn, Object? stored) =>
       identical(turn.isOf, isOf) &&
+      turn._number > from &&
       turn._number <= after &&
       CollectionEdits._sameValue(value, stored);
 
