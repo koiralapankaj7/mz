@@ -125,15 +125,10 @@ abstract class MzTableLocalizations {
         return true;
       });
     }
-    if (scope != null && !closer) {
-      return context
-          .dependOnInheritedWidgetOfExactType<_MzTableStringsScope>()!
-          .strings;
-    }
-    return Localizations.of<MzTableLocalizations>(
-          context,
-          MzTableLocalizations,
-        ) ??
+    final nearest = scope != null && !closer
+        ? null
+        : Localizations.of<MzTableLocalizations>(context, MzTableLocalizations);
+    return nearest ??
         context
             .dependOnInheritedWidgetOfExactType<_MzTableStringsScope>()
             ?.strings ??
@@ -240,6 +235,11 @@ abstract class MzTableLocalizations {
   ///
   /// Defaults to `'(Blanks)'`.
   String get filterBlanks => '(Blanks)';
+
+  /// What a value checklist says when its search leaves no value to list.
+  ///
+  /// Defaults to `'No matching values'`.
+  String get filterNoMatches => 'No matching values';
 
   /// The semantic state label announced for a selected row on iOS VoiceOver
   /// when keyboard focus moves between rows.

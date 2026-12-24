@@ -334,7 +334,7 @@ class _MzValueFilterDialogState extends State<_MzValueFilterDialog> {
               child: shown.isEmpty
                   ? Center(
                       child: Text(
-                        'No matching values',
+                        strings.filterNoMatches,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(

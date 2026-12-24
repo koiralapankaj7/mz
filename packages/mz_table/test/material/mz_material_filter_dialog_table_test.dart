@@ -629,23 +629,18 @@ void main() {
       });
 
       testWidgets('a local Localizations.override reaches it', (tester) async {
-        await _openContains(
-          tester,
-          values: null,
-          // As a table marks its strings for the routes it opens.
-          wrap: (child) => Builder(
-            builder: (context) => Localizations.override(
-              context: context,
-              delegates: const [_ShoutingDelegate()],
-              child: Builder(
-                builder: (context) =>
-                    MzTableLocalizations.scope(context, child: child),
-              ),
-            ),
-          ),
-        );
+        await _openContains(tester, values: null, wrap: _shouted);
         expect(find.text('APPLY'), findsOneWidget);
         expect(find.text('CLEAR'), findsOneWidget);
+      });
+
+      testWidgets('a search without a match says so in the words of the app', (
+        tester,
+      ) async {
+        await _openChecklist(tester, wrap: _shouted);
+        await tester.enterText(find.byType(TextField), 'zzzzz');
+        await tester.pump();
+        expect(find.text('NOTHING'), findsOneWidget);
       });
 
       testWidgets(
@@ -1025,6 +1020,7 @@ Future<List<MzColumnFilterInput>> _openChecklist(
   WidgetTester tester, {
   Set<Object?>? checked,
   String query = '',
+  Widget Function(Widget child)? wrap,
 }) async {
   final reports = <MzColumnFilterInput>[];
   await _pump(
@@ -1040,6 +1036,7 @@ Future<List<MzColumnFilterInput>> _openChecklist(
       format: (value) => '$value',
       onChanged: reports.add,
     ),
+    wrap: wrap,
   );
   return reports;
 }
@@ -1083,6 +1080,18 @@ Future<List<MzColumnFilterInput>> _openContains(
   return reports;
 }
 
+/// [child] under other strings, marked as a table marks its own for the routes
+/// it opens.
+Widget _shouted(Widget child) => Builder(
+  builder: (context) => Localizations.override(
+    context: context,
+    delegates: const [_ShoutingDelegate()],
+    child: Builder(
+      builder: (context) => MzTableLocalizations.scope(context, child: child),
+    ),
+  ),
+);
+
 class _Shouting extends DefaultMzTableLocalizations {
   const _Shouting();
 
@@ -1091,6 +1100,9 @@ class _Shouting extends DefaultMzTableLocalizations {
 
   @override
   String get clear => 'CLEAR';
+
+  @override
+  String get filterNoMatches => 'NOTHING';
 }
 
 class _ShoutingDelegate extends LocalizationsDelegate<MzTableLocalizations> {

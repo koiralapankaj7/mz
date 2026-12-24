@@ -26,6 +26,7 @@ DefaultMzTableLocalizations: get String get filterAll
 DefaultMzTableLocalizations: get String get filterBlanks
 DefaultMzTableLocalizations: get String get filterMenuItem
 DefaultMzTableLocalizations: get String get filterNo
+DefaultMzTableLocalizations: get String get filterNoMatches
 DefaultMzTableLocalizations: get String get filterSearchHint
 DefaultMzTableLocalizations: get String get filterSelectAll
 DefaultMzTableLocalizations: get String get filterYes
@@ -2340,6 +2341,7 @@ MzTableLocalizations: get String get filterAll
 MzTableLocalizations: get String get filterBlanks
 MzTableLocalizations: get String get filterMenuItem
 MzTableLocalizations: get String get filterNo
+MzTableLocalizations: get String get filterNoMatches
 MzTableLocalizations: get String get filterSearchHint
 MzTableLocalizations: get String get filterSelectAll
 MzTableLocalizations: get String get filterYes

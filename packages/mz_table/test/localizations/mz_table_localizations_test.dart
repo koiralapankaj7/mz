@@ -255,6 +255,7 @@ void main() {
       expect(en.filterSearchHint, 'Search');
       expect(en.filterSelectAll, '(Select all)');
       expect(en.filterBlanks, '(Blanks)');
+      expect(en.filterNoMatches, 'No matching values');
       expect(en.rowSelected, 'selected');
       expect(en.moveColumnLeft, 'Move left');
       expect(en.moveColumnRight, 'Move right');
