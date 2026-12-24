@@ -239,6 +239,18 @@
 * **`MzTableController.isDisposed`** is public.
 * **Accessibility**: with sorting plus column resizing or reordering on, the header cell's sort tap and the column label are now on the same semantics node (`labeledTapTargetGuideline`); the label under the drag and resize semantics is no longer a second node.
 * **Nullable-clearing `copyWith`** across the immutable theme, style and configuration classes (`MzTableThemeData`, `MzTableCellThemeData`, `MzTableHeaderCellThemeData`, `MzTableRowThemeData`, `MzTableBorder`, `MzCellStyle`, `MzRowStyle`, `MzTableScrollbars`, `MzTablePinning` and others): an explicit `null` clears, an omitted argument keeps, a wrong type throws a `TypeError`. `MzTableSemanticsLabels.merge` keeps its fallbacks. `MzColumn.copyWith` is unchanged.
+- The keys of a table inside a detail or a cell act on that table, no longer on the
+  one around it, and only one of the two has an open editor.
+- The arrow button of a menu in a cell keeps the edit open. A press on a text field
+  that takes no focus ends it.
+- A pinned row behind a nested group pins with its own group, at any level, and a
+  pinned row that ends a group only while the group is in view.
+- The first pixel of a narrow pinned column resizes that column, not the one it
+  covers.
+- A checkbox column without a title is named by
+  `MzTableLocalizations.selectionColumnTitle`.
+- Added `MzTableLocalizations.filterNoMatches`, what the value list of a filter says
+  when a search finds nothing.
 
 ## 0.3.0
 

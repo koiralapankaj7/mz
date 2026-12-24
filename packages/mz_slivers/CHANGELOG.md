@@ -96,6 +96,23 @@
 - **Disposal hardening (`RenderMzSliver.dispose`)**: drops direct children (`dropChild`) and clears child lists on dispose so an externally retained descendant `RenderObject` (such as Flutter 3.47+'s `TextInput._lastConnection` retaining a disposed `EditableTextState.renderEditable`) cannot walk `parent` back to retain `RenderMzSliver` or sibling rows.
 - **Nullable-clearing `copyWith`** on `MzReorderConfig`, `MzTreeItemInfo`, `MzTreeGuideHighlight`, `MzTreeGuides`, `MzSliverFocus`, `MzMountPacing`, `MzSliverItemReuse` and `MzSectionDecoration`: an explicit `null` clears, an omitted argument keeps, a wrong type throws a `TypeError`.
 - macOS goldens `masonry_layout` and `section_decoration_pinned_card` re-baselined for Flutter 3.47.2 Skia antialiasing (fractional-x and rounded-corner edges only).
+- Added `closes` to `MzSliverItemKind.header` and `.footer`: the level from which
+  the item ends the open sections. Moving a section down stops before a footer that
+  ends all of them, and a drop behind a footer without a section names the section
+  that is open there.
+- A view past an end that came up, for example after a jump over rows that turn out
+  lower, shows the last rows at once. A finger that holds the view past the end
+  keeps it there while the list lays out again.
+- The view no longer moves when a list loses rows, or its rows measure lower, while
+  the list after it grows in the same frame.
+- A list with `extentEasing` inside a `SliverMainAxisGroup` takes the slivers after
+  it into account.
+- The masonry tiles on screen keep their columns as tiles above them are measured,
+  and a drag shows the tiles where the drop leaves them.
+- A list that shows nothing pins no headers or footers. A pinned header loses the
+  state of its widgets when its list leaves the view.
+- `Escape` in a dialog that only its buttons close no longer closes a detail behind
+  the dialog.
 
 ## 0.2.3
 

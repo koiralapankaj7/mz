@@ -32,7 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that a filter hides, and for an item without children, what it is once they
   show: `true` in a collection that starts open. They said `false`.
 - Added `CollectionController.flatten`, which unpacks items that hold others
-  whichever way they come in: a call, a page or a stream.
+  whichever way they come in: a call, a page or a stream. It returns the items with
+  their parents (`CollectionFlatItems`), so an item moves when only its parent
+  changed.
 - `items`, `visibleItems`, projections, totals and searches follow one order of
   rows. `items.first` and `items.last` are the first and last row also in item
   trees and next to items without a group.
@@ -192,6 +194,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under a sort of the items.
 - **JSON / map export on `ExportGrid`**: added `ExportGrid.toMaps({bool useDisplayText = false})` and `ExportGrid.toJson({bool pretty = false, String indent = '  ', bool useDisplayText = false})` with duplicate/missing header disambiguation, ISO-8601 `DateTime` serialization, JSON-safe primitive handling, and non-primitive fallback to display text.
 - **Nullable-clearing `copyWith`**: `PageError`, `SortOption` (and its subclasses, including `ComparatorSortOption.secondaryComparator`), `Filter`, `CollectionSnapshot`, `NodeLink` and `Node` now clear a nullable field when passed an explicit `null` (`pageError.copyWith(onRetry: null)`), keep it when omitted, and throw a `TypeError` for a value of the wrong type. The `label` of a `SortOption` or `Filter` is never null: `copyWith(label: null)` gives it the `id`. `PageRequest` and `EdgeState` keep their explicit `clear*` flags.
+- A state in a URL (`toQueryString`) survives a router that takes the query apart
+  and writes it again. A comma or backslash inside an id or a value has a backslash
+  before it (`%5C%2C`). Addresses of 0.1 are read as before, but for a single id
+  with a comma in it: `selected=a%2Cb` names two ids now.
+- Opening or closing everything reads the rows once: a grouped tree of 100,000 rows
+  opens in 10 ms, before in 64.
+- Finding many rows by key after a sort, and adding thousands of items at one place,
+  no longer reads the rows around them for each one.
+- A search for a pattern that can begin with anything (`.{0,100}a`) takes a
+  twentieth of the time.
 
 ## 0.1.1
 
