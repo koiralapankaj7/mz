@@ -8,6 +8,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -318,6 +319,108 @@ class MzHierarchyView<T> extends StatefulWidget {
 
   @override
   State<MzHierarchyView<T>> createState() => MzHierarchyViewState<T>();
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(IntProperty('itemCount', itemCount))
+      ..add(EnumProperty<MzHierarchyOrientation>('orientation', orientation))
+      ..add(
+        DiagnosticsProperty<MzHierarchyController>(
+          'controller',
+          controller,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        DiagnosticsProperty<Size>(
+          'nodeSize',
+          nodeSize,
+          defaultValue: const Size(200, 88),
+        ),
+      )
+      ..add(DoubleProperty('siblingSpacing', siblingSpacing, defaultValue: 24))
+      ..add(DoubleProperty('subtreeSpacing', subtreeSpacing, defaultValue: 40))
+      ..add(DoubleProperty('levelSpacing', levelSpacing, defaultValue: 56))
+      ..add(IntProperty('compactThreshold', compactThreshold, defaultValue: 4))
+      ..add(IntProperty('compactColumns', compactColumns, defaultValue: 2))
+      ..add(
+        DiagnosticsProperty<EdgeInsets>(
+          'contentPadding',
+          contentPadding,
+          defaultValue: const EdgeInsets.all(48),
+        ),
+      )
+      ..add(DoubleProperty('minScale', minScale, defaultValue: 0.1))
+      ..add(DoubleProperty('maxScale', maxScale, defaultValue: 2.5))
+      ..add(DoubleProperty('cacheExtent', cacheExtent, defaultValue: 160))
+      ..add(DoubleProperty('lodThreshold', lodThreshold, defaultValue: 0.3))
+      ..add(
+        DiagnosticsProperty<MzHierarchyStyle>(
+          'style',
+          style,
+          defaultValue: const MzHierarchyStyle(),
+        ),
+      )
+      ..add(
+        FlagProperty('panEnabled', value: panEnabled, ifFalse: 'cannot pan'),
+      )
+      ..add(
+        FlagProperty('zoomEnabled', value: zoomEnabled, ifFalse: 'cannot zoom'),
+      )
+      ..add(
+        FlagProperty(
+          'keyboardNavigationEnabled',
+          value: keyboardNavigationEnabled,
+          ifFalse: 'no keyboard navigation',
+        ),
+      )
+      ..add(
+        EnumProperty<TextDirection>(
+          'textDirection',
+          textDirection,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        IterableProperty<String>(
+          'expandedKeys',
+          expandedKeys,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        IntProperty(
+          'initialExpandDepth',
+          initialExpandDepth,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        IterableProperty<String>(
+          'selectedKeys',
+          selectedKeys,
+          defaultValue: const <String>{},
+        ),
+      )
+      ..add(StringProperty('focusedKey', focusedKey, defaultValue: null))
+      ..add(StringProperty('semanticsId', semanticsId, defaultValue: null))
+      ..add(
+        DiagnosticsProperty<FocusNode>(
+          'focusNode',
+          focusNode,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        DiagnosticsProperty<Object>(
+          'dataVersion',
+          dataVersion,
+          defaultValue: null,
+        ),
+      );
+  }
 }
 
 /// State for [MzHierarchyView].
