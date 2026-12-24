@@ -23,7 +23,9 @@ import 'dart:math' as math;
 ///   (or each month's last day), or otherwise by their day step (`1` day for a
 ///   single date). Dates on different times of day continue their elapsed step.
 ///   All steps are taken on the calendar and clock, across daylight saving
-///   changes, and a UTC source gives UTC dates.
+///   changes, and a UTC source gives UTC dates. A subclass whose
+///   [DateTime.add] gives dates of its own class, as one with a time zone does,
+///   continues in it; any other repeats.
 /// * Number texts continue as numbers do, whole numbers of arbitrary length
 ///   exactly. Comma-grouped numbers (`1,000`, `-12,345.5`) preserve grouping in
 ///   the output.
@@ -182,10 +184,16 @@ int _decimalsOf(String number) {
 }
 
 // Steps in UTC, where every day has 24 hours, on the calendar and clock fields
-// of [source].
-List<DateTime> _dates(List<DateTime> source, int count) {
+// of [source]. Null for dates of an app's class that cannot make another.
+List<DateTime>? _dates(List<DateTime> source, int count) {
+  final last = source.last;
   final next = _datesAfter([for (final d in source) _utcOf(d)], count);
-  if (source.last.isUtc) return next;
+  if (last.runtimeType != DateTime) {
+    // Only such a date makes one of its class and its zone, by adding to it.
+    final own = [for (final d in next) _onClock(_onClock(last, d), d)];
+    return own.every((d) => d.runtimeType == last.runtimeType) ? own : null;
+  }
+  if (last.isUtc) return next;
   return [
     for (final d in next)
       DateTime(
@@ -200,6 +208,11 @@ List<DateTime> _dates(List<DateTime> source, int count) {
       ),
   ];
 }
+
+// [date] moved by what its calendar and clock are away from those of [to]: they
+// are as far away again when the clocks of its zone changed in between.
+DateTime _onClock(DateTime date, DateTime to) =>
+    date.add(to.difference(_utcOf(date)));
 
 DateTime _utcOf(DateTime d) => DateTime.utc(
   d.year,

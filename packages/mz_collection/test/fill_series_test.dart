@@ -9,12 +9,66 @@ import 'package:test/test.dart';
 
 import '_fuzz/fuzz_seeds.dart';
 
+/// A date in a zone six hours behind UTC, and five from March to November.
+class _Zoned extends DateTime {
+  factory _Zoned.at(DateTime instant) {
+    final behind = instant.month > 3 && instant.month < 11 ? 5 : 6;
+    final (at, shown) = (instant, instant.subtract(Duration(hours: behind)));
+    return _Zoned._(at, shown);
+  }
+
+  _Zoned._(this.instant, DateTime shown)
+    : super.utc(shown.year, shown.month, shown.day, shown.hour, shown.minute);
+
+  final DateTime instant;
+
+  @override
+  DateTime add(Duration duration) => _Zoned.at(instant.add(duration));
+}
+
+/// A date that says it is a holiday.
+class _Holiday extends DateTime {
+  _Holiday(super.year, super.month, super.day);
+}
+
 void main() {
   test('numbers continue their step and precision', () {
     expect(fillSeries(['1', '2'], 3), ['3', '4', '5']);
     expect(fillSeries(['10', '20', '30'], 2), ['40', '50']);
     expect(fillSeries(['1.5', '2.0'], 2), ['2.5', '3.0']);
     expect(fillSeries(['7'], 2), ['7', '7']);
+  });
+
+  test('dates of a class that has a time zone continue in it', () {
+    _Zoned on(int month, int day) => _Zoned.at(
+      DateTime.utc(2026, month, day, month > 3 && month < 11 ? 14 : 15),
+    );
+    for (final (source, expected) in [
+      ([on(3, 30)], [on(3, 31), on(4, 1), on(4, 2)]),
+      ([on(10, 27), on(10, 29)], [on(10, 31), on(11, 2), on(11, 4)]),
+      ([on(1, 15), on(2, 15)], [on(3, 15), on(4, 15), on(5, 15)]),
+    ]) {
+      for (final next in [
+        fillSeries<_Zoned>(source, 3),
+        fillSeries<DateTime>(source, 3),
+        fillSeries<Object?>(source, 3),
+      ]) {
+        expect(
+          [
+            for (final date in next) (date! as _Zoned).instant,
+          ],
+          [for (final date in expected) date.instant],
+        );
+        expect({for (final date in next) (date! as _Zoned).hour}, {9});
+      }
+    }
+  });
+
+  test('dates of a class that cannot make another repeat', () {
+    final source = [_Holiday(2026, 12, 25), _Holiday(2026, 12, 26)];
+    final repeated = [source.first, source.last, source.first];
+    expect(fillSeries<_Holiday>(source, 3), repeated);
+    expect(fillSeries<Object?>(source, 3), repeated);
   });
 
   test('dates continue their day step', () {
