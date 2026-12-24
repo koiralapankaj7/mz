@@ -112,6 +112,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the values of every edit, undo and redo to the application, which can save
   them. It tells with `settle` which ones were stored or given up for newer ones,
   and with `forget` which ones the server refused: an undo leads to none of those.
+  `settle(isOpen: true)` says that one that was given up can still be answered.
+- Fixed `CollectionController.queueUpdates`, which lost what it was given after a
+  flush in the same call.
 - **Breaking**: `CollectionController.selectAll` selects the items held now, not the
   ones that load later. For every row of the query, loaded or not, call
   `SelectionManager.selectAllExcept`; only that makes a scope `isInverted`, and it

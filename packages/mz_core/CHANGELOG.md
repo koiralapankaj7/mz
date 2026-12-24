@@ -78,7 +78,8 @@
 - Added `OptimisticLedger`, the record of values shown before the server has
   stored them: what to show and what to mark as saving or failed, whatever order
   the replies arrive in. `onSettled` tells what became of each value: stored, or
-  refused or given up under a newer one.
+  refused or given up under a newer one, and refused after all when the answer
+  to one that was given up comes late.
 - Added `OperationTracker.changeLedger`, for an application that writes to the
   ledger of its events by itself: the operations of its failed saves stay in
   step with it.

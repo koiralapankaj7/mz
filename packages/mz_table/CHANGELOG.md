@@ -36,6 +36,8 @@
 - A row of a declared height lays its texts out when they are first painted. The
   rows just above and below the view cost no text layout, so typing in a filter,
   jumping and resizing a column take less time per frame.
+- A web app whose tables have no selection, editing or row drags ships about 8 KB
+  (gzip) less JavaScript.
 - A text the engine cannot lay out (half of an emoji) leaves only its own cell
   blank, and the error names its row and column. The whole row was blank before.
 - `MzPinShadowPainter`, the type of `MzPinShadow.painter`, is exported.
