@@ -619,11 +619,13 @@ void _checkInvariants(
   final viewport = _shape == _Shape.shrinkWrap
       ? math.min(_mbViewport, total)
       : _mbViewport;
-  final covered = chain.entries.fold<double>(
-    0,
-    (end, e) => math.max(end, e.value + entries[byId[e.key]!].h),
+  final footers = _expectedFooters(
+    entries,
+    offsets,
+    scroll,
+    viewport,
+    chain.keys,
   );
-  final footers = _expectedFooters(entries, offsets, scroll, viewport, covered);
   for (final MapEntry(key: id, value: rect) in rendered.entries) {
     final i = byId[id]!;
     if (entries[i].kind != TestRowKind.footer) continue;
@@ -661,17 +663,34 @@ void _checkInvariants(
 /// long: at each depth, shallowest first, the footer of the last section
 /// whose header starts above the bottom edge pins at that edge (above the
 /// shallower footers pinned there) while its own place is below it, but
-/// never above its header's bottom. One that would leave nothing
-/// below [covered], where the pinned headers end, scrolls with its rows, and
-/// so do the deeper ones.
+/// never above its header's bottom. One that would leave nothing beside the
+/// headers that pin in its own section, whole, scrolls with its rows, and so do
+/// the deeper ones. Those headers are the pinned [chain] if its own is one of
+/// it, and its own with the ones around it otherwise.
 Map<String, double> _expectedFooters(
   List<_MbEntry> entries,
   List<double> offsets,
   double scroll,
   double viewport,
-  double covered,
+  Iterable<String> chain,
 ) {
   final index = {for (var i = 0; i < entries.length; i++) entries[i].id: i};
+  double heightOf(String id) => entries[index[id]!].h;
+  double headersOver(String header) {
+    if (chain.contains(header)) {
+      return chain.fold(0, (extent, id) => extent + heightOf(id));
+    }
+    final around = [
+      for (String? id = header; id != null; id = entries[index[id]!].parent) id,
+    ];
+    var extent = 0.0;
+    for (final id in around.reversed) {
+      if (extent + heightOf(id) >= _mbViewport - 1e-10) break;
+      extent += heightOf(id);
+    }
+    return extent;
+  }
+
   final depthOf = <int, int>{};
   final byDepth = <int, List<int>>{};
   for (var i = 0; i < entries.length; i++) {
@@ -694,8 +713,9 @@ Map<String, double> _expectedFooters(
     final h = entries[candidate].h;
     final natural = offsets[candidate] - scroll;
     if (natural < bottom - h) continue;
-    if (bottom - h <= covered + 1e-10) break;
-    final header = index[entries[candidate].parent]!;
+    final parent = entries[candidate].parent!;
+    if (headersOver(parent) + stackedBottom + h >= _mbViewport - 1e-10) break;
+    final header = index[parent]!;
     final headerBottom = offsets[header] + entries[header].h - scroll;
     final top = math.max(bottom - h, headerBottom);
     tops[entries[candidate].id] = top;

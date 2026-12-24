@@ -83,6 +83,7 @@ mixin MzPinChains on RenderMzSliverBase {
     // so the chain switches at the right scroll position when other pinned
     // slivers (a SliverAppBar) precede us.
     final span = _pinSpan();
+    var headersTake = 0.0;
     if (compiledIndex.hasHeaders) {
       final headers = compiledIndex.headerIndices;
       final pinLine = scrollOffset + constraints.overlap;
@@ -162,6 +163,7 @@ mixin MzPinChains on RenderMzSliverBase {
         stackedTop += h;
       }
       chainLeading = coveredBottom;
+      headersTake = stackedTop - constraints.overlap;
     }
 
     // The list's own visible end: content before it in the viewport
@@ -199,9 +201,14 @@ mixin MzPinChains on RenderMzSliverBase {
         }
         if (candidate == -1) continue;
         final footerHeight = items.extentAt(candidate);
-        final taken = chainLeading - constraints.overlap + stackedBottom;
-        if (!_pinFits(candidate, taken, span)) break;
         final a = anchorMap?[candidate];
+        // Beside the headers that pin in its own section, whole: those that
+        // slide out for them are above its header, and it stays below.
+        final headers =
+            a == null || activeHeaderByDepth[compiledIndex.depthAt(a)] == a
+            ? headersTake
+            : chainExtentOver(a);
+        if (!_pinFits(candidate, headers + stackedBottom, span)) break;
         final anchorBottom = a == null
             ? 0.0
             : items.offsetAt(a) + items.extentAt(a);
