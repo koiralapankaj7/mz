@@ -1399,6 +1399,36 @@ void main() {
     });
   });
 
+  for (final isDone in [true, false]) {
+    test('a step of several fields stays one when an undo and a redo of it are '
+        'refused, done before: $isDone', () async {
+      final saves = _Saves();
+      saves.edits.setFields([
+        for (final key in ['0', '1'])
+          for (final field in [_a, _b]) FieldChange(key, field, 5),
+      ]);
+      saves.accept();
+      if (!isDone) {
+        await saves.edits.undo();
+        saves.accept();
+      }
+      await (isDone ? saves.edits.undo() : saves.edits.redo());
+      final first = [...saves.underWay];
+      await (isDone ? saves.edits.redo() : saves.edits.undo());
+      final second = [...saves.underWay.skip(first.length)];
+      saves
+        ..refuse(first)
+        ..refuse(second);
+      expect(saves.edits.undoCount, isDone ? 1 : 0);
+      expect(saves.edits.redoCount, isDone ? 0 : 1);
+      await (isDone ? saves.edits.undo() : saves.edits.redo());
+      saves.accept();
+      expect([
+        for (final key in ['0', '1']) (saves.rows[key]!.a, saves.rows[key]!.b),
+      ], isDone ? [(0, 0), (1, 10)] : [(5, 5), (5, 5)]);
+    });
+  }
+
   test('a newer edit is undone to what the server made of the one before '
       'it', () async {
     final saves = _Saves()

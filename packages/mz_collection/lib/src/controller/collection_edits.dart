@@ -837,7 +837,12 @@ class CollectionEdits<T> with ChangeListenable {
   void _takeBackLast((String, Object) cell) {
     final turns = _unsettled[cell.$1]![cell.$2]!.takeBack();
     for (var i = 0; i < turns.length; i++) {
-      _takeBack(cell, turns[i]);
+      // An undo and the redo after it leave the step where it was.
+      if (i + 1 < turns.length && turns[i].isOppositeOf(turns[i + 1])) {
+        i++;
+      } else {
+        _takeBack(cell, turns[i]);
+      }
     }
   }
 
@@ -1914,6 +1919,17 @@ final class _Turn<T> {
   /// The value that the field has before it, and after it.
   Object? get before => isUndo ? edits.last.after : edit!.before;
   Object? get after => isUndo ? edit!.before : edit!.after;
+
+  /// Whether one of the two undoes what the other one does or redoes, which was
+  /// there before.
+  bool isOppositeOf(_Turn<T> other) =>
+      !isEdit &&
+      !other.isEdit &&
+      isRedo != other.isRedo &&
+      _later.isEmpty &&
+      other._later.isEmpty &&
+      identical(edit, other.edit) &&
+      edit!.isPossible;
 
   _TurnState _state = _TurnState.made;
 

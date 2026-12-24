@@ -240,7 +240,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused value that was entered again and replaced before it was sent, and none
   is offered that changes nothing after a value was stored late.
 - When what a `revert` of `CollectionEdits` wrote is refused, the edits it took
-  back are steps again.
+  back are steps again. An undo and a redo that are both refused leave a step of
+  several fields whole.
 
 ### Fixed
 
