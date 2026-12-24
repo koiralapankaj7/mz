@@ -53,6 +53,14 @@ Object? _rounded(Object? value) => switch (value) {
   _ => value,
 };
 
+/// What a cell that holds [held] has once the user typed [value] onto it: a
+/// typed day leaves the cell its time of day.
+Object? _onDayOf(Object? value, Object? held) => switch ((value, held)) {
+  (DateTime(:final year, :final month, :final day), final DateTime held) =>
+    held.copyWith(year: year, month: month, day: day),
+  _ => value,
+};
+
 /// A cell: what the app has for it, and what the open edit of its row holds.
 class _Cell {
   _Cell(this.stored);
@@ -239,7 +247,11 @@ Future<String?> _run(WidgetTester tester, int seed) async {
     // The app hears of [value], and keeps it or its own.
     void hears(Object? value) {
       final changed = !sameStored(value, cell.value);
-      if (changed && mode == MzEditMode.row) cell.tell(value);
+      // A row that ends with the cell has the value it was built with when the
+      // app stages another in a new map just then.
+      if (mode == MzEditMode.row && (changed || staging == Staging.newMap)) {
+        cell.tell(value);
+      }
       void keep() {
         final kept = switch (answer) {
           .stageStored => cell.stored,
@@ -350,10 +362,12 @@ Future<String?> _run(WidgetTester tester, int seed) async {
       final escapes = mode != MzEditMode.row && page.escapesFor(way);
       await page.leave(way);
       if (escapes || out == WayOut.escape) {
+        // This app stages what it stores at every end.
+        if (answer == .stageStored) cell.staged = (cell.stored,);
         rowEnds(cancelled: true);
         return false;
       }
-      hears(typed == null ? cell.value : typed.$1);
+      hears(typed == null ? cell.value : _onDayOf(typed.$1, cell.value));
       // A row that ends with the cell has what the user made of it when the
       // app stages another value in a new map: no build gave it that yet.
       if (goesOn || staging != Staging.newMap) cell.seen(built: goesOn);
