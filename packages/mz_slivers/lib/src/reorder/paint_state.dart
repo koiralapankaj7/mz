@@ -265,8 +265,8 @@ final class MzSliverReorderPaint {
         : BoxConstraints(minHeight: cross, maxHeight: cross);
   }
 
-  /// Items the reorder previews ([reflowShifts]) have visited so
-  /// far: laid out, or read back to resume the layout from.
+  /// Items the reorder previews ([reflowShifts]) have visited so far: compared,
+  /// laid out, or read back to resume the layout from.
   @visibleForTesting
   int debugPreviewVisits = 0;
 
@@ -280,6 +280,9 @@ final class MzSliverReorderPaint {
   MzItemExtents? _rest;
   int _restFrom = -1;
   int _restEnd = 0;
+
+  // The items of [_rest] before this one stand where the list has them.
+  int _restStands = 0;
 
   /// Drops the scratch geometry of the reorder previews, at the end of a
   /// drag.
@@ -316,11 +319,16 @@ final class MzSliverReorderPaint {
   // [_rest] without the item at [from], placed for the items before [end].
   MzItemExtents _restBefore(int from, int end) {
     final items = sliver.items;
-    if (_restFrom != from) _restEnd = from;
+    if (_restFrom != from) _restEnd = _restStands = from;
     _restFrom = from;
     _restEnd = math.max(from, math.min(_restEnd, items.unmovedBefore - 1));
+    _restStands = math.min(_restStands, _restEnd);
     items.unmovedBefore = sliver.itemCount;
     final rest = _rest ??= MzItemExtents();
+    if (_restStands == _restEnd) {
+      _restStands = _standsUntil(end, from, sliver.itemCount - 1, _restEnd);
+      _restEnd = math.max(_restEnd, _restStands);
+    }
     if (end > _restEnd) {
       _layoutMoved(
         from,
@@ -328,11 +336,33 @@ final class MzSliverReorderPaint {
         sink: rest,
         start: _restEnd,
         count: end,
-        laidOut: _restEnd == from ? items : rest,
+        laidOut: _restEnd == _restStands ? items : rest,
       );
       _restEnd = end;
     }
     return rest;
+  }
+
+  // The first place in `[start, end)`, else [end], where an item of another
+  // kind or extent comes once the item at [from] moved to [dropAt]. The items
+  // before it stand, as the layout of the drop leaves them
+  // ([MzItemExtents.standingBefore]).
+  int _standsUntil(int end, int from, int dropAt, int start) {
+    final index = sliver.compiledIndex;
+    final items = sliver.items;
+    var p = start;
+    for (; p < end; p++) {
+      assert(++debugPreviewVisits > 0, 'a debug count');
+      final k = _itemAt(p, from, dropAt);
+      if (k == p) continue;
+      // A row joins the section it comes to.
+      final rows = !index.isBoundary(p) && !index.isBoundary(k);
+      if (!rows && index.kindAt(p) != index.kindAt(k)) break;
+      if (!items.estimatedAt(k) && items.extentAt(p) != items.extentAt(k)) {
+        break;
+      }
+    }
+    return p;
   }
 
   // The item at place [p] once the item at [from] moved to [dropAt].
@@ -354,13 +384,14 @@ final class MzSliverReorderPaint {
   /// Null for layouts whose items shift into each other's cells along the list
   /// (lists).
   ///
-  /// Items before the first place the move changes keep their places, and
-  /// flow only depends on earlier items, so only the items from the drop up
-  /// to the last requested one lay out, resuming from the layout without the
-  /// dragged item, which grows as the drag moves away. A masonry places each
-  /// item in between once for that, as the drop will: without the dragged item
-  /// its columns end apart from where they did by that item's extent in all, so
-  /// they cannot line up again unless it divides among them.
+  /// Items before the first place that gets an item of another kind or extent
+  /// keep their places, as the drop leaves them, and flow only depends on
+  /// earlier items, so only the items from the drop up to the last requested
+  /// one lay out, resuming from the layout without the dragged item, which
+  /// grows as the drag moves away. A masonry places each item in between once
+  /// for that, as the drop will: without the dragged item its columns end apart
+  /// from where they did by that item's extent in all, so they cannot line up
+  /// again unless it divides among them.
   Map<int, Offset>? reflowShifts(int from, int insert, Iterable<int> indices) {
     final n = sliver.itemCount;
     if (!sliver.sliverLayout.previewsReorder ||
@@ -382,9 +413,10 @@ final class MzSliverReorderPaint {
     // Where each new position is: this list's own places when items shift
     // into each other's cells (grids) and no full-width item lies between
     // the two ends of the move, so every run keeps its items; otherwise a
-    // preview of the reordered sequence from [lo] on.
-    final MzItemExtents? preview;
+    // preview of the reordered sequence from the first place it changes on.
+    MzItemExtents? preview;
     MzItemExtents? rest;
+    var stands = lo;
     var start = lo;
     final reflows = sliver.sliverLayout.reflowsOnReorder;
     if (reflows || _spansWithin(lo, math.max(from, dropAt))) {
@@ -394,17 +426,22 @@ final class MzSliverReorderPaint {
       }
       if (reflows && dropAt > from) {
         rest = _restBefore(from, start = dropAt);
+        stands = _restStands;
       }
-      _layoutMoved(
-        from,
-        dropAt,
-        sink: preview = (_preview ??= MzItemExtents())..dropShift(),
-        start: start,
-        count: last + 1,
-        laidOut: rest ?? sliver.items,
-      );
-    } else {
-      preview = null;
+      if (reflows && stands >= start) {
+        rest = null;
+        stands = start = _standsUntil(last + 1, from, dropAt, start);
+      }
+      if (start <= last) {
+        _layoutMoved(
+          from,
+          dropAt,
+          sink: preview = (_preview ??= MzItemExtents())..dropShift(),
+          start: start,
+          count: last + 1,
+          laidOut: rest ?? sliver.items,
+        );
+      }
     }
     final mainReversed = axisDirectionIsReversed(sliver.paintAxisDirection);
     final axis = sliver.constraints.axis;
@@ -413,7 +450,13 @@ final class MzSliverReorderPaint {
     Offset shiftOf(int k) {
       final p = newAt(k);
       if (p < lo) return Offset.zero;
-      final at = (p < start ? rest : preview) ?? sliver.items;
+      final at =
+          (p < stands
+              ? null
+              : p < start
+              ? rest
+              : preview) ??
+          sliver.items;
       final main = at.offsetAt(p) - sliver.items.offsetAt(k);
       final cross = at.crossOffsetOf(p) - sliver.items.crossOffsetOf(k);
       return mzAxisOffset(axis, mainReversed ? -main : main, cross);
