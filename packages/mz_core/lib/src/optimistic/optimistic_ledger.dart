@@ -547,6 +547,23 @@ final class OptimisticLedger<K, V> {
       for (final scope in scopes)
         scope: _scopeOf(keys[scope.records.keys.first] as K),
     };
+    // A key of a removed scope, or of one that ends here, can get the name of
+    // one that goes on.
+    final scopeNamed = {
+      for (final scope in scopes.reversed) ids[scope]: scope,
+    };
+    final goingOn = {
+      for (final scope in scopeNamed.values) ...scope.records.keys,
+    };
+    final names = {for (final key in goingOn) keys[key]};
+    final values = {
+      for (final write in writes)
+        write: {
+          for (final MapEntry(:key, :value) in write.values.entries)
+            if (goingOn.contains(key) || !names.contains(keys[key]))
+              keys[key] as K: value,
+        },
+    };
 
     _scopes.clear();
     for (final scope in scopes) {
@@ -561,15 +578,11 @@ final class OptimisticLedger<K, V> {
       _scopes.putIfAbsent(scope.id, () => scope);
     }
     for (final write in writes) {
-      write._values = Map.unmodifiable({
-        for (final MapEntry(:key, :value) in write.values.entries)
-          keys[key] as K: value,
-      });
-      final parts = [...write._parts.values];
-      write._parts.clear();
-      for (final part in parts) {
-        write._parts.putIfAbsent(part.scope.id, () => part);
-      }
+      write._values = Map.unmodifiable(values[write]!);
+      final parts = [..._partsOf(write)];
+      write._parts
+        ..clear()
+        ..addAll({for (final part in parts) part.scope.id: part});
     }
   }
 

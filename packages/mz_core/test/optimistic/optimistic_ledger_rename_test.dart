@@ -38,6 +38,39 @@ void main() {
     expect(ledger.fail(first, 'no'), {('c', 'x'): 0});
   });
 
+  test('of two in one write the first goes on with its value', () {
+    final ledger = _make();
+    final write = ledger.begin(
+      {('a', 'x'): 1, ('b', 'x'): 2},
+      before: {('a', 'x'): 0, ('b', 'x'): 0},
+    );
+    ledger.rename((cell) => ('c', cell.$2));
+    expect(ledger[('c', 'x')]!.shown, 1);
+    expect(ledger.succeed(write).shown, {('c', 'x'): 1});
+    expect(ledger.isEmpty, isTrue);
+  });
+
+  for (final rows in [
+    ['a', 'b'],
+    ['b', 'a'],
+  ]) {
+    test('one that gets the name of a removed one goes on: $rows', () {
+      final ledger = _make();
+      final value = {'a': 1, 'b': 2};
+      final write = ledger.begin(
+        {for (final row in rows) (row, 'x'): value[row]!},
+        before: {for (final row in rows) (row, 'x'): 0},
+      );
+      ledger
+        ..removeScope('b')
+        ..rename((cell) => ('b', cell.$2));
+      expect(ledger[('b', 'x')]!.shown, 1);
+      expect(ledger.keysOf(write), [('b', 'x')]);
+      expect(ledger.succeed(write).shown, {('b', 'x'): 1});
+      expect(ledger.isEmpty, isTrue);
+    });
+  }
+
   test('nothing changes when a new name cannot be told', () {
     final ledger = _make();
     final write = ledger.begin(
@@ -75,7 +108,7 @@ void _run(int seed) {
     final cell = (pick(_rows), pick(_columns));
     void both(Map<_Cell, int> a, Map<_Cell, int> b) =>
         expect(b, renamed(a), reason: reason);
-    switch (random.nextInt(9)) {
+    switch (random.nextInt(10)) {
       case 0 || 1 || 2:
         final values = {
           cell: step,
@@ -142,6 +175,9 @@ void _run(int seed) {
         } else {
           reads.add((same.startRead(), other.startRead()));
         }
+      case 8:
+        same.removeScope(cell.$1);
+        other.removeScope(names[cell.$1]);
       default:
         both(same.revert(cell), other.revert(named(cell)));
     }
