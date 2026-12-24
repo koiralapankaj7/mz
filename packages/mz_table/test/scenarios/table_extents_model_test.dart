@@ -9,10 +9,12 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
+import 'package:mz_slivers/src/render/render_parent_data.dart';
 import 'package:mz_table/mz_table.dart';
 
 import '../support/fuzz_seeds.dart';
@@ -20,6 +22,7 @@ import '../support/row_runs.dart';
 import '../support/table_harness.dart';
 
 const _viewport = 400.0;
+const _cacheExtent = RenderAbstractViewport.defaultCacheExtent;
 const _rowHeight = 30.0;
 const _headerHeight = 44.0;
 const _footerHeight = 26.0;
@@ -366,12 +369,25 @@ class _Run {
       final topExtent = rows.take(lead).every(_exact) ? _topExtent : _topBefore;
       final known = _offsets(knownOf, topOf: topExtent);
       // The first row on screen that was there before holds: the ones after
-      // it are laid out below it, at their real extents.
+      // it are laid out below it, at their real extents. A row that the edit
+      // moved away from the rows above it holds nothing, but the last of those
+      // does, as in SliverList ("The layout offset of the child being moved is
+      // no longer accurate", SliverMultiBoxAdaptorElement.performRebuild), if
+      // it is near enough for all rows after it to be laid out.
       var held = lead;
-      while (held < rows.length - trail &&
-          (known[held] + knownOf(held) <= scrolled ||
-              !there.contains(rows[held].id))) {
-        held++;
+      int? above;
+      double? shift;
+      for (; held < rows.length - trail; held++) {
+        final id = rows[held].id;
+        final end = known[held] + knownOf(held);
+        if (!there.contains(id) || end <= scrolled - _cacheExtent) continue;
+        final moved = known[held] - _offsetsBefore[id]!;
+        if ((moved - (shift ??= moved)).abs() > 1e-3) {
+          held = above!;
+          break;
+        }
+        above = held;
+        if (end > scrolled) break;
       }
       _checkEdit(
         before,
@@ -399,8 +415,10 @@ class _Run {
     _shownBefore = _shown();
     _topBefore = _topExtent;
     _there = {
-      for (final slot in render.itemChildren.keys)
-        if (_rowAt(slot) case final row?) rows[row].id,
+      for (final MapEntry(key: slot, value: box) in render.itemChildren.entries)
+        if (_rowAt(slot) case final row?
+            when !(box.parentData! as MzSliverParentData).isHeldByPin)
+          rows[row].id,
     };
   }
 
@@ -409,8 +427,8 @@ class _Run {
     return slot >= _top && _inBody(row) ? row : null;
   }
 
-  // The rows mounted and on screen, the offsets of all and the extents
-  // measured, before an edit.
+  // The rows mounted in their places and those on screen, the offsets of all
+  // and the extents measured, before an edit.
   Set<int> _there = const {};
   Map<int, double> _shownBefore = const {};
   double _topBefore = 0;
