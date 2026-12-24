@@ -714,6 +714,19 @@ class MZLogger {
   @protected
   bool hasActiveLogGroup(String groupId) => _activeGroups.containsKey(groupId);
 
+  /// Whether an entry that is logged now for the group can still join it.
+  ///
+  /// Unlike [hasActiveLogGroup] this counts a group whose start was accepted
+  /// and waits for its turn.
+  @protected
+  bool hasOpenLogGroup(String groupId) => hasActiveLogGroup(groupId);
+
+  /// Completes a [group] whose owner has ended it.
+  ///
+  /// Unlike [completeGroup] this is not refused for want of room.
+  @protected
+  bool endLogGroup(LogGroup group) => completeGroup(group.id);
+
   /// Discards a group and its timer without writing caller-owned output.
   @protected
   void discardLogGroup(String groupId) {
@@ -954,7 +967,12 @@ mixin AsyncLogProcessing on MZLogger {
   }
 
   final _queue = ListQueue<_LogTask>();
-  final _pendingCompletions = LinkedHashSet<LogGroup>.identity();
+
+  // The groups whose start is still in [_queue].
+  final _starting = <String>{};
+
+  // What ends a group and was not accepted in [_queue] for want of room.
+  final _pendingEnds = ListQueue<_LogTask>();
   LogTurnCanceler? _cancelProcessing;
   Completer<void>? _drained;
   Future<void>? _closeFuture;
@@ -1003,7 +1021,36 @@ mixin AsyncLogProcessing on MZLogger {
 
   @override
   void startGroup(LogGroup group) {
-    if (_canSubmit) _submit(_StartGroupTask(group));
+    if (_canSubmit) _submitStart(group);
+  }
+
+  void _submitStart(LogGroup group) {
+    _submit(_StartGroupTask(group));
+    _starting.add(group.id);
+  }
+
+  @override
+  bool hasOpenLogGroup(String groupId) =>
+      _starting.contains(groupId) || super.hasOpenLogGroup(groupId);
+
+  @override
+  bool endLogGroup(LogGroup group) {
+    if (_closing) return false;
+    _submitEnd(_CompleteOwnedGroupTask(group));
+    return true;
+  }
+
+  /// Discards the group after what was accepted for it before.
+  ///
+  /// Once [close] was called it is that one's, which writes it.
+  @override
+  void discardLogGroup(String groupId) {
+    if (_closing) return;
+    if (_queue.isEmpty) {
+      super.discardLogGroup(groupId);
+    } else {
+      _submitEnd(_DiscardGroupTask(groupId));
+    }
   }
 
   /// Returns whether [entry] was accepted; it is written in a later turn.
@@ -1036,11 +1083,11 @@ mixin AsyncLogProcessing on MZLogger {
   }) async {
     final group = LogGroup(id: id, title: title, description: description);
     final admitted = _canSubmit;
-    if (admitted) _submit(_StartGroupTask(group));
+    if (admitted) _submitStart(group);
     try {
       return await fn();
     } finally {
-      if (admitted) _requestOwnedCompletion(group);
+      if (admitted) endLogGroup(group);
     }
   }
 
@@ -1051,14 +1098,17 @@ mixin AsyncLogProcessing on MZLogger {
     try {
       for (var i = 0; i < batchSize && _queue.isNotEmpty; i++) {
         final task = _queue.removeFirst();
-        _admitCompletions();
+        _admitEnds();
         _errorHandlerFailure = null;
         try {
           switch (task) {
             case _EntryTask(:final entry, :final groupId):
               _deliverEntry(entry, groupId);
             case _StartGroupTask(:final group):
+              _starting.remove(group.id);
               _beginGroup(group);
+            case _DiscardGroupTask(:final id):
+              super.discardLogGroup(id);
             case _CompleteGroupTask(:final id):
               _completeAcceptedGroup(id);
             case _CompleteOwnedGroupTask(:final group):
@@ -1088,12 +1138,10 @@ mixin AsyncLogProcessing on MZLogger {
 
   void _completeAcceptedGroup(String id) => _finishGroup(id);
 
-  void _admitCompletions() {
-    while (_pendingCompletions.isNotEmpty &&
+  void _admitEnds() {
+    while (_pendingEnds.isNotEmpty &&
         (maxPendingTasks == null || _queue.length < maxPendingTasks!)) {
-      final group = _pendingCompletions.first;
-      _pendingCompletions.remove(group);
-      _queue.addLast(_CompleteOwnedGroupTask(group));
+      _queue.addLast(_pendingEnds.removeFirst());
     }
   }
 
@@ -1101,16 +1149,16 @@ mixin AsyncLogProcessing on MZLogger {
   void expireGroup(LogGroup group) {
     if (_isDisposed || !identical(_activeGroups[group.id], group)) return;
     _markGroupExpired(group.id);
-    _requestOwnedCompletion(group);
+    endLogGroup(group);
   }
 
-  void _requestOwnedCompletion(LogGroup group) {
-    if (_isDisposed || _closing) return;
+  void _submitEnd(_LogTask task) {
+    if (_isDisposed) return;
     if (maxPendingTasks case final limit? when _queue.length >= limit) {
-      _pendingCompletions.add(group);
+      _pendingEnds.addLast(task);
       _schedule();
     } else {
-      _submit(_CompleteOwnedGroupTask(group));
+      _submit(task);
     }
   }
 
@@ -1153,7 +1201,7 @@ mixin AsyncLogProcessing on MZLogger {
   }
 
   /// Stops accepting commands, cancels scheduled processing, clears queued
-  /// commands and pending completions, and disposes base logger resources.
+  /// commands, and disposes base logger resources.
   ///
   /// Completes any pending [close] drain waiter when no batch is actively
   /// running. Caller-owned [output] is neither flushed nor disposed. Calling
@@ -1164,7 +1212,8 @@ mixin AsyncLogProcessing on MZLogger {
     _cancelProcessing?.call();
     _cancelProcessing = null;
     _queue.clear();
-    _pendingCompletions.clear();
+    _starting.clear();
+    _pendingEnds.clear();
     super.dispose();
     if (!_processing) {
       _drained?.complete();
@@ -1184,6 +1233,11 @@ final class _EntryTask extends _LogTask {
 final class _StartGroupTask extends _LogTask {
   _StartGroupTask(this.group);
   final LogGroup group;
+}
+
+final class _DiscardGroupTask extends _LogTask {
+  _DiscardGroupTask(this.id);
+  final String id;
 }
 
 final class _CompleteGroupTask extends _LogTask {

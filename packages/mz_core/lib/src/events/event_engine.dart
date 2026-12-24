@@ -7946,10 +7946,7 @@ class EventLogger<T> extends MZLogger
       metadata: data != null ? ResultMetadata(data) : const <String, dynamic>{},
       color: '${_ansiEsc}32m',
     );
-    final group = _groupFor(event);
-    if (group == null) return;
-    logEntry(entry, groupId: group.id);
-    completeTrackedEventGroup(event, group);
+    _logEnd(event, entry);
   }
 
   void _logError(BaseEvent<T> event, EventError state) {
@@ -7965,11 +7962,22 @@ class EventLogger<T> extends MZLogger
       metadata: {'error': error.toJson()},
       color: '${_ansiEsc}31m',
     );
+    if (_logEnd(event, entry) && !isBuffered) state._markReceived();
+  }
+
+  /// Whether [entry] is written with the group of the [event] it ends.
+  bool _logEnd(BaseEvent<T> event, LogEntry entry) {
     final group = _groupFor(event);
-    if (group == null) return;
-    final isLogged = logEntry(entry, groupId: group.id);
-    final isWritten = completeTrackedEventGroup(event, group);
-    if (isLogged && isWritten && !isBuffered) state._markReceived();
+    if (group == null) return false;
+    final bool isLogged;
+    final bool isWritten;
+    try {
+      isLogged = logEntry(entry, groupId: group.id);
+    } finally {
+      // Also when the entry is refused: the ones before it were accepted.
+      isWritten = completeTrackedEventGroup(event, group);
+    }
+    return isLogged && isWritten;
   }
 
   void _logCancel(BaseEvent<T> event, Object? reason) {
@@ -7984,10 +7992,7 @@ class EventLogger<T> extends MZLogger
       metadata: {'reason': _loggableReason(reason)},
       color: '${_ansiEsc}33m',
     );
-    final group = _groupFor(event);
-    if (group == null) return;
-    logEntry(entry, groupId: group.id);
-    completeTrackedEventGroup(event, group);
+    _logEnd(event, entry);
   }
 
   @override

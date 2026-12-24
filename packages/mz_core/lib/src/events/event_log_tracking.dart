@@ -234,7 +234,7 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
       return null;
     }
     if (subscription.group case final group?) {
-      final active = hasActiveLogGroup(group.id);
+      final active = hasOpenLogGroup(group.id);
       if (!_ownsRendering(event, subscription)) return null;
       if (active) return group;
     }
@@ -265,7 +265,7 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
 
   /// Completes only the group owned by this admission.
   ///
-  /// Returns what [completeGroup] returns, and `false` when the group is not
+  /// Returns what [endLogGroup] returns, and `false` when the group is not
   /// active.
   @protected
   bool completeTrackedEventGroup(E event, LogGroup group) {
@@ -277,7 +277,7 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
     }
     subscription.group = null;
     try {
-      return hasActiveLogGroup(group.id) && completeGroup(group.id);
+      return hasOpenLogGroup(group.id) && endLogGroup(group);
     } finally {
       discardLogGroup(group.id);
     }
@@ -392,7 +392,7 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
       return null;
     }
     if (subscription.group case final group?) {
-      final active = hasActiveLogGroup(group.id);
+      final active = hasOpenLogGroup(group.id);
       if (!_ownsRendering(event, subscription)) return null;
       if (active) return group;
     }
