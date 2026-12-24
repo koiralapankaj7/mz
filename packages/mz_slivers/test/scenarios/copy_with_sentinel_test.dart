@@ -298,13 +298,23 @@ void main() {
     FocusNode? tabA(List<FocusNode> nodes) => null;
     FocusNode? tabB(List<FocusNode> nodes) => nodes.firstOrNull;
 
-    final base = MzSliverFocus(tabStop: tabA);
+    bool itemA(FocusNode node) => true;
+    bool itemB(FocusNode node) => false;
+
+    final base = MzSliverFocus(tabStop: tabA, isItemNode: itemA);
 
     test('preserves, clears, replaces, and validates tabStop', () {
       expect(base.copyWith(), base);
       expect(base.copyWith(tabStop: null).tabStop, isNull);
       expect(base.copyWith(tabStop: tabB).tabStop, same(tabB));
       expect(() => base.copyWith(tabStop: 'bad'), throwsA(isA<TypeError>()));
+    });
+
+    test('preserves, clears, replaces, and validates isItemNode', () {
+      expect(base.copyWith(tabStop: tabB).isItemNode, same(itemA));
+      expect(base.copyWith(isItemNode: null).isItemNode, isNull);
+      expect(base.copyWith(isItemNode: itemB).isItemNode, same(itemB));
+      expect(() => base.copyWith(isItemNode: 'x'), throwsA(isA<TypeError>()));
     });
   });
 

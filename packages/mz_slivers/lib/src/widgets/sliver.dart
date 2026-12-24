@@ -628,9 +628,7 @@ class MzSliverState extends State<MzSliver>
   // Pin-aware focus traversal for the list's items. Held for the life of
   // the state so FocusTraversalGroup retains directional history.
   late final MzPinAwareTraversalPolicy _traversalPolicy =
-      MzPinAwareTraversalPolicy(
-        tabStopOf: () => mounted ? widget.focus.tabStop : null,
-      );
+      MzPinAwareTraversalPolicy(focusOf: () => mounted ? widget.focus : null);
 
   RenderMzSliver? get _renderSliver {
     if (!mounted) return null;

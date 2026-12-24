@@ -97,14 +97,14 @@ const double _itemEpsilon = 0.5;
 class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
   /// Creates the traversal policy of one list.
   factory MzPinAwareTraversalPolicy({
-    required MzTabStopCallback? Function() tabStopOf,
-  }) => MzPinAwareTraversalPolicy._(tabStopOf, _PolicyMoves());
+    required MzSliverFocus? Function() focusOf,
+  }) => MzPinAwareTraversalPolicy._(focusOf, _PolicyMoves());
 
-  MzPinAwareTraversalPolicy._(this.tabStopOf, this._moves)
+  MzPinAwareTraversalPolicy._(this.focusOf, this._moves)
     : super(requestFocusCallback: _moves.requestFocus);
 
-  /// Reads [MzSliverFocus.tabStop] of the list this policy sorts.
-  final MzTabStopCallback? Function() tabStopOf;
+  /// Reads [MzSliver.focus] of the list this policy sorts.
+  final MzSliverFocus? Function() focusOf;
 
   // What this policy's own focus requests did.
   final _PolicyMoves _moves;
@@ -783,13 +783,17 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     ], currentNode);
   }
 
-  // [sorted] as one Tab stop ([MzSliverFocus.tabStop]): the node that
-  // holds [currentNode] when it is in the list, so Tab moves on past the
-  // list, else the entry. O(nodes).
+  // [sorted] with the item nodes as one Tab stop ([MzSliverFocus.tabStop]).
+  // From outside the list Tab lands on the entry; inside it, the node that
+  // holds [currentNode] and the controls of the items are left, so Tab goes
+  // through the controls and on past the list. O(nodes).
   List<FocusNode> _oneStop(List<FocusNode> sorted, FocusNode currentNode) {
-    final entry = tabStopOf();
-    if (entry == null || sorted.isEmpty) return sorted;
-    if (sorted.contains(currentNode)) return [currentNode];
+    final focus = focusOf();
+    final entry = focus?.tabStop;
+    if (entry == null) return sorted;
+    final isItemNode = focus?.isItemNode ?? (_) => true;
+    final itemNodes = sorted.where(isItemNode).toList();
+    if (itemNodes.isEmpty) return sorted;
     // In a group of an item (its node holds the current node, as may the
     // item's own node around it: the group, the deepest, sorts it).
     FocusNode? holder;
@@ -799,9 +803,14 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
         holder = node;
       }
     }
-    if (holder != null) return [holder];
-    final chosen = entry(sorted);
-    return chosen == null || !sorted.contains(chosen) ? const [] : [chosen];
+    if (holder != null) {
+      return [
+        for (final node in sorted)
+          if (identical(node, holder) || !isItemNode(node)) node,
+      ];
+    }
+    final chosen = entry(itemNodes);
+    return chosen == null || !itemNodes.contains(chosen) ? const [] : [chosen];
   }
 }
 
@@ -1132,8 +1141,9 @@ final class MzRowFocus {
 /// Signature for selecting the [FocusNode] that Tab and Shift+Tab land on when
 /// focus enters a single-tab-stop [MzSliver].
 ///
-/// Receives the sliver's candidate focusable [nodes] in traversal order and
-/// returns the node to focus, or `null` to skip the sliver as a Tab stop.
+/// Receives the sliver's item [nodes] ([MzSliverFocus.isItemNode]) in
+/// traversal order and returns the node to focus, or `null` to skip the sliver
+/// as a Tab stop.
 ///
 /// See also:
 ///
@@ -1154,6 +1164,7 @@ class MzSliverFocus with Diagnosticable {
     this.addTraversalOrders = false,
     this.moveFocusOnRemove = true,
     this.tabStop,
+    this.isItemNode,
     this.arrowKeyTraversal = false,
   });
 
@@ -1169,12 +1180,24 @@ class MzSliverFocus with Diagnosticable {
   /// Defaults to `true`.
   final bool moveFocusOnRemove;
 
-  /// Callback that collapses the sliver into a single Tab stop (roving focus).
+  /// Callback that collapses the items of the sliver into a single Tab stop
+  /// (roving focus).
   ///
   /// When non-null, Tab and Shift+Tab enter the sliver at the node returned by
   /// this callback rather than traversing every focusable item individually.
   /// Defaults to `null`.
   final MzTabStopCallback? tabStop;
+
+  /// Whether a node is the focus of a whole item, as opposed to a control
+  /// inside one (a button, a text field).
+  ///
+  /// The item nodes share the one Tab stop that [tabStop] picks. The controls
+  /// keep their own: from an item, Tab goes to the controls after it. A sliver
+  /// whose items have only controls is traversed as any other widget.
+  ///
+  /// Has no effect without [tabStop]. Defaults to `null`: every node is an
+  /// item node, and Tab leaves the sliver from any of them.
+  final bool Function(FocusNode node)? isItemNode;
 
   /// Whether arrow keys are bound to [DirectionalFocusIntent] inside the
   /// sliver.
@@ -1186,12 +1209,13 @@ class MzSliverFocus with Diagnosticable {
 
   /// Returns a copy of this [MzSliverFocus] with the given fields replaced.
   ///
-  /// Pass `null` explicitly for [tabStop] to clear it; omit it to preserve the
-  /// existing callback.
+  /// Pass `null` explicitly for [tabStop] or [isItemNode] to clear it; omit it
+  /// to preserve the existing callback.
   MzSliverFocus copyWith({
     bool? addTraversalOrders,
     bool? moveFocusOnRemove,
     Object? tabStop = mzUnset,
+    Object? isItemNode = mzUnset,
     bool? arrowKeyTraversal,
   }) => MzSliverFocus(
     addTraversalOrders: addTraversalOrders ?? this.addTraversalOrders,
@@ -1199,6 +1223,9 @@ class MzSliverFocus with Diagnosticable {
     tabStop: identical(tabStop, mzUnset)
         ? this.tabStop
         : tabStop as MzTabStopCallback?,
+    isItemNode: identical(isItemNode, mzUnset)
+        ? this.isItemNode
+        : isItemNode as bool Function(FocusNode)?,
     arrowKeyTraversal: arrowKeyTraversal ?? this.arrowKeyTraversal,
   );
 
@@ -1210,6 +1237,7 @@ class MzSliverFocus with Diagnosticable {
           other.addTraversalOrders == addTraversalOrders &&
           other.moveFocusOnRemove == moveFocusOnRemove &&
           other.tabStop == tabStop &&
+          other.isItemNode == isItemNode &&
           other.arrowKeyTraversal == arrowKeyTraversal);
 
   @override
@@ -1217,6 +1245,7 @@ class MzSliverFocus with Diagnosticable {
     addTraversalOrders,
     moveFocusOnRemove,
     tabStop,
+    isItemNode,
     arrowKeyTraversal,
   );
 
@@ -1246,6 +1275,12 @@ class MzSliverFocus with Diagnosticable {
           ifTrue: 'arrow key traversal',
         ),
       )
-      ..add(ObjectFlagProperty<MzTabStopCallback>.has('tabStop', tabStop));
+      ..add(ObjectFlagProperty<MzTabStopCallback>.has('tabStop', tabStop))
+      ..add(
+        ObjectFlagProperty<bool Function(FocusNode)>.has(
+          'isItemNode',
+          isItemNode,
+        ),
+      );
   }
 }

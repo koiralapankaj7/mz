@@ -1369,6 +1369,77 @@ void main() {
       expect(_focused(), 'after');
     });
 
+    testWidgets('controls inside the items keep their Tab stops', (
+      tester,
+    ) async {
+      final controls = [
+        for (var i = 0; i < 3; i++) FocusNode(debugLabel: 'control $i'),
+      ];
+      for (final node in controls) {
+        addTearDown(node.dispose);
+      }
+      List<FocusNode>? given;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Column(
+              children: [
+                TextButton(
+                  focusNode: before,
+                  onPressed: () {},
+                  child: const Text('before'),
+                ),
+                Expanded(
+                  child: CustomScrollView(
+                    slivers: [
+                      MzSliver(
+                        focus: MzSliverFocus(
+                          tabStop: (items) {
+                            given = items;
+                            return items[1];
+                          },
+                          isItemNode: nodes.contains,
+                        ),
+                        delegate: testIndexed(
+                          itemCount: controls.length,
+                          idAt: (index) => 'row-$index',
+                          extentAt: (_) => 40,
+                          itemBuilder: (context, index) => Focus(
+                            focusNode: nodes[index],
+                            child: Focus(
+                              focusNode: controls[index],
+                              child: Text('row $index'),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  focusNode: after,
+                  onPressed: () {},
+                  child: const Text('after'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await focusBefore(tester);
+      await _tab(tester);
+      expect(_focused(), 'row 1');
+      expect(given, nodes.take(3), reason: 'the item nodes, in Tab order');
+      for (final next in ['control 1', 'control 2', 'after']) {
+        await _tab(tester);
+        expect(_focused(), next);
+      }
+      for (final next in ['row 1', 'control 0', 'before']) {
+        await _tab(tester, back: true);
+        expect(_focused(), next);
+      }
+    });
+
     testWidgets('an entry of null makes the list no Tab stop', (tester) async {
       await tester.pumpWidget(host(tabEntry: (_) => null));
       await focusBefore(tester);
@@ -1447,10 +1518,12 @@ void main() {
 
     test('MzSliverFocus copyWith, equality, hashCode and diagnostics', () {
       FocusNode? stop(List<FocusNode> nodes) => nodes.firstOrNull;
+      bool isItem(FocusNode node) => true;
       final a = MzSliverFocus(
         addTraversalOrders: true,
         moveFocusOnRemove: false,
         tabStop: stop,
+        isItemNode: isItem,
         arrowKeyTraversal: true,
       );
       expect(a == a, isTrue);
@@ -1464,6 +1537,7 @@ void main() {
       expect(b.addTraversalOrders, isFalse);
       expect(b.moveFocusOnRemove, isTrue);
       expect(b.tabStop, stop);
+      expect(b.isItemNode, same(isItem));
       expect(b.arrowKeyTraversal, isFalse);
       expect(a, isNot(b));
       expect(
@@ -1472,6 +1546,7 @@ void main() {
           addTraversalOrders: true,
           moveFocusOnRemove: false,
           tabStop: stop,
+          isItemNode: isItem,
           arrowKeyTraversal: true,
         ).hashCode,
       );
@@ -1482,6 +1557,7 @@ void main() {
           contains('focus not moved on remove'),
           contains('arrow key traversal'),
           contains('has tabStop'),
+          contains('has isItemNode'),
         ),
       );
     });
