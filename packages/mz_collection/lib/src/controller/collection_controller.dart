@@ -117,6 +117,7 @@ import 'collection_overlay.dart';
 import 'collection_snapshot.dart';
 import 'collection_stream.dart';
 import 'item_order.dart';
+import 'item_places.dart';
 import 'row_walk.dart';
 import 'section_order.dart';
 import 'sliced_rebuilds.dart';
@@ -213,16 +214,12 @@ class CollectionController<T> with ChangeListenable {
     this.overlay,
   }) : _source = SourceItems(keyOf),
        yieldSlice = yieldSlice ?? _nextTurn,
-       _parentKeyOf = parentKeyOf,
        _expansion = ExpansionState(
          branchesStartOpenTo:
              initialExpandDepth ??
              (initiallyExpanded ? CollapseSnapshot.allLevels : 0),
        ),
-       _treeInGroups = treeInGroups,
        _dataLoader = dataLoader,
-       _filter = filter,
-       _group = group,
        _selection = selection ?? SelectionManager(),
        _defaultPageSize = defaultPageSize,
        _ownsSelection = selection == null {
@@ -232,6 +229,13 @@ class CollectionController<T> with ChangeListenable {
     if (initialExpandDepth != null && initialExpandDepth < 0) {
       throw ArgumentError.value(initialExpandDepth, 'initialExpandDepth');
     }
+    _places = ItemPlaces(
+      _source,
+      filter: filter,
+      group: group,
+      givenParentOf: parentKeyOf,
+      treeInGroups: treeInGroups,
+    );
     _order = ItemOrder(_source, sort: sort);
     _sections = SectionOrder(_source, _order);
     _setupListeners();
@@ -251,6 +255,9 @@ class CollectionController<T> with ChangeListenable {
 
   // What is stored, in source order.
   final SourceItems<T> _source;
+
+  // Which items show, and where each belongs.
+  late final ItemPlaces<T> _places;
 
   // The order of what is stored, by the local sorts.
   late final ItemOrder<T> _order;
@@ -375,7 +382,7 @@ class CollectionController<T> with ChangeListenable {
         sorted = result;
         if (!identical(sorted, _source.items)) _order.keep(sorted);
       }
-      final filter = _filter;
+      final filter = _places.filter;
       var filtered = sorted;
       if (filter != null && filter.hasActiveLocalFilters) {
         filtered = <T>[];
@@ -397,7 +404,7 @@ class CollectionController<T> with ChangeListenable {
         if (!goesOn()) return;
         continue;
       }
-      final group = _group;
+      final group = _places.group;
       Node<T>? built;
       if (group != null && group.hasActiveGroups) {
         final job = GroupBuild<T>(
@@ -405,8 +412,8 @@ class CollectionController<T> with ChangeListenable {
           options: group.options.toList(),
           keyOf: keyOf,
           source: (_order.sort?.isNotEmpty ?? false) ? _source.items : null,
-          include: _localFilterTest,
-          declared: [..._declared],
+          include: _places.filterTest,
+          declared: [..._places.declared],
           expansion: _expansion,
         );
         var abandoned = false;
@@ -508,9 +515,6 @@ class CollectionController<T> with ChangeListenable {
   // Item Tree
   // ===========================================================================
 
-  String? Function(T item)? _parentKeyOf;
-  bool _treeInGroups;
-
   // The one record of which groups and tree branches are open: nodes read
   // it, and it outlives them.
   final ExpansionState _expansion;
@@ -528,10 +532,6 @@ class CollectionController<T> with ChangeListenable {
   // Whether the current structure was built with an active filter.
   bool _builtFiltered = false;
 
-  // Parents recorded for children loaded through [loadChildren] whose
-  // [parentKeyOf] is null.
-  final Map<String, String> _loadedParents = {};
-
   /// Whether this controller holds an item tree ([parentKeyOf] was given).
   ///
   /// In a tree every item is a row. Each item with children (or a child hint
@@ -542,7 +542,7 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// False while a collection made with `treeInGroups` groups its items
   /// ([isGroupedTree]).
-  bool get isTree => _parentKeyOf != null && !isGroupedTree;
+  bool get isTree => _places.isTree;
 
   /// Whether this collection groups an item tree (made with [parentKeyOf]
   /// and `treeInGroups`, with an active grouping).
@@ -553,10 +553,7 @@ class CollectionController<T> with ChangeListenable {
   /// whose parent ([parentKeyOf]) is in the same section shows under it,
   /// and a parent shows its children while expanded ([isExpanded], keyed
   /// by its item key; [setExpanded] opens and closes it).
-  bool get isGroupedTree =>
-      _treeInGroups &&
-      _parentKeyOf != null &&
-      (_group?.hasActiveGroups ?? false);
+  bool get isGroupedTree => _places.isGroupedTree;
 
   /// Whether the currently built [_root] structure is an item tree (stays
   /// consistent with [_root] while a sliced rebuild runs).
@@ -568,8 +565,8 @@ class CollectionController<T> with ChangeListenable {
   @internal
   bool get structureIsGroupedTree =>
       !_isDisposed &&
-      _treeInGroups &&
-      _parentKeyOf != null &&
+      _places.treeInGroups &&
+      _places.givenParentOf != null &&
       !_builtAsTree &&
       _root is GroupedRoot<T>;
 
@@ -593,8 +590,9 @@ class CollectionController<T> with ChangeListenable {
     Iterable<T>? items,
   }) {
     _requireOpen();
-    _parentKeyOf = parentKeyOf;
-    _treeInGroups = treeInGroups ?? _treeInGroups;
+    _places
+      ..givenParentOf = parentKeyOf
+      ..treeInGroups = treeInGroups ?? _places.treeInGroups;
     _isOutdated = true;
     final next = _prepare(items ?? _source.items);
     final joining = {
@@ -625,12 +623,7 @@ class CollectionController<T> with ChangeListenable {
 
   /// The parent key of [item] in a tree, or `null` for a root (or when this is
   /// not a tree).
-  String? parentKeyOf(T item) {
-    final parentKeyOf = _parentKeyOf;
-    if (parentKeyOf == null) return null;
-    return parentKeyOf(item) ??
-        (_loadedParents.isEmpty ? null : _loadedParents[keyOf(item)]);
-  }
+  String? parentKeyOf(T item) => _places.parentOf(item);
 
   /// Returns the section ([Node]) currently holding the item keyed [key], or
   /// `null` when absent, filtered out, or under multi-value grouping.
@@ -821,7 +814,9 @@ class CollectionController<T> with ChangeListenable {
   /// reads no item.
   void selectAll({bool Function(T item)? where, Object? scope}) {
     _requireOpen();
-    if (_parentKeyOf == null && _localFilterTest == null && !isRebuilding) {
+    if (_places.givenParentOf == null &&
+        _places.filterTest == null &&
+        !isRebuilding) {
       _selection.selectHeld(
         _heldItems,
         except: [
@@ -946,9 +941,9 @@ class CollectionController<T> with ChangeListenable {
   /// notify as usual; calls nest and return the value returned by [edits].
   R configure<R>(R Function() edits) {
     _requireOpen();
-    final filter = _filter;
+    final filter = _places.filter;
     final sort = _order.sort;
-    final group = _group;
+    final group = _places.group;
     final filterVersion = filter?.changeVersion;
     final sortVersion = sort?.changeVersion;
     final groupVersion = group?.changeVersion;
@@ -960,7 +955,7 @@ class CollectionController<T> with ChangeListenable {
         if (!_isDisposed) {
           // The listeners of the held owners were not called: follow them.
           if (filter != null &&
-              identical(filter, _filter) &&
+              identical(filter, _places.filter) &&
               filter.changeVersion != filterVersion) {
             _onQueryChanged();
           }
@@ -970,7 +965,7 @@ class CollectionController<T> with ChangeListenable {
             _onSortChanged();
           }
           if (group != null &&
-              identical(group, _group) &&
+              identical(group, _places.group) &&
               group.changeVersion != groupVersion) {
             _onGroupChanged();
           }
@@ -1345,7 +1340,9 @@ class CollectionController<T> with ChangeListenable {
     _structureBuilt();
     _dataVersion++;
     final superseded = _slicedRebuilds.supersede();
-    if (_loadedParents.isNotEmpty) removed.keys.forEach(_loadedParents.remove);
+    if (_places.loadedParents.isNotEmpty) {
+      removed.keys.forEach(_places.loadedParents.remove);
+    }
     _selection
       ..itemsJoined(
         _heldItems,
@@ -1420,7 +1417,7 @@ class CollectionController<T> with ChangeListenable {
   }
 
   void _insertInSection(String nodeId, int index, T item) {
-    final place = _placesOf(item).first;
+    final place = _places.placesOf(item).first;
     final node = _nodeAtPlace(place);
     final id = place.lastOrNull ?? _root.id;
     if (id != nodeId) {
@@ -1769,7 +1766,7 @@ class CollectionController<T> with ChangeListenable {
   /// ([isGroupedTree]) its key can be the id of a group.
   void setBranchExpanded(String key, {required bool expanded}) {
     _requireOpen();
-    if (_parentKeyOf == null) throw StateError('Not an item tree');
+    if (_places.givenParentOf == null) throw StateError('Not an item tree');
     if (_branchAt(key) case final node?) {
       if (_setNodeExpanded(node, expanded)) {
         _reports.report([CollectionExpansionChanged.inSection(node)]);
@@ -1800,10 +1797,10 @@ class CollectionController<T> with ChangeListenable {
   // that key is then meant unless the items are grouped and there is such a
   // group: one shown, or one some item is in.
   bool _namesBranch(String id) {
-    if (_parentKeyOf == null) return false;
-    if (!_treeInGroups || !isGroupId(id)) return true;
+    if (_places.givenParentOf == null) return false;
+    if (!_places.treeInGroups || !isGroupId(id)) return true;
     final keys = group_id.groupKeysOf(id);
-    final options = [for (final o in groupOptionsOf(id)) _group?[o]];
+    final options = [for (final o in groupOptionsOf(id)) _places.group?[o]];
     if (options.contains(null)) return true;
     if (!_source.containsKey(id)) return false;
     if (!isGroupedTree) return true;
@@ -1832,7 +1829,7 @@ class CollectionController<T> with ChangeListenable {
   /// controller.groupIdFor([Status.open]); // 'status:Status.open'
   /// ```
   String groupIdFor(List<Object?> values) {
-    final options = _group?.options.toList() ?? const [];
+    final options = _places.group?.options.toList() ?? const [];
     if (values.isEmpty || values.length > options.length) {
       throw ArgumentError.value(
         values,
@@ -1874,7 +1871,7 @@ class CollectionController<T> with ChangeListenable {
     if (_groupAt(nodeId) case final node?) return node.isExpanded;
     if (!isGroupId(nodeId)) return false;
     final optionIds = groupOptionsOf(nodeId);
-    final option = _group?[optionIds.last];
+    final option = _places.group?[optionIds.last];
     return option == null
         ? _expansion.groupChoice(nodeId) ?? false
         : groupExpansionOf(
@@ -1895,7 +1892,7 @@ class CollectionController<T> with ChangeListenable {
   bool isBranchExpanded(String key, {Node<T>? section}) {
     if (_branchAt(key) case final node?) return node.isExpanded;
     final item = _source[key];
-    if (item == null || _parentKeyOf == null) {
+    if (item == null || _places.givenParentOf == null) {
       return _expansion.branchChoice(key) ?? false;
     }
     return _expansion.isBranchExpanded(key, () {
@@ -1917,8 +1914,10 @@ class CollectionController<T> with ChangeListenable {
     final place = groupPathOf(item);
     bool isThere(T other) =>
         isTree ||
-        _placesOf(other).any((path) => path.lastOrNull == place.lastOrNull);
-    final above = _ancestorsOf(
+        _places
+            .placesOf(other)
+            .any((path) => path.lastOrNull == place.lastOrNull);
+    final above = _places.ancestorsOf(
       item,
       (key) => switch (_source.find(key)) {
         final found? when isThere(found.$1) => found,
@@ -2083,20 +2082,18 @@ class CollectionController<T> with ChangeListenable {
   // Managers
   // ===========================================================================
 
-  FilterManager<T>? _filter;
-  GroupManager<T>? _group;
   final SelectionManager _selection;
   final bool _ownsSelection;
 
   /// Filter manager for applying filters ([attachFilter] gives one later).
-  FilterManager<T>? get filter => _filter;
+  FilterManager<T>? get filter => _places.filter;
 
   /// Sort manager for sorting items ([attachSort] gives one later).
   SortManager<T>? get sort => _order.sort;
 
   /// Group manager for hierarchical grouping ([attachGroup] gives one
   /// later).
-  GroupManager<T>? get group => _group;
+  GroupManager<T>? get group => _places.group;
 
   /// Gives a collection made without a [filter] manager the [manager],
   /// as if it had been made with it: its filters apply from now on.
@@ -2105,8 +2102,8 @@ class CollectionController<T> with ChangeListenable {
   /// Throws a [StateError] when the collection already has one.
   void attachFilter(FilterManager<T> manager) {
     _requireOpen();
-    if (_filter != null) throw StateError('The collection has filters');
-    _filter = manager..addChangeListener(_onQueryChanged);
+    if (_places.filter != null) throw StateError('The collection has filters');
+    _places.filter = manager..addChangeListener(_onQueryChanged);
     _lastRemoteFilterState = _remoteFilterState();
     if (manager.isNotEmpty) _onQueryChanged();
   }
@@ -2131,8 +2128,8 @@ class CollectionController<T> with ChangeListenable {
   /// Throws a [StateError] when the collection already has one.
   void attachGroup(GroupManager<T> manager) {
     _requireOpen();
-    if (_group != null) throw StateError('The collection has groups');
-    _group = manager..addChangeListener(_onGroupChanged);
+    if (_places.group != null) throw StateError('The collection has groups');
+    _places.group = manager..addChangeListener(_onGroupChanged);
     if (manager.isNotEmpty) _onGroupChanged();
   }
 
@@ -2225,12 +2222,12 @@ class CollectionController<T> with ChangeListenable {
   }
 
   void _setupListeners() {
-    _filter?.addChangeListener(_onQueryChanged);
+    _places.filter?.addChangeListener(_onQueryChanged);
     _lastRemoteFilterState = _remoteFilterState();
     _lastRemoteSortState = _remoteSortState();
     _answered = _asked;
     _order.sort?.addChangeListener(_onSortChanged);
-    _group?.addChangeListener(_onGroupChanged);
+    _places.group?.addChangeListener(_onGroupChanged);
     _selection.addChangeListener(notifyChanged);
     _pagination.addChangeListener(_onPaginationChanged);
   }
@@ -2363,7 +2360,8 @@ class CollectionController<T> with ChangeListenable {
   // request leaves out a filter without values), so adding one without
   // values asks nothing, and removing one with values asks again.
   int _remoteFilterState() => Object.hashAll([
-    for (final filter in _filter?.remoteFilters ?? <Filter<T, dynamic>>[])
+    for (final filter
+        in _places.filter?.remoteFilters ?? <Filter<T, dynamic>>[])
       if (filter.isNotEmpty)
         Object.hash(filter.id, Object.hashAllUnordered(filter.values)),
   ]);
@@ -2384,7 +2382,7 @@ class CollectionController<T> with ChangeListenable {
     // so no single block runs long).
     final canFlip = !_slices && _order.isReverseOf(before.by);
     final willResortSections =
-        !_slices && !isTree && (_group?.hasActiveGroups ?? false) && _canPatch;
+        !_slices && !isTree && _places.isGrouped && _canPatch;
     if (canFlip && !willResortSections) {
       if (before.sorted case final sorted?) {
         _order.keep(sort!.reverseOrder(sorted));
@@ -2418,9 +2416,9 @@ class CollectionController<T> with ChangeListenable {
       _invalidateFilteredCache();
       if (_resortSections(flip: canFlip)) return _order.sectionsSorted();
       final sorted = _order.sorted;
-      final filter = _filter;
+      final filter = _places.filter;
       if (!isTree &&
-          !(_group?.hasActiveGroups ?? false) &&
+          !_places.isGrouped &&
           !_root.hasChildren &&
           _root is! GroupedRoot<T> &&
           sorted != null &&
@@ -2438,7 +2436,7 @@ class CollectionController<T> with ChangeListenable {
   // changes which section an item is in), without grouping again. False
   // for item trees and ungrouped collections, which rebuild.
   bool _resortSections({bool flip = false}) {
-    final group = _group;
+    final group = _places.group;
     if (isTree || group == null || group.isEmpty || !_canPatch) return false;
     _isOutdated = true;
     final sort = _order.sort;
@@ -2488,12 +2486,6 @@ class CollectionController<T> with ChangeListenable {
   // Declared sections
   // ===========================================================================
 
-  // Sections declared by the caller (group values per level, outermost
-  // first), in declaration order.
-  final List<List<Object?>> _declared = [];
-
-  bool get _hasDeclared => _declared.isNotEmpty;
-
   /// Declares the section for the group [values] (one per grouping level,
   /// outermost first): it exists, and stays, while it holds no items.
   ///
@@ -2519,10 +2511,8 @@ class CollectionController<T> with ChangeListenable {
     if (values.isEmpty || values.first == null) {
       throw ArgumentError.value(values, 'values', 'must name a section');
     }
-    for (final declared in _declared) {
-      if (_sameValues(declared, values)) return false;
-    }
-    _declared.add(List<Object?>.unmodifiable(values));
+    if (_places.indexOfDeclared(values) >= 0) return false;
+    _places.declared.add(List<Object?>.unmodifiable(values));
     if (!_sectionExists(values)) _restructure();
     return true;
   }
@@ -2533,9 +2523,9 @@ class CollectionController<T> with ChangeListenable {
   /// Sections that still hold items remain in the structure until emptied.
   bool undeclareSection(List<Object?> values) {
     _requireOpen();
-    final index = _declared.indexWhere((e) => _sameValues(e, values));
+    final index = _places.indexOfDeclared(values);
     if (index < 0) return false;
-    _declared.removeAt(index);
+    _places.declared.removeAt(index);
     // A section holding items stays where it is.
     final node = _sectionAt(values);
     if (node == null || !_holdsItems(node)) _restructure();
@@ -2545,23 +2535,14 @@ class CollectionController<T> with ChangeListenable {
   /// Removes every declaration; sections that hold no items go.
   void clearDeclaredSections() {
     _requireOpen();
-    if (_declared.isEmpty) return;
-    _declared.clear();
+    if (_places.declared.isEmpty) return;
+    _places.declared.clear();
     _restructure();
   }
 
   /// The declared sections' group values, in declaration order.
   List<List<Object?>> get declaredSections =>
-      List<List<Object?>>.unmodifiable(_declared);
-
-  static bool _sameValues(List<Object?>? a, List<Object?>? b) {
-    if (identical(a, b)) return true;
-    if (a == null || b == null || a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
+      List<List<Object?>>.unmodifiable(_places.declared);
 
   // Whether the section for [values] (cut to the grouping levels) exists.
   bool _sectionExists(List<Object?> values) => _sectionAt(values) != null;
@@ -2569,7 +2550,7 @@ class CollectionController<T> with ChangeListenable {
   // The section for [values] (cut to the grouping levels), or null when it
   // does not exist; the root in an item tree or while ungrouped.
   Node<T>? _sectionAt(List<Object?> values) {
-    final group = _group;
+    final group = _places.group;
     if (isTree || group == null || group.isEmpty) return _root;
     final options = group.options.toList();
     final levels = math.min(values.length, options.length);
@@ -2587,7 +2568,7 @@ class CollectionController<T> with ChangeListenable {
   // Rebuilds the structure after a declaration change (in slices from
   // [sliceThreshold]).
   void _restructure() {
-    final group = _group;
+    final group = _places.group;
     if (isTree || group == null || group.isEmpty) return;
     _dataVersion++;
     if (_slices) {
@@ -2729,12 +2710,12 @@ class CollectionController<T> with ChangeListenable {
     }
     final hasNew = _source.containsKey(newKey);
     batch(() {
-      final parent = _loadedParents[key];
+      final parent = _places.loadedParents[key];
       final isThere = _selection.rekey(key, newKey, item, hasNew: hasNew, () {
         remove(newKey);
         final index = sourceIndexOf(key);
         remove(key);
-        if (parent != null) _loadedParents[newKey] = parent;
+        if (parent != null) _places.loadedParents[newKey] = parent;
         _expansion.renameBranch(key, newKey);
         return insert(index, item);
       });
@@ -2790,7 +2771,7 @@ class CollectionController<T> with ChangeListenable {
   void clear() {
     _requireOpen();
     _resetPaging();
-    _loadedParents.clear();
+    _places.loadedParents.clear();
     // Nothing is stored, whatever would be laid over no items.
     _lay({}, replaces: true);
     if (_source.items.isNotEmpty) _commitItems([], .removed);
@@ -3477,11 +3458,11 @@ class CollectionController<T> with ChangeListenable {
   /// Returns a [CollectionSnapshot] containing all serializable state.
   CollectionSnapshot captureState() {
     return CollectionSnapshot(
-      filter: _filter?.captureState(),
+      filter: _places.filter?.captureState(),
       sort: _order.sort?.captureState(),
-      group: _group?.captureState(),
+      group: _places.group?.captureState(),
       selection: _selection.captureState(),
-      collapse: _expansion.capture(filtered: _filter?.isNotEmpty ?? false),
+      collapse: _expansion.capture(filtered: _places.isFiltered),
       pagination: _pagination.captureState(),
     );
   }
@@ -3510,7 +3491,7 @@ class CollectionController<T> with ChangeListenable {
     batch(() {
       if (snapshot.filter != null) {
         try {
-          _filter?.restoreState(snapshot.filter!);
+          _places.filter?.restoreState(snapshot.filter!);
         } on Object catch (error, stack) {
           failure = (error, stack);
         }
@@ -3519,7 +3500,7 @@ class CollectionController<T> with ChangeListenable {
         _order.sort?.restoreState(snapshot.sort!);
       }
       if (snapshot.group != null) {
-        _group?.restoreState(snapshot.group!);
+        _places.group?.restoreState(snapshot.group!);
       }
     });
     if (snapshot.selection case final selection?) {
@@ -3528,9 +3509,9 @@ class CollectionController<T> with ChangeListenable {
     if (snapshot.collapse case final collapse?) {
       _expansion.restore(
         collapse,
-        groups: _parentKeyOf == null || _treeInGroups,
-        branches: _parentKeyOf != null,
-        filtered: _filter?.isNotEmpty ?? false,
+        groups: _places.givenParentOf == null || _places.treeInGroups,
+        branches: _places.givenParentOf != null,
+        filtered: _places.isFiltered,
       );
       _grouped(settled: true);
     }
@@ -3587,25 +3568,22 @@ class CollectionController<T> with ChangeListenable {
   // their declared value there.
   bool get _canPatch {
     if (_isOutdated || _isNestedAnew || _builtAsTree != isTree) return false;
-    if (_filter?.remoteFilters.isNotEmpty ?? false) return false;
+    if (_places.filter?.remoteFilters.isNotEmpty ?? false) return false;
     if (_order.sort?.remoteSorts.isNotEmpty ?? false) return false;
-    if (isTree) return _builtFiltered == (_filter?.isNotEmpty ?? false);
+    if (isTree) return _builtFiltered == _places.isFiltered;
     // The structure is grouped as the group manager says.
     final levels = structureGrouping;
     var level = 0;
-    for (final option in _group?.options ?? <GroupOption<T, dynamic>>[]) {
+    for (final option
+        in _places.group?.options ?? <GroupOption<T, dynamic>>[]) {
       if (level == levels.length || !identical(levels[level], option)) {
         return false;
       }
       level++;
     }
     return level == levels.length &&
-        !(_hasDeclared && levels.any((option) => option.sortOption != null));
-  }
-
-  bool _passesLocalFilter(T item) {
-    final filter = _filter;
-    return filter == null || filter.isEmpty || filter.apply(item);
+        !(_places.declared.isNotEmpty &&
+            levels.any((option) => option.sortOption != null));
   }
 
   /// Returns the section IDs (outermost first) that [item] maps to under the
@@ -3613,44 +3591,8 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// Uses the first group value per level for multi-value options, regardless
   /// of whether [item] is currently stored in the collection.
-  List<String> groupPathOf(T item) => isTree ? const [] : _placesOf(item).first;
-
-  // The places a rebuild gives [item] while no filter hides it, when the
-  // collection is not a tree: one per combination of its group keys, level by
-  // level, until a level gives none (the item then stays at that level).
-  List<List<String>> _placesOf(T item) {
-    var places = [const <String>[]];
-    for (final option in _group?.options ?? <GroupOption<T, dynamic>>[]) {
-      final keys = option.isMultiValue
-          ? option.groupKeysFor(item)
-          : [?option.groupKeyFor(item)];
-      if (keys.isEmpty) break;
-      places = [
-        for (final place in places)
-          for (final key in keys)
-            [...place, groupIdOf(place.lastOrNull, option.id, key)],
-      ];
-    }
-    return places;
-  }
-
-  // The keys of the items above [item] in the tree, topmost first, as [find]
-  // finds them (by default, as they are stored); null when they form a cycle.
-  List<String>? _ancestorsOf(T item, [(T,)? Function(String key)? find]) {
-    final above = <String>[];
-    final seen = {keyOf(item)};
-    var current = item;
-    while (true) {
-      final parent = parentKeyOf(current);
-      if (parent == null) break;
-      final found = find == null ? _source.find(parent) : find(parent);
-      if (found == null) break;
-      if (!seen.add(parent)) return null;
-      above.add(parent);
-      current = found.$1;
-    }
-    return above.reversed.toList(growable: false);
-  }
+  List<String> groupPathOf(T item) =>
+      isTree ? const [] : _places.placesOf(item).first;
 
   // The node at [place], or null when there is none.
   Node<T>? _nodeAtPlace(List<String> place) {
@@ -3667,10 +3609,10 @@ class CollectionController<T> with ChangeListenable {
   // when the filter hides it. Null when it is not where it belongs (it changed
   // in place, say), which only a rebuild finds.
   List<(Node<T>, int)>? _shownIn(T item) {
-    final passes = _passesLocalFilter(item);
+    final passes = _places.passes(item);
     final shown = <(Node<T>, int)>[];
     if (isTree) {
-      final place = _ancestorsOf(item);
+      final place = _places.ancestorsOf(item);
       final node = place == null ? null : _nodeAtPlace(place);
       // A filter keeps the items above a match.
       if (!passes && !(node?.child(keyOf(item))?.isNotEmpty ?? false)) {
@@ -3680,7 +3622,7 @@ class CollectionController<T> with ChangeListenable {
       return index < 0 ? null : [(node!, index)];
     }
     if (!passes) return shown;
-    for (final place in _placesOf(item)) {
+    for (final place in _places.placesOf(item)) {
       final node = _nodeAtPlace(place);
       final index = node == null ? -1 : _order.indexOf(node, item);
       if (index < 0) return null;
@@ -3761,8 +3703,7 @@ class CollectionController<T> with ChangeListenable {
       _checkOrder(edit);
       // Sections hold their own items in order: do not shift the whole list for
       // each item that comes or goes.
-      if (removed.length + added.length == 1 &&
-          (_group?.hasActiveGroups ?? false)) {
+      if (removed.length + added.length == 1 && _places.isGrouped) {
         _order.dropSorted();
       } else {
         _order.editSorted(removed, updates, added);
@@ -3796,7 +3737,7 @@ class CollectionController<T> with ChangeListenable {
     if (removed.isNotEmpty) {
       final left = {for (final item in removed) keyOf(item): item};
       _source.forget(left.keys);
-      left.keys.forEach(_loadedParents.remove);
+      left.keys.forEach(_places.loadedParents.remove);
       left.keys.forEach(_sectionOfKey.remove);
       _selection.itemsLeft(_heldItems, left);
     }
@@ -3830,8 +3771,8 @@ class CollectionController<T> with ChangeListenable {
         edit.reparented.add(keyOf(item));
       }
       final places = {
-        if (_passesLocalFilter(item))
-          for (final place in _placesOf(item)) place.lastOrNull: place,
+        if (_places.passes(item))
+          for (final place in _places.placesOf(item)) place.lastOrNull: place,
       };
       // Sections it opens go by the order of its groups, on every level: the
       // ones above a section it leaves can change places as well.
@@ -3854,12 +3795,12 @@ class CollectionController<T> with ChangeListenable {
       }
     }
     for (final item in added) {
-      if (!_passesLocalFilter(item)) continue;
-      for (final place in _placesOf(item)) {
+      if (!_places.passes(item)) continue;
+      for (final place in _places.placesOf(item)) {
         edit.join(place, item);
       }
     }
-    return _hasDeclared && _movesDeclared(edit) ? null : edit;
+    return _places.declared.isNotEmpty && _movesDeclared(edit) ? null : edit;
   }
 
   // Whether [edit] opens a section or leaves one without items while there are
@@ -3935,7 +3876,7 @@ class CollectionController<T> with ChangeListenable {
         broken = true;
         return;
       }
-      final above = _ancestorsOf(item, find);
+      final above = _places.ancestorsOf(item, find);
       if (above == null) {
         broken = true;
         return;
@@ -3996,7 +3937,7 @@ class CollectionController<T> with ChangeListenable {
         final above = places[key]!;
         final at = shown[key];
         final stays = at != null && _Edit.idOf(at.$1) == above.lastOrNull;
-        if (_builtFiltered && !_passesLocalFilter(item)) {
+        if (_builtFiltered && !_places.passes(item)) {
           final children = at?.$1.child(key)?.length ?? 0;
           if (children + (growth[key] ?? 0) == 0) {
             if (stays) leave(at);
@@ -4380,9 +4321,9 @@ class CollectionController<T> with ChangeListenable {
     // An item that changed in place does not tell where it was: only one that
     // is still shown in the one section it names can be there.
     if (identical(previous, item) &&
-        (_parentKeyOf != null ||
+        (_places.givenParentOf != null ||
             hasMultiValueSections ||
-            !_passesLocalFilter(item))) {
+            !_places.passes(item))) {
       return false;
     }
     return _commitEdit(_patch(updates: [(previous, item)]));
@@ -4424,24 +4365,6 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  // The local filter's test when it removes anything, else null.
-  bool Function(T item)? get _localFilterTest {
-    final filter = _filter;
-    return filter != null && filter.hasActiveLocalFilters ? filter.apply : null;
-  }
-
-  List<T> _applyLocalFilter(List<T> items) {
-    final filterMgr = _filter;
-    if (filterMgr == null || !filterMgr.hasActiveLocalFilters) return items;
-    // A plain loop: no lazy iterator or growth copies on 100k-item passes.
-    final kept = <T>[];
-    for (var i = 0; i < items.length; i++) {
-      final item = items[i];
-      if (filterMgr.apply(item)) kept.add(item);
-    }
-    return kept;
-  }
-
   // The items the structure holds: filtered items, or in a tree the items
   // that pass the filter plus their ancestors. And all of [items] in the order
   // of the local sorts, if there are any and it is not a tree.
@@ -4453,10 +4376,10 @@ class CollectionController<T> with ChangeListenable {
     // Without a local sort the source list is the order: keep no copy (and
     // never alias the source list).
     if (identical(sorted, items)) {
-      return (kept: _applyLocalFilter(items), sorted: null);
+      return (kept: _places.filtered(items), sorted: null);
     }
     if (isStored && known == null) _order.keep(sorted);
-    return (kept: _applyLocalFilter(sorted), sorted: sorted);
+    return (kept: _places.filtered(sorted), sorted: sorted);
   }
 
   // [_root] was built anew for the items and queries of now.
@@ -4464,7 +4387,7 @@ class CollectionController<T> with ChangeListenable {
     _isOutdated = false;
     _isNestedAnew = false;
     _builtAsTree = isTree;
-    _builtFiltered = _filter?.isNotEmpty ?? false;
+    _builtFiltered = _places.isFiltered;
     _expansion.structureBuilt(
       filtered: _builtFiltered,
       opensMatches: isTree && _builtFiltered,
@@ -4475,7 +4398,7 @@ class CollectionController<T> with ChangeListenable {
   void _grouped({required bool settled}) {
     if (_isDisposed) return;
     _expansion.groupedBy(
-      _group?.options.map((option) => option.id) ?? const [],
+      _places.group?.options.map((option) => option.id) ?? const [],
       settled: settled,
     );
   }
@@ -4485,7 +4408,7 @@ class CollectionController<T> with ChangeListenable {
 
   TreeBuild<T> _treeJob(List<T> items, {required bool filtered}) {
     _builtHints = _activeHints();
-    final filter = _filter;
+    final filter = _places.filter;
     final prebuilt = _buildKeys;
     return TreeBuild<T>(
       items: items,
@@ -4528,7 +4451,7 @@ class CollectionController<T> with ChangeListenable {
 
   Node<T> _buildNodeStructure(List<T> items) {
     if (isTree) return _buildTreeNodes(items);
-    final groupMgr = _group;
+    final groupMgr = _places.group;
 
     // Items arrive in local sort order (see _structureItems).
     if (groupMgr == null || !groupMgr.isNotEmpty) {
@@ -4548,8 +4471,8 @@ class CollectionController<T> with ChangeListenable {
       options: groupMgr.options.toList(),
       keyOf: keyOf,
       source: (_order.sort?.isNotEmpty ?? false) ? _buildSource : null,
-      include: _localFilterTest,
-      declared: [..._declared],
+      include: _places.filterTest,
+      declared: [..._places.declared],
       expansion: _expansion,
     );
     while (!job.step(1 << 30)) {}
@@ -4593,9 +4516,10 @@ class CollectionController<T> with ChangeListenable {
     Map<String, String?>? priorParents;
     if (isTree && nodeId != 'root') {
       for (final MapEntry(:key, :value) in prepared.entries) {
-        if (key != nodeId && _parentKeyOf!(value) == null) {
-          (priorParents ??= <String, String?>{})[key] = _loadedParents[key];
-          _loadedParents[key] = nodeId;
+        if (key != nodeId && _places.givenParentOf!(value) == null) {
+          (priorParents ??= <String, String?>{})[key] =
+              _places.loadedParents[key];
+          _places.loadedParents[key] = nodeId;
         }
       }
     }
@@ -4632,9 +4556,9 @@ class CollectionController<T> with ChangeListenable {
       if (priorParents != null) {
         for (final MapEntry(:key, :value) in priorParents.entries) {
           if (value == null) {
-            _loadedParents.remove(key);
+            _places.loadedParents.remove(key);
           } else {
-            _loadedParents[key] = value;
+            _places.loadedParents[key] = value;
           }
         }
       }
@@ -4652,7 +4576,7 @@ class CollectionController<T> with ChangeListenable {
     Map<String, dynamic>? extra,
   }) {
     String? searchTerm;
-    final searchFilter = _filter?.filters
+    final searchFilter = _places.filter?.filters
         .whereType<SearchFilter<T>>()
         .firstOrNull;
     if (searchFilter != null && searchFilter.isNotEmpty) {
@@ -4665,7 +4589,7 @@ class CollectionController<T> with ChangeListenable {
       limit: _defaultPageSize,
       extra: extra,
       search: searchTerm,
-      filters: _filter?.filters
+      filters: _places.filter?.filters
           .where((f) => f.isNotEmpty && f is! SearchFilter<T>)
           .map(
             (f) => FilterCriteria(id: f.id, values: f.values.cast<Object?>()),
@@ -4674,7 +4598,7 @@ class CollectionController<T> with ChangeListenable {
       sort: _order.sort?.activeSorts
           .map((s) => SortCriteria(id: s.id, order: s.sortOrder))
           .toList(),
-      groups: _group?.options
+      groups: _places.group?.options
           .map((option) => GroupCriteria(id: option.id, order: option.order))
           .toList(),
     );
@@ -4720,9 +4644,9 @@ class CollectionController<T> with ChangeListenable {
     }
     _staleIds.clear();
     _cachedFilteredItems = null;
-    _filter?.removeChangeListener(_onQueryChanged);
+    _places.filter?.removeChangeListener(_onQueryChanged);
     _order.sort?.removeChangeListener(_onSortChanged);
-    _group?.removeChangeListener(_onGroupChanged);
+    _places.group?.removeChangeListener(_onGroupChanged);
     _selection.removeChangeListener(notifyChanged);
     _pagination.removeChangeListener(_onPaginationChanged);
 
@@ -4738,10 +4662,10 @@ class CollectionController<T> with ChangeListenable {
     _root.dispose();
     _root = Node<T>(id: 'root', keyOf: _disposedKey)..close();
     _dataLoader = null;
-    _parentKeyOf = null;
+    _places.givenParentOf = null;
     _builtAsTree = false;
-    _loadedParents.clear();
-    _declared.clear();
+    _places.loadedParents.clear();
+    _places.declared.clear();
 
     _source.release();
     _sectionOfKey.clear();
