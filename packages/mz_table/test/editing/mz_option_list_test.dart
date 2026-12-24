@@ -226,6 +226,42 @@ void main() {
       }
     });
 
+    testWidgets('$look: tells a screen reader its count and the options in '
+        'view', (tester) async {
+      final handle = tester.ensureSemantics();
+      final labels = _options(200);
+      for (final current in [0, 60, 100, 199]) {
+        await _open(tester, labels, current: current, material: material);
+        for (final by in [0.0, -500.0, 900.0]) {
+          if (by != 0) {
+            await tester.drag(find.byType(MzOptionList), Offset(0, by));
+            await tester.pumpAndSettle();
+          }
+          final view = _view(tester);
+          final shown = labels.indexWhere(
+            (label) =>
+                _option(label).evaluate().isNotEmpty &&
+                tester.getRect(_option(label)).overlaps(view),
+          );
+          var node = tester.getSemantics(_option(labels[shown]));
+          while (node.getSemanticsData().scrollPosition == null) {
+            node = node.parent!;
+          }
+          final data = node.getSemanticsData();
+          expect(data.scrollChildCount, 200);
+          // The option before may show its bottom edge, without its label.
+          expect(
+            data.scrollIndex,
+            inInclusiveRange(shown - 1, shown),
+            reason: 'at $current, by $by',
+          );
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+      handle.dispose();
+    });
+
     testWidgets('$look: options may go while it is open', (tester) async {
       for (final current in [59, 40, 0]) {
         await _open(tester, _options(60), current: current, material: material);

@@ -78,11 +78,14 @@ class _MzOptionListState extends State<MzOptionList> {
 
   // Ordered by its place in the list: the part of the list that is out of view
   // keeps an option where it last was.
-  Widget _options(int count, int Function(int i) at) => SliverList.builder(
-    itemCount: count,
-    itemBuilder: (context, i) => FocusTraversalOrder(
-      order: NumericFocusOrder(at(i).toDouble()),
-      child: widget.itemBuilder(context, at(i)),
+  Widget _options(int count, int Function(int i) at) => _Options(
+    delegate: SliverChildBuilderDelegate(
+      childCount: count,
+      semanticIndexCallback: (_, i) => at(i),
+      (context, i) => FocusTraversalOrder(
+        order: NumericFocusOrder(at(i).toDouble()),
+        child: widget.itemBuilder(context, at(i)),
+      ),
     ),
   );
 
@@ -106,6 +109,7 @@ class _MzOptionListState extends State<MzOptionList> {
           height: 320,
           child: Scrollable(
             controller: _scroll,
+            semanticChildCount: widget.count,
             viewportBuilder: (_, offset) => _Viewport(
               anchor: math.max(_place, before / widget.count),
               offset: offset,
@@ -130,8 +134,31 @@ class _MzOptionListState extends State<MzOptionList> {
   }
 }
 
+class _Options extends SliverList {
+  const _Options({required super.delegate});
+
+  @override
+  RenderSliverList createRenderObject(BuildContext context) =>
+      _RenderOptions(childManager: context as SliverMultiBoxAdaptorElement);
+}
+
+class _RenderOptions extends RenderSliverList {
+  _RenderOptions({required super.childManager});
+
+  // A screen reader counts the options in view from the first one it hears of.
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    final options = <RenderObject>[];
+    super.visitChildrenForSemantics(options.add);
+    final up = constraints.growthDirection == .reverse;
+    (up ? options.reversed : options).forEach(visitor);
+  }
+}
+
 class _Viewport extends Viewport {
-  _Viewport({required super.offset, super.anchor, super.center, super.slivers});
+  // First to last, also for a screen reader.
+  _Viewport({required super.offset, super.anchor, super.center, super.slivers})
+    : super(paintOrder: .lastIsTop);
 
   @override
   RenderViewport createRenderObject(BuildContext context) {
