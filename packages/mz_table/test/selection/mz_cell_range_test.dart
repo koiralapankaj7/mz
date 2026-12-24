@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -9,6 +12,7 @@ import 'package:mz_table/src/table/mz_table_controller.dart'
     show MzTableViewClient;
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/table_harness.dart';
 
 const _leaves = [MzColumn(id: 'a'), MzColumn(id: 'b'), MzColumn(id: 'c')];
@@ -37,7 +41,20 @@ MzRangeSelect _input(
 
 class _Table extends Fake implements MzTableViewClient {
   @override
-  MzTableDelegate get delegate => const MzTableBuilderDelegate(rowCount: 10);
+  MzTableDelegate delegate = const MzTableBuilderDelegate(rowCount: 10);
+
+  @override
+  MzColumnPlan? get activeColumnPlan => null;
+
+  /// Shows rows of these [keys], null for one that is still to load.
+  void show(List<String?> keys) => delegate = MzTableBuilderDelegate(
+    rowCount: keys.length,
+    rowKey: (i) => keys[i],
+    indexOfRowKey: (key) => switch (keys.indexOf(key as String)) {
+      -1 => null,
+      final at => at,
+    },
+  );
 }
 
 void main() {
@@ -224,6 +241,92 @@ void main() {
           ranges.cellCount(rowCount: 5, columnOrder: const ['a', 'a', 'b']),
           5,
         );
+      });
+    });
+
+    group('a range whose rows change', () {
+      MzCellRange follow(
+        MzCellRange range,
+        List<String?> rows,
+        List<String?> next,
+      ) {
+        final (table, ranges) = (_Table()..show(rows), MzCellRangeController());
+        addTearDown(ranges.dispose);
+        ranges.put([range], on: table);
+        table.show(next);
+        ranges.follow(table, MzCellCursor(), rows: true);
+        return ranges.ranges.single;
+      }
+
+      test('stays at its places when it ends on a row still to load, a row in '
+          'it goes and the rows do not reach its end any more', () {
+        const range = MzCellRange(1, 'a', 4, 'b');
+        const rows = ['0', '1', '2', '3', null];
+        expect(follow(range, rows, ['0', '1', '3', null]), range);
+        expect(
+          follow(range, rows, ['0', '1', '3', '4', null]),
+          const MzCellRange.cell(1, 'a'),
+          reason: 'the rows reach its end, and another one is in it',
+        );
+      });
+
+      test('stays on its rows or at its places, else on its anchor cell', () {
+        for (final seed in fuzzSeeds(2000)) {
+          final random = Random(seed);
+          final rows = [
+            for (var i = 0; i < 2 + random.nextInt(7); i++)
+              if (random.nextInt(4) == 0) null else '$i',
+            if (random.nextBool()) null,
+          ];
+          var next = [...rows];
+          for (var i = random.nextInt(3); i >= 0; i--) {
+            switch (random.nextInt(4)) {
+              case 0:
+                next.insert(random.nextInt(next.length + 1), 'new $i');
+              case 1:
+                next = [...next.reversed];
+              default:
+                if (next.isNotEmpty) next.removeAt(random.nextInt(next.length));
+            }
+          }
+          int row() => random.nextInt(rows.length + (seed % 5 == 0 ? 2 : 0));
+          final range = MzCellRange(row(), 'a', row(), 'b');
+          final (first, last) = range.rows;
+          int? placeOf(int row) => switch (rows.elementAtOrNull(row)) {
+            final key? when last < rows.length =>
+              next.contains(key) ? next.indexOf(key) : null,
+            _ => row,
+          };
+          final (anchor, focus) = (
+            placeOf(range.anchorRow),
+            placeOf(range.focusRow),
+          );
+          var stays =
+              anchor != null &&
+              focus != null &&
+              focus - anchor == range.focusRow - range.anchorRow;
+          if (stays) {
+            final top = min(anchor, focus);
+            final (gone, came) = (<String>{}, <String>{});
+            for (var i = 1; i < last - first; i++) {
+              final was = last < rows.length ? rows[first + i] : null;
+              final now = top + last - first < next.length
+                  ? next[top + i]
+                  : null;
+              if (was == null || now == null || was == now) continue;
+              gone.add(was);
+              came.add(now);
+            }
+            stays = setEquals(gone, came);
+          }
+          expect(
+            follow(range, rows, next),
+            stays
+                ? MzCellRange(anchor!, 'a', focus!, 'b')
+                : MzCellRange.cell(anchor ?? -1, 'a'),
+            reason: 'seed $seed: $range of $rows in $next',
+          );
+        }
       });
     });
 

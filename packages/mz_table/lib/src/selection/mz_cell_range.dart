@@ -354,8 +354,8 @@ class MzCellRangeController extends ChangeNotifier {
 
   // The rows of [range] in [table], read but for the ends that are [known] and
   // the rows of the range that was [active], from its first on, which a drag or
-  // Shift changes by a few and new data mostly not at all: places, not rows,
-  // for a whole column and for a range the rows do not reach the end of.
+  // Shift changes by a few and new data mostly not at all: none for a range of
+  // places.
   static _HeldRows _rowsOf(
     MzCellRange range,
     MzTableViewClient table, [
@@ -364,7 +364,7 @@ class MzCellRangeController extends ChangeNotifier {
   ]) {
     final rows = table.delegate;
     final (first, last) = range.rows;
-    final places = range.isColumn || first < 0 || last >= rows.rowCount;
+    final places = _isPlaces(range, rows);
     MzScreenPointer at(int row) => places
         ? MzScreenPointer(row: row)
         : known[row] ?? MzScreenPointer.at(rows, row);
@@ -384,6 +384,11 @@ class MzCellRangeController extends ChangeNotifier {
             ],
     );
   }
+
+  // Whether [range] is over places of [rows], whatever is there: a whole
+  // column, and a range the rows do not reach the end of.
+  static bool _isPlaces(MzCellRange range, MzTableDelegate rows) =>
+      range.isColumn || range.rows.$1 < 0 || range.rows.$2 >= rows.rowCount;
 
   /// Makes the ranges made on [table] follow their rows to where they are in
   /// it, when [rows] changed, and their columns from the order of the plan
@@ -488,9 +493,9 @@ class MzCellRangeController extends ChangeNotifier {
     final at = MzCellRange(row, range.anchorColumn, end, range.focusColumn);
     final (rows, first) = (table.delegate, at.rows.$1);
     // The keys there now: a list of their own only once one is another.
-    var between = held.between;
+    var between = _isPlaces(at, rows) ? const <Object?>[] : held.between;
     final (gone, came) = (<Object>{}, <Object>{});
-    for (var i = 0; i < between.length && first + i + 1 < rows.rowCount; i++) {
+    for (var i = 0; i < between.length; i++) {
       final (was, now) = (held.between[i], rows.rowKey(first + i + 1));
       if (was == now) continue;
       if (identical(between, held.between)) between = [...between];
