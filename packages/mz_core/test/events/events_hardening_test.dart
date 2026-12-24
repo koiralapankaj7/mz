@@ -1268,7 +1268,7 @@ void main() {
       'all 4 fast paths release slots without deadlock when event.retryPolicy '
       'or event.timeout throws',
       () async {
-        // 1. Plain sync throw (_handleFastSyncThrowNoDone) with throwing
+        // 1. Plain sync throw (_handleFastSyncThrow) with throwing
         // retryPolicy.
         {
           final manager = EventManager<void>();
@@ -1305,7 +1305,7 @@ void main() {
           logger.dispose();
         }
 
-        // 3. onDone sync throw (_addFastEvent) with throwing retryPolicy.
+        // 3. onDone sync throw (_runFast) with throwing retryPolicy.
         {
           final manager = EventManager<void>();
           final policyBoom = StateError('onDone-retryPolicy-boom');
@@ -1324,7 +1324,7 @@ void main() {
           await manager.disposeAsync().timeout(const Duration(seconds: 2));
         }
 
-        // 4a. Fast async (_promoteFastAsyncNoDone) with throwing timeout.
+        // 4a. Fast async (_promoteFastAsync) with throwing timeout.
         {
           final manager = EventManager<void>();
           final gate = Completer<Object?>();
@@ -1344,7 +1344,7 @@ void main() {
           await manager.disposeAsync().timeout(const Duration(seconds: 2));
         }
 
-        // 4b. Fast async (_promoteFastAsyncNoDone) with throwing retryPolicy
+        // 4b. Fast async (_promoteFastAsync) with throwing retryPolicy
         // (both succeeding action and failing action).
         {
           final manager = EventManager<void>();

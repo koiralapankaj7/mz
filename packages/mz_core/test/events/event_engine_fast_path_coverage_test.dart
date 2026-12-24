@@ -875,7 +875,7 @@ void main() {
     );
   });
 
-  group('Fast sync with onDone (_addFastEvent) edge cases', () {
+  group('Fast sync with onDone (_runFast) edge cases', () {
     test(
       'exercises onDone fast path including disabled logger, errors, retries, '
       'and disposal',

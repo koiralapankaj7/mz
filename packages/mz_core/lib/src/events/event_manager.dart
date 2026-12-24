@@ -560,9 +560,8 @@ class EventManager<T> {
     E event, {
     OnDone<T, E>? onDone,
     OnError<T>? onError,
-  }) => onDone == null
-      ? _enqueueNoDone(event, onError)
-      : _addEventWithDone<E>(event, onDone: onDone, onError: onError);
+  }) =>
+      _enqueue(event, onDone == null ? null : _ofEvent(event, onDone), onError);
 
   /// Adds an [event] to the queue and starts processing when ready.
   ///
@@ -586,32 +585,40 @@ class EventManager<T> {
     E event, {
     OnDone<T, E>? onDone,
     OnError<T>? onError,
-  }) => onDone == null
-      ? _enqueueNoDone(event, onError)
-      : _addEventWithDone<E>(event, onDone: onDone, onError: onError);
+  }) =>
+      _enqueue(event, onDone == null ? null : _ofEvent(event, onDone), onError);
 
-  // Non-generic entry point when `onDone` is null, avoiding per-call `<E>`
-  // type-argument vector instantiation and `OnDone<T, E>` runtime checks.
-  FutureOr<Object?> _enqueueNoDone(BaseEvent<T> event, OnError<T>? onError) {
+  // Only the callback knows the type of its event: nothing below needs a type
+  // argument, which would cost more than this closure.
+  static OnDone<T, BaseEvent<T>> _ofEvent<T, E extends BaseEvent<T>>(
+    E event,
+    OnDone<T, E> onDone,
+  ) =>
+      (_, data) => onDone(event, data);
+
+  FutureOr<Object?> _enqueue(
+    BaseEvent<T> event,
+    OnDone<T, BaseEvent<T>>? onDone,
+    OnError<T>? onError,
+  ) {
     if (_closed || event._currentAdmissionOwner != null) return null;
     final log = logger;
     if (log == null) {
-      if (_canRunFastSyncCore(event)) {
-        return _runFastNoDone(event, onError);
-      }
-      return _addEventGeneralNoDone(event, onError);
+      if (_canRunFastSyncCore(event)) return _runFast(event, onDone, onError);
+      return _addEventGeneral(event, onDone, onError);
     }
     if (log._isDefaultEventLogger && _canRunFastSyncCore(event)) {
       if (!log.isEnabled || log.isDisposed) {
-        return _runFastNoDone(event, onError);
+        return _runFast(event, onDone, onError);
       }
-      if (maxQueueSize == null &&
+      if (onDone == null &&
+          maxQueueSize == null &&
           _fastActiveLogEvent == null &&
           log._canStartFastLogSync) {
         return _runFastLoggedNoDone(event, log, onError);
       }
     }
-    return _addEventGeneralNoDone(event, onError);
+    return _addEventGeneral(event, onDone, onError);
   }
 
   @pragma('vm:prefer-inline')
@@ -697,20 +704,17 @@ class EventManager<T> {
       (event._inlineState is! EventCancel ||
           (event._inlineState! as EventCancel).retriable);
 
-  @pragma('vm:prefer-inline')
-  bool _canRunFastSyncFor(BaseEvent<T> event) =>
-      _canRunFastSyncCore(event) &&
-      (logger == null ||
-          (logger!._isDefaultEventLogger &&
-              (!logger!.isEnabled || logger!.isDisposed)));
-
   bool get _hasActiveLogger {
     final log = logger;
     if (log == null) return false;
     return !log._isDefaultEventLogger || (log.isEnabled && !log.isDisposed);
   }
 
-  FutureOr<Object?> _runFastNoDone(BaseEvent<T> event, OnError<T>? onError) {
+  FutureOr<Object?> _runFast(
+    BaseEvent<T> event,
+    OnDone<T, BaseEvent<T>>? onDone,
+    OnError<T>? onError,
+  ) {
     event._fastOwner = this;
     try {
       if (!event.isEnabled(this) || _closed) {
@@ -734,7 +738,7 @@ class EventManager<T> {
       if (identical(event._currentAdmissionOwner, this)) {
         event._setAdmissionOwner(null);
       }
-      return _addEventGeneralNoDone(event, onError, precheckedEnabled: true);
+      return _addEventGeneral(event, onDone, onError, precheckedEnabled: true);
     }
 
     if (event._inlineState != null) {
@@ -760,17 +764,18 @@ class EventManager<T> {
       }
       action = event.buildAction(this);
     } on Object catch (error, stackTrace) {
-      return _handleFastSyncThrowNoDone(
+      return _handleFastSyncThrow(
         event,
         error,
         stackTrace,
+        onDone,
         onError,
         runGen: runGen,
       );
     }
 
     if (action is Future<Object?>) {
-      return _promoteFastAsyncNoDone(event, action, onError, runGen: runGen);
+      return _promoteFastAsync(event, action, onDone, onError, runGen: runGen);
     }
 
     final stillOwned = _stillOwnsFastRun(event, runGen);
@@ -782,22 +787,25 @@ class EventManager<T> {
     _clearFastActiveRun();
     event._setAdmissionOwner(null);
     final doneState = EventComplete(data: action);
-    if (event._stateControllerField case final ctrl?) {
-      var callbackFailed = false;
+    var callbackFailed = false;
+    try {
       try {
-        ctrl.value = doneState;
-        if (_isDebug) event._recordState(doneState);
+        _setFinalState(event, doneState);
       } on Object {
-        callbackFailed = true;
+        try {
+          onDone?.call(event, action);
+        } on Object {
+          // The exception of the listener came first.
+        }
         rethrow;
-      } finally {
-        _pump.exitFastSync(failed: callbackFailed);
       }
-      return action;
+      onDone?.call(event, action);
+    } on Object {
+      callbackFailed = true;
+      rethrow;
+    } finally {
+      _pump.exitFastSync(failed: callbackFailed);
     }
-    event._inlineState = doneState;
-    if (_isDebug) event._recordState(doneState);
-    _pump.exitFastSync(failed: false);
     return action;
   }
 
@@ -831,7 +839,7 @@ class EventManager<T> {
       if (identical(event._currentAdmissionOwner, this)) {
         event._setAdmissionOwner(null);
       }
-      return _addEventGeneralNoDone(event, onError, precheckedEnabled: true);
+      return _addEventGeneral(event, null, onError, precheckedEnabled: true);
     }
 
     final int logGen;
@@ -1119,10 +1127,11 @@ class EventManager<T> {
           _pump.exitFastSync(failed: false);
           return null;
         }
-        return _handleFastSyncThrowNoDone(
+        return _handleFastSyncThrow(
           event,
           error,
           stackTrace,
+          null,
           onError,
           runGen: runGen,
           precomputedFailure: baseError,
@@ -1130,7 +1139,7 @@ class EventManager<T> {
         );
       }
 
-      return _finishFastLoggedErrorNoDone(
+      return _finishFastLoggedError(
         event,
         log,
         logGen,
@@ -1218,7 +1227,7 @@ class EventManager<T> {
           );
         }
       }
-      return _promoteFastAsyncNoDone(event, action, onError, runGen: runGen);
+      return _promoteFastAsync(event, action, null, onError, runGen: runGen);
     }
 
     final elapsedMicros = readFastEventClockMicros(log) - startMicros;
@@ -1323,7 +1332,7 @@ class EventManager<T> {
     return action;
   }
 
-  FutureOr<Object?> _finishFastLoggedErrorNoDone(
+  FutureOr<Object?> _finishFastLoggedError(
     BaseEvent<T> event,
     EventLogger<T> log,
     int logGen,
@@ -1394,10 +1403,11 @@ class EventManager<T> {
     return null;
   }
 
-  FutureOr<Object?> _handleFastSyncThrowNoDone(
+  FutureOr<Object?> _handleFastSyncThrow(
     BaseEvent<T> event,
     Object error,
     StackTrace stackTrace,
+    OnDone<T, BaseEvent<T>>? onDone,
     OnError<T>? onError, {
     required int runGen,
     BaseError? precomputedFailure,
@@ -1459,7 +1469,7 @@ class EventManager<T> {
       try {
         queued = _QueuedEvent<T, BaseEvent<T>>._fromRunningFast(
           event: event,
-          onDone: null,
+          onDone: onDone,
           onError: onError,
           manager: this,
           alreadyTerminated: false,
@@ -1509,9 +1519,10 @@ class EventManager<T> {
     return null;
   }
 
-  FutureOr<Object?> _promoteFastAsyncNoDone(
+  FutureOr<Object?> _promoteFastAsync(
     BaseEvent<T> event,
     Future<Object?> action,
+    OnDone<T, BaseEvent<T>>? onDone,
     OnError<T>? onError, {
     required int runGen,
   }) {
@@ -1528,7 +1539,9 @@ class EventManager<T> {
     Object? precomputedTimeoutError;
     StackTrace? precomputedTimeoutStack;
     var canInlineFastAsync = false;
-    if (!alreadyCancelled && event._stateControllerField == null) {
+    if (onDone == null &&
+        !alreadyCancelled &&
+        event._stateControllerField == null) {
       try {
         precomputedTimeout = event.timeout;
         hasPrecomputedTimeout = true;
@@ -1597,7 +1610,7 @@ class EventManager<T> {
     try {
       queued = _QueuedEvent<T, BaseEvent<T>>._fromRunningFast(
         event: event,
-        onDone: null,
+        onDone: onDone,
         onError: onError,
         manager: this,
         alreadyTerminated: terminatedNow,
@@ -2043,12 +2056,14 @@ class EventManager<T> {
     return cancelled;
   }
 
-  FutureOr<Object?> _addEventGeneralNoDone(
+  FutureOr<Object?> _addEventGeneral(
     BaseEvent<T> event,
+    OnDone<T, BaseEvent<T>>? onDone,
     OnError<T>? onError, {
     bool precheckedEnabled = false,
   }) {
     if (_closed || event._currentAdmissionOwner != null) return null;
+    // Reserve identity before caller hooks can submit this event again.
     event._setAdmissionOwner(this);
     late final _QueuedEvent<T, BaseEvent<T>> queuedEvent;
     try {
@@ -2060,6 +2075,7 @@ class EventManager<T> {
       try {
         queuedEvent = _QueuedEvent<T, BaseEvent<T>>(
           event: event,
+          onDone: onDone,
           onError: onError,
         );
         if (!queuedEvent.enqueue(this)) return null;
@@ -2088,247 +2104,12 @@ class EventManager<T> {
           queuedEvent.endSyncDispatch(readingResult: !threw);
         }
       } else {
+        // Already processing: start more if capacity allows, or wait for
+        // the rate window to expire.
         _scheduleNext();
       }
     }
     return queuedEvent.result;
-  }
-
-  FutureOr<Object?> _addEventWithDone<E extends BaseEvent<T>>(
-    E event, {
-    required OnDone<T, E> onDone,
-    OnError<T>? onError,
-  }) {
-    if (_closed || event._currentAdmissionOwner != null) return null;
-    if (_canRunFastSyncFor(event)) {
-      return _addFastEvent<E>(event, onDone: onDone, onError: onError);
-    }
-    return _addEventGeneral<E>(event, onDone: onDone, onError: onError);
-  }
-
-  FutureOr<Object?> _addFastEvent<E extends BaseEvent<T>>(
-    E event, {
-    OnDone<T, E>? onDone,
-    OnError<T>? onError,
-  }) {
-    event._fastOwner = this;
-    try {
-      if (!event.isEnabled(this) || _closed) {
-        event._setAdmissionOwner(null);
-        return null;
-      }
-    } on Object {
-      if (identical(event._currentAdmissionOwner, this)) {
-        event._setAdmissionOwner(null);
-      }
-      rethrow;
-    }
-    if (!_hasNoFastToken(event) ||
-        !_isNotFastPaused(event) ||
-        !_isNotFastCancelledPreEnter(event) ||
-        event._stateControllerField != null ||
-        _fastActiveEvent != null ||
-        !_pump.canRunFastSync ||
-        _hasActiveLogger ||
-        !identical(event._fastOwner, this)) {
-      if (identical(event._currentAdmissionOwner, this)) {
-        event._setAdmissionOwner(null);
-      }
-      return _addEventGeneral(
-        event,
-        onDone: onDone,
-        onError: onError,
-        precheckedEnabled: true,
-      );
-    }
-
-    if (event._inlineState != null) {
-      event
-        .._inlineState = null
-        .._clearStateRecords();
-    }
-    if (_isDebug) {
-      event
-        .._recordState(EventQueue.instance)
-        .._recordState(EventStart.instance);
-    }
-    event._inlineState = EventStart.instance;
-    final runGen = ++_fastRunGen;
-    _fastActiveEvent = event;
-    _fastActiveRunGen = runGen;
-    _pump.enterFastSync();
-
-    FutureOr<Object?> action;
-    try {
-      if (event case final UndoableEvent<T> undoable) {
-        undoable._capture(this, isAgain: identical(_addedAgain, event));
-      }
-      action = event.buildAction(this);
-    } on Object catch (error, stackTrace) {
-      final stillOwned = _stillOwnsFastRun(event, runGen);
-      if (!stillOwned || _closed || _isFastStateTerminal(event)) {
-        _endCancelledFastRun(event, runGen);
-        _pump.exitFastSync(failed: true);
-        rethrow;
-      }
-      if (_isFastCancelled(event, runGen: runGen)) {
-        _endCancelledFastRun(event, runGen);
-        _pump.exitFastSync(failed: false);
-        return null;
-      }
-      final BaseError baseError;
-      try {
-        baseError = error is BaseError
-            ? error
-            : event.buildError(error, stackTrace, this);
-      } on Object catch (hookError, hookStack) {
-        _abortFastSyncLifecycle(event, hookError, hookStack, runGen: runGen);
-      }
-      if (!_stillOwnsFastRun(event, runGen) ||
-          _closed ||
-          _isFastCancelled(event, runGen: runGen)) {
-        _endCancelledFastRun(event, runGen);
-        _pump.exitFastSync(failed: false);
-        return null;
-      }
-      RetryPolicy? policy;
-      try {
-        policy = event.retryPolicy;
-      } on Object catch (hookError, hookStack) {
-        _abortFastSyncLifecycle(event, hookError, hookStack, runGen: runGen);
-      }
-      if (!_stillOwnsFastRun(event, runGen) ||
-          _closed ||
-          _isFastCancelled(event, runGen: runGen)) {
-        _endCancelledFastRun(event, runGen);
-        _pump.exitFastSync(failed: false);
-        return null;
-      }
-      _clearFastActiveRun();
-      if (policy != null) {
-        if (identical(event._currentAdmissionOwner, this)) {
-          event._setAdmissionOwner(null);
-        }
-        final _QueuedEvent<T, E> queued;
-        try {
-          queued = _QueuedEvent<T, E>._fromRunningFast(
-            event: event,
-            onDone: onDone,
-            onError: onError,
-            manager: this,
-            alreadyTerminated: false,
-          );
-        } on Object catch (hookError, hookStack) {
-          _abortFastSyncLifecycle(event, hookError, hookStack, runGen: runGen);
-        }
-        FutureOr<Object?> res;
-        try {
-          res = queued.handleFastError(
-            error,
-            stackTrace,
-            this,
-            waitForPhysical: true,
-            precomputedFailure: baseError,
-            precomputedPolicy: policy,
-            hasPrecomputedPolicy: true,
-          );
-        } on Object {
-          _pump.exitFastSync(failed: true);
-          rethrow;
-        }
-        if (res is Future<Object?>) {
-          _pump.promoteFastAsync(queued, res);
-          return queued.result;
-        }
-        _pump.exitFastSync(failed: false);
-        return res;
-      }
-      Object? hookError;
-      StackTrace? hookStack;
-      try {
-        if (identical(event._currentAdmissionOwner, this)) {
-          event._setAdmissionOwner(null);
-        }
-        final errState = EventError(baseError);
-        _publishFailure(event, errState, onError);
-      } on Object catch (e, s) {
-        hookError = e;
-        hookStack = s;
-      }
-      if (hookError != null) {
-        _pump.exitFastSync(failed: true);
-        Error.throwWithStackTrace(hookError, hookStack!);
-      }
-      _pump.exitFastSync(failed: false);
-      return null;
-    }
-
-    if (action is Future<Object?>) {
-      final stillOwned = _stillOwnsFastRun(event, runGen);
-      final alreadyCancelled =
-          !stillOwned ||
-          _closed ||
-          _isFastCancelled(event, runGen: runGen, pendingAction: action);
-      if (_stillOwnsFastRun(event, runGen)) {
-        _clearFastActiveRun();
-        if (alreadyCancelled) {
-          _finalizeFastCancellation(event);
-        }
-        if (identical(event._currentAdmissionOwner, this)) {
-          event._setAdmissionOwner(null);
-        }
-      }
-      final _QueuedEvent<T, E> queued;
-      try {
-        queued = _QueuedEvent<T, E>._fromRunningFast(
-          event: event,
-          onDone: onDone,
-          onError: onError,
-          manager: this,
-          alreadyTerminated: alreadyCancelled,
-        );
-      } on Object catch (hookError, hookStack) {
-        _ignoreFutureSafe(action);
-        _abortFastSyncLifecycle(event, hookError, hookStack, runGen: runGen);
-      }
-      final execution = queued.runAlreadyBuiltAsync(
-        action,
-        this,
-        waitForPhysical: true,
-      );
-      _pump.promoteFastAsync(queued, execution);
-      return queued.result;
-    }
-
-    final stillOwned = _stillOwnsFastRun(event, runGen);
-    if (!stillOwned || _closed || _isFastCancelled(event, runGen: runGen)) {
-      _endCancelledFastRun(event, runGen);
-      _pump.exitFastSync(failed: false);
-      return null;
-    }
-    _clearFastActiveRun();
-    event._setAdmissionOwner(null);
-    final doneState = EventComplete(data: action);
-    var callbackFailed = false;
-    try {
-      try {
-        _setFinalState(event, doneState);
-      } on Object {
-        try {
-          onDone?.call(event, action);
-        } on Object {
-          // The exception of the listener came first.
-        }
-        rethrow;
-      }
-      onDone?.call(event, action);
-    } on Object {
-      callbackFailed = true;
-      rethrow;
-    } finally {
-      _pump.exitFastSync(failed: callbackFailed);
-    }
-    return action;
   }
 
   void _cancelFastEvent(
@@ -2442,62 +2223,6 @@ class EventManager<T> {
       }
     }
     Error.throwWithStackTrace(hookError, hookStack);
-  }
-
-  FutureOr<Object?> _addEventGeneral<E extends BaseEvent<T>>(
-    E event, {
-    OnDone<T, E>? onDone,
-    OnError<T>? onError,
-    bool precheckedEnabled = false,
-  }) {
-    if (_closed || event._currentAdmissionOwner != null) return null;
-    // Reserve identity before caller hooks can submit this event again.
-    event._setAdmissionOwner(this);
-    late final _QueuedEvent<T, E> queuedEvent;
-    try {
-      if ((!precheckedEnabled && !event.isEnabled(this)) || _closed) {
-        return null;
-      }
-      if (!_resolveKeyConflict(event)) return null;
-      if (!_reservePlace(event)) return null;
-      try {
-        queuedEvent = _QueuedEvent<T, E>(
-          event: event,
-          onDone: onDone,
-          onError: onError,
-        );
-        if (!queuedEvent.enqueue(this)) return null;
-      } finally {
-        _leavePlace();
-      }
-    } finally {
-      if (identical(event._currentAdmissionOwner, this)) {
-        event._setAdmissionOwner(null);
-      }
-    }
-    if (isInitialized) {
-      if (!_isProcessing ||
-          (mode is Keyed &&
-              _pump.canStartImmediately(
-                isKeyless: queuedEvent.concurrencyKey == null,
-              ))) {
-        queuedEvent.beginSyncDispatch();
-        var threw = false;
-        try {
-          _processQueue();
-        } on Object {
-          threw = true;
-          rethrow;
-        } finally {
-          queuedEvent.endSyncDispatch(readingResult: !threw);
-        }
-      } else {
-        // Already processing: start more if capacity allows, or wait for
-        // the rate window to expire.
-        _scheduleNext();
-      }
-    }
-    return queuedEvent.result;
   }
 
   /// Subscribes to a stream of events, adding each to the queue as it arrives.
