@@ -37,6 +37,9 @@ class TrackedObject {
   /// The part name of the elements of a list, set or map.
   static const elementsPart = '[]';
 
+  /// The part name of the keys of a map, a collection of their own.
+  static const keysPart = 'keys';
+
   /// Which one of [count] this is, 0 for one that was always there.
   ///
   /// What is read from an object is as old as the object, however late the walk
@@ -94,7 +97,7 @@ class TrackedObject {
   /// Whether the class made this object or declares the field that holds it.
   bool get isOwn => isCreated || holder != null;
 
-  /// The elements of this list, set or map.
+  /// The elements of this list or set, or the values of this map.
   TrackedObjects get elements => part(elementsPart);
 
   /// This object and the elements it is known to hold.
@@ -135,6 +138,7 @@ class TrackedObject {
     if (isCreated && name == elementsPart) return _parts[name] = [];
     final handedAs = this.handedAs;
     final part = TrackedObject(
+      isCreated: isCreated && name == keysPart,
       owner: this,
       handedAs: handedAs == null ? null : '$handedAs.$name',
     );

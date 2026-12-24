@@ -108,7 +108,6 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
   static const _endOfLife = {'dispose', 'disposeSync', 'close'};
   static const _wrappers = {
     'values',
-    'keys',
     'entries',
     'reversed',
     'nonNulls',
@@ -138,6 +137,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
   final _unfinished = <_Run>[];
   int _changes = 0;
   final _cascades = <TrackedObjects>[];
+  final _literalKeys = <TrackedObjects>[];
   // What each enclosing condition says about null, null for any other one.
   final _conditions = <_NullCheck?>[];
   Set<_Unsettled> _unsettled = {};
@@ -932,8 +932,10 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
       final element = left.element;
       if (element != null) _state.locals[element] = value;
     } else if (left is IndexExpression) {
-      left.index.accept(this);
-      _addElements(_targetOf(left, left.target), value, node);
+      final key = left.index.accept(this);
+      final target = _targetOf(left, left.target);
+      if (_isMap(left.realTarget.staticType)) _addKeys(target, key);
+      _addElements(target, value, node);
     } else if (left is PropertyAccess) {
       for (final object in _targetOf(left, left.target)) {
         _addPart(object, left.propertyName.name, value);
@@ -980,6 +982,16 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
           _make(field, part, node);
         }
       }
+    }
+  }
+
+  void _addKeys(TrackedObjects maps, TrackedObjects? keys) {
+    if (keys == null || keys.isEmpty) return;
+    for (final map in maps) {
+      for (final part in map.part(TrackedObject.keysPart)) {
+        _addPart(part, TrackedObject.elementsPart, keys);
+      }
+      if (map.isInherited && !_isEnding) _handedOver.addAll(keys);
     }
   }
 
@@ -1083,6 +1095,14 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
 
   TrackedObjects _elementsOf(TrackedObjects objects) =>
       _partOf(objects, TrackedObject.elementsPart);
+
+  static bool _isMap(DartType? type) => isNamed(type, 'Map');
+
+  /// The keys the walk has seen put into [maps], null when there are none.
+  TrackedObjects? _keysOf(TrackedObjects maps) {
+    final keys = _elementsOf(_partOf(maps, TrackedObject.keysPart));
+    return keys.isEmpty ? null : keys;
+  }
 
   TrackedObjects _targetOf(Expression node, Expression? target) =>
       target == null ? _cascades.last : _value(target);
@@ -1203,11 +1223,20 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     }
     if (isCollection(type)) {
       if (_wrappers.contains(name)) return objects;
+      if (name == 'keys') return _partOf(objects, TrackedObject.keysPart);
       return node.staticType is InterfaceType ? _elementsOf(objects) : null;
     }
-    if (name == 'value' && isNamed(type, 'MapEntry')) return objects;
+    if (isNamed(type, 'MapEntry')) {
+      if (name == 'value') return objects;
+      if (name == 'key') return _keysOf(_mapsWith(objects));
+    }
     return _partOf(objects, name);
   }
+
+  /// The maps that any of [values] is in.
+  TrackedObjects _mapsWith(TrackedObjects values) => {
+    for (final value in values) ...[...value.keepers, ?value.owner],
+  }.toList();
 
   @override
   TrackedObjects? visitIndexExpression(IndexExpression node) {
@@ -1229,22 +1258,34 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
   TrackedObjects _collection(
     Expression node,
     List<CollectionElement> elements,
-  ) => [
-    _created(
-      node.staticType,
-      elements: [for (final element in elements) ...?element.accept(this)],
-    ),
-  ];
+  ) {
+    final keys = <TrackedObject>[];
+    _literalKeys.add(keys);
+    final collection = [
+      _created(
+        node.staticType,
+        elements: [for (final element in elements) ...?element.accept(this)],
+      ),
+    ];
+    _literalKeys.removeLast();
+    _addKeys(collection, keys);
+    return collection;
+  }
 
   @override
   TrackedObjects? visitMapLiteralEntry(MapLiteralEntry node) {
-    node.key.accept(this);
+    _literalKeys.last.addAll(node.key.accept(this) ?? const []);
     return node.value.accept(this);
   }
 
   @override
-  TrackedObjects? visitSpreadElement(SpreadElement node) =>
-      _elementsOf(_value(node.expression));
+  TrackedObjects? visitSpreadElement(SpreadElement node) {
+    final spread = _value(node.expression);
+    if (_isMap(node.expression.staticType)) {
+      _literalKeys.last.addAll(_keysOf(spread) ?? const []);
+    }
+    return _elementsOf(spread);
+  }
 
   @override
   TrackedObjects? visitNullAwareElement(NullAwareElement node) =>
@@ -1327,6 +1368,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
             ? _elementsOf(value ?? const [])
             : _invoke(value ?? const [], _noArguments) ?? value;
         object.addPart(TrackedObject.elementsPart, elements ?? const []);
+        if (isCopied && _isMap(type)) _addKeys([object], _keysOf(value ?? []));
       }
       return [object];
     }
@@ -1463,14 +1505,17 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     ];
     final functions = given.where((o) => o.invoke != null);
     final elements = _elementsOf(receiver);
+    final isMap = _isMap(node.realTarget?.staticType);
     switch (node.methodName.name) {
       case 'add' || 'addFirst' || 'addLast' || 'insert':
         _addElements(receiver, given, node);
         return null;
       case 'addAll' || 'insertAll' || 'addEntries':
+        if (isMap) _addKeys(receiver, _keysOf(given));
         _addElements(receiver, _elementsOf(given), node);
         return null;
       case 'putIfAbsent' || 'update':
+        _addKeys(receiver, arguments.positional.firstOrNull);
         final made = _invoke(functions, (
           positional: [elements],
           named: const {},
@@ -1478,9 +1523,8 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
         _addElements(receiver, made ?? const [], node);
         return _elementsOf(receiver);
     }
-    final isMap = isNamed(node.realTarget?.staticType, 'Map');
     final made = _invoke(functions, (
-      positional: [if (isMap) null, elements],
+      positional: [if (isMap) _keysOf(receiver), elements],
       named: const {},
     ));
     if (node.methodName.name == 'map' || node.methodName.name == 'expand') {
