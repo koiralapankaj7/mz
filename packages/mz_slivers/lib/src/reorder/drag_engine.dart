@@ -1234,13 +1234,17 @@ final class MzReorderEngine {
     _notifyHandles();
   }
 
-  // Escape during a pointer drag returns the dragged item home.
+  // Escape during a pointer drag returns the dragged item home. The focused
+  // widget hears the same key after this: the drag ends after that, so that a
+  // list whose drag takes no time to end can tell what the key was for.
   bool _onKeyDuringDrag(KeyEvent event) {
     if (session case final s?
         when !s.returning &&
             event is KeyDownEvent &&
             event.logicalKey == .escape) {
-      _returnHome(s);
+      scheduleMicrotask(() {
+        if (identical(session, s) && !s.returning) _returnHome(s);
+      });
       return true;
     }
     return false;

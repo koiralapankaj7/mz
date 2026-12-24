@@ -49,6 +49,7 @@
 /// @docImport 'src/reorder/handle.dart';
 /// @docImport 'src/reorder/reorderable_item.dart';
 /// @docImport 'src/reorder/types.dart';
+/// @docImport 'src/widgets/dismiss_intent.dart';
 /// @docImport 'src/widgets/extent_easing.dart';
 /// @docImport 'src/widgets/item_focus.dart';
 /// @docImport 'src/widgets/mount_pacing.dart';
@@ -115,6 +116,7 @@ export 'src/reorder/types.dart'
         MzSectionDropArea,
         MzSectionDropIndicator,
         MzSectionDropIndicatorResolver;
+export 'src/widgets/dismiss_intent.dart' show MzDismissIntent;
 export 'src/widgets/extent_easing.dart' show MzExtentEasing;
 export 'src/widgets/item_focus.dart' show MzSliverFocus, MzTabStopCallback;
 export 'src/widgets/mount_pacing.dart' show MzMountPacing;

@@ -25,6 +25,9 @@
   handle, as soon as it moves (`MzItemPickup`).
 - An item that is held is picked up also when items arrive or go above it
   meanwhile, as long as it stays under the finger.
+- Added `MzDismissIntent`, which a list or table sends on `Escape` to the
+  `Actions` around it before it clears its selection, so that something open
+  beside it can close first.
 - Added `MzSliverFocus.isItemNode`, which tells the focus of an item from that of
   a control inside one. With it the controls of the items keep their Tab stops
   beside the one that `tabStop` gives the items.

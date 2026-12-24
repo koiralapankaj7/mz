@@ -1120,6 +1120,42 @@ Finder _inList(String label) => find
     .first;
 
 void _runSection2() {
+  testWidgets('the focused widget can tell that Escape ended a drag, also when '
+      'nothing is animated', (tester) async {
+    for (final animates in [true, false]) {
+      final controller = GlobalKey<MzSliverState>();
+      final seen = <bool>[];
+      await tester.pumpWidget(
+        _s2Host(
+          _S2Log(),
+          controller: controller,
+          wrap: (list) => MediaQuery(
+            data: MediaQueryData(disableAnimations: !animates),
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: (_, event) {
+                if (event is KeyDownEvent) {
+                  seen.add(controller.currentState!.isDragging);
+                }
+                return KeyEventResult.ignored;
+              },
+              child: list,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final gesture = await _s2PickUp(tester, 'i1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(controller.currentState!.isDragging, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(seen, [true, false], reason: 'animates: $animates');
+      await gesture.up();
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('Escape returns the dragged row and reorders nothing', (
     tester,
   ) async {
