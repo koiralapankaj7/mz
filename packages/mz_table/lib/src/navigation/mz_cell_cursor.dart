@@ -206,9 +206,9 @@ class MzCellCursor extends ValueNotifier<MzCellPosition?> {
   /// Sets [value], on a row of [table].
   @internal
   void put(MzCellPosition? value, MzTableViewClient? table) {
+    _of = table;
     if (_at == value) return;
     _at = value;
-    _of = table;
     notifyListeners();
   }
 

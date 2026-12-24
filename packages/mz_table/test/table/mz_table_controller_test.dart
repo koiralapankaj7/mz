@@ -1250,6 +1250,107 @@ void main() {
       await pumpApp(tester, _tables(controller, [second]));
       expect(controller.range.ranges, const [MzCellRange.cell(3, 'id')]);
     });
+
+    // What is selected now is on rows of the table it is selected in, whatever
+    // was selected in the other one.
+    for (final to in [2, 4]) {
+      for (final isReplaced in [false, true]) {
+        testWidgets('are those of the table the user is in, from row 2 to $to '
+            '(${isReplaced ? 'in place of' : 'beside'} the other one)', (
+          tester,
+        ) async {
+          await pumpApp(tester, _tables(controller, tables));
+          await select(tester, 0, 2, 3);
+          if (isReplaced) {
+            tables.removeAt(0);
+            await pumpApp(tester, _tables(controller, tables));
+          }
+          await select(tester, tables.length - 1, 2, to);
+          expect(controller.cursor.value?.rowKey, 'b$to');
+          tables.last.insert(0, 'b9');
+          await pumpApp(tester, _tables(controller, tables));
+          expect(controller.range.ranges, [MzCellRange(3, 'id', to + 1, 'id')]);
+          expect(controller.cursor.value?.rowKey, 'b$to');
+        });
+      }
+    }
+
+    testWidgets('are those of the table the user is in when they share the '
+        'rows', (tester) async {
+      Future<void> pump() => pumpApp(
+        tester,
+        Column(
+          children: [
+            for (final (table, rows) in tables.indexed)
+              SizedBox(
+                key: ValueKey(table),
+                height: 280,
+                child: _tables(controller, [rows]),
+              ),
+          ],
+        ),
+      );
+      tables = [
+        for (var table = 0; table < 2; table++)
+          [for (var i = 0; i < 8; i++) 'a$i'],
+      ];
+      await pump();
+      await select(tester, 0, 2, 2);
+      await select(tester, 1, 2, 2);
+      tables.last.insert(0, 'a9');
+      await pump();
+      expect(controller.range.ranges, const [MzCellRange.cell(3, 'id')]);
+      expect(controller.cursor.value?.rowKey, 'a2');
+      tables.last.remove('a2');
+      await pump();
+      expect(controller.range.ranges, const [MzCellRange.cell(-1, 'id')]);
+      expect(controller.cursor.value?.rowKey, 'a1', reason: 'the next one');
+    });
+
+    testWidgets('are all of the table the user adds one in', (tester) async {
+      await pumpApp(tester, _tables(controller, tables));
+      await select(tester, 0, 1, 2);
+      final view =
+          tester.state(find.byType(MzSliverTable).last) as MzTableViewClient;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tapAt(view.cellRect(5, 'id')!.center);
+      await tester.pump(kDoubleTapTimeout);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(controller.range.ranges, const [
+        MzCellRange(1, 'id', 2, 'id'),
+        MzCellRange.cell(5, 'id'),
+      ]);
+      tables.last.insert(0, 'b9');
+      await pumpApp(tester, _tables(controller, tables));
+      expect(controller.range.ranges, const [
+        MzCellRange(2, 'id', 3, 'id'),
+        MzCellRange.cell(6, 'id'),
+      ]);
+    });
+
+    testWidgets('are cleared in the table the user is in', (tester) async {
+      final cleared = <Object?>[];
+      Future<void> pump() => pumpApp(
+        tester,
+        _tables(
+          controller,
+          tables,
+          onClear: (table, clear) => cleared.addAll([
+            for (final range in clear.ranges)
+              for (var i = range.rows.$1; i <= range.rows.$2; i++)
+                tables[table].elementAtOrNull(i),
+          ]),
+        ),
+      );
+      await pump();
+      await select(tester, 0, 2, 2);
+      await select(tester, 1, 2, 2);
+      tables.last.insert(0, 'b9');
+      await pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(cleared, ['b2']);
+    });
   });
 }
 
@@ -1263,6 +1364,7 @@ Widget _tables(
     ['id', 'x', 'y'],
     ['id', 'x', 'y'],
   ],
+  void Function(int table, MzCellClear clear)? onClear,
 }) => Column(
   children: [
     for (final (table, rows) in tables.indexed)
@@ -1280,6 +1382,9 @@ Widget _tables(
                 }
               : null,
           itemExtent: 30,
+          clipboard: onClear == null
+              ? null
+              : MzTableClipboard(onClear: (clear) => onClear(table, clear)),
           columns: [
             for (final id in columns[table])
               MzColumn(

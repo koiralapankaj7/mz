@@ -550,9 +550,9 @@ class MzTableKeysState extends State<MzTableKeys>
             navigation.focusMode == MzCellFocusMode.row)) {
       unawaited(widget.controller.revealCell(row, id));
     }
-    if (cursor.value == position) return;
+    final isSame = cursor.value == position;
     cursor.put(position, widget.view);
-    if (!mounted) return;
+    if (isSame || !mounted) return;
     navigation?.onCursorChanged?.call(
       MzCursorChange(row: row, rowKey: key, column: id, cause: cause),
     );

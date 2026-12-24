@@ -296,16 +296,20 @@ class MzCellRangeController extends ChangeNotifier {
   @internal
   void put(List<MzCellRange> next, {MzTableViewClient? on, bool cut = false}) {
     _isCut = cut;
-    if (listEquals(next, _ranges)) return;
-    final held = Map.fromIterables(_ranges, _rows);
+    final isSame = listEquals(next, _ranges);
+    // On a table the user selects rows of that table, also where the ranges
+    // were on those of another one.
+    final held = {
+      for (final (i, range) in _ranges.indexed)
+        if (on == null || _rows[i]?.of == on) range: ?_rows[i],
+    };
     final known = {
       for (final MapEntry(key: range, value: rows) in held.entries)
-        if (rows != null && range.anchorRow >= 0)
-          for (final end in {rows.anchor, rows.focus})
-            if (end.rowKey != null) end.row: end,
+        for (final end in {rows.anchor, rows.focus})
+          if (range.anchorRow >= 0 && end.rowKey != null) end.row: end,
     };
     final active = switch (_ranges.lastOrNull) {
-      final range? when range.anchorRow >= 0 => (range, _rows.last?.between),
+      final range? when range.anchorRow >= 0 => (range, held[range]?.between),
       _ => null,
     };
     _ranges = List.unmodifiable(next);
@@ -313,7 +317,7 @@ class MzCellRangeController extends ChangeNotifier {
       for (final range in next)
         held[range] ?? (on == null ? null : _rowsOf(range, on, known, active)),
     ];
-    _tell();
+    if (!isSame) _tell();
   }
 
   /// Whether the last change took cells out of the ranges: none of them is the
