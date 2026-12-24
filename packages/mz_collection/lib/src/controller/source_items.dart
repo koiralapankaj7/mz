@@ -48,8 +48,7 @@ final class SourceItems<T> {
 
   /// The key of an item.
   String Function(T item) get keyOf =>
-      _keyOf ??
-      (throw StateError('CollectionController identity has been released'));
+      _keyOf ?? (throw StateError('CollectionController is disposed'));
 
   /// The item with [key], or null when there is none (or it is a null item, see
   /// [find]).
