@@ -1332,6 +1332,36 @@ class EventManager<T> {
       }
     }
 
+    void failLifecycle(Object e, StackTrace s) {
+      final owned = _stillOwnsFastRun(event, runGen);
+      release();
+      if (owned && !event.isUsed) {
+        _cancelFastEventSafe(event, 'Event lifecycle failed', retriable: false);
+      }
+      deliverHookError(e, s);
+    }
+
+    // Ends the run if it was canceled, or if asking for that fails.
+    bool endedByCancellation() {
+      try {
+        if (_stillOwnsFastRun(event, runGen) &&
+            !_closed &&
+            !event.isCancelled &&
+            !_closed &&
+            _stillOwnsFastRun(event, runGen)) {
+          return false;
+        }
+      } on Object catch (e, s) {
+        failLifecycle(e, s);
+        return true;
+      }
+      final owned = _stillOwnsFastRun(event, runGen);
+      release();
+      if (owned) _finalizeFastCancellation(event);
+      if (!completer.isCompleted) completer.complete(null);
+      return true;
+    }
+
     Object? data;
     var failed = false;
     Object? actionError;
@@ -1345,32 +1375,7 @@ class EventManager<T> {
     }
     _actions.endInline();
 
-    var cancelled = !_stillOwnsFastRun(event, runGen) || _closed;
-    if (!cancelled) {
-      try {
-        cancelled =
-            event.isCancelled || _closed || !_stillOwnsFastRun(event, runGen);
-      } on Object catch (e, s) {
-        final owned = _stillOwnsFastRun(event, runGen);
-        release();
-        if (owned && !event.isUsed) {
-          _cancelFastEventSafe(
-            event,
-            'Event lifecycle failed',
-            retriable: false,
-          );
-        }
-        deliverHookError(e, s);
-        return;
-      }
-    }
-    if (cancelled) {
-      final owned = _stillOwnsFastRun(event, runGen);
-      release();
-      if (owned) _finalizeFastCancellation(event);
-      if (!completer.isCompleted) completer.complete(null);
-      return;
-    }
+    if (endedByCancellation()) return;
 
     if (!failed) {
       release();
@@ -1396,92 +1401,22 @@ class EventManager<T> {
       return;
     }
 
-    BaseError baseError;
+    final BaseError baseError;
     try {
       baseError = actionError is BaseError
           ? actionError
           : event.buildError(actionError!, actionStack, this);
     } on Object catch (e, s) {
-      final owned = _stillOwnsFastRun(event, runGen);
-      release();
-      if (owned && !event.isUsed) {
-        _cancelFastEventSafe(
-          event,
-          'Event lifecycle failed',
-          retriable: false,
-        );
-      }
-      deliverHookError(e, s);
-      return;
+      return failLifecycle(e, s);
     }
-    var errCancelled = !_stillOwnsFastRun(event, runGen) || _closed;
-    if (!errCancelled) {
-      try {
-        errCancelled =
-            event.isCancelled || _closed || !_stillOwnsFastRun(event, runGen);
-      } on Object catch (e, s) {
-        final owned = _stillOwnsFastRun(event, runGen);
-        release();
-        if (owned && !event.isUsed) {
-          _cancelFastEventSafe(
-            event,
-            'Event lifecycle failed',
-            retriable: false,
-          );
-        }
-        deliverHookError(e, s);
-        return;
-      }
-    }
-    if (errCancelled) {
-      final owned = _stillOwnsFastRun(event, runGen);
-      release();
-      if (owned) _finalizeFastCancellation(event);
-      if (!completer.isCompleted) completer.complete(null);
-      return;
-    }
-    RetryPolicy? policy;
+    if (endedByCancellation()) return;
+    final RetryPolicy? policy;
     try {
       policy = event.retryPolicy;
     } on Object catch (e, s) {
-      final owned = _stillOwnsFastRun(event, runGen);
-      release();
-      if (owned && !event.isUsed) {
-        _cancelFastEventSafe(
-          event,
-          'Event lifecycle failed',
-          retriable: false,
-        );
-      }
-      deliverHookError(e, s);
-      return;
+      return failLifecycle(e, s);
     }
-    var policyCancelled = !_stillOwnsFastRun(event, runGen) || _closed;
-    if (!policyCancelled) {
-      try {
-        policyCancelled =
-            event.isCancelled || _closed || !_stillOwnsFastRun(event, runGen);
-      } on Object catch (e, s) {
-        final owned = _stillOwnsFastRun(event, runGen);
-        release();
-        if (owned && !event.isUsed) {
-          _cancelFastEventSafe(
-            event,
-            'Event lifecycle failed',
-            retriable: false,
-          );
-        }
-        deliverHookError(e, s);
-        return;
-      }
-    }
-    if (policyCancelled) {
-      final owned = _stillOwnsFastRun(event, runGen);
-      release();
-      if (owned) _finalizeFastCancellation(event);
-      if (!completer.isCompleted) completer.complete(null);
-      return;
-    }
+    if (endedByCancellation()) return;
     if (policy != null) {
       endRun();
       final _QueuedEvent<T, BaseEvent<T>> queued;
@@ -1781,7 +1716,7 @@ class EventManager<T> {
     }
   }
 
-  void _finalizeFastCancellation(BaseEvent<T> event, {bool safe = true}) {
+  void _finalizeFastCancellation(BaseEvent<T> event) {
     if (event.isUsed) return;
     final Object reason;
     final bool retriable;
@@ -1791,15 +1726,11 @@ class EventManager<T> {
     } else {
       TokenCancellation? cancelData;
       var failedRead = false;
-      if (safe) {
-        try {
-          cancelData = event.token?.cancelData;
-        } on Object catch (error, stackTrace) {
-          failedRead = true;
-          Zone.current.handleUncaughtError(error, stackTrace);
-        }
-      } else {
+      try {
         cancelData = event.token?.cancelData;
+      } on Object catch (error, stackTrace) {
+        failedRead = true;
+        Zone.current.handleUncaughtError(error, stackTrace);
       }
       if (failedRead) {
         if (event.isUsed) return;
@@ -1817,11 +1748,7 @@ class EventManager<T> {
         retriable = true;
       }
     }
-    if (safe) {
-      _cancelFastEventSafe(event, reason, retriable: retriable);
-    } else {
-      _cancelFastEvent(event, reason, retriable: retriable);
-    }
+    _cancelFastEventSafe(event, reason, retriable: retriable);
   }
 
   Never _abortFastSyncLifecycle(
