@@ -2429,10 +2429,27 @@ class CollectionController<T> with ChangeListenable {
     final prepared = _prepareGiven(upserts);
     final removeKeys = removals.toSet();
     _requireOpen();
-    overlay?.removed(removeKeys);
+    // An item that is removed and comes back begins anew.
+    final anew = {...removeKeys.where(prepared.containsKey)};
+    final laid = _lay(
+      anew.isEmpty
+          ? prepared
+          : ({...prepared}..removeWhere((key, _) => anew.contains(key))),
+    );
     _deleting(
-      {...removeKeys}..removeAll(prepared.keys),
-      () => _applyDiff(_lay(prepared), removeKeys),
+      removeKeys,
+      () => _applyDiff(
+        anew.isEmpty
+            ? laid
+            : {
+                for (final MapEntry(:key, value: item) in prepared.entries)
+                  if (anew.contains(key))
+                    key: item
+                  else if (laid.containsKey(key))
+                    key: laid[key] as T,
+              },
+        removeKeys,
+      ),
     );
   }
 
@@ -3528,14 +3545,19 @@ class CollectionController<T> with ChangeListenable {
     return null;
   }
 
-  // An item that [edit] deletes takes its tick along, but for one the app gave
-  // to the selection. After an edit that throws nothing is deleted.
+  // An item that [edit] deletes takes along its tick, but for one the app gave
+  // to the selection, and what is laid over it. After an edit that throws
+  // nothing is deleted.
   R _deleting<R>(Set<String> keys, R Function() edit) {
-    if (_selection.isEmpty) return edit();
+    if (_selection.isEmpty && overlay == null) return edit();
     final tells = keys.any(_itemIndex.containsKey);
     return batch(() {
       final result = edit();
-      _selection.itemsDeleted(keys, notify: !tells);
+      _selection.itemsDeleted([
+        for (final key in keys)
+          if (!_itemIndex.containsKey(key)) key,
+      ], notify: !tells);
+      overlay?.removed(keys);
       return result;
     });
   }
@@ -3544,7 +3566,6 @@ class CollectionController<T> with ChangeListenable {
   /// selected together with its item ([SelectionManager.select]).
   T? remove(String key) {
     _requireOpen();
-    overlay?.removed([key]);
     return _deleting({key}, () => _remove(key));
   }
 
@@ -3648,7 +3669,6 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     final removedKeys = keys.toSet();
     _requireOpen();
-    overlay?.removed(removedKeys);
     return _deleting(removedKeys, () => _removeAll(removedKeys));
   }
 
@@ -3693,7 +3713,6 @@ class CollectionController<T> with ChangeListenable {
     }
     if (removed.isEmpty) return 0;
     final removedKeys = {for (final item in removed) keyOf(item)};
-    overlay?.removed(removedKeys);
     _deleting(removedKeys, () {
       if (!_patchRemoveMany(removed)) _commitItems(next, .removed);
     });

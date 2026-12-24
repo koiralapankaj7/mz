@@ -219,6 +219,50 @@ void main() {
     expect(rows.sourceItems, isEmpty);
   });
 
+  test('it is not told of a removal that throws', () {
+    // The group sort reads the first row of a group, so removing that one makes
+    // it read the next, which it cannot.
+    rows = controller(
+      group: GroupManager(
+        options: [
+          GroupOption<_Row, String>(
+            id: 'g',
+            valueBuilder: (row) => row.title,
+            keyBuilder: (title) => title == 'other' ? 'other' : 'g',
+            sortOption: ValueSortOption<String, int>(
+              id: 'title',
+              sortIdentifier: (title) => title == 'unreadable'
+                  ? throw const FormatException('unreadable')
+                  : title.length,
+            ),
+          ),
+        ],
+      ),
+    )..addAll([_row('a'), _row('b', 'unreadable'), _row('c', 'other')]);
+    final edits = <void Function()>[
+      () => rows.remove('a'),
+      () => rows.removeAll(['a']),
+      () => rows.removeWhere((row) => row.id == 'a'),
+      () => rows.applyDiff(removals: ['a']),
+    ];
+    overlay.log.clear();
+    for (final edit in edits) {
+      expect(edit, throwsFormatException);
+    }
+    expect(shown(), ['a:given', 'b:unreadable', 'c:other']);
+    expect(overlay.log, isEmpty);
+  });
+
+  test('an item that is removed and comes back is taken as it is given', () {
+    rows = controller()..addAll([_row('a'), _row('b')]);
+    overlay
+      ..titles.addAll({'a': 'A', 'c': 'C'})
+      ..log.clear();
+    rows.applyDiff(removals: ['a'], upserts: [_row('a', 'new'), _row('c')]);
+    expect(shown(), ['b:given', 'a:new', 'c:C']);
+    expect(overlay.log, ['lay c:given', 'removed a']);
+  });
+
   group('a stream', () {
     late StreamController<Iterable<_Row>> snapshots;
     late StreamController<CollectionStreamEvent<_Row>> events;
