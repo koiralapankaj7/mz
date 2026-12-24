@@ -1,4 +1,4 @@
-## Unreleased
+## 0.2.0
 
 * **Breaking:** `MzHierarchyController.updateLayout` takes the `vsync` of its
   view, and `applyLayoutAnchorShift` is removed: the controller keeps the camera

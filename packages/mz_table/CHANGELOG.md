@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - **Breaking:** needs Dart 3.13 and Flutter 3.47.
 - **Breaking:** the callbacks of `MzTableGestures` return a `MzGestureResult`:

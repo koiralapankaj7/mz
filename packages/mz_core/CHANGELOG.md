@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.0.0
 
 - **Breaking**: `EventManager` is no longer a `Controller`. It never notified its
   listeners. Listen to `manager.operations`, to an event (`BaseEvent.listen`) or

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - **Breaking:** needs Dart 3.13 and Flutter 3.47.
 - The lines of `MzTreeGuides.rail` are 2.5 wide by default, as their rail was
