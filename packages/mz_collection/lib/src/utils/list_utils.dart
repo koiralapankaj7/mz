@@ -63,6 +63,24 @@ void compactRemove<E>(List<E> list, List<int> indices) {
   list.length = write;
 }
 
+/// Inserts each of [added] before the element of [list] at its index in
+/// [places], which ascend, moving each run of elements between them once.
+void insertEach<E>(List<E> list, List<int> places, List<E> added) {
+  if (added.isEmpty) return;
+  var end = list.length;
+  if (places.first == end) return list.addAll(added);
+  debugCountShifts(end - places.first + added.length);
+  // Grows the list (the added elements as placeholders) for the shifts.
+  list.addAll(added);
+  for (var j = added.length - 1; j >= 0; j--) {
+    final place = places[j];
+    list
+      ..setRange(place + j + 1, end + j + 1, list, place)
+      ..[place + j] = added[j];
+    end = place;
+  }
+}
+
 /// Merges [added] into [list], both ordered by [compare]; an added element goes
 /// after the ones it ties with.
 void mergeOrdered<E>(
@@ -98,17 +116,7 @@ void mergeOrdered<E>(
     for (var j = 1; j < added.length; j++) {
       places[j] = placeOf(added[j], places[j - 1]);
     }
-    var end = list.length;
-    debugCountShifts(end - first + added.length);
-    // Grows the list (the added elements as placeholders) for the shifts.
-    list.addAll(added);
-    for (var j = added.length - 1; j >= 0; j--) {
-      final place = places[j];
-      list
-        ..setRange(place + j + 1, end + j + 1, list, place)
-        ..[place + j] = added[j];
-      end = place;
-    }
+    insertEach(list, places, added);
   } else {
     final tail = list.sublist(first);
     debugCountShifts(tail.length + added.length);

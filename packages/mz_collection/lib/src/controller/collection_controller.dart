@@ -151,6 +151,20 @@ typedef DataLoader<T> = Future<PageResponse<T>> Function(PageRequest request);
 /// [refresh] that a change to the remote filters or sorts starts.
 typedef RemoteRefreshListener = void Function(Future<void> refresh);
 
+/// The items given to a [CollectionController] and the ones nested in them, as
+/// [CollectionController.flatten] tells them.
+typedef CollectionFlatItems<T> = ({
+  /// Each item given, followed by the ones nested in it.
+  Iterable<T> items,
+
+  /// The key of the stored item that a new one goes before, by the key of the
+  /// new one. One that is not in here goes after all that are stored.
+  Map<String, String> nextOf,
+
+  /// Whether an item that is stored is nested in another one than before.
+  bool movesStored,
+});
+
 // =============================================================================
 // CollectionController
 // =============================================================================
@@ -1904,23 +1918,35 @@ class CollectionController<T> with ChangeListenable {
     bool replaceDuplicates = true,
     bool replaces = false,
   }) {
-    final flatten = this.flatten;
-    if (flatten == null) {
-      return _prepare(input, replaceDuplicates: replaceDuplicates);
-    }
     _requireOpen();
-    if (_items.isEmpty) onReplacing?.call();
+    if (flatten != null && _items.isEmpty) onReplacing?.call();
     return _prepare(
-      flatten(input, replaces: replaces),
+      _flatten(input, replaces: replaces),
       replaceDuplicates: replaceDuplicates,
     );
   }
 
+  // The key of the stored item that each new one of the items given last goes
+  // before. The others go after all.
+  Map<String, String> _nextOf = const {};
+
+  // Whether an item that is stored was nested in another one since the
+  // structure was built, which then does not say where the item is.
+  bool _isNestedAnew = false;
+
+  Iterable<T> _flatten(Iterable<T> input, {required bool replaces}) {
+    final given = flatten?.call(input, replaces: replaces);
+    _nextOf = given?.nextOf ?? const {};
+    if (given == null) return input;
+    _isNestedAnew |= given.movesStored;
+    return given.items;
+  }
+
   // Runs [store], which stores [item], and stores what is nested in it.
   void _withNested(T item, void Function() store) {
-    final nested = [
-      ...?flatten?.call([item], replaces: false).skip(1),
-    ];
+    final nested = flatten == null
+        ? const <Never>[]
+        : _flatten([item], replaces: false).skip(1).toList();
     if (nested.isEmpty) return store();
     batch(() {
       store();
@@ -1929,14 +1955,15 @@ class CollectionController<T> with ChangeListenable {
   }
 
   /// What to store for the items given to this collection, when they hold
-  /// others: each of them, followed by the ones nested in it.
+  /// others.
   ///
   /// An owner of such items sets it, and says with `parentKeyOf` ([setTree])
   /// where they were nested. It is asked before the keys are read, whatever
   /// brings the items: a call, a page or a stream. With `replaces` they take
   /// the place of all that is stored. [setTree] does not ask for the items it
   /// reads again.
-  Iterable<T> Function(Iterable<T> items, {required bool replaces})? flatten;
+  CollectionFlatItems<T> Function(Iterable<T> items, {required bool replaces})?
+  flatten;
 
   /// What is laid over the items before they are stored, if anything.
   ///
@@ -2192,19 +2219,53 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
+  // Free source ranks for items that go before the source positions [places],
+  // which ascend; null when there are too few between the ones there.
+  List<int>? _ranksBefore(List<int> places) {
+    final last = _items.length;
+    if (places.length == 1 && places.single < last) {
+      return [_rankBefore(places.single)];
+    }
+    int rankAt(int index) => _sequence[keyOf(_items[index])]!;
+    final ranks = <int>[];
+    while (ranks.length < places.length) {
+      final place = places[ranks.length];
+      final count = places
+          .skip(ranks.length)
+          .takeWhile((p) => p == place)
+          .length;
+      var step = _rankStep;
+      final int first;
+      if (place == last) {
+        first = _nextSequence;
+      } else if (place == 0) {
+        first = _firstSequence - count * step;
+      } else {
+        final previous = rankAt(place - 1);
+        step = (rankAt(place) - previous) ~/ (count + 1);
+        if (step == 0) return null;
+        first = previous + step;
+      }
+      for (var i = 0; i < count; i++) {
+        ranks.add(first + i * step);
+      }
+    }
+    return ranks;
+  }
+
   /// Prepends new [items] (skipping existing keys) before existing source
   /// items and returns how many were added.
   ///
   /// Patched in place like [insert]; from a quarter as many as are stored on,
   /// the structure is rebuilt instead.
   int prependAll(Iterable<T> items) {
-    final fresh = _layNew(items);
+    final fresh = _layNew(items).values.toList();
     _prepend(fresh);
     return fresh.length;
   }
 
   void _prepend(List<T> fresh) {
-    if (fresh.isEmpty || _patchPrepend(fresh)) return;
+    if (fresh.isEmpty && !_isNestedAnew || _patchPrepend(fresh)) return;
     _commitItems([...fresh, ..._items], .added);
   }
 
@@ -2476,20 +2537,28 @@ class CollectionController<T> with ChangeListenable {
         updates.add((stored, item));
       }
     }
-    if (removed.isEmpty && fresh.isEmpty && updates.isEmpty) return 0;
+    if (removed.isEmpty && fresh.isEmpty && updates.isEmpty && !_isNestedAnew) {
+      return 0;
+    }
+    final (added, at) = _placed(fresh);
     if (!reenters &&
-        _patchMany(removed: removed, updates: updates, added: fresh)) {
+        _patchMany(removed: removed, updates: updates, added: added, at: at)) {
       return fresh.length;
     }
-    final next = [..._items];
-    for (final (_, item) in updates) {
-      next[_positionOf(keyOf(item))!] = item;
+    final changed = {
+      for (final (_, item) in updates) _positionOf(keyOf(item))!: item,
+    };
+    final gone = {for (final item in removed) _positionOf(keyOf(item))!};
+    final next = <T>[];
+    var joined = 0;
+    for (var i = 0; i < _items.length; i++) {
+      while (at != null && joined < at.length && at[joined] == i) {
+        next.add(added[joined++]);
+      }
+      if (gone.contains(i)) continue;
+      next.add(changed.containsKey(i) ? changed[i] as T : _items[i]);
     }
-    compactRemove(
-      next,
-      [for (final item in removed) _positionOf(keyOf(item))!]..sort(),
-    );
-    next.addAll(fresh);
+    next.addAll(added.skip(joined));
     _commitItems(
       next,
       upserts.keys.every(_itemIndex.containsKey)
@@ -2499,6 +2568,25 @@ class CollectionController<T> with ChangeListenable {
           : .added,
     );
     return fresh.length;
+  }
+
+  // The new items [fresh] in source order, and the source position each is put
+  // before: null when all go after the ones there.
+  (List<T>, List<int>?) _placed(List<T> fresh) {
+    if (_nextOf.isEmpty) return (fresh, null);
+    final places = [
+      for (final item in fresh)
+        switch (_nextOf[keyOf(item)]) {
+          final next? when _itemIndex.containsKey(next) => sourceIndexOf(next),
+          _ => _items.length,
+        },
+    ];
+    final order = List<int>.generate(fresh.length, (i) => i)
+      ..sort((a, b) => places[a] == places[b] ? a - b : places[a] - places[b]);
+    return (
+      [for (final i in order) fresh[i]],
+      [for (final i in order) places[i]],
+    );
   }
 
   /// Opens or closes the group or tree branch [nodeId], whether it is shown,
@@ -3497,17 +3585,10 @@ class CollectionController<T> with ChangeListenable {
   }
 
   /// Adds multiple items to the collection.
-  int addAll(Iterable<T> items) {
-    final fresh = _layNew(items);
-    if (fresh.isEmpty) return 0;
-    if (!_patchAppend(fresh)) {
-      _commitItems(_items.isEmpty ? fresh : [..._items, ...fresh], .added);
-    }
-    return fresh.length;
-  }
+  int addAll(Iterable<T> items) => _applyDiff(_layNew(items), const {});
 
   // Those of [items] that are not stored yet, as they are to be stored.
-  List<T> _layNew(Iterable<T> items) {
+  Map<String, T> _layNew(Iterable<T> items) {
     final prepared = _prepareGiven(
       // What is nested in one that is not stored is not stored either.
       flatten == null || _items.isEmpty
@@ -3518,7 +3599,7 @@ class CollectionController<T> with ChangeListenable {
     if (_items.isNotEmpty) {
       prepared.removeWhere((key, _) => _itemIndex.containsKey(key));
     }
-    return _lay(prepared).values.toList();
+    return _lay(prepared);
   }
 
   int? _positionOf(String key) {
@@ -3656,11 +3737,8 @@ class CollectionController<T> with ChangeListenable {
   /// a sort, a group value or a group sort), nothing changes.
   ///
   /// Returns the count of newly added items (not updates).
-  int upsertAll(Iterable<T> items) {
-    final prepared = _lay(_prepareGiven(items));
-    if (prepared.isEmpty) return 0;
-    return _applyDiff(prepared, const {});
-  }
+  int upsertAll(Iterable<T> items) =>
+      _applyDiff(_lay(_prepareGiven(items)), const {});
 
   /// Removes multiple items by their keys.
   ///
@@ -4416,11 +4494,11 @@ class CollectionController<T> with ChangeListenable {
   // puts them in, before anything changes; [_patch] then does it.
 
   // Whether an edit can change the structure in place now. Not one of earlier
-  // queries or settings, not while a query is evaluated remotely, and not for
-  // declared sections on a sorted level: the ones without items go by their
-  // declared value there.
+  // queries, settings or parents, not while a query is evaluated remotely, and
+  // not for declared sections on a sorted level: the ones without items go by
+  // their declared value there.
   bool get _canPatch {
-    if (_isOutdated || _builtAsTree != isTree) return false;
+    if (_isOutdated || _isNestedAnew || _builtAsTree != isTree) return false;
     if (_filter?.remoteFilters.isNotEmpty ?? false) return false;
     if (_sort?.remoteSorts.isNotEmpty ?? false) return false;
     if (isTree) return _builtFiltered == (_filter?.isNotEmpty ?? false);
@@ -5154,9 +5232,9 @@ class CollectionController<T> with ChangeListenable {
 
   // Applies one edit in place: the [removed] items leave, each
   // `(stored, new)` of [updates] takes its new value, and the [added] ones (new
-  // keys, in order) join before the source position [at], by default last.
-  // Returns the changes to report, or null, changing nothing, when only a
-  // rebuild can do it.
+  // keys) join, each before its source position in [at], which ascend. By
+  // default they join last. Returns the changes to report, or null, changing
+  // nothing, when only a rebuild can do it.
   //
   // The callbacks are asked before anything changes: when one throws, the
   // collection is as it was.
@@ -5164,7 +5242,7 @@ class CollectionController<T> with ChangeListenable {
     List<T> removed = const [],
     List<(T, T)> updates = const [],
     List<T> added = const [],
-    int? at,
+    List<int>? at,
   }) {
     if (!_canPatch) return null;
     final changedAt = [
@@ -5181,16 +5259,12 @@ class CollectionController<T> with ChangeListenable {
         : _groupEdit(removed, updates, added);
     if (edit == null) return null;
     final fresh = [for (final item in added) keyOf(item)];
-    final last = at == null || at == _items.length;
-    assert(last || at == 0 || added.length == 1, 'one item goes in between');
-    final newest = _nextSequence;
-    final rank = last
-        ? newest
-        : added.length == 1
-        ? _rankBefore(at)
-        : _firstSequence - added.length * _rankStep;
+    final places = at ?? List.filled(added.length, _items.length);
+    final last = places.every((place) => place == _items.length);
+    final joining = _ranksBefore(places);
+    if (joining == null) return null;
     for (var i = 0; i < fresh.length; i++) {
-      _sequence[fresh[i]] = rank + i * _rankStep;
+      _sequence[fresh[i]] = joining[i];
     }
     final _Orders<T> sorted;
     try {
@@ -5204,19 +5278,15 @@ class CollectionController<T> with ChangeListenable {
     }
     final ranks = isTree
         ? const <Never, int>{}
-        : _firstRanksAround(edit, last ? fresh.toSet() : const {});
+        : _firstRanksAround(edit, {
+            for (var i = 0; i < fresh.length; i++)
+              if (places[i] == _items.length) fresh[i],
+          });
     for (var i = 0; i < updates.length; i++) {
       final item = updates[i].$2;
       _items[changedAt[i]] = item;
       _itemIndex[keyOf(item)] = item;
     }
-    if (removed.isNotEmpty) {
-      compactRemove(
-        _items,
-        [for (final item in removed) _sourceIndexOf(item)]..sort(),
-      );
-    }
-    if (_knownWaiting case final waiting?) edit.waits.forEach(waiting.put);
     if (removed.isNotEmpty || !last) {
       _positions.clear();
       _positionsReady = false;
@@ -5225,13 +5295,18 @@ class CollectionController<T> with ChangeListenable {
       _itemIndex[fresh[i]] = added[i];
       if (_positionsReady) _positions[fresh[i]] = _items.length + i;
     }
-    if (fresh.isNotEmpty) _selection.itemsJoined(_heldItems, fresh);
-    if (last) {
-      _items.addAll(added);
-      _nextSequence = rank + added.length * _rankStep;
-    } else {
-      _items.insertAll(at, added);
-      _firstSequence = math.min(_firstSequence, rank);
+    insertEach(_items, places, added);
+    if (removed.isNotEmpty) {
+      compactRemove(
+        _items,
+        [for (final item in removed) _sourceIndexOf(item)]..sort(),
+      );
+    }
+    if (_knownWaiting case final waiting?) edit.waits.forEach(waiting.put);
+    if (fresh.isNotEmpty) {
+      _selection.itemsJoined(_heldItems, fresh);
+      _firstSequence = math.min(_firstSequence, joining.first);
+      _nextSequence = math.max(_nextSequence, joining.last + _rankStep);
     }
     final changes = _applyEdit(
       edit,
@@ -5857,14 +5932,14 @@ class CollectionController<T> with ChangeListenable {
   }
 
   bool _patchInsert(T item, {int? at}) =>
-      _commitEdit(_patch(added: [item], at: at));
+      _commitEdit(_patch(added: [item], at: at == null ? null : [at]));
 
   // [_patch] for several items; a rebuild is cheaper from a quarter of them on.
   bool _patchMany({
     List<T> removed = const [],
     List<(T, T)> updates = const [],
     List<T> added = const [],
-    int? at,
+    List<int>? at,
   }) {
     final count = removed.length + updates.length + added.length;
     return count * 4 <= _items.length &&
@@ -5873,9 +5948,8 @@ class CollectionController<T> with ChangeListenable {
         );
   }
 
-  bool _patchAppend(List<T> fresh) => _patchMany(added: fresh);
-
-  bool _patchPrepend(List<T> fresh) => _patchMany(added: fresh, at: 0);
+  bool _patchPrepend(List<T> fresh) =>
+      _patchMany(added: fresh, at: List.filled(fresh.length, 0));
 
   bool _patchRemove(T item) => _commitEdit(_patch(removed: [item]));
 
@@ -5976,6 +6050,7 @@ class CollectionController<T> with ChangeListenable {
   // [_root] was built anew for the items and queries of now.
   void _structureBuilt() {
     _isOutdated = false;
+    _isNestedAnew = false;
     _builtAsTree = isTree;
     _builtFiltered = _filter?.isNotEmpty ?? false;
     _expansion.structureBuilt(
