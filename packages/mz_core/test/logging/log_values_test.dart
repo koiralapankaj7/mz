@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
+import '../_fuzz/fuzz_seeds.dart';
+
 void main() {
   test('text and JSON keep the entry of a value whose toString throws', () {
     for (final value in [
@@ -163,7 +165,7 @@ void main() {
   });
 
   test('random values are written in full around what throws', () {
-    for (var seed = 0; seed < 300; seed++) {
+    for (final seed in fuzzSeeds(300)) {
       final random = Random(seed);
       final metadata = <String, Object?>{};
       final expected = <String, Object?>{};

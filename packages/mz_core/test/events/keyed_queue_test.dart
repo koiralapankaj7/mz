@@ -6,6 +6,8 @@ import 'package:mz_core/mz_core.dart';
 import 'package:mz_core/src/events/event_queue_pump.dart';
 import 'package:test/test.dart';
 
+import '../_fuzz/fuzz_seeds.dart';
+
 void main() {
   for (final mode in [
     const Sequential(),
@@ -56,7 +58,7 @@ void main() {
   }
 
   test('finds the same work for a key as a walk through the queue', () {
-    for (var seed = 0; seed < 300; seed++) {
+    for (final seed in fuzzSeeds(300)) {
       final random = Random(seed);
       final pump = EventQueuePump<_Work>(
         mode: random.nextBool() ? const Keyed() : const Concurrent(),
