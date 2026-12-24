@@ -58,5 +58,5 @@ exits non-zero if an invariant fails.
 
 All examples in this directory are pure Dart with zero Flutter dependencies.
 To bind `mz_core` controllers to Flutter widgets, subscribe via `addListener` /
-`DisposalScope` or adapt `MzListenable` to Flutter's `Listenable` (for example
-using `FlutterListenableAdapter` in `collection_view`).
+`DisposalScope` or adapt them with the class in
+[Flutter Widgets](../README.md#flutter-widgets).

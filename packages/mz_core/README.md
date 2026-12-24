@@ -14,7 +14,7 @@
 ![Zero Flutter Deps](https://img.shields.io/badge/flutter%20deps-0-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-96%25-brightgreen)
 
-[Features](#features) • [Modules](#modules-at-a-glance) • [Installation](#installation) • [Quick Start](#quick-start) • [Recipes](#recipes) • [Public Barrels](#public-barrels) • [Docs & Examples](#documentation--examples) • [AI Skills](#bundled-ai-skills)
+[Features](#features) • [Modules](#modules-at-a-glance) • [Installation](#installation) • [Quick Start](#quick-start) • [Recipes](#recipes) • [Public Barrels](#public-barrels) • [Docs & Examples](#documentation--examples) • [AI Skills](#bundled-ai-skills) • [Flutter Widgets](#flutter-widgets)
 
 </div>
 
@@ -433,7 +433,29 @@ dart pub global activate skills
 dart pub global run skills get
 ```
 
-> **Flutter Integration:** `mz_core` stays 100% pure Dart. Controllers implement `package:listen`'s `Listenable` and `ValueListenable` contracts (re-exported as `MzListenable` / `MzValueListenable` to avoid colliding with Flutter's `Listenable`). In Flutter widgets, subscribe with `addListener` / `DisposalScope` or wrap a controller in a thin Flutter `ChangeNotifier` adapter (such as `FlutterListenableAdapter` in `collection_view`).
+## Flutter Widgets
+
+`mz_core` has no Flutter dependency, so its controllers implement the `Listenable` and `ValueListenable` of `package:listen` (exported as `MzListenable` and `MzValueListenable`), which are other types than Flutter's. To give a `ValueController` to `ListenableBuilder`, `ValueListenableBuilder` or any other widget that listens, add this class to your app:
+
+```dart
+import 'package:flutter/foundation.dart';
+import 'package:mz_core/mz_core.dart';
+
+/// Lets Flutter listen to [source], which its owner disposes.
+class FlutterValueListenable<T> implements ValueListenable<T> {
+  const FlutterValueListenable(this.source);
+  final MzValueListenable<T> source;
+
+  @override
+  T get value => source.value;
+  @override
+  void addListener(VoidCallback listener) => source.addListener(listener);
+  @override
+  void removeListener(VoidCallback listener) => source.removeListener(listener);
+}
+```
+
+It holds nothing of its own, so it can be made in `build` and needs no `dispose`: `ValueListenableBuilder(valueListenable: FlutterValueListenable(counter), ...)`. For a `Controller` without a value, implement `Listenable` and leave `value` out. [collection_view](https://pub.dev/packages/collection_view) exports both as `FlutterValueListenableAdapter` and `FlutterListenableAdapter`.
 
 ## MZ Ecosystem
 
