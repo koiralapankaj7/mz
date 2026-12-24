@@ -1336,6 +1336,17 @@ class _MzSliverTableState extends State<MzSliverTable>
   RenderObject? get rowsRender => _sliverKey.currentContext?.findRenderObject();
 
   @override
+  void rekeyRows(MzRowKeyChange newKeyOf) {
+    _swipeOpen.value = _swipeOpen.value?.rekeyed(newKeyOf);
+    _rowSelection?.rekey(newKeyOf);
+    _keys.currentState?.rekeyMenu(newKeyOf);
+    rekeyRowMove(newKeyOf);
+    rowList?.rekeyItems(
+      (key) => key is MzRowKey ? MzRowKey(newKeyOf(key.value)!, key.at) : key,
+    );
+  }
+
+  @override
   String? commitOpenEdit() => _keys.currentState?.commitDraft();
 
   @override

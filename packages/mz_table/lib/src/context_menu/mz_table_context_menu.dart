@@ -270,6 +270,13 @@ mixin MzTableMenuAnchor
     null => null,
   };
 
+  /// Keeps the open menu on its row, by the key that [newKeyOf] gives for it.
+  void rekeyMenu(MzRowKeyChange newKeyOf) {
+    if (_menuAt case (:final at, :final where)) {
+      _menuAt = (at: at.rekeyed(newKeyOf), where: where);
+    }
+  }
+
   @override
   void didUpdateWidget(MzTableKeys oldWidget) {
     super.didUpdateWidget(oldWidget);

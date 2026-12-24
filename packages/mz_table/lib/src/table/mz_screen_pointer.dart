@@ -16,6 +16,11 @@ enum MzOpenedBy {
   keys,
 }
 
+/// The key a row goes on with for the one it had, and `null` for `null`
+/// (`MzTableController.rekeyRows`).
+@internal
+typedef MzRowKeyChange = Object? Function(Object? key);
+
 /// What screen state that outlives its event holds (contract A7): a pointer
 /// into the table, never a value read from the app.
 ///
@@ -90,6 +95,15 @@ final class MzScreenPointer {
 
   /// Whether this points at the header.
   bool get isHeader => row < 0;
+
+  /// This, for the key that [newKeyOf] gives for [rowKey].
+  MzScreenPointer rekeyed(MzRowKeyChange newKeyOf) => MzScreenPointer(
+    row: row,
+    kind: kind,
+    rowKey: newKeyOf(rowKey),
+    column: column,
+    by: by,
+  );
 
   /// The row's index in [rows] now, or null when it is gone: by its key when it
   /// has one ([MzTableDelegate.indexOfRowKey], else the row at its old index

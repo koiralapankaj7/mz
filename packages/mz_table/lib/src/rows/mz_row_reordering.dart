@@ -995,6 +995,14 @@ mixin MzRowReorderSession on State<MzSliverTable> {
   (int, Object, Object)? _takenRows;
   MzDragReport<MzRowReorderEvent>? _dragReport;
 
+  /// Goes on with the keys that [newKeyOf] gives for the rows being moved.
+  void rekeyRowMove(MzRowKeyChange newKeyOf) {
+    _taken = _taken?.rekeyed(newKeyOf);
+    if (_takenRows case (final count, final first, final last)) {
+      _takenRows = (count, newKeyOf(first)!, newKeyOf(last)!);
+    }
+  }
+
   // Returns the group of index when grouping is active, or null.
   MzTableGroup? _groupIn(int index) => _sections ? _groupOf(index) : null;
 
@@ -1013,7 +1021,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       gone: () => list.isDragging
           ? null
           : MzRowReorderEnd(
-              rowKey: key,
+              rowKey: _taken?.rowKey ?? key,
               from: from,
               to: from,
               group: group,

@@ -741,6 +741,13 @@ class MzRowSelectionInput {
     if (_added.isNotEmpty) _added = <Object>{};
   }
 
+  /// Goes on with the keys that [newKeyOf] gives for those of the rows.
+  void rekey(MzRowKeyChange newKeyOf) {
+    _anchor = _anchor?.rekeyed(newKeyOf);
+    _added = {for (final key in _added) newKeyOf(key)!};
+    _extendedTo = newKeyOf(_extendedTo);
+  }
+
   void _tick(
     MzTableSelection s,
     MzRowSelectionChange? change,

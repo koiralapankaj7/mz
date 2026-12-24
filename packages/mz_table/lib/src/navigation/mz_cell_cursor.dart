@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
+import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
 
 const Object _unset = Object();
@@ -244,6 +245,15 @@ class MzCellCursor extends ValueNotifier<MzCellPosition?> {
   void handOn(int? row, {Object? rowKey}) {
     final gone = standsFor ?? _at?.rowKey;
     correct(row, rowKey: rowKey);
+    _handed = (_at, gone);
+  }
+
+  /// Goes on with the key that [newKeyOf] gives for that of the row, telling no
+  /// one, as [correct] does.
+  @internal
+  void rekey(MzRowKeyChange newKeyOf) {
+    final gone = newKeyOf(standsFor);
+    _at = _at?.copyWith(rowKey: newKeyOf(_at?.rowKey));
     _handed = (_at, gone);
   }
 

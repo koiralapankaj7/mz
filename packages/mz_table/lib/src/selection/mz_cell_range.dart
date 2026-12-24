@@ -326,6 +326,20 @@ class MzCellRangeController extends ChangeNotifier {
     if (!isSame) _tell();
   }
 
+  /// Goes on with the keys that [newKeyOf] gives for those of the rows.
+  @internal
+  void rekey(MzRowKeyChange newKeyOf) => _rows = [
+    for (final held in _rows)
+      if (held == null)
+        null
+      else
+        (
+          anchor: held.anchor.rekeyed(newKeyOf),
+          focus: held.focus.rekeyed(newKeyOf),
+          between: [...held.between.map(newKeyOf)],
+        ),
+  ];
+
   /// Whether the last change took cells out of the ranges: none of them is the
   /// one a drag or Shift goes on with.
   @internal

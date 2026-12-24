@@ -1034,6 +1034,18 @@ class MzTimelineController extends MzTableController implements Listenable {
   }
 
   @override
+  void rekeyRows(Object Function(Object key) newKeyOf) {
+    super.rekeyRows(newKeyOf);
+    if (linkFrom.value case (:final cell, :final label)) {
+      final from = cell.rekeyed((key) => key == null ? null : newKeyOf(key));
+      linkFrom.value = (cell: from, label: label);
+    }
+    if (barDraft.value case (:final key, :final start, :final end)) {
+      barDraft.value = (key: newKeyOf(key), start: start, end: end);
+    }
+  }
+
+  @override
   void didChangeRows(bool Function(MzTableVicinity cell) rowGone) {
     super.didChangeRows(rowGone);
     notifyRowsChanged(rowGone);

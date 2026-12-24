@@ -407,6 +407,11 @@ class MzTableVicinity {
   /// the delegate does not provide row keys.
   final Object? rowKey;
 
+  /// This cell, with the key that [newKeyOf] gives for [rowKey].
+  @internal
+  MzTableVicinity rekeyed(Object? Function(Object? key) newKeyOf) =>
+      MzTableVicinity(row: row, column: column, rowKey: newKeyOf(rowKey));
+
   @override
   bool operator ==(Object other) =>
       other is MzTableVicinity &&

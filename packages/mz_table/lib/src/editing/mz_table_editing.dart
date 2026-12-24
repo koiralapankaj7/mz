@@ -21,6 +21,7 @@ import 'package:mz_table/src/columns/mz_column_type.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_table_navigation.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
+import 'package:mz_table/src/table/mz_screen_pointer.dart';
 
 // ============================================================================
 // MzTableEditing: cell and row editors that report what the user commits
@@ -1226,6 +1227,11 @@ class MzEditDraft extends ChangeNotifier {
     _moved = moved;
     notifyListeners();
   }
+
+  /// Goes on with the edit under the key that [newKeyOf] gives for that of its
+  /// row. An editor comes into the tree for it with the row.
+  @internal
+  void rekey(MzRowKeyChange newKeyOf) => _cell = _cell?.rekeyed(newKeyOf);
 
   /// Goes on with the edit after its picker closed, as the user made it so far:
   /// the picker waits to be opened again.

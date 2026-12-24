@@ -1382,6 +1382,121 @@ void main() {
       expect(cleared, ['b2']);
     });
   });
+
+  group('rows that get other keys', () {
+    late MzTableController controller;
+
+    Future<_NamedState> pump(WidgetTester tester, _Named table) async {
+      await tester.pumpWidget(table);
+      return tester.state(find.byType(_Named));
+    }
+
+    setUp(() => controller = MzTableController());
+    tearDown(() => controller.dispose());
+
+    for (final tells in [true, false]) {
+      testWidgets('keep their open editor, its text, its caret and the focus, '
+          'told: $tells', (tester) async {
+        final events = <MzCellEditEvent>[];
+        final table = await pump(
+          tester,
+          _Named(controller: controller, onEdit: events.add),
+        );
+        await tapCell(tester, 1, 'x');
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        await typeInEditor(tester, 'typed');
+        controller.draft.text!.selection = const TextSelection.collapsed(
+          offset: 2,
+        );
+        events.clear();
+        table.give('b', ['a', 'c', 'd', 'b', 'e'], tells: tells);
+        await tester.pump();
+        await tester.pump();
+        if (!tells) return expect(editorField, findsNothing);
+        final editor = tester.widget<EditableText>(editorField);
+        expect(editor.controller.text, 'typed');
+        expect(editor.controller.selection.baseOffset, 2);
+        expect(editor.focusNode.hasFocus, isTrue);
+        expect(tester.getCenter(editorField).dy, closeTo(140, 1));
+        expect(events, isEmpty);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        final end = events.whereType<MzCellEditEnd>().single;
+        expect((end.rowKey, end.row, end.value), ('b', 3, 'typed'));
+      });
+    }
+
+    testWidgets('keep the cursor and the ranges', (tester) async {
+      final table = await pump(tester, _Named(controller: controller));
+      await tapCell(tester, 1, 'y');
+      controller.range.setRange(const MzCellRange(1, 'x', 2, 'y'));
+      await tester.pump();
+      table.give('b', ['b', 'c', 'a', 'd', 'e']);
+      await tester.pump();
+      expect(controller.cursor.value?.rowKey, 'b');
+      expect(controller.range.range, const MzCellRange(0, 'x', 1, 'y'));
+      await sendKey(tester, LogicalKeyboardKey.arrowDown);
+      expect(controller.cursor.value?.rowKey, 'c');
+    });
+
+    testWidgets('stay in the drag', (tester) async {
+      final events = <MzRowReorderEvent>[];
+      final table = await pump(
+        tester,
+        _Named(controller: controller, onReorder: events.add),
+      );
+      final gesture = await tester.startGesture(const Offset(50, 60));
+      await tester.pump(const Duration(milliseconds: 600));
+      for (var i = 0; i < 5; i++) {
+        await gesture.moveBy(const Offset(0, 10));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect((events.first as MzRowReorderStart).rowKey, 'tmp');
+      table.give('b', ['a', 'b', 'c', 'd', 'e']);
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await gesture.moveBy(const Offset(0, 10));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final end = events.last as MzRowReorderEnd;
+      expect((end.rowKey, end.cancelled), ('b', false));
+      expect(end.move?.keys, ['b']);
+      expect(end.applyTo(table.rows), ['a', 'c', 'd', 'b', 'e']);
+    });
+
+    testWidgets('keep their open menu', (tester) async {
+      final table = await pump(
+        tester,
+        _Named(
+          controller: controller,
+          menu: (context, details) => Text('menu of row ${details.index}'),
+        ),
+      );
+      await tester.tapAt(const Offset(50, 60), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.text('menu of row 1'), findsOneWidget);
+      table.give('b', ['a', 'c', 'b', 'd', 'e']);
+      await tester.pumpAndSettle();
+      expect(find.text('menu of row 2'), findsOneWidget);
+    });
+
+    testWidgets('stay where a range of ticked rows begins', (tester) async {
+      MzRowSelectionChange? last;
+      final table = await pump(
+        tester,
+        _Named(controller: controller, onRows: (change) => last = change),
+      );
+      await tapCell(tester, 1, 'x', kind: PointerDeviceKind.mouse);
+      table.give('b', ['b', 'a', 'c', 'd', 'e']);
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tapCell(tester, 2, 'x', kind: PointerDeviceKind.mouse);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(last?.selected, unorderedEquals(<Object>['b', 'a', 'c']));
+    });
+  });
 }
 
 /// The tables on [controller], one over the other: each shows its rows, keyed
@@ -1430,6 +1545,76 @@ Widget _tables(
   ],
 );
 
+/// Rows that the app names anew while the table shows them.
+class _Named extends StatefulWidget {
+  const _Named({
+    required this.controller,
+    this.onEdit,
+    this.onReorder,
+    this.onRows,
+    this.menu,
+  });
+
+  final MzTableController controller;
+  final ValueChanged<MzCellEditEvent>? onEdit;
+  final ValueChanged<MzRowReorderEvent>? onReorder;
+  final ValueChanged<MzRowSelectionChange>? onRows;
+  final MzTableContextMenuBuilder? menu;
+
+  @override
+  State<_Named> createState() => _NamedState();
+}
+
+class _NamedState extends State<_Named> {
+  List<String> rows = ['a', 'tmp', 'c', 'd', 'e'];
+
+  /// The row tmp is named [name] now, among [rows].
+  void give(String name, List<String> rows, {bool tells = true}) {
+    setState(() => this.rows = rows);
+    if (!tells) return;
+    widget.controller.rekeyRows((key) => key == 'tmp' ? name : key);
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    home: Material(
+      child: MzTable.builder(
+        controller: widget.controller,
+        rowCount: rows.length,
+        rowKey: (i) => rows[i],
+        itemExtent: 40,
+        header: null,
+        columns: [
+          for (final id in ['x', 'y'])
+            MzColumn(
+              id: id,
+              width: const MzColumnWidth.fixed(100),
+              text: (i) => '$id ${rows[i]}',
+              editor: widget.onEdit == null ? null : textEditor,
+            ),
+        ],
+        navigation: const MzTableNavigation.cells(),
+        editing: switch (widget.onEdit) {
+          final onEdit? => MzTableEditing(onEdit: onEdit),
+          null => null,
+        },
+        rowReordering: switch (widget.onReorder) {
+          final onReorder? => MzRowReordering(onReorder: onReorder),
+          null => null,
+        },
+        selection: switch (widget.onRows) {
+          final onRows? => MzTableSelection.rows(
+            selected: MzSelectedRows.none,
+            onChanged: onRows,
+          ),
+          null => null,
+        },
+        contextMenuBuilder: widget.menu,
+      ),
+    ),
+  );
+}
+
 class _Client implements MzTableViewClient {
   final reveals = <(int, Object)>[];
 
@@ -1438,6 +1623,9 @@ class _Client implements MzTableViewClient {
 
   @override
   MzColumnPlan? activeColumnPlan;
+
+  @override
+  void rekeyRows(Object? Function(Object? key) newKeyOf) {}
 
   @override
   ({int first, int last})? get rowsInView => null;

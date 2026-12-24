@@ -15,6 +15,7 @@ import 'package:mz_table/src/filtering/mz_typed_filter_box.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
+import 'package:mz_table/src/table/mz_screen_pointer.dart';
 
 /// Internal bridge implemented by a mounted table state to serve an attached
 /// [MzTableController].
@@ -71,6 +72,10 @@ abstract interface class MzTableViewClient {
   /// Returns the current [MzColumnMenuDetails] for column [id] anchored at
   /// global [position], or `null` if the column has no menu.
   MzColumnMenuDetails? columnMenuOf(Object id, Offset position);
+
+  /// Keeps what this table shows of rows by the keys that [newKeyOf] gives for
+  /// those before ([MzTableController.rekeyRows]).
+  void rekeyRows(MzRowKeyChange newKeyOf);
 
   /// The active [MzColumnPlan] resolved by this table, or `null` before the
   /// first plan is computed or after disposal.
@@ -215,6 +220,37 @@ class MzTableController {
   /// directly by applications.
   @mustCallSuper
   void didChangeRows(bool Function(MzTableVicinity cell) rowGone) {}
+
+  /// Follows rows that go on under other keys: [newKeyOf] returns the key a row
+  /// has from now on for the one it had, which is the same for most.
+  ///
+  /// Call it before a table builds with the new keys
+  /// ([MzTableDelegate.rowKey]), as when a server has given a new row its key.
+  /// The [cursor], the open editor with what was typed into it and where the
+  /// caret is, the cell [range]s and a row that is being dragged stay on their
+  /// rows then. To a table that is not told, a row with another key is another
+  /// row, and the one before is gone.
+  ///
+  /// The widgets of the row itself are made anew, as for every widget that gets
+  /// another [Key]. What they are to keep belongs outside of them.
+  ///
+  /// ```dart
+  /// setState(() {
+  ///   orders[index] = created;
+  ///   controller.rekeyRows((key) => key == draft.id ? created.id : key);
+  /// });
+  /// ```
+  @mustCallSuper
+  void rekeyRows(Object Function(Object key) newKeyOf) {
+    if (_disposed) return;
+    Object? keyOf(Object? key) => key == null ? null : newKeyOf(key);
+    cursor.rekey(keyOf);
+    _range?.rekey(keyOf);
+    _draft?.rekey(keyOf);
+    for (final client in _clients) {
+      client.rekeyRows(keyOf);
+    }
+  }
 
   final List<MzTableViewClient> _clients = [];
 
