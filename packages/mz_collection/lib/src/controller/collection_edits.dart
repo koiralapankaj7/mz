@@ -625,8 +625,21 @@ class CollectionEdits<T> with ChangeListenable {
       if (isFinal) _giveUp(cell, turn);
       if (unsettled != null) {
         unsettled.hasLost = true;
-        for (final turn in unsettled.takeBack()) {
+        final over = unsettled.takeBack();
+        for (final turn in over) {
           _takeBack(cell, turn);
+        }
+        // Somebody else can have changed the row since the first one of them.
+        // With one of those that are late it can show its value already.
+        if (over.isNotEmpty &&
+            unsettled.turns.isEmpty &&
+            unsettled.late.isEmpty) {
+          if (_find(key) case (:final item)) {
+            final shown = field.read(item);
+            if (!_sameValue(unsettled.before, shown)) {
+              unsettled.startAt(shown, null);
+            }
+          }
         }
       }
       if (turn.leadsTo case final edit? when !edit.isPossible) {

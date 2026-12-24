@@ -942,6 +942,56 @@ void main() {
     expect(saves.edits.undoCount, 1);
   });
 
+  group('a value that is stored after it timed out, once somebody else has '
+      'changed the row,', () {
+    const others = 7;
+
+    test(
+      'is undone to the value of the row, changed during the save',
+      () async {
+        final saves = _Saves()..set('0', _a, 1);
+        final change = saves.underWay.single;
+        saves
+          ..stored[('0', 'a')] = others
+          ..timeOut(change);
+        expect(saves.rows['0']!.a, others);
+        saves.answerGivenUp(change, isStored: true);
+        expect(saves.rows['0']!.a, 1);
+        await saves.edits.undo();
+        expect(saves.rows['0']!.a, others);
+        expect(saves.edits.canUndo, isFalse);
+      },
+    );
+
+    test('is undone to the value of the row, changed before another edit was '
+        'refused', () async {
+      final saves = _Saves()..set('0', _a, 1);
+      final change = saves.underWay.single;
+      saves
+        ..timeOut(change)
+        ..stored[('0', 'a')] = others
+        ..rows.update('0', (row) => _a.write(row, others))
+        ..set('0', _a, 2)
+        ..refuse();
+      expect(saves.rows['0']!.a, others);
+      saves.answerGivenUp(change, isStored: true);
+      await saves.edits.undo();
+      expect(saves.rows['0']!.a, others);
+      expect(saves.edits.canUndo, isFalse);
+    });
+
+    test('is no step when they entered the same value', () {
+      final saves = _Saves()..set('0', _a, 1);
+      final change = saves.underWay.single;
+      saves
+        ..stored[('0', 'a')] = 1
+        ..timeOut(change)
+        ..answerGivenUp(change, isStored: true);
+      expect(saves.rows['0']!.a, 1);
+      expect(saves.edits.canUndo, isFalse);
+    });
+  });
+
   test('a refused value that is entered again and replaced before it is sent '
       'is no step', () async {
     final saves = _Saves()
