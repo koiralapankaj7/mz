@@ -357,7 +357,10 @@ final class MzSliverReorderPaint {
   /// Items before the first place the move changes keep their places, and
   /// flow only depends on earlier items, so only the items from the drop up
   /// to the last requested one lay out, resuming from the layout without the
-  /// dragged item, which grows as the drag moves away.
+  /// dragged item, which grows as the drag moves away. A masonry places each
+  /// item in between once for that, as the drop will: without the dragged item
+  /// its columns end apart from where they did by that item's extent in all, so
+  /// they cannot line up again unless it divides among them.
   Map<int, Offset>? reflowShifts(int from, int insert, Iterable<int> indices) {
     final n = sliver.itemCount;
     if (!sliver.sliverLayout.previewsReorder ||

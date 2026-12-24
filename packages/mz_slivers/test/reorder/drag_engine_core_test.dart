@@ -1286,6 +1286,54 @@ void _runSection2() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a masonry gap far from its tile places those between once', (
+    tester,
+  ) async {
+    const layout = MzMasonryLayout(
+      gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: _columns,
+      ),
+    );
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      _s2Host(scroll, layout, extentAt: (i) => _tile + i * 37 % 61),
+    );
+    final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+    final paint = render.reorderPaint!;
+    int? gap() =>
+        tester.state<MzSliverState>(find.byType(MzSliver)).insertIndex;
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('t1')),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    Future<int> visits(Future<void> Function() act) async {
+      final before = paint.debugPreviewVisits;
+      await act();
+      await tester.pump();
+      return paint.debugPreviewVisits - before;
+    }
+
+    scroll.jumpTo(300000);
+    await tester.pump();
+    final first = await visits(() => gesture.moveBy(const Offset(0, 40)));
+    expect(gap(), greaterThan(5000));
+    expect(first, inInclusiveRange(gap()! - 100, 1.1 * gap()!));
+    final gaps = <int?>{gap()};
+    for (var k = 0; k < 12; k++) {
+      final near = await visits(
+        () => k.isEven
+            ? gesture.moveBy(Offset(k % 4 == 0 ? 60 : -60, 30))
+            : (() async => scroll.jumpTo(scroll.offset + 90))(),
+      );
+      expect(near, lessThan(400), reason: 'step $k');
+      gaps.add(gap());
+    }
+    expect(gaps.length, greaterThan(2));
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('grid drag moves cost the same deep in the list', (tester) async {
     const layout = MzGridLayout(
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
