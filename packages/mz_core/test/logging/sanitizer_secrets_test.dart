@@ -337,12 +337,32 @@ const _texts = {
   'PASSWORD="a\$(echo "b" "\$(c)")SECRET"\nuser=bob':
       'PASSWORD="$_mask"\nuser=bob',
   'PASSWORD=\$(cat <<EOF\nSECRET\nuser=bob': 'PASSWORD=$_mask',
+  'mysql --password=<(cat <<EOF\nSECRET\nEOF\n)\nuser=bob':
+      'mysql --password=$_mask\nuser=bob',
+  // An option that reads the value from the input.
+  'login --password-stdin <<EOF\nSECRET\nEOF\nuser=bob':
+      'login --password-stdin $_mask\nuser=bob',
+  "login --password-stdin <<-'E F'\n\tSECRET\n\tE F\nuser=bob":
+      'login --password-stdin $_mask\nuser=bob',
+  'login --password-stdin <<EOF\nSECRET\nuser=bob':
+      'login --password-stdin $_mask',
+  'login --password-stdin <<< "a SECRET" && whoami':
+      'login --password-stdin <<< "$_mask" && whoami',
+  'login --password-stdin <<<SECRET && whoami':
+      'login --password-stdin <<<$_mask && whoami',
+  // Strings without anything between them are one.
+  "password: 'it''s\n  SECRET'\nuser: bob": 'password: $_mask\nuser: bob',
+  "password: !x 'it''s\n  SECRET'\nuser: bob": 'password: $_mask\nuser: bob',
+  "password='a'\"'\"'b\nSECRET'\nuser=bob": 'password=$_mask\nuser=bob',
+  "run 'password: 'SECRET'' as bob\nuser: bob":
+      "run 'password: $_mask\nuser: bob",
   // What only looks like the start of a heredoc or a stack trace.
   'secrets:\n  - cat <<EOF\n    a\n    EOF\n  - SECRET\nuser: bob':
       'secrets:\n  $_mask\nuser: bob',
   'password:\n  at SECRET app.js:1:1\nuser: bob':
       'password:\n  $_mask\nuser: bob',
   'token: <<YOUR_TOKEN>>\nuser: bob': 'token: $_mask\nuser: bob',
+  '--token <<YOUR_TOKEN>>\nuser: bob': '--token $_mask\nuser: bob',
   'key: 1 << shift\nuser: bob': 'key: $_mask\nuser: bob',
   'password: """a\nSECRET': 'password: "$_mask"',
   '- token: |2\n     a\n    SECRET\n  user: bob':
@@ -653,7 +673,8 @@ void main() {
       'key:\n # a\n# b\n', ' key:\n# key:\n  a\n', r'key=$(', r'key="$(',
       r'key=$() ', r'key="$()" ', r'key=a key="$()" ', r'--key $() ',
       r'key=$(<<A <<"', r'key=$( #', 'key=\$()\n', 'key=\$(<<A\n',
-      'key: !key: ', '&key: "', //
+      'key: !key: ', '&key: "', "key='a'", "key='a''", "key=''", "'key='''",
+      '--key <<A\n', '--key <<A\nA\n', '--key <<<', 'key=<(', //
     ]) {
       test(jsonEncode(part), () {
         expectLinearText((length) => textOf(part, length), length);
@@ -866,6 +887,7 @@ void main() {
         ])
           for (final (open, close) in [
             (r'$(cat <<EOF', 'EOF\n)'),
+            ('<(cat <<EOF', 'EOF\n)'),
             ('\$(\n  cat <<"A B" | a', 'A B\n)'),
             ('a\$(\n  cat <<-\\A!', '\tA!\n)'),
           ])
@@ -880,6 +902,9 @@ void main() {
               raw,
               close,
             ].join('\n'),
+        '--$option <<EOF\n$raw\n$raw\nEOF',
+        '--$option <<<${pick(['', ' '])}$encoded x',
+        "$key: ${pick(['', '!a '])}'a''$word\n  $word''$word'",
         for (final quotes in ['"""', "'''"])
           '$key$sign$quotes${pick(['', '\n', "it's "])}$raw\n$raw$quotes',
         // A name that could be the value before it as well.

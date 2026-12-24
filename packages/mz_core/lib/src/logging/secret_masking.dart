@@ -151,10 +151,11 @@ final RegExp _option = RegExp(r'[^\w\s",;&?{}\-]*--');
 
 /// What separates an option from its value besides `:` and `=`: a blank, also
 /// one of a JSON string, or in a printed list of arguments a quote and a comma.
+/// A shell can also give the value as the input: `--password-stdin <<< x`.
 final RegExp _optionGap = RegExp(
   r'\\[nrt]\s*|"?[,;&?})\]]*\s*(?:,(?=[\s"'
   "'"
-  r'`\\])\s*)?',
+  r'`\\])\s*|<<<[^\S\r\n]*)?',
 );
 
 /// What sets words of a value apart from the ones before them.
@@ -220,8 +221,9 @@ final RegExp _blockSign = RegExp(
   r'(?:[|>][\d+-]*[^\S\r\n]*)?',
 );
 
-/// The start of a command whose output is the value, or a part of it.
-final RegExp _command = RegExp(r'\$\(');
+/// The start of a command whose output is the value, or a part of it, or is in
+/// a file that the value names.
+final RegExp _command = RegExp(r'[$<>]\(');
 
 /// The start of a here-document, with the word that ends it, and what is not a
 /// part of that word: its quotes and backslashes.
@@ -233,6 +235,9 @@ final RegExp _hereDocument = RegExp(
   r'\\])+)',
 );
 final RegExp _quoting = RegExp(r"""\\(.)|["']""");
+
+/// The same as the value of an option, which `<<token>>` is not.
+final RegExp _input = RegExp('${_hereDocument.pattern}(?!>>)(?![^\\s;&|<>()])');
 
 /// The way to the next line that is not empty, with its blanks and the dash of
 /// a list or the sign of a comment, and the way behind the comments.
@@ -308,6 +313,7 @@ const int _colon = 0x3a;
 const int _semicolon = 0x3b;
 const int _less = 0x3c;
 const int _equals = 0x3d;
+const int _greater = 0x3e;
 const int _question = 0x3f;
 const int _at = 0x40;
 const int _openBracket = 0x5b;
@@ -373,8 +379,9 @@ enum _Shell { quotes, command, arithmetic }
 ///  * with its parameter in a URL;
 ///  * with its word behind an option or `Bearer`, or at the next comma in a
 ///    printed list of arguments;
-///  * behind the commands of a shell script that it has in it, `$(…)`, and the
-///    here-documents in them;
+///  * behind the commands of a shell script that it has in it, `$(…)` and
+///    `<(…)`, and the here-documents in them, or behind the here-document that
+///    an option gets as its input;
 ///  * with the last line that is indented deeper than its name, or the last
 ///    item of its list, when it begins below its name or with the sign, a tag
 ///    or a comment of a YAML block;
@@ -387,10 +394,11 @@ enum _Shell { quotes, command, arithmetic }
 ///
 /// Not masked is what no such name stands before: `password hunter2`,
 /// `-p hunter2`, `<password>hunter2</password>`,
-/// `{"name": "password", "value": "hunter2"}` or a here-document that a script
-/// writes to a file with such a name. Nor is what follows a colon that
-/// is no separator for certain: in the host of a URL, in a date or complete
-/// time, and in a position in a source file.
+/// `{"name": "password", "value": "hunter2"}`, a here-document that a script
+/// writes to a file with such a name, or the lines of a command behind the
+/// first pattern of a `case` in it. Nor is what follows a colon that is no
+/// separator for certain: in the host of a URL, in a date or complete time, and
+/// in a position in a source file.
 ///
 /// The work grows with the length of the text only. The scan never goes back:
 /// it reads the words of a name once more, at their separator, and looks for an
@@ -429,8 +437,12 @@ final class _SecretMasker {
   // is behind it can be long.
   final _lasts = <(int, RegExp, RegExp?), ({int last, bool isOver})>{};
 
-  // The end of the last container. What begins in it ends with it or before.
+  // The end of the last container, of the last strings without anything between
+  // them and of the last here-document that is a value itself. What begins in
+  // one ends with it or before.
   int _containerStop = 0;
+  int _stringsStop = 0;
+  int _documentStop = 0;
 
   // The same for the commands and strings of a shell script, and for the tags
   // before a value. Many names in these can ask for the string behind them.
@@ -801,6 +813,13 @@ final class _SecretMasker {
       stop = isShell && isString && !text.startsWith('""', opening + 1)
           ? _endOfShell(opening)
           : _endOfString(opening, level);
+      if (keyQuote == null && level == 0) {
+        final behind = _behindStrings(stop);
+        if (behind > stop) quote = null;
+        stop = behind;
+      }
+    } else if (isShell && text.startsWith(_input, start)) {
+      stop = _endOfDocument(start);
     } else if (opening == content &&
         (first == _openBrace || first == _openBracket)) {
       stop = _closingBracket(opening);
@@ -902,7 +921,7 @@ final class _SecretMasker {
           open.removeLast();
         case _doubleQuote:
           open.add(_Shell.quotes);
-        case _dollar when text.startsWith(_command, index):
+        case _dollar when text.startsWith(r'$(', index):
           index++;
           open.add(
             text.startsWith('(', index + 1)
@@ -911,6 +930,9 @@ final class _SecretMasker {
           );
         case _ when isInQuotes:
           break;
+        case _less || _greater when text.startsWith(_command, index):
+          index++;
+          open.add(_Shell.command);
         case _openParenthesis:
           open.add(open.last);
         case _closeParenthesis:
@@ -924,11 +946,7 @@ final class _SecretMasker {
             index += 2;
           } else if (_hereDocument.matchAsPrefix(text, index)
               case final document?) {
-            documents.add(
-              document[1]!
-                  .replaceAllMapped(_quoting, (quoting) => quoting[1] ?? '')
-                  .trim(),
-            );
+            documents.add(_wordOf(document));
             index = document.end - 1;
           }
         case _newline when documents.isNotEmpty:
@@ -940,6 +958,18 @@ final class _SecretMasker {
     }
     return _shellStop = text.length;
   }
+
+  /// The end of the here-document whose sign is at [index].
+  int _endOfDocument(int index) {
+    if (index < _documentStop) return _documentStop;
+    final word = _wordOf(_hereDocument.matchAsPrefix(text, index)!);
+    final start = _endOf(_lineEnd, index) + 1;
+    return _documentStop = _behindDocuments(start, [word]);
+  }
+
+  static String _wordOf(Match document) => document[1]!
+      .replaceAllMapped(_quoting, (quoting) => quoting[1] ?? '')
+      .trim();
 
   /// The end of the last line of the here-documents that begin at [start], one
   /// behind the other. [words] are their last lines.
@@ -977,6 +1007,20 @@ final class _SecretMasker {
     if (known == opening) return stop;
     _string = (opening, _closingQuote(opening, level));
     return _string.$2;
+  }
+
+  /// The end of the strings that go on at [index] without anything between
+  /// them. They are one text: a quote of YAML is written twice in a string,
+  /// and a shell joins them.
+  int _behindStrings(int index) {
+    if (index < _stringsStop) return _stringsStop;
+    var stop = index;
+    while (stop < text.length && _isQuote(text.codeUnitAt(stop))) {
+      final next = _endOfString(stop, 0);
+      if (next == text.length && text[next - 1] != text[stop]) break;
+      _stringsStop = stop = next;
+    }
+    return stop;
   }
 
   int _afterBackslashes(int index) {

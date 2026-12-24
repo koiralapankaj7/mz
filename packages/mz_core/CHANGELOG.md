@@ -149,6 +149,9 @@
   events are added and removed without a walk through all others.
 - `LogSanitizer` also masks what a shell command inside a value holds over several
   lines (`PASSWORD=$(cat <<EOF`), and the whole value behind a YAML tag or anchor.
+- `LogSanitizer` also masks what an option reads from the input
+  (`--password-stdin <<< x`, `<<EOF`) or from `<(…)`, and a quoted value with a
+  doubled quote in it that goes on over several lines.
 - An operation that is canceled as it starts no longer runs.
 - Listeners of `EventManager.operations` hear of an event once it has its place, so
   what they add cannot get between the events of a batch.
