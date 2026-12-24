@@ -476,8 +476,8 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
       return false;
     }
     final pixels = enclosingViewport!.offset.pixels;
-    final target = _revealTarget(reveal, pixels)?.target;
-    return target == null || (target - pixels).abs() <= _kRevealTolerance;
+    final result = _revealTarget(reveal, pixels);
+    return result == null || (result.target - pixels).abs() <= result.tolerance;
   }
 
   // The first move of [reveal] after the scroll it waited for, from
@@ -516,8 +516,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
 
     final pixels = offset.pixels;
     final result = _revealTarget(reveal, pixels);
-    final target = result?.target;
-    if (target == null || (target - pixels).abs() <= _kRevealTolerance) {
+    if (result == null || (result.target - pixels).abs() <= result.tolerance) {
       // In place by measured positions: done. By estimates only: the
       // layout that measures the item places it.
       if (itemMeasured(itemIndex)) {
@@ -532,7 +531,8 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     // A minimal reveal corrects towards the edge its first move picked: a
     // item that measures smaller than estimated would otherwise stop
     // anywhere in the band.
-    reveal.leadingEdge = result!.leadingEdge;
+    final target = result.target;
+    reveal.leadingEdge = result.leadingEdge;
     final moved = _moveTo(offset, target, reveal);
     // The enclosing viewports scroll along, with the same duration, to
     // where the item is headed.
@@ -671,11 +671,11 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     if (pending.alignment == null) {
       pending.leadingEdge ??= result?.leadingEdge;
     }
-    final target = result?.target;
     // An item near the end is revealed no further than the range's end
     // this pass measured, as the scroll physics would clamp it.
-    final delta = target == null ? 0.0 : correctionWithinRange(target - pixels);
-    return delta.abs() <= _kRevealTolerance ? 0 : delta;
+    if (result == null) return 0;
+    final delta = correctionWithinRange(result.target - pixels);
+    return delta.abs() <= result.tolerance ? 0 : delta;
   }
 
   /// How far the pending reveal's correction moves this list's scroll
@@ -902,7 +902,9 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   // the leading one (in the slivers' frame) when it is before the band,
   // else the trailing one. The result's `leadingEdge` tells which (null
   // with an alignment). A leading edge given picks the edge instead,
-  // even for an item inside the band.
+  // even for an item inside the band. Within `tolerance` of the target the item
+  // counts as landed: [_kRevealTolerance], but none while a footer covers the
+  // item that lets go on the way.
   //
   // The item is measured where the viewport lays it out, in either growth
   // direction (after or before the center) and for any
@@ -915,7 +917,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   // [extentShift] is how much this list's extent grew since the viewport
   // last set its scroll range, which the target is clamped to: during a
   // layout, rows measured since then move its end.
-  ({double target, bool? leadingEdge})? _revealTarget(
+  ({double target, bool? leadingEdge, double tolerance})? _revealTarget(
     _Reveal reveal,
     double pixels, {
     double? baseExtent,
@@ -993,11 +995,19 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
               : top);
     }
 
+    // Whether the footers after [move] ask the item to go no further. One may
+    // be the item itself.
+    bool suits(double move) =>
+        moveAbove(trailingAfter(move)) <= move + _kRevealTolerance ||
+        activeFooterByDepth.contains(i);
+
     // Which footers cover the end depends on the move: the more they cover,
     // the further it goes, and the further it goes, the less they grow. So
     // one move suits the footers it leads to, and halving finds it.
     var move = moveAbove(0);
+    var tolerance = _kRevealTolerance;
     if (compiledIndex.hasFooters) {
+      if (!suits(0)) tolerance = kEps;
       var short = move;
       move = moveAbove(vpExtent);
       for (
@@ -1008,9 +1018,10 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
         moveAbove(trailingAfter(half)) > half ? short = half : move = half;
       }
       // The footers there tell the move without the rounding of the halves,
-      // unless they let go right there.
+      // unless one lets go right there and covers the item before: the item
+      // clears it by the tolerance, out of reach of rounding.
       final exact = moveAbove(trailingAfter(move));
-      if (move - exact <= 2 * kEps) move = exact;
+      move = suits(exact) ? exact : move + _kRevealTolerance;
       computeActiveChains(constraints.scrollOffset);
     }
     final target = reverse ? pixels - move : pixels + move;
@@ -1022,16 +1033,24 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
       } else {
         max = math.max(min, max + extentShift);
       }
-      return (target: target.clamp(min, max), leadingEdge: toLeading);
+      return (
+        target: target.clamp(min, max),
+        leadingEdge: toLeading,
+        tolerance: tolerance,
+      );
     }
     if (offset is ScrollPosition) {
       final end = constraints.precedingScrollExtent + items.totalExtent;
       final clamped = reverse
           ? target.clamp(math.min(0, anchor * vpExtent - end), 0)
           : target.clamp(0, math.max(0, end - (1 - anchor) * vpExtent));
-      return (target: clamped.toDouble(), leadingEdge: toLeading);
+      return (
+        target: clamped.toDouble(),
+        leadingEdge: toLeading,
+        tolerance: tolerance,
+      );
     }
-    return (target: target, leadingEdge: toLeading);
+    return (target: target, leadingEdge: toLeading, tolerance: tolerance);
   }
 }
 

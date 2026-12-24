@@ -64,6 +64,86 @@ void main() {
     }
   });
 
+  // The first section has no footer, so the total of the list pins under its
+  // rows, until the header of the second section enters and the footer of that
+  // one takes its place.
+  for (final (name, height, item) in [
+    ('the last row', 40.0, 12),
+    ('a row the total covers in part', 20.0, 11),
+  ]) {
+    testWidgets('$name before a section with a footer clears the total', (
+      t,
+    ) async {
+      final kinds = <MzSliverItemKind>[
+        for (final last in [false, true]) ...[
+          const .header(level: 0),
+          ...List.filled(12, .item),
+          if (last) const .footer(level: 0),
+        ],
+        const .footer(level: 0),
+      ];
+      final key = GlobalKey<MzSliverState>();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await t.pumpWidget(
+        testHost(controller: controller, width: 300, height: 200, [
+          MzSliver.builder(
+            key: key,
+            itemCount: kinds.length,
+            itemKindBuilder: (i) => kinds[i],
+            itemExtentBuilder: (i) => kinds[i].isItem ? height : 30,
+            itemBuilder: (_, i) => Text('$i'),
+          ),
+        ]),
+      );
+      final render = t.renderObject<RenderMzSliver>(find.byType(MzSliver));
+      double end() => 200 - render.activeTrailingExtent;
+      // From where the second header is about to enter, the total covers it.
+      final entry = 30 + 12 * height - 200;
+      for (final from in [0.0, entry]) {
+        controller.jumpTo(from);
+        await t.pump();
+        expect(end(), 170);
+        key.currentState!.revealIndex(item).ignore();
+        await t.pump();
+        expect(_shown(t, 200)[item]!.bottom, lessThanOrEqualTo(end()));
+        expect(controller.offset, moreOrLessEquals(entry, epsilon: 0.6));
+      }
+    });
+  }
+
+  testWidgets(
+    'a footer a hair past the pin of the total goes back to its own',
+    (t) async {
+      final key = GlobalKey<MzSliverState>();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await t.pumpWidget(
+        testHost(controller: controller, width: 300, height: 200, [
+          MzSliver.builder(
+            key: key,
+            itemCount: 15,
+            itemKindBuilder: (i) => switch (i) {
+              0 => const .header(level: 0),
+              13 || 14 => const .footer(level: 0),
+              _ => MzSliverItemKind.item,
+            },
+            itemExtentBuilder: (_) => 40,
+            itemBuilder: (_, i) => Text('$i'),
+          ),
+        ]),
+      );
+      const place = 14 * 40.0 - 200;
+      controller.jumpTo(place + 0.25);
+      await t.pump();
+      expect(_shown(t, 200)[14]!.top, lessThan(_shown(t, 200)[13]!.bottom));
+      key.currentState!.revealIndex(13).ignore();
+      await t.pump();
+      expect(controller.offset, place);
+      expect(_shown(t, 200)[13]!.bottom, 200);
+    },
+  );
+
   testWidgets('random reveals land between the pins', (t) async {
     for (final seed in fuzzSeeds(150)) {
       final random = Random(seed);
@@ -82,6 +162,7 @@ void main() {
         items(25);
         if (random.nextBool()) kinds.add(const .footer(level: 0));
       }
+      if (random.nextBool()) kinds.add(const .footer(level: 0));
       final extents = [
         for (final kind in kinds) 10.0 + random.nextInt(kind.isItem ? 120 : 30),
       ];
