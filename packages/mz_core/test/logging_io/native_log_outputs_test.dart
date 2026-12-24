@@ -144,7 +144,15 @@ void main() {
     final sink = _ControlledSink();
     expect(() => BufferedFileOutput(sink, bufferSize: 0), throwsArgumentError);
     expect(
-      () => BufferedFileOutput(sink, flushInterval: Duration.zero),
+      () =>
+          BufferedFileOutput(sink, flushInterval: const Duration(seconds: -1)),
+      throwsArgumentError,
+    );
+    expect(
+      () => RotatingFileOutput(
+        'unused',
+        flushInterval: const Duration(seconds: -1),
+      ),
       throwsArgumentError,
     );
     expect(

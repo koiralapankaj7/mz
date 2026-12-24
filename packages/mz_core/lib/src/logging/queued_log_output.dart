@@ -43,21 +43,20 @@ final class QueuedLogOutput extends LogOutput {
   ///
   /// The destination remains caller-owned. [capacity] defaults to `256`,
   /// [batchSize] defaults to `64`, [overflowPolicy] defaults to
-  /// [LogOverflowPolicy.dropOldest], [flushInterval] defaults to 5 seconds
-  /// (pass `null` to disable time-based flushing for partial batches), and
-  /// [retryDelay] defaults to 20 milliseconds (exponentially backed off up to
-  /// 30 seconds after transient failures; pass `null` to pause automatic
-  /// retries until an explicit [flush] or [close]). Throws [ArgumentError] if
-  /// [capacity] is less than `1`, [batchSize] is outside `1..capacity`,
-  /// [flushInterval] is non-null and not positive, or [retryDelay] is non-null
-  /// and not positive.
+  /// [LogOverflowPolicy.dropOldest], [flushInterval] defaults to
+  /// [Duration.zero], and [retryDelay] defaults to 20 milliseconds
+  /// (exponentially backed off up to 30 seconds after transient failures; pass
+  /// `null` to pause automatic retries until an explicit [flush] or [close]).
+  /// Throws [ArgumentError] if [capacity] is less than `1`, [batchSize] is
+  /// outside `1..capacity`, [flushInterval] is negative, or [retryDelay] is
+  /// non-null and not positive.
   QueuedLogOutput({
     required FutureOr<void> Function(List<LogEntry> entries) writeBatch,
     super.sanitizer,
     this.capacity = 256,
     this.batchSize = 64,
     this.overflowPolicy = LogOverflowPolicy.dropOldest,
-    this.flushInterval = const Duration(seconds: 5),
+    this.flushInterval = Duration.zero,
     this.retryDelay = const Duration(milliseconds: 20),
     this.onError,
     this.turnScheduler,
@@ -66,7 +65,7 @@ final class QueuedLogOutput extends LogOutput {
     if (batchSize < 1 || batchSize > capacity) {
       throw ArgumentError.value(batchSize, 'batchSize');
     }
-    if (flushInterval != null && flushInterval! <= Duration.zero) {
+    if (flushInterval != null && flushInterval! < Duration.zero) {
       throw ArgumentError.value(flushInterval, 'flushInterval');
     }
     if (retryDelay != null && retryDelay! <= Duration.zero) {
@@ -91,12 +90,13 @@ final class QueuedLogOutput extends LogOutput {
   /// Defaults to [LogOverflowPolicy.dropOldest].
   final LogOverflowPolicy overflowPolicy;
 
-  /// Optional periodic flush interval for partial batches smaller than
-  /// [batchSize].
+  /// How long entries may wait for a batch of [batchSize] to fill.
   ///
-  /// Defaults to 5 seconds. The timer starts lazily when entries are buffered
-  /// and cancels once the queue drains empty, so an idle output does not keep
-  /// the isolate alive. Pass `null` to disable periodic flushing.
+  /// Defaults to [Duration.zero]: entries are written as soon as the
+  /// destination is free, and the ones that arrive while it is busy become the
+  /// next batch. A longer time makes fewer and larger batches, and runs a timer
+  /// while entries wait. With `null` they wait until the batch is full, a
+  /// [LogLevel.fatal] entry arrives or [flush] or [close] is called.
   final Duration? flushInterval;
 
   /// Initial backoff delay before automatically retrying after a transient
@@ -135,20 +135,17 @@ final class QueuedLogOutput extends LogOutput {
 
   static const Duration _maxRetryDelay = Duration(seconds: 30);
 
-  void _ensureFlushTimer() {
+  void _scheduleFlushAfterInterval() {
     final interval = flushInterval;
+    if (interval == Duration.zero) return _scheduleFlush();
     if (interval == null ||
         _flushTimer != null ||
-        !_accepting ||
-        _automaticFailed ||
-        _queue.isEmpty) {
+        _flushFuture != null ||
+        _automaticFailed) {
       return;
     }
-    _flushTimer = Timer.periodic(interval, (_) {
-      if (_queue.isEmpty || !_accepting || _automaticFailed) {
-        _stopFlushTimer();
-        return;
-      }
+    _flushTimer = Timer(interval, () {
+      _flushTimer = null;
       _scheduleFlush();
     });
   }
@@ -219,8 +216,9 @@ final class QueuedLogOutput extends LogOutput {
     _queue.add(sanitized);
     if (_queue.length >= batchSize || sanitized.level == LogLevel.fatal) {
       _scheduleFlush();
+    } else {
+      _scheduleFlushAfterInterval();
     }
-    if (_queue.isNotEmpty) _ensureFlushTimer();
     return true;
   }
 
@@ -244,7 +242,6 @@ final class QueuedLogOutput extends LogOutput {
             onError: (Object error, StackTrace stack) {
               _automaticFailed = true;
               _consecutiveFailures++;
-              _stopFlushTimer();
               _scheduleRetryAfterFailure();
               if (_explicitWaiter) return;
               if (onError case final handler?) {
@@ -280,6 +277,7 @@ final class QueuedLogOutput extends LogOutput {
 
   Future<void> _startFlush() {
     _automaticFailed = false;
+    _stopFlushTimer();
     _stopRetryTimer();
     return _flushFuture = Future<void>.microtask(_drain);
   }
@@ -309,7 +307,6 @@ final class QueuedLogOutput extends LogOutput {
           await turn.future;
         }
       }
-      _stopFlushTimer();
     } on Object {
       _automaticFailed = true;
       rethrow;

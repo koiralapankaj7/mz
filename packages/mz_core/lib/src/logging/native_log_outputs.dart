@@ -54,13 +54,9 @@ class FileOutput extends LogOutput {
 class BufferedFileOutput extends LogOutput {
   /// Creates a buffered file output.
   ///
-  /// The periodic flush timer starts lazily when the first record is buffered
-  /// and stops once the queue drains empty, so an idle instance does not keep
-  /// the VM isolate alive.
-  ///
-  /// [bufferSize] defaults to `100` and [flushInterval] defaults to 5 seconds.
-  /// Throws [ArgumentError] if [flushInterval] is not positive, [bufferSize]
-  /// is less than `1`, or [maxPendingEntries] is less than `1`.
+  /// [bufferSize] defaults to `100` and [flushInterval] to [Duration.zero].
+  /// Throws [ArgumentError] if [flushInterval] is negative, [bufferSize] is
+  /// less than `1`, or [maxPendingEntries] is less than `1`.
   ///
   /// [onError] receives background flush failures; explicit [flush] and
   /// [dispose] errors remain on their returned futures. Automatic retries
@@ -70,16 +66,14 @@ class BufferedFileOutput extends LogOutput {
     LogFormatter? formatter,
     super.sanitizer,
     this.bufferSize = 100,
-    this.flushInterval = const Duration(seconds: 5),
+    this.flushInterval = Duration.zero,
     this.maxPendingEntries,
     LogErrorHandler? onError,
   }) : formatter = formatter ?? LogFormatter() {
-    if (flushInterval <= Duration.zero) {
-      throw ArgumentError.value(flushInterval, 'flushInterval');
-    }
     _drain = _FileLogDrain(
       bufferSize,
       maxPendingEntries,
+      flushInterval,
       (lines) async {
         for (final line in lines) {
           _writeLine(file, line);
@@ -87,8 +81,6 @@ class BufferedFileOutput extends LogOutput {
         await file.flush();
       },
       onError: onError,
-      onDrainedEmpty: _stopTimer,
-      onAutoFlushPaused: _stopTimer,
     );
   }
 
@@ -103,9 +95,11 @@ class BufferedFileOutput extends LogOutput {
   /// Defaults to `100`.
   final int bufferSize;
 
-  /// How often to flush the buffer automatically while records are buffered.
+  /// How long records may wait for [bufferSize] of them.
   ///
-  /// Defaults to 5 seconds.
+  /// Defaults to [Duration.zero]: records are written as soon as the sink is
+  /// free. A longer time makes fewer and larger writes, and runs a timer while
+  /// records wait.
   final Duration flushInterval;
 
   /// Optional pending-entry limit.
@@ -114,22 +108,9 @@ class BufferedFileOutput extends LogOutput {
   final int? maxPendingEntries;
 
   late final _FileLogDrain _drain;
-  Timer? _flushTimer;
 
   /// Queued and in-flight formatted records not yet acknowledged.
   int get pendingCount => _drain.pendingCount;
-
-  void _ensureTimer() {
-    if (_flushTimer != null || _drain.isClosing || _drain.isAutoFlushPaused) {
-      return;
-    }
-    _flushTimer = Timer.periodic(flushInterval, (_) => _drain.autoFlush());
-  }
-
-  void _stopTimer() {
-    _flushTimer?.cancel();
-    _flushTimer = null;
-  }
 
   @override
   bool get isBuffered => true;
@@ -138,7 +119,6 @@ class BufferedFileOutput extends LogOutput {
   void writeEntry(LogEntry entry) {
     final sanitizedEntry = sanitizer?.sanitizeEntry(entry) ?? entry;
     _drain.add(formatter.formatEntry(sanitizedEntry));
-    if (_drain.pendingCount > 0) _ensureTimer();
   }
 
   @override
@@ -148,7 +128,6 @@ class BufferedFileOutput extends LogOutput {
         ? entries.map(sanitizer!.sanitizeEntry).toList(growable: false)
         : entries;
     _drain.add(formatter.formatGroup(sanitizedGroup, sanitizedEntries));
-    if (_drain.pendingCount > 0) _ensureTimer();
   }
 
   /// Flushes queued records and arrivals through the same active operation.
@@ -159,14 +138,11 @@ class BufferedFileOutput extends LogOutput {
   @override
   Future<void> flush() => _drain.flush();
 
-  /// Stops the periodic timer, rejects new records and drains pending writes.
+  /// Rejects new records and drains pending writes.
   ///
   /// The caller's sink is not closed. Concurrent and successful calls share
   /// completion; a failed disposal can be retried.
-  Future<void> dispose() {
-    _stopTimer();
-    return _drain.close();
-  }
+  Future<void> dispose() => _drain.close();
 }
 
 /// Rotating file output with size and file count limits.
@@ -180,8 +156,9 @@ class RotatingFileOutput extends LogOutput {
   /// One owner must control each file prefix. [maxSizeBytes] defaults to
   /// `10 * 1024 * 1024` (10 MiB), [maxFiles] defaults to `5`, and [bufferSize]
   /// defaults to `100`. Throws [ArgumentError] if [basePath] is blank or ends
-  /// with a path separator, or if [maxSizeBytes], [maxFiles], [bufferSize], or
-  /// [maxPendingEntries] (when non-null) is less than `1`.
+  /// with a path separator, if [maxSizeBytes], [maxFiles], [bufferSize], or
+  /// [maxPendingEntries] (when non-null) is less than `1`, or if
+  /// [flushInterval] is negative.
   ///
   /// Background failures use [onError] or the originating zone; explicit
   /// [flush] and [dispose] errors use their returned futures.
@@ -192,7 +169,7 @@ class RotatingFileOutput extends LogOutput {
     this.maxSizeBytes = 10 * 1024 * 1024, // 10MB default
     this.maxFiles = 5,
     this.bufferSize = 100,
-    this.flushInterval = const Duration(seconds: 5),
+    this.flushInterval = Duration.zero,
     this.maxPendingEntries,
     LogErrorHandler? onError,
   }) : formatter = formatter ?? LogFormatter() {
@@ -214,17 +191,13 @@ class RotatingFileOutput extends LogOutput {
       throw ArgumentError.value(maxSizeBytes, 'maxSizeBytes');
     }
     if (maxFiles < 1) throw ArgumentError.value(maxFiles, 'maxFiles');
-    if (flushInterval != null && flushInterval! <= Duration.zero) {
-      throw ArgumentError.value(flushInterval, 'flushInterval');
-    }
     _onError = onError;
     _drain = _FileLogDrain(
       bufferSize,
       maxPendingEntries,
+      flushInterval,
       _writeBatch,
       onError: onError,
-      onDrainedEmpty: _stopTimer,
-      onAutoFlushPaused: _stopTimer,
     );
   }
 
@@ -249,11 +222,12 @@ class RotatingFileOutput extends LogOutput {
   /// Defaults to `100`.
   final int bufferSize;
 
-  /// How often to flush buffered records automatically while pending.
+  /// How long records may wait for [bufferSize] of them.
   ///
-  /// Defaults to 5 seconds. The timer starts lazily when entries are buffered
-  /// and stops once the queue drains empty, so an idle instance does not keep
-  /// the VM isolate alive. Pass `null` to disable periodic flushing.
+  /// Defaults to [Duration.zero]: records are written as soon as the file is
+  /// free. A longer time makes fewer and larger writes, and runs a timer while
+  /// records wait. With `null` they wait until there are [bufferSize] of them,
+  /// a [LogLevel.fatal] entry arrives or [flush] or [dispose] is called.
   final Duration? flushInterval;
 
   /// Optional limit including queued and in-flight records.
@@ -267,26 +241,9 @@ class RotatingFileOutput extends LogOutput {
   bool _discovered = false;
   final _files = Queue<(int index, File file)>();
   late final _FileLogDrain _drain;
-  Timer? _flushTimer;
 
   /// Queued and in-flight records not yet acknowledged.
   int get pendingCount => _drain.pendingCount;
-
-  void _ensureTimer() {
-    final interval = flushInterval;
-    if (interval == null ||
-        _flushTimer != null ||
-        _drain.isClosing ||
-        _drain.isAutoFlushPaused) {
-      return;
-    }
-    _flushTimer = Timer.periodic(interval, (_) => _drain.autoFlush());
-  }
-
-  void _stopTimer() {
-    _flushTimer?.cancel();
-    _flushTimer = null;
-  }
 
   @override
   bool get isBuffered => true;
@@ -298,7 +255,6 @@ class RotatingFileOutput extends LogOutput {
     if (sanitizedEntry.level == LogLevel.fatal) {
       _drain.autoFlush();
     }
-    if (_drain.pendingCount > 0) _ensureTimer();
   }
 
   @override
@@ -311,7 +267,6 @@ class RotatingFileOutput extends LogOutput {
     if (sanitizedEntries.any((entry) => entry.level == LogLevel.fatal)) {
       _drain.autoFlush();
     }
-    if (_drain.pendingCount > 0) _ensureTimer();
   }
 
   /// Drains records, including arrivals, through one shared operation.
@@ -447,21 +402,20 @@ class RotatingFileOutput extends LogOutput {
   ///
   /// Concurrent and successful calls share completion. Failures propagate;
   /// a later disposal call can retry.
-  Future<void> dispose() {
-    _stopTimer();
-    return _drain.close(closeDestination: _closeCurrentFile);
-  }
+  Future<void> dispose() => _drain.close(closeDestination: _closeCurrentFile);
 }
 
 final class _FileLogDrain {
   _FileLogDrain(
     this.batchSize,
     this.limit,
+    this.flushInterval,
     this.writeBatch, {
     this.onError,
-    this.onDrainedEmpty,
-    this.onAutoFlushPaused,
   }) {
+    if (flushInterval != null && flushInterval! < Duration.zero) {
+      throw ArgumentError.value(flushInterval, 'flushInterval');
+    }
     if (batchSize < 1) throw ArgumentError.value(batchSize, 'bufferSize');
     if (limit != null && limit! < 1) {
       throw ArgumentError.value(limit, 'maxPendingEntries');
@@ -469,10 +423,9 @@ final class _FileLogDrain {
   }
 
   final LogErrorHandler? onError;
-  final void Function()? onDrainedEmpty;
-  final void Function()? onAutoFlushPaused;
   final int batchSize;
   final int? limit;
+  final Duration? flushInterval;
   final Future<void> Function(List<String>) writeBatch;
   final _queue = Queue<String>();
   int _activeCount = 0;
@@ -481,10 +434,8 @@ final class _FileLogDrain {
   Future<void>? _flushing;
   Future<void>? _closingFuture;
   bool _automaticFailed = false;
-
-  bool get isClosing => _closing;
-
-  bool get isAutoFlushPaused => _automaticFailed;
+  bool _scheduled = false;
+  Timer? _flushTimer;
 
   int get pendingCount => _queue.length + _activeCount;
 
@@ -497,6 +448,31 @@ final class _FileLogDrain {
     if (_queue.length >= batchSize ||
         (limit != null && pendingCount >= limit!)) {
       autoFlush();
+    } else {
+      _autoFlushAfterInterval();
+    }
+  }
+
+  void _autoFlushAfterInterval() {
+    final interval = flushInterval;
+    if (interval == null ||
+        _flushTimer != null ||
+        _scheduled ||
+        _flushing != null ||
+        _automaticFailed) {
+      return;
+    }
+    if (interval == Duration.zero) {
+      scheduleMicrotask(() {
+        _scheduled = false;
+        autoFlush();
+      });
+      _scheduled = true;
+    } else {
+      _flushTimer = Timer(interval, () {
+        _flushTimer = null;
+        autoFlush();
+      });
     }
   }
 
@@ -530,21 +506,15 @@ final class _FileLogDrain {
 
   Future<void> _startFlush() {
     _automaticFailed = false;
+    _flushTimer?.cancel();
+    _flushTimer = null;
     final completer = Completer<void>();
     _flushing = completer.future;
     unawaited(
       _drain().then<void>(
-        (_) {
-          completer.complete();
-          if (_queue.isEmpty && _activeCount == 0) {
-            onDrainedEmpty?.call();
-          } else if (_queue.length >= batchSize && !_automaticFailed) {
-            autoFlush();
-          }
-        },
+        (_) => completer.complete(),
         onError: (Object error, StackTrace stack) {
           _automaticFailed = true;
-          onAutoFlushPaused?.call();
           completer.completeError(error, stack);
         },
       ),

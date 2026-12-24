@@ -1158,6 +1158,7 @@ void main() {
             writeBatch: (entries) async => writtenBatches.add(entries),
             capacity: 16,
             batchSize: 4,
+            flushInterval: const Duration(seconds: 5),
             turnScheduler: _timerTurn,
           );
           final logger = MZLogger(output: logOutput);

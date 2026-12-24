@@ -277,7 +277,8 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
   - `MultiOutput` (fans out to every destination, collecting multiple failures
     into `MultiOutputException`; destinations remain caller-owned).
   - `QueuedLogOutput` (bounded FIFO batching that yields an event-loop turn
-    between batches; after a destination failure it keeps the batch and tries
+    between batches; it writes as soon as the destination is free, or after
+    `flushInterval` for fewer and larger batches; after a destination failure it keeps the batch and tries
     again after `retryDelay`, or waits for `flush()` or `close()` when that is
     `null`).
   - `logging_io.dart` (`FileOutput`, `BufferedFileOutput`,
