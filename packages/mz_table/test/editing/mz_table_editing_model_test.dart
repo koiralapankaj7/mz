@@ -247,11 +247,10 @@ Future<String?> _run(WidgetTester tester, int seed) async {
     // The app hears of [value], and keeps it or its own.
     void hears(Object? value) {
       final changed = !sameStored(value, cell.value);
-      // A row that ends with the cell has the value it was built with when the
-      // app stages another in a new map just then.
-      if (mode == MzEditMode.row && (changed || staging == Staging.newMap)) {
-        cell.tell(value);
-      }
+      // A row that ends with the cell has the value it was built with when this
+      // app stages what it stores in a new map just then.
+      final another = answer == .stageStored && staging == Staging.newMap;
+      if (mode == MzEditMode.row && (changed || another)) cell.tell(value);
       void keep() {
         final kept = switch (answer) {
           .stageStored => cell.stored,
@@ -342,8 +341,13 @@ Future<String?> _run(WidgetTester tester, int seed) async {
           // The day is one of the month that the calendar opened on; the time
           // of day stays the cell's.
           final held = cell.value! as DateTime;
-          final DateTime(:year, :month) = picking ? opened! as DateTime : held;
-          picked(held.copyWith(year: year, month: month, day: 15));
+          final from = picking ? opened! as DateTime : held;
+          final DateTime(:year, :month, :day) = from;
+          // As with an option: the day that the calendar opened on is no
+          // change, also when another value came in since.
+          picked(
+            day == 15 ? held : held.copyWith(year: year, month: month, day: 15),
+          );
         case _:
       }
       if (ended) return false;
