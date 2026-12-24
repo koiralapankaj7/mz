@@ -820,7 +820,11 @@ final class _SecretMasker {
         : _lasts[(stop, rest, after)] ??= _lastOf(stop, rest, after);
     if (keyQuote == null && !isOver) last = _behindCommands(stop, last, rest);
     // A tag can also begin a plain text, which has the whole line: `!x "a" b`.
-    if (content > start) last = max(last, _endOf(end, stop));
+    // The names in that begin values of their own.
+    if (content > start && last < _endOf(end, stop)) {
+      last = _endOf(end, stop);
+      isOver = false;
+    }
     if (last > stop) quote = keyQuote;
     _replace(start, last, quote ?? '');
     if (isLine && last > _titleStop && last == _endOf(_lineEnd, from)) {

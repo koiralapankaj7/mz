@@ -292,6 +292,16 @@ const _texts = {
       'secrets: $_mask\nuser: bob',
   'secrets: &c [\n  SECRET\n]\nuser: bob': 'secrets: $_mask\nuser: bob',
   'password: !!str\n  "SECRET"\nuser: bob': 'password: $_mask\nuser: bob',
+  // The line behind a tagged value can hold a further name.
+  'password: !x "a", private_key: -----BEGIN KEY-----\nSECRET\n'
+          '-----END KEY-----\nuser: bob':
+      'password: $_mask\nuser: bob',
+  'password: &x "a", token: "b\n  SECRET"\nuser: bob':
+      'password: $_mask\nuser: bob',
+  "password: !!str 'a' --token 'b\n SECRET'\nuser: bob":
+      'password: $_mask\nuser: bob',
+  'password: !x "a" token=\$(cat <<A\nSECRET\nA\n)\nuser: bob':
+      'password: $_mask\nuser: bob',
   // Commands in a shell script, with here-documents in them.
   'PASSWORD=\$(\n  echo SECRET\n)\nuser=bob': 'PASSWORD=$_mask\nuser=bob',
   'PASSWORD="\$(cat <<EOF\na "b" c\nSECRET\nEOF\n)"\nuser=bob':
@@ -841,7 +851,10 @@ void main() {
           'ok$blank--$option $encoded x',
         ],
         for (final tag in ['!a', '&a', '!!str &a'])
-          '\n$key: $tag "$word\n  ${jsonEncode(raw).substring(1)}',
+          '\n$key: $tag "${pick([
+            '$word\n  ',
+            'a"${pick([',', ''])} $key: "$word\n  ', //
+          ])}${jsonEncode(raw).substring(1)}',
         for (final assign in ['$name=', '$name: ', '--$option ', '--$option='])
           for (final (open, close) in [
             (r'$(cat <<EOF', 'EOF\n)'),
