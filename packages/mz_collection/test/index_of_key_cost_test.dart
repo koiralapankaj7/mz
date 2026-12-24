@@ -234,6 +234,34 @@ void main() {
     expect(large, lessThanOrEqualTo(1), reason: '10k: $small, 100k: $large');
   });
 
+  test('finding every key after a sort reads each row a few times', () {
+    const count = 4000;
+    var reads = 0;
+    final option = ValueSortOption<_Row, int>(
+      id: 'v',
+      sortIdentifier: (r) {
+        reads++;
+        return r.v;
+      },
+    );
+    final controller = CollectionController<_Row>(
+      keyOf: (r) => r.id,
+      sort: SortManager<_Row>(options: [option]),
+    )..addAll([for (var i = 0; i < count; i++) (id: 'r$i', g: 0, v: i)]);
+    final projection = CollectionProjection<_Row>(controller: controller);
+    addTearDown(() {
+      projection.dispose();
+      controller.dispose();
+    });
+    option.sortOrder = SortOrder.descending;
+    projection.totalSlots;
+    reads = 0;
+    for (var i = 0; i < count; i++) {
+      expect(projection.indexOfKey('r$i'), count - 1 - i);
+    }
+    expect(reads, lessThan(3 * count));
+  });
+
   test('tree lookups follow expansion, sorts, inserts, removals and '
       'branch moves', () {
     final sortOption = ValueSortOption<_Node, int>(

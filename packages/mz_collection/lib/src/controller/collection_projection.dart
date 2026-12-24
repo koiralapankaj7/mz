@@ -387,6 +387,9 @@ class CollectionProjection<T> with ChangeListenable {
 
   // Item index within its section by key (for [indexOfKey]).
   final _sectionLocals = <Node<T>, Map<String, int>>{};
+
+  // The lookups in each section's order that did without that index.
+  final _orderedLookups = <Node<T>, int>{};
   bool _keyIndicesReady = false;
   bool _closed = false;
   int _count = 0;
@@ -1208,12 +1211,17 @@ class CollectionProjection<T> with ChangeListenable {
       return -1;
     }
     // By the section's local index by key, else found in the section's
-    // order, else by a local index built once per section per revision.
+    // order, else by a local index built once per section per revision: also
+    // once the lookups in order have compared as many items as it reads.
     var locals = _sectionLocals[node];
     var ordered = -1;
     if (locals == null) {
-      ordered = controller.orderedIndexIn(node, item as T, key);
-      _checkLookupRevision(revision);
+      final lookups = (_orderedLookups[node] ?? 0) + 1;
+      if (lookups * node.length.bitLength <= node.length) {
+        _orderedLookups[node] = lookups;
+        ordered = controller.orderedIndexIn(node, item as T, key);
+        _checkLookupRevision(revision);
+      }
     }
     if (ordered < 0 && locals == null) {
       // Filtered out of its section (an update the filters now hide): the
@@ -1956,6 +1964,7 @@ class CollectionProjection<T> with ChangeListenable {
     _keyIndices.clear();
     _sectionKeyIndices.clear();
     _sectionLocals.clear();
+    _orderedLookups.clear();
     _keyIndicesReady = false;
   }
 
