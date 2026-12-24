@@ -365,12 +365,8 @@ abstract final class MzDropGeometry {
     final step = fwd ? 1 : -1;
     bool hit(int g) => _boundary(index, g, depth) && accepts(g);
     if (!fwd && from == n && hit(n)) return n;
-    final table = depth == 0
-        ? index.sectionIndices
-        : !index.hasLooseSections
-        ? index.pinnedIndicesSorted
-        : null;
-    if (table != null) {
+    if (!index.hasLooseSections) {
+      final table = index.pinnedIndicesSorted;
       final k0 = fwd
           ? mzLowerBound(table, from)
           : mzLowerBound(table, math.min(from, n - 1) + 1) - 1;

@@ -1,11 +1,35 @@
 // The drop geometry's sorted-set helpers, on an explicit list and on an
-// MzIndexRange (a run read in O(1)).
+// MzIndexRange (a run read in O(1)), and where rows and sections land.
+
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
+import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/reorder/drop_geometry.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/test_rows.dart';
+
+MzSliverIndex _index(List<MzSliverItemKind> kinds) =>
+    testIndex(itemCount: kinds.length, kindAt: (i) => kinds[i]);
+
+/// Headers, footers and rows in any order, a third of the headers and footers
+/// with `closes`. A pinned footer needs a pinned header, so all of a list pin
+/// or none does.
+List<MzSliverItemKind> _randomKinds(math.Random random) {
+  final pinned = random.nextBool();
+  return List.generate(3 + random.nextInt(12), (_) {
+    final level = random.nextInt(3);
+    final closes = random.nextInt(3) == 0 ? random.nextInt(level + 1) : null;
+    return switch (random.nextInt(6)) {
+      0 || 1 => .header(level: level, pinned: pinned, closes: closes),
+      2 => .footer(level: level, pinned: pinned, closes: closes),
+      3 => .itemAt(level),
+      _ => .item,
+    };
+  });
+}
 
 void main() {
   test('an MzIndexRange holds its run and nothing else', () {
@@ -105,5 +129,47 @@ void main() {
     );
     // Right before the header at 4, which ends the section in front of it.
     expect(MzDropGeometry.sectionMoveTargets(idx, 6)?.up, 4);
+  });
+
+  test('a section moves before a footer that closes every section', () {
+    for (final level in [0, 1]) {
+      for (final pinned in [true, false]) {
+        final kinds = [
+          if (level == 1) MzSliverItemKind.header(level: 0, pinned: pinned),
+          for (var i = 0; i < 2; i++) ...[
+            MzSliverItemKind.header(level: level, pinned: pinned),
+            MzSliverItemKind.item,
+          ],
+          MzSliverItemKind.footer(level: level, pinned: pinned, closes: level),
+        ];
+        // The first section goes behind the second, before the footer.
+        final moves = MzDropGeometry.sectionMoveTargets(_index(kinds), level);
+        expect(moves?.down, level + 2, reason: 'level $level, pinned $pinned');
+      }
+    }
+  });
+
+  test('a section moves to the nearest place its header stays beside', () {
+    for (final seed in fuzzSeeds(600)) {
+      final kinds = _randomKinds(math.Random(seed));
+      final index = _index(kinds);
+      for (final (header, kind) in kinds.indexed) {
+        if (!kind.isHeader) continue;
+        final end = index.sectionEndOf(header);
+        bool lands(int gap) =>
+            gap == kinds.length ||
+            !kinds[gap].isItem && kinds[gap].endsFrom! <= kind.endsFrom!;
+        final before = [for (var g = 0; g < header; g++) g].where(lands);
+        final after = [
+          for (var g = end + 1; g <= kinds.length; g++) g - (end - header),
+        ].where((to) => lands(to + end - header));
+        expect(MzDropGeometry.sectionMoveTargets(index, header), (
+          up: before.lastOrNull,
+          start: before.firstOrNull,
+          down: after.firstOrNull,
+          end: after.lastOrNull,
+        ), reason: 'seed $seed: header $header of $kinds');
+      }
+    }
   });
 }
