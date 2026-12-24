@@ -160,13 +160,8 @@ final class _Collection {
           Aggregation.sum<_R>(id: 'sum', valueGetter: (r) => r.n),
           Aggregation.min<_R, num>(id: 'min', valueGetter: (r) => r.n),
           Aggregation.max<_R, num>(id: 'max', valueGetter: (r) => r.n),
-          if (setUp.isGrouped || !setUp.canNest) ...[
-            Aggregation.first<_R, String>(
-              id: 'first',
-              valueGetter: (r) => r.id,
-            ),
-            Aggregation.last<_R, String>(id: 'last', valueGetter: (r) => r.id),
-          ],
+          Aggregation.first<_R, String>(id: 'first', valueGetter: (r) => r.id),
+          Aggregation.last<_R, String>(id: 'last', valueGetter: (r) => r.id),
         ],
       ) {
     hidden.forEach(hide.add);

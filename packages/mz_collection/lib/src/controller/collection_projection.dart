@@ -15,6 +15,7 @@ import '../structure/group_id.dart';
 import '../structure/node.dart';
 import '../utils/list_utils.dart';
 import 'collection_controller.dart';
+import 'row_walk.dart';
 
 /// A change to a [CollectionProjection]'s visible positions, reported for
 /// the latest notification by [CollectionProjection.changes].
@@ -826,7 +827,7 @@ class CollectionProjection<T> with ChangeListenable {
   }
 
   /// The items that the closed sections and tree branches at the positions from
-  /// [start] up to [end] hide, in no order to rely on.
+  /// [start] up to [end] hide, in the order they show in when all are open.
   ///
   /// Over all positions these are, with the items shown, the
   /// [CollectionController.items]: a "select all" that speaks for closed
@@ -847,7 +848,7 @@ class CollectionProjection<T> with ChangeListenable {
     ) {
       final range = _ranges[run];
       if (range.expandable case final node?) {
-        if (node.isCollapsed) yield* node.flattenedItems;
+        if (node.isCollapsed) yield* controller.itemsIn(node);
         continue;
       }
       if (!range.treeBranch || range.treeOpen) continue;
@@ -1034,7 +1035,7 @@ class CollectionProjection<T> with ChangeListenable {
       _tallies.clear();
     }
     Iterable<T> items() {
-      final items = node.flattenedItems;
+      final items = controller.itemsIn(node);
       if (!_multiValueSections) return items;
       final seen = <String>{};
       return items.where((item) => seen.add(controller.keyOf(item)));
@@ -1350,11 +1351,7 @@ class CollectionProjection<T> with ChangeListenable {
     }
     final runs = <_Range<T>>[];
     final depth = _ranges[header].depth + 1;
-    if (controller.structureIsTree) {
-      _appendTree(runs, node, depth, 0);
-    } else {
-      _appendChildren(runs, node, depth, 0);
-    }
+    _append(runs, RowWalk(controller, node, depth: depth), 0);
     return _splice(first, first, runs);
   }
 
@@ -1607,7 +1604,12 @@ class CollectionProjection<T> with ChangeListenable {
       end++;
     }
     final runs = <_Range<T>>[];
-    _appendSectionTree(runs, section, _ranges[first].depth, 0);
+    final walk = RowWalk.ownItems(
+      controller,
+      section,
+      depth: _ranges[first].depth,
+    );
+    _append(runs, walk, 0);
     _splice(first, end, runs);
     return true;
   }
@@ -2155,11 +2157,7 @@ class CollectionProjection<T> with ChangeListenable {
     if (!keepTallies) _tallies.clear();
     _resetKeyIndices();
     _rebuildPending = false;
-    if (controller.structureIsTree) {
-      _appendTree(_ranges, controller.root, 0, 0);
-    } else {
-      _appendChildren(_ranges, controller.root, 0, 0);
-    }
+    _append(_ranges, RowWalk(controller, controller.root), 0);
     _count = _ranges.isEmpty ? 0 : _ranges.last.start + _ranges.last.count;
     _lastRun = 0;
     for (final range in _ranges) {
@@ -2171,211 +2169,29 @@ class CollectionProjection<T> with ChangeListenable {
     _layoutVersion++;
   }
 
-  // Appends the visible rows of an item tree under [node] (its items in
-  // order, each expanded branch followed by its own rows) starting at
-  // position [start], with depth [depth]. The controller already filtered
-  // the tree (keeping ancestors of matches), so items are not re-filtered.
-  void _appendTree(List<_Range<T>> out, Node<T> node, int depth, int start) {
+  // Appends the rows [walk] comes past to [out], from position [start] on.
+  // The controller builds its structure from filtered items already.
+  void _append(List<_Range<T>> out, RowWalk<T> walk, int start) {
     var position = start;
-    final frames = <({Node<T> node, int depth, int index})>[];
-    var current = (node: node, depth: depth, index: 0);
-    var runStart = 0;
-    void flush(int end) {
-      if (end <= runStart) return;
-      out.add(
-        _Range(
-          node: current.node,
-          start: position,
-          depth: current.depth,
-          count: end - runStart,
-          header: false,
-          offset: runStart,
-        ),
+    while (walk.moveNext()) {
+      // An open section that may load more ends with a row that asks for it.
+      final more = walk.kind == .end;
+      if (more && !_wantsMore(walk.node)) continue;
+      final range = _Range(
+        node: walk.node,
+        start: position,
+        depth: walk.depth,
+        count: more ? 1 : walk.count,
+        header: walk.kind == .header,
+        offset: walk.offset,
+        branch: walk.branch,
+        more: more,
+        tree: walk.treeLevel,
+        treeBranch: walk.isTreeOpen != null,
+        treeOpen: walk.isTreeOpen ?? false,
       );
-      position += end - runStart;
-    }
-
-    void more(Node<T> section, int depth) {
-      if (!_wantsMore(section)) return;
-      out.add(
-        _Range(
-          node: section,
-          start: position++,
-          depth: depth,
-          count: 1,
-          header: false,
-          more: true,
-        ),
-      );
-    }
-
-    while (true) {
-      final items = current.node;
-      var index = current.index;
-      Node<T>? branch;
-      if (!items.hasChildren) {
-        index = items.length;
-      } else {
-        for (; index < items.length; index++) {
-          branch = items.child(items.keyOf(items.at(index)));
-          if (branch != null) break;
-        }
-      }
-      flush(index);
-      if (branch == null) {
-        // The section's rows are done: its load-more row closes it.
-        more(current.node, current.depth);
-        if (frames.isEmpty) break;
-        current = frames.removeLast();
-        runStart = current.index;
-        continue;
-      }
-      out.add(
-        _Range(
-          node: items,
-          start: position++,
-          depth: current.depth,
-          count: 1,
-          header: false,
-          offset: index,
-          branch: branch,
-        ),
-      );
-      final resume = (node: items, depth: current.depth, index: index + 1);
-      if (branch.isExpanded && branch.isNotEmpty) {
-        frames.add(resume);
-        current = (node: branch, depth: current.depth + 1, index: 0);
-        runStart = 0;
-      } else {
-        if (branch.isExpanded) more(branch, current.depth + 1);
-        current = resume;
-        runStart = index + 1;
-      }
-    }
-  }
-
-  // Appends the rows of [section]'s items in a grouped tree
-  // ([CollectionController.isGroupedTree]) at position [start], with
-  // depth [depth]; returns the position after them.
-  int _appendSectionTree(
-    List<_Range<T>> out,
-    Node<T> section,
-    int depth,
-    int start,
-  ) {
-    var position = start;
-    _Range<T>? last;
-    controller.visitSectionTree(section, (i, tree, {isOpen}) {
-      final run = last;
-      if (isOpen == null &&
-          run != null &&
-          !run.treeBranch &&
-          run.tree == tree &&
-          run.offset + run.count == i) {
-        run.count++;
-      } else {
-        out.add(
-          last = _Range(
-            node: section,
-            start: position,
-            depth: depth,
-            count: 1,
-            header: false,
-            offset: i,
-            tree: tree,
-            treeBranch: isOpen != null,
-            treeOpen: isOpen ?? false,
-          ),
-        );
-      }
-      position++;
-    });
-    return position;
-  }
-
-  // Appends the visible runs under [node] (its child sections, then its
-  // items; not [node]'s own header) starting at position [start], with
-  // depth [depth].
-  void _appendChildren(
-    List<_Range<T>> out,
-    Node<T> node,
-    int depth,
-    int start,
-  ) => _appendFrames(out, [
-    if (_wantsMore(node)) (node: node, depth: depth, kind: 2),
-    (node: node, depth: depth, kind: 1),
-    if (node.hasChildren)
-      for (final child in node.children.toList(growable: false).reversed)
-        (node: child, depth: depth, kind: 0),
-  ], start);
-
-  // Appends the runs of [stack]'s frames (popped from the end) starting
-  // at position [start].
-  void _appendFrames(
-    List<_Range<T>> out,
-    List<({Node<T> node, int depth, int kind})> stack,
-    int start,
-  ) {
-    var position = start;
-    // Frame kinds: 0 header (and its content), 1 items, 2 load-more row.
-    while (stack.isNotEmpty) {
-      final frame = stack.removeLast();
-      final current = frame.node;
-      if (frame.kind == 2) {
-        out.add(
-          _Range(
-            node: current,
-            start: position++,
-            depth: frame.depth,
-            count: 1,
-            header: false,
-            more: true,
-          ),
-        );
-        continue;
-      }
-      if (frame.kind == 1) {
-        if (controller.structureIsGroupedTree) {
-          position = _appendSectionTree(out, current, frame.depth, position);
-          continue;
-        }
-        // The controller builds sections from filtered items already.
-        final count = current.length;
-        if (count > 0) {
-          out.add(
-            _Range(
-              node: current,
-              start: position,
-              depth: frame.depth,
-              count: count,
-              header: false,
-            ),
-          );
-          position += count;
-        }
-        continue;
-      }
-      out.add(
-        _Range(
-          node: current,
-          start: position++,
-          depth: frame.depth,
-          count: 1,
-          header: true,
-        ),
-      );
-      if (current.isCollapsed) continue;
-      final childDepth = frame.depth + 1;
-      if (_wantsMore(current)) {
-        stack.add((node: current, depth: childDepth, kind: 2));
-      }
-      stack.add((node: current, depth: childDepth, kind: 1));
-      if (current.hasChildren) {
-        final kids = current.children.toList(growable: false);
-        for (var i = kids.length - 1; i >= 0; i--) {
-          stack.add((node: kids[i], depth: childDepth, kind: 0));
-        }
-      }
+      out.add(range);
+      position += range.count;
     }
   }
 

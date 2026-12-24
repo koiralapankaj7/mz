@@ -1754,7 +1754,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
     }
   }
 
-  /// All items in subtree.
+  /// All items in subtree, level by level.
+  ///
+  /// A `CollectionController` shows them in another order: that of its `items`.
   Iterable<T> get flattenedItems sync* {
     for (final node in descendants()) {
       yield* node._items;

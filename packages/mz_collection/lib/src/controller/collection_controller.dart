@@ -110,6 +110,7 @@ import '../structure/node.dart';
 import '../utils/list_utils.dart';
 import 'collection_overlay.dart';
 import 'collection_stream.dart';
+import 'row_walk.dart';
 
 const Object _unset = Object();
 
@@ -1627,7 +1628,11 @@ class CollectionController<T> with ChangeListenable {
           CollectionItemRemoved() => CollectionRebuildCause.removed,
           CollectionItemUpdated() => CollectionRebuildCause.updated,
           CollectionExpansionChanged() => CollectionRebuildCause.expansion,
-          // Follows the item change that made it.
+          // Follows the item change that made it, unless a source move that
+          // left every item at its index in its section did ([move]).
+          CollectionSectionMoved()
+              when list.every((c) => c is CollectionSectionMoved) =>
+            CollectionRebuildCause.moved,
           CollectionSectionMoved() || CollectionPagingChanged() => null,
         };
         if (cause != null) causes.add(cause);
@@ -1758,88 +1763,18 @@ class CollectionController<T> with ChangeListenable {
   /// Read-only live source order, independent of filtering/grouping.
   List<T> get sourceItems => UnmodifiableListView(_items);
 
-  /// Visible direct objects in on-screen display order, excluding collapsed
+  /// The items shown, in display order: the [items] without those of collapsed
   /// sections and branches.
-  List<T> get visibleItems {
-    if (_isDisposed) return const [];
-    if (!_root.hasChildren) return List.unmodifiable(_root);
-    final result = <T>[];
-    if (structureIsTree) {
-      _collectTreeItems(_root, result, visibleOnly: true);
-    } else {
-      _collectGroupedItems(_root, result, visibleOnly: true);
-    }
-    return List.unmodifiable(result);
-  }
+  Iterable<T> get visibleItems =>
+      _isDisposed ? const [] : WalkedItems(this, _root, all: false);
 
-  void _collectTreeItems(
-    Node<T> root,
-    List<T> out, {
-    required bool visibleOnly,
-  }) {
-    final stack = <({Node<T> node, int index})>[(node: root, index: 0)];
-    while (stack.isNotEmpty) {
-      final frame = stack.removeLast();
-      final node = frame.node;
-      var i = frame.index;
-      if (!node.hasChildren) {
-        for (; i < node.length; i++) {
-          out.add(node.at(i));
-        }
-        continue;
-      }
-      while (i < node.length) {
-        final item = node.at(i);
-        out.add(item);
-        i++;
-        final branch = node.child(keyOf(item));
-        if (branch != null && (!visibleOnly || !branch.isCollapsed)) {
-          if (i < node.length) stack.add((node: node, index: i));
-          stack.add((node: branch, index: 0));
-          break;
-        }
-      }
-    }
-  }
-
-  void _collectGroupedItems(
-    Node<T> root,
-    List<T> out, {
-    required bool visibleOnly,
-  }) {
-    // Match CollectionProjection._appendChildren: child sections first, then
-    // own ungrouped items last.
-    final stack = <({Node<T> node, bool items})>[
-      (node: root, items: true),
-      if (root.hasChildren)
-        for (final child in root.children.toList(growable: false).reversed)
-          (node: child, items: false),
-    ];
-    while (stack.isNotEmpty) {
-      final frame = stack.removeLast();
-      final node = frame.node;
-      if (frame.items) {
-        if (structureIsGroupedTree) {
-          visitSectionTree(
-            node,
-            (i, _, {isOpen}) => out.add(node.at(i)),
-            all: !visibleOnly,
-          );
-        } else {
-          out.addAll(node);
-        }
-        continue;
-      }
-      if (visibleOnly && node.isCollapsed) continue;
-      stack.add((node: node, items: true));
-      if (node.hasChildren) {
-        final children = node.children.toList(growable: false);
-        for (var i = children.length - 1; i >= 0; i--) {
-          stack.add((node: children[i], items: false));
-        }
-      }
-    }
-  }
+  /// The items in [section] and everything below it, in display order, those of
+  /// collapsed sections and branches as well.
+  @internal
+  Iterable<T> itemsIn(Node<T> section) =>
+      section.hasChildren || structureIsGroupedTree
+      ? WalkedItems(this, section, all: true)
+      : section;
 
   /// Visits the items of [section] of a grouped tree ([isGroupedTree]) as the
   /// tree they form there, those under a closed branch only with [all]: the
@@ -2871,23 +2806,19 @@ class CollectionController<T> with ChangeListenable {
   // Public API - Root Node (Output)
   // ===========================================================================
 
-  /// Convenience getter for flat iteration over root items.
+  /// The items the filters let through, in display order.
   ///
-  /// Grouped collections and item trees list the items of every section in
-  /// on-screen pre-order (child sections before ungrouped own items; tree
-  /// parents immediately followed by their descendants); with a multi-value
-  /// group option an item shown in several sections is listed once per section
-  /// (so is [length]).
-  Iterable<T> get items {
-    if (!_root.hasChildren) return _root;
-    final result = <T>[];
-    if (structureIsTree) {
-      _collectTreeItems(_root, result, visibleOnly: false);
-    } else {
-      _collectGroupedItems(_root, result, visibleOnly: false);
-    }
-    return result;
-  }
+  /// Those of collapsed sections and branches count as well ([visibleItems]
+  /// leaves them out). The items of the sections come before those without a
+  /// group, and the children of an item in a tree right after it. With a
+  /// multi-value group option an item shown in several sections is listed once
+  /// per section (so is [length]).
+  ///
+  /// Reads the items as they are asked for and copies none: `items.first` does
+  /// not read the others. As with a [List], changing the collection while an
+  /// iteration runs throws a [ConcurrentModificationError]; iterate over
+  /// `items.toList()` to change it on the way.
+  Iterable<T> get items => itemsIn(_root);
 
   /// Total number of items (after filtering); see [items] for multi-value
   /// grouping.
@@ -5226,6 +5157,9 @@ class CollectionController<T> with ChangeListenable {
     for (final (stored, item) in updates) {
       final shown = _shownIn(stored);
       if (shown == null) return null;
+      if (isGroupedTree && parentKeyOf(stored) != parentKeyOf(item)) {
+        edit.reparented.add(keyOf(item));
+      }
       final places = {
         if (_passesLocalFilter(item))
           for (final place in _placesOf(item)) place.lastOrNull: place,
@@ -5630,7 +5564,7 @@ class CollectionController<T> with ChangeListenable {
             : items,
         (i, from, to) {
           final (_, stored, item) = items[i];
-          if (from == to) {
+          if (from == to && !edit.isReparented(item, keyOf)) {
             updated.add((node, stored, item));
             return;
           }
@@ -5792,7 +5726,9 @@ class CollectionController<T> with ChangeListenable {
     // An item that changed in place does not tell where it was: only one that
     // is still shown in the one section it names can be there.
     if (identical(previous, item) &&
-        (isTree || hasMultiValueSections || !_passesLocalFilter(item))) {
+        (_parentKeyOf != null ||
+            hasMultiValueSections ||
+            !_passesLocalFilter(item))) {
       return false;
     }
     return _commitEdit(_patch(updates: [(previous, item)]));
@@ -7443,6 +7379,13 @@ final class _Edit<T> {
 
   // The places of the items that name their groups in another order now.
   final reordered = <List<String>>[];
+
+  // The items of a grouped tree that get another parent. In the tree their
+  // section shows they move, also when they keep their index in the section.
+  final reparented = <String>{};
+
+  bool isReparented(T item, String Function(T item) keyOf) =>
+      reparented.isNotEmpty && reparented.contains(keyOf(item));
 
   // In a tree, the missing parent each item waits for now, null for none.
   final waits = <String, String?>{};
