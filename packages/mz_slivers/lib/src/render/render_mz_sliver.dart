@@ -2548,18 +2548,23 @@ class RenderMzSliver extends RenderMzSliverBase
   }
 
   bool _hasTrailingSliver() {
-    for (RenderObject? node = this; node != null; node = node.parent) {
-      final parent = node.parent;
-      if (parent is! RenderViewportBase) continue;
-      final reverse = constraints.growthDirection == .reverse;
-      RenderSliver? next(RenderSliver s) =>
-          reverse ? parent.childBefore(s) : parent.childAfter(s);
+    final forward = constraints.growthDirection == .forward;
+    for (RenderObject node = this; ; node = node.parent!) {
+      final RenderSliver? Function(RenderSliver) next;
+      switch (node.parent) {
+        case final RenderViewportBase<dynamic> viewport:
+          next = forward ? viewport.childAfter : viewport.childBefore;
+        case final RenderSliverMainAxisGroup group:
+          next = forward ? group.childAfter : group.childBefore;
+        case RenderSliver():
+          continue;
+        default:
+          return false;
+      }
       for (var s = next(node as RenderSliver); s != null; s = next(s)) {
         if (s.geometry == null || s.geometry!.scrollExtent > 0) return true;
       }
-      return false;
     }
-    return false;
   }
 
   // Scroll corrections asked for since the last pass that reported its

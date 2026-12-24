@@ -21,8 +21,10 @@ Widget _rows(
   List<int> rows, {
   _Heights heights = .measured,
   double Function(int row)? heightOf,
+  MzExtentEasing? easing,
 }) => MzSliver.builder(
   itemCount: rows.length,
+  extentEasing: easing,
   layout: heights == .masonry
       ? MzMasonryLayout.count(crossAxisCount: 1)
       : const MzListLayout(),
@@ -107,6 +109,23 @@ void main() {
         expect(position.pixels, at);
       });
     }
+  }
+
+  for (final place in _Place.values) {
+    testWidgets('rows that go to the next list with eased extents, '
+        '${place.name}', (t) async {
+      final (a, b) = (_from(0, 30), _from(100, 10));
+      Widget host() => _host(controller, place: place, [
+        _rows(a, easing: const MzExtentEasing()),
+        _rows(b, easing: const MzExtentEasing()),
+      ]);
+      final position = await _atEnd(t, controller, host(), place);
+      final at = position.pixels;
+      b.addAll(a.sublist(5, 10));
+      a.removeRange(5, 10);
+      await t.pumpWidget(host());
+      expect(position.pixels, at);
+    });
   }
 
   testWidgets('a row dropped at the end of the next list', (t) async {
