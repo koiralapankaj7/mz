@@ -57,6 +57,7 @@ export 'src/controllers/value_state.dart';
 export 'src/disposal_scope.dart';
 export 'src/events/event_batch_execution.dart';
 export 'src/events/event_engine.dart';
+export 'src/events/event_errors.dart';
 export 'src/events/event_token.dart';
 export 'src/events/execution_mode.dart';
 export 'src/events/overflow_policy.dart';
