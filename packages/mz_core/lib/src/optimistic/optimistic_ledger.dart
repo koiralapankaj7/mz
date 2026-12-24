@@ -20,7 +20,7 @@ enum OptimisticWriteStatus {
 final class OptimisticWrite<K, V> {
   OptimisticWrite._(
     this.sequence,
-    this.values, {
+    this._values, {
     required this.keepsFailure,
     required this.tag,
   });
@@ -29,7 +29,8 @@ final class OptimisticWrite<K, V> {
   final int sequence;
 
   /// What to save. Send exactly these values.
-  final Map<K, V> values;
+  Map<K, V> get values => _values;
+  Map<K, V> _values;
 
   /// Whether a failed write stays on screen, marked, instead of going back to
   /// the confirmed value.
@@ -65,12 +66,13 @@ final class OptimisticWrite<K, V> {
 
 /// What an [OptimisticLedger] knows about one key.
 final class OptimisticRecord<K, V> {
-  OptimisticRecord._(this._ledger, this.key, this._confirmed);
+  OptimisticRecord._(this._ledger, this._key, this._confirmed);
 
   final OptimisticLedger<K, V> _ledger;
 
   /// The key of this record.
-  final K key;
+  K get key => _key;
+  K _key;
 
   /// The last value the server is known to hold.
   V get confirmed => _confirmed;
@@ -177,7 +179,7 @@ final class OptimisticRead extends LinkedListEntry<OptimisticRead> {
 final class _Scope<K, V> {
   _Scope(this.id);
 
-  final Object? id;
+  Object? id;
   final records = <K, OptimisticRecord<K, V>>{};
 
   // The writes that can still be answered, oldest first.
@@ -519,6 +521,57 @@ final class OptimisticLedger<K, V> {
   ///
   /// Replies to its writes are ignored, also when it is added again.
   void removeScope(Object? scope) => _scopes.remove(scope);
+
+  /// Goes on with other keys, because the application calls the same things by
+  /// other names now.
+  ///
+  /// [newKeyOf] gives the new key for each key of a record or a write. Keys of
+  /// one scope must stay together in one. When two scopes become the same, only
+  /// the one that began first goes on.
+  void rename(K Function(K key) newKeyOf) {
+    final scopes = [..._scopes.values];
+    final writes = {
+      for (final scope in scopes) ...[
+        for (final part in scope.open) part.write,
+        for (final record in scope.records.values) ...record._writes,
+      ],
+    };
+    // This is code of the application, and can throw. So all is read before
+    // anything changes.
+    final keys = {
+      for (final record in records) record.key: newKeyOf(record.key),
+      for (final write in writes)
+        for (final key in write.values.keys) key: newKeyOf(key),
+    };
+    final ids = {
+      for (final scope in scopes)
+        scope: _scopeOf(keys[scope.records.keys.first] as K),
+    };
+
+    _scopes.clear();
+    for (final scope in scopes) {
+      final records = [...scope.records.values];
+      scope
+        ..id = ids[scope]
+        ..records.clear();
+      for (final record in records) {
+        record._key = keys[record.key] as K;
+        scope.records[record.key] = record;
+      }
+      _scopes.putIfAbsent(scope.id, () => scope);
+    }
+    for (final write in writes) {
+      write._values = Map.unmodifiable({
+        for (final MapEntry(:key, :value) in write.values.entries)
+          keys[key] as K: value,
+      });
+      final parts = [...write._parts.values];
+      write._parts.clear();
+      for (final part in parts) {
+        write._parts.putIfAbsent(part.scope.id, () => part);
+      }
+    }
+  }
 
   /// The values of [write] that still show as failed.
   Map<K, V> failedValuesOf(OptimisticWrite<K, V> write) => {
