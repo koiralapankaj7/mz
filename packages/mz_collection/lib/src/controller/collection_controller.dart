@@ -262,9 +262,8 @@ final class CollectionItemInserted extends CollectionChange {
   final bool isNew;
 
   /// The inserted item, when the controller reported the change (a record,
-  /// as the item may be `null`): aggregates follow it without a pass over
-  /// the section.
-  @internal
+  /// as the item may be `null`): readers follow it without a pass over the
+  /// section, where later changes may have moved it from [index].
   final (Object?,)? entry;
 
   /// Id of the section ([Node.id]); `'root'` for top-level items.
@@ -339,8 +338,9 @@ final class CollectionItemUpdated extends CollectionChange {
       replacement = (previous, item);
 
   /// The item before and after the update, when the controller reported
-  /// the change: aggregates follow it without a pass over the section.
-  @internal
+  /// the change: readers follow it without a pass over the section, where
+  /// later changes may have moved it from [index]. The same object twice when
+  /// it was changed in place.
   final (Object?, Object?)? replacement;
 
   /// Id of the section ([Node.id]); `'root'` for top-level items.
