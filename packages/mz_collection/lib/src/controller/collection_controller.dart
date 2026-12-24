@@ -104,10 +104,12 @@ import '../query/group_manager.dart';
 import '../query/sort_manager.dart';
 import '../selection/selection_manager.dart';
 import '../structure/expansion_state.dart';
+import '../structure/group_build.dart';
 import '../structure/group_id.dart';
 import '../structure/group_id.dart' as group_id show groupKeysOf;
 import '../structure/item_forest.dart';
 import '../structure/node.dart';
+import '../structure/tree_build.dart';
 import '../utils/list_utils.dart';
 import 'collection_change.dart';
 import 'collection_overlay.dart';
@@ -379,7 +381,7 @@ class CollectionController<T> with ChangeListenable {
       final group = _group;
       Node<T>? built;
       if (group != null && group.hasActiveGroups) {
-        final job = _GroupBuild<T>(
+        final job = GroupBuild<T>(
           items: filtered,
           options: group.options.toList(),
           keyOf: keyOf,
@@ -546,15 +548,6 @@ class CollectionController<T> with ChangeListenable {
   late final _rootExpansion = NodeExpansion(_expansion, .root);
   late final _branchExpansion = NodeExpansion(_expansion, .branch);
 
-  static NodeExpansion _groupExpansion(
-    ExpansionState state,
-    GroupOption<Object?, dynamic> option,
-  ) => NodeExpansion(
-    state,
-    .group,
-    startsExpanded: !(option.collapsed && option.collapsible),
-  );
-
   // Whether the structure is not the one of the current queries and settings:
   // the rebuild for them runs in slices, or threw.
   bool _isOutdated = false;
@@ -608,7 +601,7 @@ class CollectionController<T> with ChangeListenable {
       _treeInGroups &&
       _parentKeyOf != null &&
       !_builtAsTree &&
-      _root is _GroupedRoot<T>;
+      _root is GroupedRoot<T>;
 
   /// Whether all tree branches start expanded.
   bool get initiallyExpanded =>
@@ -824,7 +817,7 @@ class CollectionController<T> with ChangeListenable {
   /// rebuild runs ([isRebuilding]) the manager already holds the grouping
   /// the structure takes when it ends. O(1).
   List<GroupOption<T, dynamic>> get structureGrouping => switch (_root) {
-    _GroupedRoot<T>(:final levels) when !structureIsTree && !_isDisposed =>
+    GroupedRoot<T>(:final levels) when !structureIsTree && !_isDisposed =>
       levels,
     _ => const [],
   };
@@ -841,7 +834,7 @@ class CollectionController<T> with ChangeListenable {
       !structureIsTree &&
       !_isDisposed &&
       switch (_root) {
-        _GroupedRoot<T>(:final multiValue) => multiValue,
+        GroupedRoot<T>(:final multiValue) => multiValue,
         _ => false,
       };
 
@@ -852,14 +845,14 @@ class CollectionController<T> with ChangeListenable {
   // grouping (an item may be in several sections). O(depth).
   Node<T>? _builtSectionOf(T item) {
     final root = _root;
-    if (root is! _GroupedRoot<T>) return root;
+    if (root is! GroupedRoot<T>) return root;
     if (root.multiValue) return null;
     Node<T> node = root;
     for (final option in root.levels) {
       if (!node.hasChildren) break;
       final key = option.groupKeyFor(item);
       if (key == null) break;
-      final child = node.child(_childId(node, option, key));
+      final child = node.child(groupNodeId(node, option, key));
       if (child == null) return null;
       node = child;
     }
@@ -2404,7 +2397,7 @@ class CollectionController<T> with ChangeListenable {
     final option = _group?[optionIds.last];
     return option == null
         ? _expansion.groupChoice(nodeId) ?? false
-        : _groupExpansion(
+        : groupExpansionOf(
             _expansion,
             option,
           ).isExpanded(nodeId, optionIds.length);
@@ -3040,7 +3033,7 @@ class CollectionController<T> with ChangeListenable {
       if (!isTree &&
           !(_group?.hasActiveGroups ?? false) &&
           !_root.hasChildren &&
-          _root is! _GroupedRoot<T> &&
+          _root is! GroupedRoot<T> &&
           sorted != null &&
           (filter == null || filter.isEmpty)) {
         _root.replaceItemsUnique(List<T>.of(sorted), takeOwnership: true);
@@ -3204,7 +3197,7 @@ class CollectionController<T> with ChangeListenable {
     for (var i = 0; i < levels; i++) {
       final key = options[i].groupKeyForValue(values[i]);
       if (key == null) break;
-      final child = node.child(_childId(node, options[i], key));
+      final child = node.child(groupNodeId(node, options[i], key));
       if (child == null) return null;
       node = child;
     }
@@ -4439,7 +4432,7 @@ class CollectionController<T> with ChangeListenable {
         ? _items[_sourceIndexOfRank(a.rank)]
         : a.first!.$1;
     for (final key in option.groupKeysFor(opener)) {
-      final id = _childId(parent, option, key);
+      final id = groupNodeId(parent, option, key);
       if (id == a.section.id) return -1;
       if (id == b.section.id) return 1;
     }
@@ -4456,7 +4449,7 @@ class CollectionController<T> with ChangeListenable {
   ) {
     if (!option.isMultiValue) return option.valueBuilder(first);
     for (final (key, value) in option.groupEntriesFor(first)) {
-      if (_childId(parent, option, key) == section.id) return value;
+      if (groupNodeId(parent, option, key) == section.id) return value;
     }
     return null;
   }
@@ -4847,14 +4840,6 @@ class CollectionController<T> with ChangeListenable {
     if (joined != null && joined < entry.rank) entry.rank = joined;
     entry.version = node.version;
   }
-
-  // The id of [parent]'s section for the group [key] of [option]. A section has
-  // its option as its extra, also before it is part of the structure.
-  static String _childId(
-    Node<Object?> parent,
-    GroupOption<Object?, dynamic> option,
-    String key,
-  ) => groupIdOf(parent.extra == null ? null : parent.id, option.id, key);
 
   // Orders sections as their items are displayed: depth first, a
   // section's children before its own items.
@@ -5629,7 +5614,7 @@ class CollectionController<T> with ChangeListenable {
                 extra: isTree ? null : levels[level],
                 expansion: isTree
                     ? _branchExpansion
-                    : _groupExpansion(_expansion, levels[level]),
+                    : groupExpansionOf(_expansion, levels[level]),
               ));
     }
     return node;
@@ -5821,11 +5806,11 @@ class CollectionController<T> with ChangeListenable {
   // A tree built by [_treeKept] for the [_buildTreeNodes] call that follows.
   Node<T>? _pendingTree;
 
-  _TreeBuild<T> _treeJob(List<T> items, {required bool filtered}) {
+  TreeBuild<T> _treeJob(List<T> items, {required bool filtered}) {
     _builtHints = _activeHints();
     final filter = _filter;
     final prebuilt = _buildKeys;
-    return _TreeBuild<T>(
+    return TreeBuild<T>(
       items: items,
       keyOf: keyOf,
       prebuiltIndex: prebuilt != null && prebuilt.length == items.length
@@ -5887,7 +5872,7 @@ class CollectionController<T> with ChangeListenable {
   }
 
   Node<T> _buildGroupedNodes(Iterable<T> items, GroupManager<T> groupMgr) {
-    final job = _GroupBuild<T>(
+    final job = GroupBuild<T>(
       items: items is List<T> ? items : items.toList(),
       options: groupMgr.options.toList(),
       keyOf: keyOf,
@@ -6799,589 +6784,4 @@ final class _Edit<T> {
 
   void join(List<String> place, T item) =>
       (joining[place.lastOrNull] ??= (place, [])).$2.add(item);
-}
-
-// Builds grouped sections from items in local sort order, one grouping
-// level at a time, in bounded [step]s (synchronous rebuilds run it to the
-// end; sliced rebuilds yield between steps).
-//
-// Groups of an option with a `sortOption` are ordered by it, and groups it
-// ties by their first item in [items] (display) order; other groups keep
-// their first appearance in source order ([source] when the items are
-// sorted, otherwise the order of [items]). Items with no key at a level
-// stay at that level as direct items. Multi-value options put an item in
-// each of its groups. [declared] sections exist even without items;
-// those that hold none follow their siblings, in declaration order.
-final class _GroupBuild<T> {
-  _GroupBuild({
-    required this.items,
-    required this.options,
-    required this.keyOf,
-    required this.source,
-    required this.include,
-    required this.expansion,
-    this.declared = const [],
-  }) : root = _GroupedRoot<T>(
-         keyOf: keyOf,
-         levels: options,
-         expansion: NodeExpansion(expansion, .root),
-       ),
-       _expansions = [
-         for (final option in options)
-           CollectionController._groupExpansion(expansion, option),
-       ] {
-    final n = items.length;
-    _indices = List<int>.generate(n, (i) => i);
-    _at = List<Node<T>>.filled(n, root);
-    if (options.isEmpty) _level = options.length;
-  }
-
-  // Items in local sort order.
-  final List<T> items;
-
-  // Grouping levels, outermost first.
-  final List<GroupOption<T, dynamic>> options;
-
-  // Item identity.
-  final String Function(T item) keyOf;
-
-  // All items in source order when [items] are sorted; null when [items]
-  // are in source order.
-  final List<T>? source;
-
-  // Which [source] items [items] holds (the local filter), or null for all.
-  final bool Function(T item)? include;
-
-  // Declared sections' group values, in declaration order.
-  final List<List<Object?>> declared;
-
-  // The collection's record of open groups.
-  final ExpansionState expansion;
-
-  // How the groups of each level read [expansion].
-  final List<NodeExpansion> _expansions;
-
-  // The structure being built.
-  final Node<T> root;
-
-  // Placements (item index, section) still descending, in item order.
-  late List<int> _indices;
-  late List<Node<T>> _at;
-  int _level = 0;
-  int _cursor = 0;
-  bool _done = false;
-
-  // Per-level state.
-  List<int> _nextIndices = [];
-  List<Node<T>> _nextAt = [];
-  final _buckets = <Node<T>, Map<String, _Bucket<T>>>{};
-  final _direct = <Node<T>, List<T>>{};
-  Node<T>? _lastParent;
-  Map<String, _Bucket<T>>? _lastChildren;
-
-  // Processes up to [budget] placements; true when the structure is done.
-  bool step(int budget) {
-    if (_done) return true;
-    var left = budget;
-    while (left > 0) {
-      if (_level < options.length) {
-        if (_cursor < _indices.length) {
-          final option = options[_level];
-          final end = math.min(_indices.length, _cursor + left);
-          for (var k = _cursor; k < end; k++) {
-            _place(_indices[k], _at[k], option);
-          }
-          left -= end - _cursor;
-          _cursor = end;
-          continue;
-        }
-        _finishLevel(options[_level]);
-        _level++;
-        _cursor = 0;
-        continue;
-      }
-      // Leaves: the remaining placements, grouped by section in item order.
-      final leaves = <Node<T>, List<T>>{};
-      for (var k = 0; k < _indices.length; k++) {
-        (leaves[_at[k]] ??= <T>[]).add(items[_indices[k]]);
-      }
-      for (final MapEntry(key: node, value: list) in leaves.entries) {
-        node.adoptUnique(list);
-      }
-      _done = true;
-      return true;
-    }
-    return false;
-  }
-
-  void _place(int index, Node<T> parent, GroupOption<T, dynamic> option) {
-    final item = items[index];
-    if (option.isMultiValue) {
-      final entries = option.groupEntriesFor(item);
-      if (entries.isEmpty) {
-        (_direct[parent] ??= <T>[]).add(item);
-        return;
-      }
-      for (final (key, value) in entries) {
-        _enter(index, item, parent, option, key, hasValue: true, value: value);
-      }
-      return;
-    }
-    final key = option.groupKeyFor(item);
-    if (key == null) {
-      (_direct[parent] ??= <T>[]).add(item);
-    } else {
-      _enter(index, item, parent, option, key);
-    }
-  }
-
-  void _enter(
-    int index,
-    T item,
-    Node<T> parent,
-    GroupOption<T, dynamic> option,
-    String key, {
-    bool hasValue = false,
-    Object? value,
-  }) {
-    var children = _lastChildren;
-    if (!identical(parent, _lastParent) || children == null) {
-      children = _lastChildren = _buckets[parent] ??= {};
-      _lastParent = parent;
-    }
-    var entry = children[key];
-    if (entry == null) {
-      entry = _Bucket(
-        Node<T>(
-          id: _idFor(parent, option, key),
-          keyOf: keyOf,
-          extra: option,
-          expansion: _expansions[_level],
-        ),
-        item,
-        hasValue: hasValue,
-        value: value,
-      );
-      children[key] = entry;
-    }
-    if (_level == options.length - 1) {
-      // Last level: the item ends in this group.
-      entry.items.add(item);
-    } else {
-      _nextIndices.add(index);
-      _nextAt.add(entry.node);
-    }
-  }
-
-  static String _idFor(
-    Node<Object?> parent,
-    GroupOption<Object?, dynamic> option,
-    String key,
-  ) => CollectionController._childId(parent, option, key);
-
-  // Sets each bucket's [_Bucket.first] to the source position of its first
-  // item, scanning [source] only until every bucket is seen (instead of a
-  // rank lookup per placed item).
-  void _markFirstAppearances(List<T> source) {
-    var unseen = 0;
-    for (final children in _buckets.values) {
-      unseen += children.length;
-    }
-    final level = _level;
-    final include = this.include;
-    void visit(T item, int position, Node<T> node, int depth) {
-      final option = options[depth];
-      if (depth == level) {
-        final children = _buckets[node];
-        if (children == null) return;
-        var at = 0;
-        void mark(String key) {
-          final bucket = children[key];
-          if (bucket != null && bucket.first < 0) {
-            bucket
-              ..first = position
-              ..firstKey = at;
-            unseen--;
-          }
-          at++;
-        }
-
-        _keysAt(item, option, depth, mark);
-        return;
-      }
-      void descend(String key) {
-        final child = node.child(_idFor(node, option, key));
-        if (child != null) visit(item, position, child, depth + 1);
-      }
-
-      _keysAt(item, option, depth, descend);
-    }
-
-    for (var i = 0; i < source.length && unseen > 0; i++) {
-      final item = source[i];
-      if (include != null && !include(item)) continue;
-      visit(item, i, root, 0);
-    }
-  }
-
-  // Calls [visit] with [item]'s group keys at [level] ([option]'s level).
-  void _keysAt(
-    T item,
-    GroupOption<T, dynamic> option,
-    int level,
-    void Function(String key) visit,
-  ) {
-    if (option.isMultiValue) {
-      option.groupKeysFor(item).forEach(visit);
-    } else if (option.groupKeyFor(item) case final key?) {
-      visit(key);
-    }
-  }
-
-  // Adds a bucket without items for each declared section at this level
-  // that no item entered (placed by the level's group sort, else after
-  // the others in declaration order).
-  void _seedDeclared(GroupOption<T, dynamic> option) {
-    for (final values in declared) {
-      if (values.length <= _level) continue;
-      var parent = root;
-      for (var i = 0; i < _level; i++) {
-        final key = options[i].groupKeyForValue(values[i]);
-        final child = key == null
-            ? null
-            : parent.child(_idFor(parent, options[i], key));
-        if (child == null) break;
-        parent = child;
-      }
-      if (parent.depth != _level) continue;
-      final key = option.groupKeyForValue(values[_level]);
-      if (key == null) continue;
-      final children = _buckets[parent] ??= {};
-      children.putIfAbsent(
-        key,
-        () => _Bucket<T>.seeded(
-          Node<T>(
-            id: _idFor(parent, option, key),
-            keyOf: keyOf,
-            extra: option,
-            expansion: _expansions[_level],
-            sectionValue: values[_level],
-          ),
-          values[_level],
-        ),
-      );
-    }
-  }
-
-  void _finishLevel(GroupOption<T, dynamic> option) {
-    for (final MapEntry(key: parent, value: list) in _direct.entries) {
-      parent.adoptUnique(list);
-    }
-    final sortOption = option.sortOption;
-    final source = this.source;
-    if (sortOption == null && source != null) _markFirstAppearances(source);
-    if (declared.isNotEmpty) _seedDeclared(option);
-    for (final MapEntry(key: parent, value: children) in _buckets.entries) {
-      final all = children.values;
-      // With a group sort, declared sections that hold no items take their
-      // place among the others by their declared value.
-      var entries = [
-        for (final entry in all)
-          if (sortOption != null || !entry.seeded) entry,
-      ];
-      if (sortOption != null) {
-        // Each group's value read once; ties keep the order of entry (of
-        // their first items in [items]).
-        final values = [
-          for (final entry in entries)
-            if (entry.hasValue)
-              entry.value
-            else
-              option.valueBuilder(entry.sample),
-        ];
-        entries = [
-          for (final i in sortPositions(values, [sortOption])) entries[i],
-        ];
-      } else if (source != null) {
-        // First appearance in source order; the sections one item is the
-        // first of in the order of its keys, as without a sort.
-        entries.sort(
-          (a, b) => a.first != b.first
-              ? a.first.compareTo(b.first)
-              : a.firstKey.compareTo(b.firstKey),
-        );
-      }
-      if (entries.length != all.length) {
-        entries.addAll([
-          for (final entry in all)
-            if (entry.seeded) entry,
-        ]);
-      }
-      for (final entry in entries) {
-        if (entry.items.isNotEmpty) {
-          entry.node.adoptUnique(entry.items, takeOwnership: true);
-        }
-        parent.attachFreshChild(entry.node);
-      }
-    }
-    _buckets.clear();
-    _direct.clear();
-    _lastParent = null;
-    _lastChildren = null;
-    _indices = _nextIndices;
-    _at = _nextAt;
-    _nextIndices = [];
-    _nextAt = [];
-  }
-}
-
-// The root of a grouped structure: it records the grouping it was built
-// with, so the structure states its own shape (O(1) to read) whatever
-// sections it holds (a first section without sub-sections, seeded empty
-// ones) and whatever the group manager holds while a sliced rebuild runs.
-final class _GroupedRoot<T> extends Node<T> {
-  _GroupedRoot({
-    required super.keyOf,
-    required super.expansion,
-    required List<GroupOption<T, dynamic>> levels,
-  }) : levels = List.unmodifiable(levels),
-       multiValue = levels.any((option) => option.isMultiValue),
-       super(id: 'root');
-
-  // The grouping levels the structure was built with, outermost first.
-  final List<GroupOption<T, dynamic>> levels;
-
-  // Whether some level is a multi-value option ([GroupOption.multi]).
-  final bool multiValue;
-}
-
-// One group being built by [_GroupBuild].
-final class _Bucket<T> {
-  _Bucket(this.node, T sample, {this.hasValue = false, this.value})
-    : _sample = sample,
-      seeded = false;
-
-  // A declared section no item entered, of the group [value].
-  _Bucket.seeded(this.node, this.value)
-    : _sample = null,
-      seeded = true,
-      hasValue = true;
-
-  final Node<T> node;
-
-  // Whether it was declared and no item entered it.
-  final bool seeded;
-
-  // Whether [value] holds the bucket's explicit group value (seeded or
-  // multi-value).
-  final bool hasValue;
-
-  // The explicit group value when [hasValue] is true.
-  final Object? value;
-
-  // Source position of its first item (-1 until known).
-  int first = -1;
-
-  // Where its key is among its first item's keys at its level (a
-  // multi-value option gives an item several): sections an item is the
-  // first of keep the order of its keys, as without a sort.
-  int firstKey = 0;
-
-  final Object? _sample;
-
-  // Its first item in sort order (for the option's group sort); not for
-  // [seeded] buckets.
-  T get sample => _sample as T;
-
-  // Its items when it is at the last level, in sort order.
-  final List<T> items = [];
-}
-
-// Builds an item tree in bounded [step]s: indexes items by key, keeps
-// filter matches with their ancestors (when [filter] is given), collects
-// children by parent key, then builds sections level by level with
-// siblings sorted by [sortItems]. Orphans count as roots.
-final class _TreeBuild<T> {
-  _TreeBuild({
-    required this.items,
-    required this.keyOf,
-    required this.parentKeyOf,
-    required this.filter,
-    required this.sortItems,
-    required this.hasHint,
-    required this.branchExpansion,
-    required NodeExpansion rootExpansion,
-    Map<String, T>? prebuiltIndex,
-  }) : root = Node<T>(id: 'root', keyOf: keyOf, expansion: rootExpansion),
-       _byKey = prebuiltIndex ?? <String, T>{},
-       _hasPrebuiltIndex = prebuiltIndex != null;
-
-  final List<T> items;
-  final String Function(T item) keyOf;
-  final String? Function(T item) parentKeyOf;
-  final FilterManager<T>? filter;
-  final List<T> Function(List<T> items) sortItems;
-  final bool Function(String key) hasHint;
-  final NodeExpansion branchExpansion;
-
-  // The tree.
-  final Node<T> root;
-
-  // The items in the tree, in source order.
-  List<T> get kept => _kept;
-
-  final Map<String, T> _byKey;
-  final bool _hasPrebuiltIndex;
-  Set<String>? _keptKeys;
-  final _kept = <T>[];
-  final _childrenOf = <String?, List<T>>{};
-  final _pending = <(Node<T>, List<T>)>[];
-  int _placed = 0;
-  int _stage = 0;
-  int _cursor = 0;
-
-  // Does up to about [budget] units of work; true when the tree is done.
-  bool step(int budget) {
-    var left = budget;
-    while (left > 0) {
-      switch (_stage) {
-        case 0: // Index by key.
-          if (!_hasPrebuiltIndex) {
-            final end = math.min(items.length, _cursor + left);
-            for (var i = _cursor; i < end; i++) {
-              final item = items[i];
-              _byKey[keyOf(item)] = item;
-            }
-            left -= end - _cursor;
-            _cursor = end;
-            if (_cursor < items.length) continue;
-          }
-          if (_byKey.containsKey('root')) {
-            throw ArgumentError(
-              "Item key 'root' is reserved for the tree's root node",
-              'parentKeyOf',
-            );
-          }
-          _stage = filter == null ? 2 : 1;
-          _cursor = 0;
-          if (filter != null) _keptKeys = <String>{};
-        case 1: // Matches and their ancestors.
-          final kept = _keptKeys!;
-          final end = math.min(items.length, _cursor + left);
-          for (var i = _cursor; i < end; i++) {
-            final item = items[i];
-            if (!filter!.apply(item)) continue;
-            String? key = keyOf(item);
-            var current = item;
-            while (key != null && kept.add(key)) {
-              final parent = parentKeyOf(current);
-              if (parent == null) break;
-              final found = _byKey[parent];
-              final T parentItem;
-              if (found != null) {
-                parentItem = found;
-              } else if (null is T && _byKey.containsKey(parent)) {
-                // A nullable T's null item.
-                parentItem = null as T;
-              } else {
-                break;
-              }
-              key = parent;
-              current = parentItem;
-            }
-          }
-          left -= end - _cursor;
-          _cursor = end;
-          if (_cursor < items.length) continue;
-          _stage = 2;
-          _cursor = 0;
-        case 2: // Children by parent.
-          final kept = _keptKeys;
-          final end = math.min(items.length, _cursor + left);
-          for (var i = _cursor; i < end; i++) {
-            final item = items[i];
-            if (kept != null && !kept.contains(keyOf(item))) continue;
-            _kept.add(item);
-            final parent = parentKeyOf(item);
-            final known =
-                parent != null &&
-                _byKey.containsKey(parent) &&
-                (kept == null || kept.contains(parent));
-            (_childrenOf[known ? parent : null] ??= <T>[]).add(item);
-          }
-          left -= end - _cursor;
-          _cursor = end;
-          if (_cursor < items.length) continue;
-          _pending.add((root, _childrenOf[null] ?? <T>[]));
-          _stage = 3;
-        case 3: // Sections, one sibling list at a time.
-          if (_pending.isEmpty) {
-            _checkAllPlaced();
-            return true;
-          }
-          final (node, children) = _pending.removeLast();
-          final sorted = sortItems(children);
-          _placed += sorted.length;
-          node.adoptUnique(sorted, takeOwnership: true);
-          for (final item in sorted) {
-            final key = keyOf(item);
-            final grandchildren = _childrenOf[key];
-            if (grandchildren == null && !hasHint(key)) continue;
-            final branch = Node<T>(
-              id: key,
-              keyOf: keyOf,
-              expansion: branchExpansion,
-            );
-            node.attachFreshChild(branch);
-            if (grandchildren != null) _pending.add((branch, grandchildren));
-          }
-          left -= children.length + 1;
-      }
-    }
-    if (_stage != 3 || _pending.isNotEmpty) return false;
-    _checkAllPlaced();
-    return true;
-  }
-
-  // Items whose parent chain loops back to them are never reached from
-  // the root: reports them instead of dropping them.
-  void _checkAllPlaced() {
-    if (_placed == _kept.length) return;
-    final placed = <String>{};
-    final stack = <Node<T>>[root];
-    while (stack.isNotEmpty) {
-      final node = stack.removeLast();
-      for (final item in node) {
-        placed.add(keyOf(item));
-      }
-      stack.addAll(node.children);
-    }
-    final unreachable = [
-      for (final item in _kept)
-        if (!placed.contains(keyOf(item))) item,
-    ];
-    // Following parents from an unreachable item ends in the cycle.
-    final path = <String>[];
-    var current = unreachable.first;
-    while (true) {
-      final key = keyOf(current);
-      final seen = path.indexOf(key);
-      if (seen >= 0) {
-        path
-          ..removeRange(0, seen)
-          ..add(key);
-        break;
-      }
-      path.add(key);
-      final parent = parentKeyOf(current);
-      // By presence: a nullable T's null item reads as null.
-      if (parent == null || !_byKey.containsKey(parent)) break;
-      current = _byKey[parent] as T;
-    }
-    throw ArgumentError(
-      'Item tree has a parent cycle: ${path.join(' -> ')} '
-          '(items unreachable from the root: ${unreachable.length})',
-      'parentKeyOf',
-    );
-  }
 }
