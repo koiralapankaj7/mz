@@ -322,8 +322,13 @@ final class OptimisticLedger<K, V> {
   /// was refused after it was given up it stays
   /// [OptimisticWriteStatus.abandoned], and [OptimisticWrite.error] says why.
   /// Of a value without a newer one nothing is told but that it was stored: who
-  /// calls [fail], [abandon] or [revert] knows. It is called while the ledger
-  /// changes, so it must not use the ledger.
+  /// calls [fail], [abandon] or [revert] knows.
+  ///
+  /// [onRebased] is told of a value from elsewhere that takes the place of the
+  /// confirmed one under the writes of its key: [rebase] brought it, or the
+  /// scope that came back with a write of other keys.
+  ///
+  /// Both are called while the ledger changes, so they must not use the ledger.
   OptimisticLedger({
     Object? Function(K key)? scopeOf,
     bool Function(K key, V a, V b)? equals,
@@ -333,7 +338,9 @@ final class OptimisticLedger<K, V> {
       OptimisticWrite<K, V>? by,
     )?
     onSettled,
+    void Function(K key, V value)? onRebased,
   }) : _onSettled = onSettled,
+       _onRebased = onRebased,
        _scopeOf = scopeOf ?? _ownScope,
        _equals = equals ?? _areEqual;
 
@@ -345,6 +352,7 @@ final class OptimisticLedger<K, V> {
     OptimisticWrite<K, V>? by,
   )?
   _onSettled;
+  final void Function(K key, V value)? _onRebased;
   final _scopes = <Object?, _Scope<K, V>>{};
   final _reads = LinkedList<OptimisticRead>();
 
@@ -511,7 +519,10 @@ final class OptimisticLedger<K, V> {
             // while the reply was read has no value in it.
             if (record._confirmedAt < write.sequence &&
                 stored.containsKey(record)) {
-              record._confirmed = stored[record] as V;
+              final value = stored[record] as V;
+              part.records.contains(record)
+                  ? record._confirmed = value
+                  : _rebase(record, value);
             }
           }
         }
@@ -634,11 +645,15 @@ final class OptimisticLedger<K, V> {
     final scope = _scopes[_scopeOf(key)];
     final record = scope?.records[key];
     if (record == null) return value;
-    if (from == null || !record.isNewerThan(from)) {
-      record._confirmed = value;
-    }
+    if (from == null || !record.isNewerThan(from)) _rebase(record, value);
     _show(scope!, [record]);
     return record.shown;
+  }
+
+  void _rebase(OptimisticRecord<K, V> record, V value) {
+    final isNews = !_equals(record.key, record._confirmed, value);
+    record._confirmed = value;
+    if (isNews) _onRebased?.call(record.key, value);
   }
 
   /// Forgets everything about [scope], because it was removed.

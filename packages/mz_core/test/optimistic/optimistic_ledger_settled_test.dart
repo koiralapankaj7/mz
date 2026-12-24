@@ -9,12 +9,14 @@ typedef _Write = OptimisticWrite<String, int>;
 
 class _Page {
   final told = <(String, _Write, OptimisticWriteStatus)>[];
+  final rebased = <(String, int)>[];
   late final ledger = OptimisticLedger<String, int>(
     onSettled: (key, write, by) {
       expect(by == null, write.status == OptimisticWriteStatus.confirmed);
       if (by != null) expect(by.sequence, greaterThan(write.sequence));
       told.add((key, write, write.status));
     },
+    onRebased: (key, value) => rebased.add((key, value)),
   );
 
   _Write write(int value, {String key = 'title', bool keepsFailure = false}) =>
@@ -190,6 +192,52 @@ void main() {
       ..fail(last, 'no');
     expect(page.told, isEmpty);
     expect(page.ledger.isEmpty, isTrue);
+  });
+
+  group('A ledger tells of a value from elsewhere', () {
+    test('that a write lies on, when it is another one', () {
+      final page = _Page()..write(1);
+      page.ledger
+        ..rebase('title', 7)
+        ..rebase('title', 7);
+      expect(page.rebased, [('title', 7)]);
+      expect(page.ledger['title']!.shown, 1);
+    });
+
+    test('but not when no write knows of its key', () {
+      final page = _Page();
+      page.ledger.succeed(page.write(1));
+      page.ledger.rebase('title', 7);
+      expect(page.rebased, isEmpty);
+    });
+
+    test('but not when it is older than what is stored', () {
+      final page = _Page();
+      final first = page.write(1);
+      final read = page.ledger.startRead();
+      page
+        ..ledger.succeed(first)
+        ..write(2)
+        ..ledger.rebase('title', 0, from: read);
+      expect(page.rebased, isEmpty);
+      expect(page.ledger['title']!.confirmed, 1);
+    });
+
+    test('that came back with a write of another key, but of none that this '
+        'one stored', () {
+      final rebased = <(String, int)>[];
+      final ledger = OptimisticLedger<String, int>(
+        scopeOf: (_) => 'page',
+        onRebased: (key, value) => rebased.add((key, value)),
+      );
+      final first = ledger.begin({'size': 5}, before: {'size': 0});
+      ledger
+        ..begin({'title': 1}, before: {'title': 0})
+        ..succeed(first, returned: {'page': (key) => key == 'size' ? 6 : 7});
+      expect(rebased, [('title', 7)]);
+      expect(ledger['title']!.shown, 1);
+      expect(ledger['title']!.confirmed, 7);
+    });
   });
 
   test('What is told last of a value under a stored one is what the server '

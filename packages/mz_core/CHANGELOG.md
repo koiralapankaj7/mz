@@ -85,7 +85,8 @@
   what to show and what to mark as saving or failed, whatever order the replies
   arrive in. `onSettled` tells what became of each value: stored, or refused or
   given up under a newer one, and refused after all when the answer to one that was
-  given up comes late. `rename` is for a ledger whose keys get other names while
+  given up comes late. `onRebased` tells of a value from elsewhere that takes the
+  place of the one under them. `rename` is for a ledger whose keys get other names while
   writes are under way; with `scopes` it costs the values of those scopes only.
 - `OperationTracker.changeLedger`, for an application that writes to the ledger of
   its events by itself: the operations of its failed saves stay in step with it.
