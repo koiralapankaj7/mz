@@ -352,6 +352,9 @@ const _stored = <String, String>{
   'lib/src/material/mz_material_filter_dialog.dart '
           '_MzFilterSetInputState._values':
       "the menu's offered values, read when it opens (a dialog's draft)",
+  'lib/src/navigation/mz_cell_cursor.dart MzCellCursor._handed':
+      'a row key (a pointer): the gone row whose place the cursor took, until '
+      'the cursor moves',
   'lib/src/rows/mz_table_app_row.dart _MzTableRowState._themeCache': _rowTheme,
   'lib/src/rows/mz_table_rows.dart MzTableRowSlots._open':
       'row keys (pointers): the open detail areas and where their rows are, '
@@ -372,6 +375,9 @@ const _stored = <String, String>{
           '_MzTableScrollbarHostState._hostedStrip':
       'the hosted horizontal scrollbar strip widget, kept identical across '
       'table rebuilds so unrelated updates rebuild nothing in the strip',
+  'lib/src/selection/mz_cell_range.dart MzCellRangeController._rows':
+      'row keys (pointers): the rows each range was made over, compared with '
+      'those between its ends as the rows change',
   'lib/src/table/mz_sliver_table.dart _MzSliverTableState._rowOf':
       "the one key search's cache (rule 6): the pointer it searched for, the "
       'table it searched and the row it found, checked against the widget '
