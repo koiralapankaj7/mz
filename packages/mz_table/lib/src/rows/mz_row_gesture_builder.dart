@@ -590,12 +590,8 @@ class MzRowGestureBuilder
     BuildContext row,
     LongPressDownDetails d,
   ) {
-    if (_longPressTaken(
-      _scope(row).table!,
-      d.kind ?? PointerDeviceKind.touch,
-    )) {
-      return;
-    }
+    final kind = d.kind ?? PointerDeviceKind.touch;
+    if (_longPressTaken(_scope(row).table!, kind)) return;
     showTip(row, index, columnAt(row, d.localPosition), byPress: true);
   }
 
@@ -701,6 +697,8 @@ class MzRowGestureBuilder
         ?.id;
   }
 
+  @pragma('dart2js:prefer-inline')
+  @pragma('wasm:prefer-inline')
   static bool pressesCells(MzSliverTable table) =>
       table.navigation != null ||
       table.editing != null ||

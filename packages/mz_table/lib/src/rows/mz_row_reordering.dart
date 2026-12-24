@@ -755,6 +755,8 @@ mixin MzRowReorderSession on State<MzSliverTable> {
   // ---- The handle column ----------------------------------------------------
 
   /// Whether the table prepends its built-in drag-handle column.
+  @pragma('dart2js:prefer-inline')
+  @pragma('wasm:prefer-inline')
   @protected
   bool get showsRowHandle =>
       (widget.rowReordering?.showHandleColumn ?? false) &&
