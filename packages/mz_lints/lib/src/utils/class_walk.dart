@@ -209,6 +209,12 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
       _apart(() => _enterLifecycle(method));
       _isRepeated = false;
     }
+    // A state that moves in the tree leaves its place before it comes back.
+    _apart(() {
+      for (final name in const ['deactivate', 'activate']) {
+        if (_methods[name] case final method?) _enterLifecycle(method);
+      }
+    });
     _isInLifecycle = false;
 
     final hasLifecycle = _lifecycle.take(3).any(_methods.containsKey);
@@ -235,11 +241,14 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
         ?_symbols[name],
       }.toList();
     }
-    for (final function in _handedOver) {
-      function.invoke!(_noArguments);
+    for (final object in _handedOver) {
+      final run = object.invoke;
+      run == null ? _endAll([object]) : run(_noArguments);
     }
-    final dispose = _methods['dispose'];
-    if (dispose != null) _run(dispose.body, dispose.parameters, _noArguments);
+    for (final name in const ['deactivate', 'dispose']) {
+      final method = _methods[name];
+      if (method != null) _run(method.body, method.parameters, _noArguments);
+    }
   }
 
   void _enterLifecycle(MethodDeclaration method) {
@@ -962,6 +971,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
   ) {
     for (final container in containers) {
       _addPart(container, TrackedObject.elementsPart, elements);
+      if (container.isInherited && !_isEnding) _handedOver.addAll(elements);
       final field = container.holder;
       if (field == null) continue;
       for (final element in elements) {
@@ -1490,7 +1500,8 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
 
   // A function given to an object the class owns runs when that object ends.
   // Whoever else takes a `dispose` tear-off, or whatever a supertype offers to
-  // keep functions in, is trusted to run it.
+  // keep functions in, is trusted to run it. A list of a supertype is trusted
+  // in the same way to end what is added to it.
   void _handOver(TrackedObjects? receiver, TrackedArguments arguments) {
     final functions = [
       for (final value in [

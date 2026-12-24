@@ -147,6 +147,8 @@ abstract class State<T extends StatefulWidget> {
   void didChangeDependencies() {}
   void didUpdateWidget(covariant T old) {}
   void setState(VoidCallback fn) {}
+  void deactivate() {}
+  void activate() {}
   void dispose() {}
 }
 
@@ -161,6 +163,7 @@ class Disposers {
 
 mixin DisposersMixin<T extends StatefulWidget> on State<T> {
   Disposers get disposers => throw '';
+  final List<ChangeNotifier> disposables = [];
 }
 
 class Ref {
