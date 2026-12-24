@@ -82,14 +82,17 @@ class MzHierarchyView<T> extends StatefulWidget {
     this.focusNode,
     this.dataVersion,
   }) : assert(
-         nodeSize.width > 0 && nodeSize.height > 0,
-         'nodeSize must have positive width and height',
+         nodeSize.width > 0 && nodeSize.height > 0 && nodeSize.isFinite,
+         'nodeSize must have positive, finite width and height',
        ),
        assert(
          minScale > 0 && maxScale >= minScale,
          'minScale must be > 0 and <= maxScale',
        ),
-       assert(cacheExtent >= 0, 'cacheExtent must be non-negative'),
+       assert(
+         cacheExtent >= 0 && cacheExtent.isFinite,
+         'cacheExtent must be non-negative and finite',
+       ),
        assert(lodThreshold >= 0, 'lodThreshold must be non-negative'),
        assert(compactThreshold >= 1, 'compactThreshold must be at least 1'),
        assert(
@@ -150,14 +153,17 @@ class MzHierarchyView<T> extends StatefulWidget {
     this.dataVersion,
   }) : assert(itemCount >= 0, 'itemCount must be non-negative'),
        assert(
-         nodeSize.width > 0 && nodeSize.height > 0,
-         'nodeSize must have positive width and height',
+         nodeSize.width > 0 && nodeSize.height > 0 && nodeSize.isFinite,
+         'nodeSize must have positive, finite width and height',
        ),
        assert(
          minScale > 0 && maxScale >= minScale,
          'minScale must be > 0 and <= maxScale',
        ),
-       assert(cacheExtent >= 0, 'cacheExtent must be non-negative'),
+       assert(
+         cacheExtent >= 0 && cacheExtent.isFinite,
+         'cacheExtent must be non-negative and finite',
+       ),
        assert(lodThreshold >= 0, 'lodThreshold must be non-negative'),
        assert(compactThreshold >= 1, 'compactThreshold must be at least 1'),
        assert(
