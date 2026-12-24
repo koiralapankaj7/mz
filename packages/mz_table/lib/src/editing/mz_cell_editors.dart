@@ -104,7 +104,8 @@ final _sidewaysKeys = _editorShortcuts(entering: false, sideways: true);
 /// ([MzCellEditEndReason.focusLeft], preserving the edit across window
 /// switches), and displays a floating validation error popover when a value is
 /// rejected. Binds table navigation shortcuts (Tab, arrow keys, Escape, F2,
-/// and Control+Tab).
+/// and Control+Tab). Renders densely without a border when neither
+/// [editorStyle] nor the theme styles it.
 ///
 /// ```dart
 /// MzColumn(
@@ -120,26 +121,18 @@ final _sidewaysKeys = _editorShortcuts(entering: false, sideways: true);
 ///  * [MzCellEditorHost], which adapts custom input widgets into table cell
 ///    editors.
 ///  * [MzCellEditorStyle], which customizes the editor box and typography.
-class MzCellTextEditor extends StatefulWidget {
+class MzCellTextEditor extends _MzDraftEditor {
   /// Creates an [MzCellTextEditor] for [cell] backed by [draft].
   const MzCellTextEditor({
-    required this.cell,
-    required this.draft,
+    required super.cell,
+    required super.draft,
     super.key,
     this.kind = MzCellEditorKind.text,
     this.keyboardType,
     this.inputFormatters,
     this.style,
-    this.editorStyle,
+    super.editorStyle,
   });
-
-  /// The vicinity of the cell being edited.
-  final MzTableVicinity cell;
-
-  /// The table's shared edit draft provided by [MzCellEditorBuilder].
-  ///
-  /// While [draft] holds [cell], the editor modifies [MzEditDraft.text].
-  final MzEditDraft draft;
 
   /// The kind of value edited by this field.
   ///
@@ -163,13 +156,6 @@ class MzCellTextEditor extends StatefulWidget {
   /// resolved [MzCellEditorStyle.textStyle] on top.
   final TextStyle? style;
 
-  /// The visual style override for this editor, merged over the theme style for
-  /// [kind] in [MzTableThemeData.editorTheme].
-  ///
-  /// When both this property and the theme entry are `null`, the editor renders
-  /// densely without a border.
-  final MzCellEditorStyle? editorStyle;
-
   @override
   State<MzCellTextEditor> createState() => _MzCellTextEditorState();
 
@@ -177,9 +163,6 @@ class MzCellTextEditor extends StatefulWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
-      ..add(DiagnosticsProperty('cell', cell))
-      ..add(DiagnosticsProperty('draft', draft))
-      ..add(DiagnosticsProperty('editorStyle', editorStyle, defaultValue: null))
       ..add(EnumProperty('kind', kind, defaultValue: MzCellEditorKind.text))
       ..add(
         DiagnosticsProperty('keyboardType', keyboardType, defaultValue: null),
@@ -211,8 +194,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
   bool _wasEmpty = true;
 
   @override
-  _MzGiven _given(MzCellTextEditor w) =>
-      (cell: w.cell, draft: w.draft, kind: w.kind, style: w.editorStyle);
+  MzCellEditorKind get _kind => widget.kind;
 
   @override
   void _follow() {
@@ -448,7 +430,9 @@ class _MzEditorErrorLayout extends SingleChildLayoutDelegate {
 /// keeps the cell's value.
 ///
 /// Renders via [MzTableSlots.checkboxBuilder] when provided in scope, falling
-/// back to the table's painted checkbox otherwise.
+/// back to the table's painted checkbox otherwise. The checkbox fills the cell
+/// when neither [editorStyle] nor [MzCellEditorThemeData.checkbox] styles it;
+/// [MzCellEditorThemeData.all] does not apply to it.
 ///
 /// ```dart
 /// MzColumn(
@@ -463,51 +447,23 @@ class _MzEditorErrorLayout extends SingleChildLayoutDelegate {
 ///
 ///  * [MzCellEditorThemeData.checkbox], which styles checkbox editors.
 ///  * [MzColumnType.boolean], which configures a checkbox column and editor.
-class MzCellCheckboxEditor extends StatefulWidget {
+class MzCellCheckboxEditor extends _MzDraftEditor {
   /// Creates an [MzCellCheckboxEditor] for [cell] backed by [draft].
   const MzCellCheckboxEditor({
-    required this.cell,
-    required this.draft,
+    required super.cell,
+    required super.draft,
     super.key,
-    this.editorStyle,
+    super.editorStyle,
   });
-
-  /// The vicinity of the cell being edited.
-  final MzTableVicinity cell;
-
-  /// The table's shared edit draft provided by [MzCellEditorBuilder].
-  ///
-  /// While [draft] holds [cell], toggling commits the negated boolean of
-  /// [MzEditDraft.value].
-  final MzEditDraft draft;
-
-  /// The visual style override for this checkbox editor, merged over
-  /// [MzCellEditorThemeData.checkbox].
-  ///
-  /// [MzCellEditorThemeData.all] does not apply to checkbox editors. When both
-  /// this property and the theme entry are `null`, the checkbox fills the cell.
-  final MzCellEditorStyle? editorStyle;
 
   @override
   State<MzCellCheckboxEditor> createState() => _MzCellCheckboxEditorState();
-
-  @override
-  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-    super.debugFillProperties(properties);
-    properties
-      ..add(DiagnosticsProperty('cell', cell))
-      ..add(DiagnosticsProperty('draft', draft))
-      ..add(
-        DiagnosticsProperty('editorStyle', editorStyle, defaultValue: null),
-      );
-  }
 }
 
 class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
     with _MzDraftEditorMixin<MzCellCheckboxEditor> {
   @override
-  _MzGiven _given(MzCellCheckboxEditor w) =>
-      (cell: w.cell, draft: w.draft, kind: .checkbox, style: w.editorStyle);
+  MzCellEditorKind get _kind => .checkbox;
 
   // Wraps the checkbox in the resolved editor style (centered by default, and
   // boxed only when a border or fillColor is configured).
@@ -621,12 +577,13 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
 
 /// Inline single-choice picker editor for an active cell in an [MzTable].
 ///
-/// Displays the current option label and opens a [RawMenuAnchor] overlay
-/// listing [options] when focused directly (rendering through
-/// [MzTableSlots.choicePickerBuilder] if provided in scope, or a built-in
-/// scrollable option list otherwise). When opened by typing a character on the
-/// cell, filters [options] case-insensitively by prefix match against
-/// [labelOf], falling back to all [options] when none match.
+/// Displays the label of the current option ([MzEditDraft.value]), as plain
+/// text when neither [editorStyle] nor the theme styles it, and opens a
+/// [RawMenuAnchor] overlay listing [options] when focused directly (rendering
+/// through [MzTableSlots.choicePickerBuilder] if provided in scope, or a
+/// built-in scrollable option list otherwise). When opened by typing a
+/// character on the cell, filters [options] case-insensitively by prefix match
+/// against [labelOf], falling back to all [options] when none match.
 ///
 /// When editing arrived via Tab or arrow navigation ([MzEditDraft.moved] is
 /// `true`), the menu stays closed until activated by tap, Enter, Space, F4, or
@@ -655,25 +612,16 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
 ///  * [MzTableSlots.choicePickerBuilder], which customizes the popup option
 ///    list.
 ///  * [MzCellEditorThemeData.choice], which styles choice editors.
-class MzCellChoiceEditor<V> extends StatefulWidget {
+class MzCellChoiceEditor<V> extends _MzDraftEditor {
   /// Creates an [MzCellChoiceEditor] for [cell] selecting among [options].
   const MzCellChoiceEditor({
-    required this.cell,
-    required this.draft,
+    required super.cell,
+    required super.draft,
     required this.options,
     required this.labelOf,
     super.key,
-    this.editorStyle,
+    super.editorStyle,
   });
-
-  /// The vicinity of the cell being edited.
-  final MzTableVicinity cell;
-
-  /// The table's shared edit draft provided by [MzCellEditorBuilder].
-  ///
-  /// While [draft] holds [cell], [MzEditDraft.value] represents the currently
-  /// selected option.
-  final MzEditDraft draft;
 
   /// The selectable options displayed in order.
   final List<V> options;
@@ -681,20 +629,10 @@ class MzCellChoiceEditor<V> extends StatefulWidget {
   /// Function returning the display label for an option (or for `null`).
   final String Function(Object? value) labelOf;
 
-  /// The visual style override for this editor, merged over the theme style for
-  /// [MzCellEditorKind.choice] in [MzTableThemeData.editorTheme].
-  ///
-  /// When both this property and the theme entry are `null`, the editor renders
-  /// a plain text label.
-  final MzCellEditorStyle? editorStyle;
-
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
-      ..add(DiagnosticsProperty('cell', cell))
-      ..add(DiagnosticsProperty('draft', draft))
-      ..add(DiagnosticsProperty('editorStyle', editorStyle, defaultValue: null))
       ..add(IterableProperty<V>('options', options))
       ..add(
         ObjectFlagProperty<String Function(Object? value)>.has(
@@ -733,8 +671,7 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
   void _scrolled() => _menu.close();
 
   @override
-  _MzGiven _given(MzCellChoiceEditor<V> w) =>
-      (cell: w.cell, draft: w.draft, kind: .choice, style: w.editorStyle);
+  MzCellEditorKind get _kind => .choice;
 
   // The pick commits first: the draft then holds no cell, so the list
   // closing after it cancels nothing (in a row edit it still holds it,
@@ -1034,25 +971,16 @@ Widget _mzBoxedEditor(
 ///
 ///  * [MzColumnType.date], which builds a date column using this editor.
 ///  * [MzTableSlots.showDatePicker], which supplies the modal date picker.
-class MzCellDateEditor extends StatefulWidget {
+class MzCellDateEditor extends _MzDraftEditor {
   /// Creates an [MzCellDateEditor] for [cell] backed by [draft].
   const MzCellDateEditor({
-    required this.cell,
-    required this.draft,
+    required super.cell,
+    required super.draft,
     super.key,
     this.firstDate,
     this.lastDate,
-    this.editorStyle,
+    super.editorStyle,
   });
-
-  /// The vicinity of the cell being edited.
-  final MzTableVicinity cell;
-
-  /// The table's shared edit draft provided by [MzCellEditorBuilder].
-  ///
-  /// While [draft] holds [cell], [MzEditDraft.text] supplies the displayed date
-  /// string and initial picker value.
-  final MzEditDraft draft;
 
   /// The earliest selectable date offered by the date picker.
   ///
@@ -1065,10 +993,6 @@ class MzCellDateEditor extends StatefulWidget {
   /// Defaults to 100 years after the current year when `null`.
   final DateTime? lastDate;
 
-  /// The visual style override for this editor, merged over the theme style for
-  /// [MzCellEditorKind.date] in [MzTableThemeData.editorTheme].
-  final MzCellEditorStyle? editorStyle;
-
   @override
   State<MzCellDateEditor> createState() => _MzCellDateEditorState();
 
@@ -1076,9 +1000,6 @@ class MzCellDateEditor extends StatefulWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
-      ..add(DiagnosticsProperty('cell', cell))
-      ..add(DiagnosticsProperty('draft', draft))
-      ..add(DiagnosticsProperty('editorStyle', editorStyle, defaultValue: null))
       ..add(DiagnosticsProperty('firstDate', firstDate))
       ..add(DiagnosticsProperty('lastDate', lastDate));
   }
@@ -1090,8 +1011,7 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
   bool _pickerHas([_MzPressed? press]) => _ownsDraft && _draft.picker != null;
 
   @override
-  _MzGiven _given(MzCellDateEditor w) =>
-      (cell: w.cell, draft: w.draft, kind: .date, style: w.editorStyle);
+  MzCellEditorKind get _kind => .date;
 
   // Typed over the cell, or without a picker to choose from: the date is text.
   bool _typesDate(MzShowDatePicker? picker) =>
@@ -1208,15 +1128,40 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
   }
 }
 
-// What an editor was given of the cell it edits.
-typedef _MzGiven = ({
-  MzTableVicinity cell,
-  MzEditDraft draft,
-  MzCellEditorKind kind,
-  MzCellEditorStyle? style,
-});
+// An editor of a cell, on the table's draft.
+abstract class _MzDraftEditor extends StatefulWidget {
+  const _MzDraftEditor({
+    required this.cell,
+    required this.draft,
+    super.key,
+    this.editorStyle,
+  });
 
-mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
+  /// The vicinity of the cell being edited.
+  final MzTableVicinity cell;
+
+  /// The table's shared edit draft provided by [MzCellEditorBuilder].
+  ///
+  /// The editor edits it while [draft] holds [cell].
+  final MzEditDraft draft;
+
+  /// The visual style override for this editor, merged over the theme style for
+  /// its [MzCellEditorKind] in [MzTableThemeData.editorTheme].
+  final MzCellEditorStyle? editorStyle;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty('cell', cell))
+      ..add(DiagnosticsProperty('draft', draft))
+      ..add(
+        DiagnosticsProperty('editorStyle', editorStyle, defaultValue: null),
+      );
+  }
+}
+
+mixin _MzDraftEditorMixin<W extends _MzDraftEditor> on State<W> {
   FocusNode? _focusNode;
   int? _outsidePointer;
   FocusNode get _focus => _focusNode ??= FocusNode(
@@ -1308,10 +1253,9 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     if ([target, ...target.ancestors].contains(_keyboard)) _keyboard!.unfocus();
   }
 
-  _MzGiven _given(W widget);
-  MzEditDraft get _draft => _given(widget).draft;
-  MzTableVicinity get _cell => _given(widget).cell;
-  MzCellEditorKind get _kind => _given(widget).kind;
+  MzCellEditorKind get _kind;
+  MzEditDraft get _draft => widget.draft;
+  MzTableVicinity get _cell => widget.cell;
   bool get _ownsDraft => _draft.holds(_cell);
 
   // The text of a row's other editor (`MzRowEditors.all`): its cell's.
@@ -1330,7 +1274,7 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   }
 
   MzCellEditorStyle? _look() =>
-      MzCellEditorStyle.of(context, _kind, _given(widget).style);
+      MzCellEditorStyle.of(context, _kind, widget.editorStyle);
 
   Widget _pickerLabel(
     String label,
@@ -1425,9 +1369,8 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   @override
   void didUpdateWidget(W oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldDraft = _given(oldWidget).draft;
-    if (!identical(_draft, oldDraft)) {
-      _leave(oldDraft);
+    if (!identical(_draft, oldWidget.draft)) {
+      _leave(oldWidget.draft);
       _draft.addListener(_draftChanged);
     }
     _follow();
@@ -1951,8 +1894,9 @@ class MzCellEditorController {
 /// Manages automatic focus on mount, table navigation shortcuts (Tab,
 /// Shift+Tab, Up/Down arrows, Enter-mode or non-caret Left/Right arrows,
 /// Escape, F2, and Control+Tab), window-switch-safe focus-loss commits,
-/// outside-tap pointer routing, optional [MzCellEditorStyle] boxing, and
-/// validation error popovers.
+/// outside-tap pointer routing, and validation error popovers. A non-null
+/// [editorStyle], merged over the theme style for [kind], puts the built child
+/// in its box and padding; without one no box is added.
 ///
 /// What the input shows over the page with an [OverlayPortal] (as a
 /// [RawMenuAnchor] does) is part of the editor: a press there does not end the
@@ -1983,25 +1927,19 @@ class MzCellEditorController {
 ///
 ///  * [MzCellEditorController], the controller passed to [builder].
 ///  * [MzCellTextEditor], the built-in text cell editor.
-class MzCellEditorHost extends StatefulWidget {
+class MzCellEditorHost extends _MzDraftEditor {
   /// Creates an [MzCellEditorHost] for [cell] on [draft].
   const MzCellEditorHost({
-    required this.cell,
-    required this.draft,
+    required super.cell,
+    required super.draft,
     required this.builder,
     super.key,
     this.kind = MzCellEditorKind.text,
-    this.editorStyle,
+    super.editorStyle,
     this.showErrorPopover = true,
     this.commitOnFocusLoss = true,
     this.handleNavigationKeys = true,
   });
-
-  /// The vicinity of the cell being edited.
-  final MzTableVicinity cell;
-
-  /// The table's shared edit draft provided by [MzCellEditorBuilder].
-  final MzEditDraft draft;
 
   /// Builder for the custom input widget using the host-managed
   /// [MzCellEditorController].
@@ -2014,13 +1952,6 @@ class MzCellEditorHost extends StatefulWidget {
   /// Left and Right arrows to cell movement) and theme style lookup when
   /// [editorStyle] is non-null.
   final MzCellEditorKind kind;
-
-  /// Optional editor box style for the hosted child.
-  ///
-  /// When non-null, merges over the theme style for [kind] in
-  /// [MzTableThemeData.editorTheme] and wraps the built child in its decorated
-  /// box and padding. When `null`, no box wrapper is added.
-  final MzCellEditorStyle? editorStyle;
 
   /// Whether to paint the table's error border and floating validation error
   /// popover when validation fails.
@@ -2049,11 +1980,8 @@ class MzCellEditorHost extends StatefulWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties
-      ..add(DiagnosticsProperty('cell', cell))
-      ..add(DiagnosticsProperty('draft', draft))
       ..add(ObjectFlagProperty<Function>.has('builder', builder))
       ..add(EnumProperty('kind', kind, defaultValue: MzCellEditorKind.text))
-      ..add(DiagnosticsProperty('editorStyle', editorStyle, defaultValue: null))
       ..add(
         FlagProperty(
           'showErrorPopover',
@@ -2087,8 +2015,7 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
   TextEditingValue? _lastValue;
 
   @override
-  _MzGiven _given(MzCellEditorHost w) =>
-      (cell: w.cell, draft: w.draft, kind: w.kind, style: w.editorStyle);
+  MzCellEditorKind get _kind => widget.kind;
 
   Object? get _currentValue => _ownsDraft
       ? _draft.value
