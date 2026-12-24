@@ -15,7 +15,7 @@ import 'package:mz_core/src/logging/log_terminal_stub.dart'
 import 'package:mz_core/src/logging/log_values.dart';
 import 'package:mz_core/src/logging/secret_masking.dart';
 
-/// Function signature for filtering log entries.
+/// Function signature for filtering log entries: `true` leaves [entry] out.
 typedef LogFilter = bool Function(LogEntry entry, LogGroup? group);
 
 /// Function signature for observing log entries.
