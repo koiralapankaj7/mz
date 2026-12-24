@@ -671,7 +671,8 @@ void main() {
         expect(onDoneCalled, isTrue);
         expect(eFail.hasFailed, isTrue);
         expect(onErrorCalled, isTrue);
-        expect(uncaught, hasLength(2));
+        // Only a failed save is asked for its key again, by its operation.
+        expect(uncaught, hasLength(1));
       },
     );
 
@@ -686,8 +687,8 @@ void main() {
     );
 
     test(
-      'E6: EventQueuePump._processBatch isolates throwing concurrencyKey '
-      'instead of permanently wedging queue',
+      'E6: a concurrencyKey that changes or throws once its event waits is '
+      'not read again',
       () async {
         final manager = EventManager<void>(mode: const Keyed())..pauseEvents();
         addTearDown(manager.disposeAsync);
@@ -697,11 +698,13 @@ void main() {
         final fPoison = manager.enqueue(poison);
         final fHealthy = manager.enqueue(healthy);
 
-        // Make concurrencyKey throw once queued, then resume!
+        final reads = poison.reads;
         poison.throwOnRead = true;
         manager.resumeEvents();
 
-        await expectLater(fPoison, throwsStateError);
+        expect(await fPoison, 'ok');
+        expect(poison.reads, reads);
+        expect(manager.operations.statusOf('k').status, OperationStatus.idle);
         expect(await fHealthy, 'healthy');
       },
     );

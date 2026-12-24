@@ -1455,6 +1455,8 @@ abstract class BaseEvent<T> with PropertyStore {
   /// [Keyed.maxConcurrency]), while events sharing the same key obey
   /// [conflictPolicy] (or [Keyed.defaultConflict]). Events with a `null` key
   /// remain keyless and can use the zero-Future synchronous fast path.
+  ///
+  /// An event keeps the key it is accepted with until it has ended.
   Object? get concurrencyKey => null;
 
   /// Optional per-event conflict policy override when [EventManager.mode] is
@@ -6654,8 +6656,10 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   late EventError _errorState;
 
   @override
-  Object? get concurrencyKey =>
-      _event.concurrencyKey ?? (_event._isOptimistic ? _event : null);
+  Object? get concurrencyKey => _key ?? (_event._isOptimistic ? _event : null);
+
+  // The key it was accepted with, which its operation has as well.
+  late final Object? _key = _event.concurrencyKey;
 
   static int _accepted = 0;
 
@@ -6804,7 +6808,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     }
     if (EventManager._isDebug) _event._recordState(state);
     if (state is EventCancel) {
-      if (_event.concurrencyKey case final key?) {
+      if (_key case final key?) {
         _owningManager?._operations?._markCancelled(key, this);
       }
       _run?.ended();
@@ -6822,7 +6826,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       EventState.cancel(reason: reason, retriable: retriable);
   @override
   EventState retryState(int attempt, Duration delay) {
-    if (_event.concurrencyKey case final key?) {
+    if (_key case final key?) {
       _owningManager?._operations?._markRetrying(
         key,
         this,
@@ -6839,7 +6843,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       EventCallbackErrors()
         ..invoke(() => terminate(attachedManager))
         ..invoke(() {
-          if (_event.concurrencyKey case final key?) {
+          if (_key case final key?) {
             _owningManager?._operations?._markCancelled(key, this);
           }
         })
@@ -6862,7 +6866,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
         : (_event._inlineState?.isPaused ?? false);
     if (batch == null) manager.logger?.addEvent(_event);
     publishState(EventState.queue());
-    if (_event.concurrencyKey case final key?) {
+    if (_key case final key?) {
       manager.operations._markQueued(key, this);
     }
     if (pausedBeforeAdmission) _event._stateController._onPause();
@@ -6897,7 +6901,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   @override
   FutureOr<Object?> buildAction(EventManager<T> manager) {
     _attemptCount++;
-    if (_event.concurrencyKey case final key?) {
+    if (_key case final key?) {
       manager.operations._markRunning(key, this, attempt: _attemptCount);
     }
     if (_undoTurn != null && manager.undoManager!.isDisposed) {
@@ -6962,7 +6966,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     final manager = _owningManager;
     if (_superseded || manager == null || manager._closed) return;
     if (manager._operations case final operations?) {
-      if (_event.concurrencyKey case final key?) mark(operations, key);
+      if (_key case final key?) mark(operations, key);
     }
   }
 }
