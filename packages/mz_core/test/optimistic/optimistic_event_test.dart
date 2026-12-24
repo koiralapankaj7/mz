@@ -215,6 +215,26 @@ void main() {
       expect(save.told, ['failed', 'stored']);
     });
 
+    for (final isReplaced in [false, true]) {
+      _test('that timed out tells again what is shown when it is refused, '
+          'with a newer one: $isReplaced', (page) {
+        final save = _Save(
+          page,
+          {_title: 't1'},
+          timeout: const Duration(seconds: 1),
+        );
+        page.add(save);
+        page.clock.elapse(const Duration(seconds: 2));
+        expect(save.wentBackTo, [
+          {_title: 't0'},
+        ]);
+        if (isReplaced) page.add(_Save(page, {_title: 't2'}));
+        page.refuse(0);
+        expect(save.wentBackTo, hasLength(2));
+        expect(page.screen[_title], isReplaced ? 't2' : 't0');
+      });
+    }
+
     _test('that was stored can be added again', (page) {
       final save = _Save(page, {_title: 't1'});
       page

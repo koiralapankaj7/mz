@@ -316,13 +316,14 @@ final class OptimisticLedger<K, V> {
   /// told of one that is not shown or marked again because of a newer write
   /// `by` of its key: it was refused or given up while `by` lies on it or after
   /// `by` was stored, or it was marked until `by` was stored or refused as
-  /// well. The [OptimisticWrite.status] says which. A value that was given up
-  /// can still be stored or refused, and is told of again then. When it was
-  /// refused it stays [OptimisticWriteStatus.abandoned], and
-  /// [OptimisticWrite.error] says why. Of a value without a newer one nothing
-  /// is told but that it was stored: who calls [fail], [abandon] or [revert]
-  /// knows. It is called while the ledger changes, so it must not use the
-  /// ledger.
+  /// well. The [OptimisticWrite.status] says which. While the write
+  /// [OptimisticWrite.isOpen], as after a timeout or when it was given up, the
+  /// value can still be stored or refused, and is told of again then. When it
+  /// was refused after it was given up it stays
+  /// [OptimisticWriteStatus.abandoned], and [OptimisticWrite.error] says why.
+  /// Of a value without a newer one nothing is told but that it was stored: who
+  /// calls [fail], [abandon] or [revert] knows. It is called while the ledger
+  /// changes, so it must not use the ledger.
   OptimisticLedger({
     Object? Function(K key)? scopeOf,
     bool Function(K key, V a, V b)? equals,
@@ -545,8 +546,10 @@ final class OptimisticLedger<K, V> {
   /// [succeed] or [fail] again when it does.
   ///
   /// Call it also for a write that was given up. That one stays
-  /// [OptimisticWriteStatus.abandoned] and nothing else is shown, but the
-  /// `onSettled` of this ledger is told that its values were refused.
+  /// [OptimisticWriteStatus.abandoned] and nothing else is shown.
+  ///
+  /// The `onSettled` of this ledger is told of the values that a newer write
+  /// lies on, and again with the reply when that can still come.
   Map<K, V> fail(
     OptimisticWrite<K, V> write,
     Object error, {
@@ -554,18 +557,19 @@ final class OptimisticLedger<K, V> {
   }) {
     if (!write._isOpen) return const {};
     final wasPending = write._status == OptimisticWriteStatus.pending;
-    final wasGivenUp = write._status == OptimisticWriteStatus.abandoned;
-    write._error = error;
+    write
+      .._error = error
+      .._isOpen = isOpen;
     if (wasPending) write._status = OptimisticWriteStatus.failed;
-    for (final part in _partsOf(write)) {
-      for (final record in part.records) {
-        final canShow = write.keepsFailure && !record._isStoredAfter(write);
-        if (wasPending && !canShow || wasGivenUp && !isOpen) {
-          record._tellReplaced(write);
+    if (wasPending || !isOpen) {
+      for (final part in _partsOf(write)) {
+        for (final record in part.records) {
+          final canShow = write.keepsFailure && record._writes.contains(write);
+          if (!canShow) record._tellReplaced(write);
         }
       }
     }
-    return _settle(write, isOpen: isOpen);
+    return _settle(write);
   }
 
   /// Gives [write] up: its values are no longer shown.
@@ -579,14 +583,16 @@ final class OptimisticLedger<K, V> {
   Map<K, V> abandon(OptimisticWrite<K, V> write, {bool isOpen = false}) {
     if (!write._isOpen) return const {};
     final wasPending = write._status == OptimisticWriteStatus.pending;
-    write._status = OptimisticWriteStatus.abandoned;
+    write
+      .._status = OptimisticWriteStatus.abandoned
+      .._isOpen = isOpen;
     for (final part in _partsOf(write)) {
       for (final record in part.records) {
         final couldShow = record._writes.remove(write) && write.keepsFailure;
         if (wasPending || couldShow) record._tellReplaced(write);
       }
     }
-    return _settle(write, isOpen: isOpen);
+    return _settle(write);
   }
 
   /// A load of values from the server is sent now.
@@ -774,17 +780,16 @@ final class OptimisticLedger<K, V> {
       .values
       .where((part) => identical(_scopes[part.scope.id], part.scope));
 
-  Map<K, V> _settle(OptimisticWrite<K, V> write, {required bool isOpen}) {
-    write._isOpen = isOpen;
+  Map<K, V> _settle(OptimisticWrite<K, V> write) {
     final shown = <K, V>{};
     for (final part in _partsOf(write)) {
-      if (!isOpen) part.close();
+      if (!write._isOpen) part.close();
       for (final record in part.records) {
         record._dropHidden();
       }
       shown.addAll(_show(part.scope, part.records));
     }
-    if (!isOpen) write._parts.clear();
+    if (!write._isOpen) write._parts.clear();
     return shown;
   }
 

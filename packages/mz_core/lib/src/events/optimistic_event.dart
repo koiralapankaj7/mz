@@ -136,7 +136,9 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   /// Shows [values] after a save that failed or was canceled.
   ///
   /// Override it to know which change of what is shown is due to that. It is
-  /// not called when a newer event took the place of this one.
+  /// not called when a newer event took the place of this one. After a timeout
+  /// or a cancel it is called again when the late answer is that the values
+  /// were refused, whether or not a newer event took the place of this one.
   @protected
   void showRefused(Map<K, V> values) => show(values);
 
@@ -513,7 +515,7 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     _event._changing(_manager, write.values.keys, () {
       _report(() {
         final failure = _event.buildError(error, stackTrace, _manager);
-        _event.show(_ledger.fail(write, failure));
+        _event.showRefused(_ledger.fail(write, failure));
       });
     });
   }

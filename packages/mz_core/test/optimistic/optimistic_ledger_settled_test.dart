@@ -79,6 +79,29 @@ void main() {
     }
 
     for (final keepsFailure in [false, true]) {
+      for (final isStored in [false, true]) {
+        test('timed out under a newer one that was stored, and again when it '
+            'was ${isStored ? 'stored' : 'refused'}, '
+            'keepsFailure: $keepsFailure', () {
+          final page = _Page();
+          final first = page.write(1, keepsFailure: keepsFailure);
+          page.ledger
+            ..succeed(page.write(2))
+            ..fail(first, 'timeout', isOpen: true);
+          expect(page.told.last, (
+            'title',
+            first,
+            OptimisticWriteStatus.failed,
+          ));
+          expect(first.isOpen, isTrue);
+          page.told.clear();
+          isStored ? page.ledger.succeed(first) : page.ledger.fail(first, 'no');
+          expect(page.told, [('title', first, first.status)]);
+          expect(first.isOpen, isFalse);
+          expect(page.ledger.isEmpty, isTrue);
+        });
+      }
+
       test('was refused after a newer one was stored, '
           'keepsFailure: $keepsFailure', () {
         final page = _Page();
@@ -178,7 +201,7 @@ void main() {
         onSettled: (key, write, by) => isStoredAsTold[write] =
             write.status == OptimisticWriteStatus.confirmed
             ? true
-            : write.error == null
+            : write.isOpen
             ? null
             : false,
       );
@@ -202,7 +225,7 @@ void main() {
         switch (random.nextInt(4)) {
           case 0:
             ledger.abandon(write, isOpen: true);
-          case 1 when write.status == OptimisticWriteStatus.abandoned:
+          case 1 when write.error == null:
             ledger.fail(write, 'timeout', isOpen: true);
           case 2:
             stored.add(write);
