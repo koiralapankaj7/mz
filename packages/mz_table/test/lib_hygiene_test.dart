@@ -88,13 +88,13 @@ const _allowed = <String, Map<String, Allowed>>{
           'do not throw',
     ),
   },
-  'lib/src/rows/mz_row_reordering.dart': {
+  'lib/src/rows/mz_drag_report.dart': {
     'addPostFrameCallback': (
       1,
-      'row mutations during an active drag cancel the drag inside MzSliver '
-          'without firing onReorderEnd; reconciling after the frame emits '
-          'MzRowReorderEnd(move: null, cancelled: true) after the widget tree '
-          'unlocks so parents calling setState in onReorder do not throw',
+      'a running drag whose row, column, feature or table goes while a frame '
+          'builds: its cancelled end is reported after that frame, when the '
+          'app may call setState (Draggable calls onDraggableCanceled when '
+          'its widget is gone too)',
     ),
   },
   'lib/src/filtering/mz_typed_filter_box.dart': {
@@ -245,6 +245,10 @@ const _resizeSession =
     "(pointers, the app's columns read through the plan's columnById at "
     'each step) and the pixels it started from, as the 1.x table resized '
     'from its start';
+const _dragReport =
+    "the running drag's owed end, from its start to its end: the app's "
+    'callback is read from the widget at each frame, and kept only for the '
+    'end of a drag whose feature the app took away';
 const _editStart =
     "the draft's start (what the edit began from), as EditableText's value "
     'starts from its controller: compared only to know whether the user '
@@ -286,6 +290,10 @@ const _stored = <String, String>{
   'lib/src/columns/mz_column_plan.dart _MzSolved.solution': _solved,
   'lib/src/columns/mz_column_plan.dart _MzSolved.leaves': _solved,
   'lib/src/columns/mz_column_plan.dart _MzSolved.display': _solved,
+  'lib/src/columns/mz_column_reordering.dart MzColumnMoveSession._moveReport':
+      _dragReport,
+  'lib/src/columns/mz_column_resizing.dart MzColumnResizeSession._resizeReport':
+      _dragReport,
   'lib/src/columns/mz_column_resizing.dart MzColumnResizeSession._settling':
       _resizeSession,
   'lib/src/columns/mz_column_resizing.dart MzColumnResizeSession._resizing':
@@ -355,6 +363,11 @@ const _stored = <String, String>{
   'lib/src/navigation/mz_cell_cursor.dart MzCellCursor._handed':
       'a row key (a pointer): the gone row whose place the cursor took, read '
       'only while the cursor is still there',
+  'lib/src/rows/mz_row_reordering.dart MzRowReorderSession._dragReport':
+      _dragReport,
+  'lib/src/rows/mz_row_reordering.dart MzRowReorderSession._takenRows':
+      'row keys (pointers): how many rows the running drag took, the first and '
+      'the last, compared with those there at its end',
   'lib/src/rows/mz_table_app_row.dart _MzTableRowState._themeCache': _rowTheme,
   'lib/src/rows/mz_table_rows.dart MzTableRowSlots._open':
       'row keys (pointers): the open detail areas and where their rows are, '

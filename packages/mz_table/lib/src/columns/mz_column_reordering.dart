@@ -22,6 +22,7 @@ import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_table_intents.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rendering/mz_row_cell.dart';
+import 'package:mz_table/src/rows/mz_drag_report.dart';
 import 'package:mz_table/src/scrolling/mz_edge_auto_scroller.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
@@ -134,6 +135,11 @@ class MzColumnReordering with Diagnosticable {
   /// [MzColumnReorderEnd]. Keyboard and screen-reader moves emit a single
   /// [MzColumnReorderEnd]. Programmatic column order updates are not reported.
   /// Not compared by [operator ==].
+  ///
+  /// A drag whose column, reordering or table goes away is reported as a
+  /// canceled [MzColumnReorderEnd] after the frame that took it. As with
+  /// [Draggable.onDraggableCanceled], the callback may therefore need to check
+  /// [State.mounted].
   final ValueChanged<MzColumnReorderEvent> onReorder;
 
   /// The boundary rule restricting which columns can swap places.
@@ -613,6 +619,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
   // Active drag pointer, hold pointer, drag handle, origin, starting scroll,
   // and latest global pointer position.
   MzScreenPointer? _moving;
+  MzDragReport<MzColumnReorderEvent>? _moveReport;
   MzScreenPointer? _heldMove;
   Drag? _moveDrag;
   Offset? _moveOrigin;
@@ -672,34 +679,28 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     }
   }
 
-  /// Cancels an active column reorder drag without reporting it (when
-  /// `columnReordering` is removed or the dragged column disappears mid-drag).
+  /// Cancels an active column reorder drag as the table builds (when
+  /// `columnReordering` is removed or the dragged column disappears mid-drag);
+  /// its [MzDragReport] tells the app once the frame is over.
   void cancelMove() {
+    _dropMove();
+    columnPreview.value = null;
+  }
+
+  // Forgets the drag: what its pointer still does moves no column.
+  void _dropMove() {
     _moveScroller.stopAutoScroll();
     final drag = _moveDrag;
     _moving = _heldMove = null;
     _moveDrag = null;
     _movePointer = _moveOrigin = null;
     _moveCancelled = false;
-    final current = columnPreview.value;
-    if (current != null &&
-        (current.order != null ||
-            current.pins.isNotEmpty ||
-            current.slide.isNotEmpty ||
-            current.draggedId != null ||
-            current.dropTarget != null)) {
-      columnPreview.value = null;
-    }
     drag?.cancel();
   }
 
   @override
   void dispose() {
-    final drag = _moveDrag;
-    _moveDrag = null;
-    _moving = _heldMove = null;
-    drag?.cancel();
-    _moveScroller.stopAutoScroll();
+    _dropMove();
     _slideCurve?.dispose();
     _slide?.dispose();
     super.dispose();
@@ -937,13 +938,9 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     if (_moving == null) return false;
     final drag = _moveDrag;
     _moveDrag = null;
-    if (drag != null) {
-      drag.cancel();
-      if (_moving != null) {
-        _moveEnd(DraggableDetails(velocity: .zero, offset: .zero), hold: false);
-      }
-    } else {
-      _moveCancel();
+    drag == null ? _moveCancel() : drag.cancel();
+    // A source the header no longer builds hears no end of its drag.
+    if (_moving != null) {
       _moveEnd(DraggableDetails(velocity: .zero, offset: .zero), hold: false);
     }
     return true;
@@ -960,22 +957,33 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     final column = plan.leavesById[id];
     if (column == null || !movesColumn(column)) return;
     _moving = MzScreenPointer.header(id);
+    final from = mzLeafOrder(plan).indexOf(id);
+    _moveReport = MzDragReport(
+      callback: () => columnReordering?.onReorder,
+      gone: () {
+        if (isMovingColumn) return null;
+        final plan = columnPlan.withoutPreview;
+        return MzColumnReorderEnd(
+          columnId: id,
+          from: from,
+          to: from,
+          pin: (plan.columnById(id) ?? column).pin,
+          order: List.unmodifiable(mzLeafOrder(plan)),
+          cancelled: true,
+        );
+      },
+    );
     _moveScroll = mzPixelsOf(horizontalPosition);
     columnPreview.value = MzColumnPreview(draggedId: id);
     reordering.onReorder(
-      MzColumnReorderStart(
-        columnId: id,
-        from: mzLeafOrder(plan).indexOf(column.id),
-        pin: column.pin,
-      ),
+      MzColumnReorderStart(columnId: id, from: from, pin: column.pin),
     );
   }
 
   // Computes and previews the drop slot while the pointer is over the table.
   void _moveOver(Offset position) {
-    if (_moving == null) return;
     final (moved, reordering, width) = (_moved, columnReordering, columnsWidth);
-    if (reordering == null) return cancelMove();
+    if (_moving == null || reordering == null) return;
     if (moved == null ||
         !columnPlan.withoutPreview.leavesById.containsKey(moved.$1.id) ||
         !movesColumn(moved.$1)) {
@@ -1164,7 +1172,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
       // Clear preview before external callback so synchronous unmount cannot
       // write to a disposed ValueNotifier.
       columnPreview.value = null;
-      columnReordering?.onReorder(
+      _moveReport?.send(
         MzColumnReorderEnd(
           columnId: id,
           from: moved?.$2 ?? -1,

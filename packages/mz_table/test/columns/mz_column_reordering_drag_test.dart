@@ -559,10 +559,10 @@ void main() {
 
 // Ported from the "handles disposed mid-gesture" group of
 // test/legacy/columns/mz_column_values_handles_test.dart: a drag whose
-// header cell goes (its column gone) ends with its pointer, reported, not
-// while the tree is locked; a table that goes reports nothing more, as a
-// Draggable unmounted calls no onDragEnd (legacy's handles outlived their
-// table). The resize case is in mz_column_resizing_drag_test.dart.
+// header cell or whose table goes is reported as cancelled, as a Draggable
+// tells onDraggableCanceled of an unmounted one: once the frame is over, not
+// while the tree is locked. The resize case is in
+// mz_column_resizing_drag_test.dart.
 void _goneMidGesture() {
   for (final how in ['its column', 'the table']) {
     testWidgets('a move whose header cell goes mid-drag ($how)', (
@@ -608,16 +608,16 @@ void _goneMidGesture() {
       await tester.pump();
       // OverlayEntry.remove() during build/dispose completes on the next frame.
       await tester.pump();
-      // Nothing is reported as the tree builds; both unmounting the table and
-      // removing the dragged column cancel the drag and remove overlay
-      // feedback before pointer-up.
-      expect(events.last, isA<MzColumnReorderUpdate>());
+      // Both unmounting the table and removing the dragged column cancel the
+      // drag and remove overlay feedback before pointer-up.
       expect(find.byType(MzHeaderDragFeedback), findsNothing);
       await g.up();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(events.last, isA<MzColumnReorderUpdate>());
-      expect(events.whereType<MzColumnReorderEnd>(), isEmpty);
+      final end = events.whereType<MzColumnReorderEnd>().single;
+      expect(end.cancelled, isTrue);
+      expect((end.from, end.to), (0, 0));
+      expect(end.applyTo(columns), columns);
       expect(find.byType(MzHeaderDragFeedback), findsNothing);
     });
   }
@@ -821,7 +821,7 @@ void _goneMidGesture() {
       await g1.up();
       await tester.pumpAndSettle();
 
-      // 2. Disabling columnReordering mid-drag cancels without reporting End.
+      // 2. Disabling columnReordering mid-drag cancels, reported.
       events.clear();
       final g2 = await tester.startGesture(
         cellRect(tester, headerRow(), 'a')!.center,
@@ -833,7 +833,7 @@ void _goneMidGesture() {
       await tester.pump();
       await g2.up();
       await tester.pumpAndSettle();
-      expect(events.whereType<MzColumnReorderEnd>(), isEmpty);
+      expect(events.whereType<MzColumnReorderEnd>().single.cancelled, isTrue);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1237,7 +1237,10 @@ void _goneMidGesture() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(events.whereType<MzColumnReorderEnd>(), isEmpty);
+      final gone = events.whereType<MzColumnReorderEnd>().single;
+      expect(gone.cancelled, isTrue);
+      expect((gone.from, gone.to), (1, 1));
+      events.clear();
 
       // Subsequent drag on remaining column works normally.
       final g2 = await tester.startGesture(

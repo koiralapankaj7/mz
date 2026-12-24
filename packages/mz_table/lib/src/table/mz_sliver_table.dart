@@ -1575,8 +1575,8 @@ class _MzSliverTableState extends State<MzSliverTable>
   // - Screen state a controller's subclass keeps on rows follows them
   //   ([MzTableController.didChangeRows]), whoever holds the controller.
   //
-  // Nothing is reported: the app made the change (rule 5), as
-  // `SliverReorderableList` reports no end for the drag it cancels.
+  // Nothing is reported: the app made the change (rule 5). Only a drag the
+  // app heard start is told over ([MzDragReport]).
   void _screenStateFollows({
     required bool rows,
     required bool columns,
@@ -1586,7 +1586,6 @@ class _MzSliverTableState extends State<MzSliverTable>
       !rows || mzDebugCheckRowKeys(widget.delegate, _followsData(widget)),
       'a table whose features follow data has row keys',
     );
-    if (rows) reconcileRowDrag();
     final ctrl = controller;
     final own = widget.controller == null;
     final plan = columnPlan;

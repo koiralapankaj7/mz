@@ -20,6 +20,7 @@ import 'package:mz_table/src/navigation/mz_table_intents.dart';
 import 'package:mz_table/src/pinning/mz_pin_budget.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+import 'package:mz_table/src/rows/mz_drag_report.dart';
 import 'package:mz_table/src/scrolling/mz_table_horizontal_scroll.dart';
 import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
@@ -150,6 +151,11 @@ class MzColumnResizing with Diagnosticable {
   /// screen-reader, auto-fit, and strip-restore resizes emit a single
   /// [MzColumnResizeEnd]. Programmatic width changes are not reported. Not
   /// compared by [operator ==].
+  ///
+  /// A drag whose column, resizing or table goes away is reported as a
+  /// canceled [MzColumnResizeEnd] after the frame that took it. As with
+  /// [Draggable.onDraggableCanceled], the callback may therefore need to check
+  /// [State.mounted].
   final ValueChanged<MzColumnResizeEvent> onResize;
 
   /// The neighbor-sharing resize behavior override.
@@ -537,18 +543,19 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     bool cancelled = false,
     Offset? position,
     double? bodyFloor,
-  }) => columnResizing?.onResize(
-    MzColumnResizeEnd(
-      columnId: id,
-      widths: Map.unmodifiable(widths),
-      reason: reason,
-      cancelled: cancelled,
-      leadingPinnedExtent: solution?.leadingPinnedWidth ?? 0,
-      trailingPinnedExtent: solution?.trailingPinnedWidth ?? 0,
-      position: position,
-      bodyFloor: bodyFloor,
-    ),
-  );
+  }) =>
+      (reason == .drag ? _resizeReport?.send : columnResizing?.onResize)?.call(
+        MzColumnResizeEnd(
+          columnId: id,
+          widths: Map.unmodifiable(widths),
+          reason: reason,
+          cancelled: cancelled,
+          leadingPinnedExtent: solution?.leadingPinnedWidth ?? 0,
+          trailingPinnedExtent: solution?.trailingPinnedWidth ?? 0,
+          position: position,
+          bodyFloor: bodyFloor,
+        ),
+      );
 
   /// Ends a chained resize ([MzResizeBehavior.chain]) where it is now,
   /// after [moves] (by default its settle, `MzResizeChain.end`): its
@@ -686,6 +693,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
 
   // Currently dragged column id (drives the active resize handle indicator).
   final ValueNotifier<Object?> _resizing = ValueNotifier(null);
+  MzDragReport<MzColumnResizeEvent>? _resizeReport;
 
   // Starting widths and sibling id chain captured when a resize begins.
   Map<Object, double>? _resizeFrom;
@@ -971,6 +979,23 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     if (!_beginResize(id, width)) return;
     _resizePosition = position;
     _resizing.value = id;
+    _resizeReport = MzDragReport(
+      callback: () => columnResizing?.onResize,
+      gone: () {
+        if (mounted && isResizingColumn) return null;
+        final s = columnPlan.solve(_resizeWidth);
+        return MzColumnResizeEnd(
+          columnId: id,
+          widths: const {},
+          reason: .drag,
+          cancelled: true,
+          leadingPinnedExtent: s.leadingPinnedWidth,
+          trailingPinnedExtent: s.trailingPinnedWidth,
+          position: _resizePosition,
+          bodyFloor: columnPlan.bodyFloor,
+        );
+      },
+    );
     final s = columnPlan.solve(width);
     columnResizing!.onResize(
       MzColumnResizeStart(
@@ -992,7 +1017,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     if (activeCol == null ||
         !resizing.resizes(activeCol) ||
         (_chain == null && _columnsOf(_resizeChain.before).isEmpty)) {
-      return cancelResize();
+      return _resizeEnd(true);
     }
     final liveWidth = columnsWidth ?? _resizeWidth;
     if ((liveWidth - _resizeWidth).abs() > mzWidthEpsilon) {
@@ -1007,7 +1032,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
           resizing.resizes,
           strips: columnHiding?.onChanged != null,
         );
-        if (_chain == null) return cancelResize();
+        if (_chain == null) return _resizeEnd(true);
       }
     }
     _resizePosition = position;
@@ -1036,8 +1061,9 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     );
   }
 
-  /// Cancels an active resize drag without reporting it (when `columnResizing`
-  /// is removed mid-drag).
+  /// Cancels an active resize drag as the table builds (when `columnResizing`
+  /// or the column is removed mid-drag); its [MzDragReport] tells the app once
+  /// the frame is over.
   void cancelResize() {
     if (_resizing.value == null) return;
     _resizing.value = null;

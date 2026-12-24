@@ -7,7 +7,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
@@ -19,6 +18,7 @@ import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/navigation/mz_table_intents.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+import 'package:mz_table/src/rows/mz_drag_report.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/scrolling/mz_table_horizontal_scroll.dart';
 import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
@@ -444,6 +444,11 @@ class MzRowReordering with Diagnosticable {
   ///
   /// Programmatic changes to the row list are not reported. When `null`,
   /// pointer and keyboard reordering are disabled while preserving row state.
+  ///
+  /// A drag whose row, reordering or table goes away is reported as a
+  /// canceled [MzRowReorderEnd] after the frame that took it. As with
+  /// [Draggable.onDraggableCanceled], the callback may therefore need to check
+  /// [State.mounted].
   final ValueChanged<MzRowReorderEvent>? onReorder;
 
   /// The pointer gesture used to start a row drag.
@@ -852,12 +857,9 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     return rows.length == n ? rows : null;
   }
 
-  // O(1) fingerprint to detect whether underlying rows mutated during a drag.
-  (int, MzScreenPointer, MzScreenPointer) _fingerprint(List<int> rows) => (
-    rows.length,
-    MzScreenPointer.at(_rows, rows.first),
-    MzScreenPointer.at(_rows, rows.last),
-  );
+  // How many rows a drag moves, with the first and the last of them.
+  (int, Object, Object) _boundsOf(List<int> rows) =>
+      (rows.length, _keyOf(rows.first), _keyOf(rows.last));
 
   List<int> _dragSetOf(int slot) {
     final index = rowAtSlot(slot);
@@ -867,23 +869,11 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     if (rows is MzIndexRange &&
         first != null &&
         rowSlotOf(rows.last) == first + rows.length - 1) {
-      _picked = _fingerprint(rows);
       return MzIndexRange(first, rows.length);
     }
-    final movable = <int>[];
-    final slots = <int>[];
-    for (final i in rows) {
-      if (rowSlotOf(i) case final s?) {
-        movable.add(i);
-        slots.add(s);
-      }
-    }
-    _picked = movable.isEmpty ? null : _fingerprint(movable);
+    final slots = [for (final i in rows) ?rowSlotOf(i)];
     return slots.isEmpty ? [slot] : slots;
   }
-
-  // Fingerprint captured at pickup to reject drops over mutated delegate rows.
-  (int, MzScreenPointer, MzScreenPointer)? _picked;
 
   Object _keyOf(int index) => _rows.rowKey(index) ?? index;
 
@@ -997,8 +987,11 @@ mixin MzRowReorderSession on State<MzSliverTable> {
 
   // ---- The events -----------------------------------------------------------
 
-  // Active move state from start until end.
-  ({MzScreenPointer at, bool pointer})? _drag;
+  // The row a move took, from its start until its end, and the report of a
+  // drag (a key's or a screen reader's move only ends).
+  MzScreenPointer? _taken;
+  (int, Object, Object)? _takenRows;
+  MzDragReport<MzRowReorderEvent>? _dragReport;
 
   // Returns the group of index when grouping is active, or null.
   MzTableGroup? _groupIn(int index) =>
@@ -1006,26 +999,37 @@ mixin MzRowReorderSession on State<MzSliverTable> {
 
   // Records drag start and emits MzRowReorderStart for pointer drags.
   void _moveStarted(int slot) {
-    _drag = null;
-    final from = rowAtSlot(slot);
+    _taken = _takenRows = _dragReport = null;
+    final (from, list) = (rowAtSlot(slot), rowList);
     final onReorder = widget.rowReordering?.onReorder;
     if (from == null || onReorder == null) return;
+    _taken = MzScreenPointer.at(_rows, from);
+    if (list == null || !list.isDragging) return;
+    _takenRows = _boundsOf(_rowsAtSlots(list.dragIndices!) ?? [from]);
     final (key, group) = (_keyOf(from), _groupIn(from));
-    final pointer = rowList?.isDragging ?? false;
-    _drag = (at: MzScreenPointer.at(_rows, from), pointer: pointer);
-    if (pointer) {
-      onReorder(MzRowReorderStart(rowKey: key, from: from, group: group));
-    }
+    _dragReport = MzDragReport(
+      callback: () => widget.rowReordering?.onReorder,
+      gone: () => list.isDragging
+          ? null
+          : MzRowReorderEnd(
+              rowKey: key,
+              from: from,
+              to: from,
+              group: group,
+              cancelled: true,
+            ),
+    );
+    onReorder(MzRowReorderStart(rowKey: key, from: from, group: group));
   }
 
   void _dragMoved(MzReorderDrop drop) {
-    final drag = _drag;
-    final move = drag == null ? null : _moveOf(drop);
+    final taken = _taken;
+    final move = taken == null ? null : _moveOf(drop);
     final from = rowAtSlot(drop.fromIndex);
-    if (drag == null || move == null || from == null) return;
+    if (taken == null || move == null || from == null) return;
     widget.rowReordering?.onReorder?.call(
       MzRowReorderUpdate(
-        rowKey: drag.at.rowKey ?? from,
+        rowKey: taken.rowKey ?? from,
         from: from,
         to: move.toIndex,
         group: move.toGroup,
@@ -1038,22 +1042,24 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     if (widget.navigation != null) rowFocusNode.requestFocus();
   }
 
-  // Emits MzRowReorderEnd after drop or cancel, validating against _picked.
+  // Emits MzRowReorderEnd after drop or cancel. The list follows the dragged
+  // rows into the data it shows, or ends the drag; a drop over data the table
+  // has not built yet moves nothing.
   void _moveEnded(MzReorderEnd end) {
-    final (drag, picked, drop) = (_drag, _picked, end.drop);
-    _drag = null;
-    _picked = null;
-    var move = drag == null || drop == null ? null : _moveOf(drop);
+    final (taken, drop) = (_taken, end.drop);
+    _taken = null;
+    var move = taken == null || drop == null ? null : _moveOf(drop);
     if (move != null &&
         (!_allows(move) ||
-            (picked != null && picked != _fingerprint(move.indexes)))) {
+            (_takenRows ?? _boundsOf(move.indexes)) !=
+                _boundsOf(move.indexes))) {
       move = null;
     }
-    if (drag == null || (!drag.pointer && move == null)) return;
-    final from = rowAtSlot(end.fromIndex) ?? drag.at.row;
-    widget.rowReordering?.onReorder?.call(
+    if (taken == null || (_dragReport == null && move == null)) return;
+    final from = rowAtSlot(end.fromIndex) ?? taken.row;
+    (_dragReport?.send ?? widget.rowReordering?.onReorder)?.call(
       MzRowReorderEnd(
-        rowKey: drag.at.rowKey ?? from,
+        rowKey: taken.rowKey ?? from,
         from: from,
         to: move?.toIndex ?? from,
         group: move == null ? _groupIn(from) : move.toGroup,
@@ -1061,37 +1067,6 @@ mixin MzRowReorderSession on State<MzSliverTable> {
         cancelled: end.cancelled,
       ),
     );
-  }
-
-  bool _checkingDrag = false;
-
-  /// Checks after the current frame whether an active row drag was silently
-  /// invalidated by underlying row mutations, emitting [MzRowReorderEnd] with
-  /// `move: null` when so.
-  @protected
-  void reconcileRowDrag() {
-    if (_drag == null || _checkingDrag) return;
-    _checkingDrag = true;
-    final onReorder = widget.rowReordering?.onReorder;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _checkingDrag = false;
-      if (!mounted) return;
-      final drag = _drag;
-      if (drag == null || (rowList?.isDragging ?? false)) return;
-      _drag = null;
-      _picked = null;
-      if (!drag.pointer) return;
-      final from = drag.at.row;
-      (widget.rowReordering?.onReorder ?? onReorder)?.call(
-        MzRowReorderEnd(
-          rowKey: drag.at.rowKey ?? from,
-          from: from,
-          to: from,
-          group: from >= 0 && from < _rows.rowCount ? _groupIn(from) : null,
-          cancelled: true,
-        ),
-      );
-    });
   }
 
   // ---- Keys -----------------------------------------------------------------
@@ -1136,7 +1111,6 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     first = rowSlotOf(first)!;
     final end = rowSlotOf(last)! + 1;
     final indices = _dragSetOf(from);
-    _picked = null;
     bool moved(int slot) {
       final at = _countBelow(indices, slot);
       return at < indices.length && indices[at] == slot;

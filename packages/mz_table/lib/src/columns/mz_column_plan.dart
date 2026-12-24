@@ -896,8 +896,7 @@ mixin MzColumnPlanning
   @override
   MzColumnPlan get columnPlan => _plan!;
 
-  /// The current [MzColumnPlan], or `null` before the first plan is computed
-  /// or after disposal.
+  /// The current [MzColumnPlan], or `null` before the first plan is computed.
   MzColumnPlan? get activeColumnPlan => _plan;
 
   // Visual inputs affecting fit-width measurement (theme excluding border,
@@ -908,7 +907,6 @@ mixin MzColumnPlanning
 
   @override
   void dispose() {
-    _plan = null;
     _planWidths = null;
     _planLook = null;
     super.dispose();

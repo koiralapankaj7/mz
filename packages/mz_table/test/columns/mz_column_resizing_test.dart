@@ -1551,9 +1551,9 @@ void _run4() {
 
 // Ported from the "handles disposed mid-gesture" group of
 // test/legacy/columns/mz_column_values_handles_test.dart: a resize whose
-// column goes mid-drag ends with its pointer, reported, not while the tree
-// is locked; a table that goes reports nothing more (as a Draggable
-// unmounted calls no onDragEnd; legacy's handles outlived their table).
+// column or whose table goes mid-drag is reported as cancelled, as a
+// Draggable tells onDraggableCanceled of an unmounted one: once the frame
+// is over, not while the tree is locked.
 void _goneMidGesture() {
   for (final how in ['its column', 'the table']) {
     testWidgets('a resize whose column goes mid-drag ($how)', (tester) async {
@@ -1593,13 +1593,12 @@ void _goneMidGesture() {
         }
       });
       await tester.pump();
-      expect(events.last, isA<MzColumnResizeUpdate>());
       await g.up();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      // Both removing the resized column and unmounting the table cancel the
-      // resize cleanly without emitting a bogus non-cancelled end.
-      expect(events.whereType<MzColumnResizeEnd>(), isEmpty);
+      final end = events.whereType<MzColumnResizeEnd>().single;
+      expect(end.cancelled, isTrue);
+      expect(end.widths, isEmpty);
     });
   }
 }
@@ -2029,7 +2028,7 @@ void _run6() {
         await g2.up();
         await tester.pumpAndSettle();
 
-        // 3. Removing columnResizing mid-drag cancels cleanly.
+        // 3. Removing columnResizing mid-drag cancels, reported.
         events.clear();
         final g3 = await tester.startGesture(
           const Offset(118, 15),
@@ -2041,7 +2040,7 @@ void _run6() {
         await tester.pump();
         await g3.up();
         await tester.pumpAndSettle();
-        expect(events.whereType<MzColumnResizeEnd>(), isEmpty);
+        expect(events.whereType<MzColumnResizeEnd>().single.cancelled, isTrue);
       },
     );
 
@@ -2316,12 +2315,13 @@ void _run6() {
         rebuild(() => showA = false);
         await tester.pump();
         // Move pointer after column 'a' disappeared -> resize already
-        // cancelled in didUpdateWidget; pointer-up emits no bogus end.
+        // cancelled in didUpdateWidget; pointer-up emits no other end.
         await g.moveBy(const Offset(10, 0));
         await tester.pump();
         await g.up();
         await tester.pumpAndSettle();
-        expect(ends, isEmpty);
+        expect(ends.single.cancelled, isTrue);
+        ends.clear();
         // Subsequent drag on column 'b' still works cleanly (not trapped).
         final rectB = cellRect(tester, headerRow(), 'b')!;
         final g2 = await tester.startGesture(
@@ -2727,7 +2727,8 @@ void _run6() {
         await drag.up();
         await tester.pumpAndSettle();
 
-        expect(events.whereType<MzColumnResizeEnd>(), isEmpty);
+        expect(events.whereType<MzColumnResizeEnd>().single.cancelled, isTrue);
+        events.clear();
 
         // Hit-testing is not hijacked: tapping a data row succeeds.
         final rowCenter = cellRect(tester, dataRow(0), 'sum')!.center;
