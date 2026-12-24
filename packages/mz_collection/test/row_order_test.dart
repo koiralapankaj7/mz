@@ -262,6 +262,69 @@ void main() {
     }
   });
 
+  group('one changed item in groups that share items', () {
+    late int reads;
+    late CollectionController<_R> controller;
+    late CollectionProjection<_R> projection;
+
+    void fill(int count) {
+      controller =
+          _collection(
+            levels: [_byTags()],
+            keyOf: (r) {
+              reads++;
+              return r.id;
+            },
+          )..addAll([
+            for (var i = 0; i < count; i++) _r('$i', tags: ['all', '${i % 9}']),
+          ]);
+      final aggregations = AggregationManager<_R>(
+        aggregations: [Aggregation.sum<_R>(id: 'sum', valueGetter: (r) => r.n)],
+      );
+      projection = CollectionProjection<_R>(
+        controller: controller,
+        aggregations: aggregations,
+      );
+      addTearDown(() {
+        projection.dispose();
+        aggregations.close();
+      });
+      expect(projection.totalAggregates!['sum'], 0);
+      reads = 0;
+    }
+
+    test('does not read the others for the totals', () {
+      int cost(int count) {
+        reads = 0;
+        fill(count);
+        controller.update('5', (_) => _r('5', tags: ['all', '1'], n: 7));
+        expect(projection.totalAggregates!['sum'], 7);
+        return reads;
+      }
+
+      final few = cost(1000);
+      expect(cost(16000), lessThan(few + 100));
+    });
+
+    test('counts once in the totals wherever it goes', () {
+      reads = 0;
+      fill(20);
+      num? sum() => projection.totalAggregates!['sum'] as num?;
+      controller.update('5', (_) => _r('5', tags: ['all'], n: 7));
+      expect(sum(), 7);
+      controller.update('5', (_) => _r('5', tags: ['1', '2'], n: 8));
+      expect(sum(), 8);
+      controller.batch(() {
+        controller
+          ..update('5', (_) => _r('5', tags: ['2', 'all'], n: 9))
+          ..update('6', (_) => _r('6', tags: ['all', '1'], n: 1));
+      });
+      expect(sum(), 10);
+      controller.remove('5');
+      expect(sum(), 1);
+    });
+  });
+
   test('every reader shows the order of the specification', () {
     fuzzSeeds(150).forEach(_run);
   });

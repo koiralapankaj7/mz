@@ -157,6 +157,41 @@ final class _Range<T> {
   Node<T>? get expandable => header ? node : branch;
 }
 
+// The sections that showed an item before some changes, and those that show it
+// after them, each with the item as it was or is.
+final class _Shown<T> {
+  final before = Map<Node<T>, (T,)>.identity();
+  final after = Map<Node<T>, (T,)>.identity();
+
+  // Whether the same object left and joined: it moved, or it changed in place
+  // and does not tell how it was.
+  bool isSameObject = false;
+  (T,)? _left;
+
+  void leaves(Node<T> section, T item) {
+    _left = (item,);
+    if (after.remove(section) == null) before[section] = (item,);
+  }
+
+  void joins(Node<T> section, T item) {
+    if (_left case (final left,) when identical(left, item)) {
+      isSameObject = true;
+    }
+    after[section] = (item,);
+  }
+
+  // [items] with an entry for each section above.
+  static Map<Node<T>, (T,)> withParents<T>(Map<Node<T>, (T,)> items) {
+    final all = Map<Node<T>, (T,)>.identity();
+    items.forEach((section, item) {
+      for (Node<T>? node = section; node != null; node = node.parent) {
+        all[node] = item;
+      }
+    });
+    return all;
+  }
+}
+
 /// A row of an item tree ([CollectionController.isTree]).
 @immutable
 final class TreeRowInfo {
@@ -999,8 +1034,8 @@ class CollectionProjection<T> with ChangeListenable {
   /// place updates the aggregates of its section and the sections above it
   /// that were read, through each [Aggregation.accumulator] (an
   /// aggregation without one is computed again over the section when next
-  /// read). A rebuild of the structure, a multi-value grouping change or a
-  /// change of [aggregations] starts over.
+  /// read). A rebuild of the structure or a change of [aggregations] starts
+  /// over.
   AggregateResult? aggregatesAt(int index) {
     final info = headerAt(index);
     if (info == null || (aggregations?.isEmpty ?? true)) return null;
@@ -1051,82 +1086,63 @@ class CollectionProjection<T> with ChangeListenable {
   }
 
   // Brings the read aggregates in step with the controller's [changes].
+  //
+  // An item counts once in a section, however many of the sections below show
+  // it. So each item is followed as a whole: which sections showed what of it
+  // before all the changes, and which show what after them.
   void _followTallies(List<CollectionChange> changes) {
     if (_tallies.isEmpty) return;
-    if (_multiValueSections) {
-      if (changes.every(
-        (c) =>
-            c is CollectionExpansionChanged ||
-            c is CollectionPagingChanged ||
-            (c is CollectionRebuilt &&
-                c.cause == CollectionRebuildCause.expansion),
-      )) {
-        return;
-      }
-      // An item counts once in sections that show it several times.
-      _tallies.clear();
-      return;
-    }
-    Object? lastRemoved;
+    final shown = <String, _Shown<T>>{};
+    _Shown<T> itemOf(String key) => shown[key] ??= _Shown<T>();
     for (final change in changes) {
       switch (change) {
         case CollectionItemUpdated(
           :final Node<T> section,
           replacement: (final previous, final item),
         ):
-          lastRemoved = null;
-          if (identical(previous, item)) {
-            _invalidateTallies(section);
-          } else {
-            _eachTally(section, (t) => t.replace(previous as T, item as T));
-          }
+          itemOf(controller.keyOf(item as T))
+            ..leaves(section, previous as T)
+            ..joins(section, item);
         case CollectionItemInserted(
           :final Node<T> section,
           entry: (final item,),
         ):
-          final sameMutated = item != null && identical(lastRemoved, item);
-          lastRemoved = null;
-          if (sameMutated) {
-            _invalidateTallies(section);
-          } else {
-            _eachTally(section, (t) => t.add(item as T));
-          }
+          itemOf(controller.keyOf(item as T)).joins(section, item);
         case CollectionItemRemoved(
           :final Node<T> section,
           entry: (final item,),
+          :final key?,
         ):
-          lastRemoved = item;
-          _eachTally(section, (t) => t.remove(item as T));
+          itemOf(key).leaves(section, item as T);
         case CollectionSectionMoved(:final Node<T> section):
-          lastRemoved = null;
-          if (section.parent case final parent?) {
-            _eachTally(parent, (t) => t.markOrderStale());
+          for (var node = section.parent; node != null; node = node.parent) {
+            _tallies[node]?.markOrderStale();
           }
         case CollectionExpansionChanged() || CollectionPagingChanged():
-          lastRemoved = null;
+          break;
         default:
           _tallies.clear();
           return;
       }
     }
-  }
-
-  // Drops cached tallies for [section] and its ancestors so they recompute
-  // fresh on the next read (needed after an in-place mutation of a mutable
-  // object where `previous` and `item` are the same instance).
-  void _invalidateTallies(Node<T> section) {
-    for (Node<T>? node = section; node != null; node = node.parent) {
-      _tallies.remove(node);
-    }
-  }
-
-  // Applies [change] to the tallies of [section] and the sections above.
-  void _eachTally(
-    Node<T> section,
-    void Function(AggregateTally<T> tally) change,
-  ) {
-    for (Node<T>? node = section; node != null; node = node.parent) {
-      if (_tallies[node] case final tally?) change(tally);
+    for (final item in shown.values) {
+      final before = _Shown.withParents(item.before);
+      final after = _Shown.withParents(item.after);
+      for (final node in {...before.keys, ...after.keys}) {
+        if (item.isSameObject) _tallies.remove(node);
+        final tally = _tallies[node];
+        if (tally == null) continue;
+        switch ((before[node], after[node])) {
+          case ((final previous,), (final item,)):
+            tally.replace(previous, item);
+          case ((final previous,), null):
+            tally.remove(previous);
+          case (null, (final item,)):
+            tally.add(item);
+          case (null, null):
+            break;
+        }
+      }
     }
   }
 
