@@ -427,44 +427,6 @@
 /// );
 /// ```
 ///
-/// ## Undo/Redo Support
-///
-/// ```dart
-/// class UpdateNameEvent extends UndoableEvent<AppState> {
-///   UpdateNameEvent(this.user, this.newName);
-///
-///   final User user;
-///   final String newName;
-///   String? _previousName;
-///
-///   @override
-///   void captureState(EventManager<AppState> manager) {
-///     _previousName = user.name;
-///   }
-///
-///   @override
-///   Future<void> buildAction(EventManager<AppState> manager) async {
-///     user.name = newName;
-///   }
-///
-///   @override
-///   Future<void> undo(EventManager<AppState> manager) async {
-///     user.name = _previousName!;
-///   }
-///
-///   @override
-///   String get undoDescription => 'Change name to "$newName"';
-/// }
-///
-/// // Usage
-/// manager.addEventToQueue(UpdateNameEvent(user, 'John'));
-///
-/// // Later...
-/// await manager.undoManager?.undo(manager);   // Reverts to previous
-/// await manager.undoManager?.redo(manager);   // Re-applies 'John'
-/// await manager.undoManager?.undo(manager, count: 3); // Undo 3 actions
-/// ```
-///
 /// ## Comparison with Other Solutions
 ///
 /// ```text
