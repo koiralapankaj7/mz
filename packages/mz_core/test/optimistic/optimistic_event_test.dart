@@ -120,15 +120,6 @@ class _Unreadable extends _Save {
   _Unreadable(_Page page, {super.conflictPolicy, super.concurrencyKey})
     : super(page, const {});
 
-  /// Whether the page lets it run.
-  bool isAllowed = true;
-
-  @override
-  bool isEnabled(EventManager<void> manager) => isAllowed;
-
-  @override
-  _Unreadable cloneForRetry() => this;
-
   @override
   Map<_Cell, String> get values => throw const FormatException('No values');
 }
@@ -784,6 +775,19 @@ void main() {
       expect(operations.dismissKey('b'), isTrue);
       expect(page.screen, containsPair(_title, 't0'));
       expect(operations.hasFailed, isFalse);
+    }, mode: const Keyed());
+
+    _test('that failed before it wrote anything has failed whatever changes', (
+      page,
+    ) {
+      final operations = page.manager.operations;
+      final unreadable = _Unreadable(page, concurrencyKey: 'a');
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..refuse(0)
+        ..add(unreadable)
+        ..add(_Save(page, {_title: 't2'}));
+      expect(operations.statusOf('a').event, same(unreadable));
     }, mode: const Keyed());
 
     _test('takes back the values of all its failed saves', (page) {

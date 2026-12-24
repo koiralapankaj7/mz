@@ -327,11 +327,10 @@ final class OperationTracker<T> implements Listenable {
   /// Whether the snapshot of [key] has changed.
   bool _updateFailure(Object key) {
     if (_disposed || _owners.containsKey(key)) return false;
+    // An operation that failed before it wrote anything has no values in a
+    // ledger.
+    if (_failures[key] case _Failure(write: null)) return false;
     final before = _snapshots[key];
-    if (before != null &&
-        before.event is! OptimisticEvent<T, Object?, Object?>) {
-      return false;
-    }
     _leaveFailure(key);
     _snapshots.remove(key);
     _restoreFailure(key);
