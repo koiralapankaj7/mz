@@ -240,6 +240,52 @@ void main() {
     expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
   });
 
+  test('groups can be as deep as a pattern is long', () {
+    for (final (begin, end) in [
+      ('(?:', ')'),
+      ('(?i:', ')'),
+      ('(?:(?:)', ')'),
+    ]) {
+      const depth = 100000;
+      final pattern = SafePattern.compile(
+        '${begin * depth}a${end * depth}b?',
+        caseSensitive: false,
+      );
+      expect(pattern.hasMatch('xAx'), isTrue, reason: begin);
+    }
+    // Each group adds steps here.
+    final pattern = SafePattern.compile('${'(' * 2000}a${')b?' * 2000}');
+    expect(pattern.hasMatch('xabbx'), isTrue);
+    expect(pattern.hasMatch('b'), isFalse);
+  });
+
+  test('says when a pattern is too long, however it is built', () {
+    for (final source in [
+      List.generate(200000, (i) => 'word$i').join('|'),
+      '${'(?=' * 100000}a${')' * 100000}',
+      '${'(?:' * 20000}a${')b' * 20000}',
+      '${'(?:' * 20000}a${')*' * 20000}',
+      'a' * 20000,
+    ]) {
+      expect(
+        () => SafePattern.compile(source),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            contains('${SafePattern.maxSize} steps'),
+          ),
+        ),
+      );
+    }
+    final words = [for (var i = 0; i < 1000; i++) 'w${i}e'];
+    final pattern = SafePattern.compile(words.join('|'));
+    expect(pattern.allMatches('w998e w1000e w3e').toList(), [
+      (start: 0, end: 5),
+      (start: 13, end: 16),
+    ]);
+  });
+
   test('matches that are read in turns do not disturb each other', () {
     final random = Random(3);
     final source = [

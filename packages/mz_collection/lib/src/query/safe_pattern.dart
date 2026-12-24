@@ -35,7 +35,7 @@ final class SafePattern {
   factory SafePattern.compile(String source, {bool caseSensitive = true}) {
     RegExp(source, caseSensitive: caseSensitive); // Throws if it is not valid.
     final parser = _Parser(source, caseSensitive: caseSensitive);
-    final root = parser.choice();
+    final root = parser.parse();
     final size = parser.looks.fold(
       root.size,
       (sum, look) => sum + look.body.size,
@@ -50,10 +50,8 @@ final class SafePattern {
     }
     final memory = _Memory();
     _Machine machine(_Node root, {required bool backward}) {
-      final program = <_Op>[];
-      root.emit(program, backward: backward);
-      program.add(const _Match());
-      return _Machine(program, memory);
+      final program = _Program(root, backward: backward).._add(const _Match());
+      return _Machine(program.ops, memory);
     }
 
     return SafePattern._(
@@ -420,16 +418,16 @@ final class _Match extends _Op {
 
 // One character.
 final class _Unit extends _Op {
-  _Unit(this.source, {required this.caseSensitive, this.flags = ''});
+  _Unit(this.source, {required this.caseSensitive, this.flags = '(?:'});
 
   final String source;
 
-  // The beginnings of the groups around it that change the flags.
+  // The begin of a group that has the flags at this place.
   final String flags;
   final bool caseSensitive;
 
   late final _test = RegExp(
-    '$flags^$source\$${')' * '('.allMatches(flags).length}',
+    '$flags^$source\$)',
     caseSensitive: caseSensitive,
   );
 
@@ -483,136 +481,172 @@ final class _Finish extends _Op {
   const _Finish();
 }
 
+// Writes the steps of a node, for a text read from its end with [backward].
+//
+// A pattern can have groups in groups as deep as it is long, so what is left to
+// write waits in a list and not in calls.
+final class _Program {
+  _Program(_Node root, {required this.backward}) {
+    _write([root]);
+    while (_left.isNotEmpty) {
+      switch (_left.removeLast()) {
+        case final _Node node:
+          node.emit(this);
+        case final void Function() finish:
+          finish();
+      }
+    }
+  }
+
+  final bool backward;
+  final ops = <_Op>[];
+  final _left = <Object>[];
+
+  int get length => ops.length;
+
+  void _add(_Op op) => ops.add(op);
+
+  // Adds a step whose aim is not known yet; call the result when it is, and
+  // [write] makes the step.
+  void Function() _addLater(_Op Function() write) {
+    final at = length;
+    _add(const _Match());
+    return () => ops[at] = write();
+  }
+
+  // Goes on with [parts], which are nodes and functions, before all others.
+  void _write(List<Object> parts) => _left.addAll(parts.reversed);
+}
+
 sealed class _Node {
-  const _Node();
+  const _Node({required this.minLength, required this.size});
 
   // The fewest characters a match has.
-  double get minLength;
+  final double minLength;
 
   // How many steps this unfolds to.
-  double get size;
+  final double size;
 
-  // Adds the steps to [out], for a text read from its end with [backward].
-  void emit(List<_Op> out, {required bool backward});
+  void emit(_Program out);
 }
 
 final class _Leaf extends _Node {
-  const _Leaf(this.op);
+  const _Leaf(this.op) : super(minLength: op is _Unit ? 1 : 0, size: 1);
 
   final _Op op;
 
   @override
-  double get minLength => op is _Unit ? 1 : 0;
-
-  @override
-  double get size => 1;
-
-  @override
-  void emit(List<_Op> out, {required bool backward}) => out.add(
-    switch (op) {
-      _Edge(kind: _EdgeKind.entry) when backward => const _Edge(_EdgeKind.exit),
-      _Edge(kind: _EdgeKind.exit) when backward => const _Edge(_EdgeKind.entry),
-      _Edge(kind: _EdgeKind.lineEntry) when backward => const _Edge(
-        _EdgeKind.lineExit,
-      ),
-      _Edge(kind: _EdgeKind.lineExit) when backward => const _Edge(
-        _EdgeKind.lineEntry,
-      ),
-      final op => op,
-    },
-  );
+  void emit(_Program out) => out._add(switch (op) {
+    _Edge(:final kind) when out.backward => _Edge(switch (kind) {
+      _EdgeKind.entry => _EdgeKind.exit,
+      _EdgeKind.exit => _EdgeKind.entry,
+      _EdgeKind.lineEntry => _EdgeKind.lineExit,
+      _EdgeKind.lineExit => _EdgeKind.lineEntry,
+      _EdgeKind.word || _EdgeKind.noWord => kind,
+    }),
+    final op => op,
+  });
 }
 
 final class _Sequence extends _Node {
-  _Sequence(this.parts);
+  _Sequence(this.parts)
+    : super(
+        minLength: parts.fold(0, (sum, part) => sum + part.minLength),
+        size: parts.fold(0, (sum, part) => sum + part.size),
+      );
 
   final List<_Node> parts;
 
   @override
-  double get minLength => parts.fold(0, (sum, part) => sum + part.minLength);
-
-  @override
-  double get size => parts.fold(0, (sum, part) => sum + part.size);
-
-  @override
-  void emit(List<_Op> out, {required bool backward}) {
-    for (final part in backward ? parts.reversed : parts) {
-      part.emit(out, backward: backward);
-    }
-  }
+  void emit(_Program out) =>
+      out._write(out.backward ? [...parts.reversed] : parts);
 }
 
 final class _Choice extends _Node {
-  _Choice(this.first, this.second);
+  _Choice(this.options)
+    : super(
+        minLength: options.map((option) => option.minLength).reduce(math.min),
+        size: options.fold(-2, (sum, option) => sum + 2 + option.size),
+      );
 
-  final _Node first;
-  final _Node second;
-
-  @override
-  double get minLength => math.min(first.minLength, second.minLength);
-
-  @override
-  double get size => 2 + first.size + second.size;
+  final List<_Node> options;
 
   @override
-  void emit(List<_Op> out, {required bool backward}) {
-    final split = out.length;
-    out.add(const _Match());
-    first.emit(out, backward: backward);
-    final jump = out.length;
-    out.add(const _Match());
-    out[split] = _Split(split + 1, out.length);
-    second.emit(out, backward: backward);
-    out[jump] = _Jump(out.length);
+  void emit(_Program out) {
+    final jumps = <void Function()>[];
+    out._write([
+      for (final option in options.take(options.length - 1))
+        () {
+          final split = out.length;
+          final aim = out._addLater(() => _Split(split + 1, out.length));
+          out._write([
+            option,
+            () {
+              jumps.add(out._addLater(() => _Jump(out.length)));
+              aim();
+            },
+          ]);
+        },
+      options.last,
+      () {
+        for (final jump in jumps) {
+          jump();
+        }
+      },
+    ]);
   }
 }
 
 final class _Repeat extends _Node {
-  _Repeat(this.body, this.min, this.max, {required this.greedy});
+  _Repeat(this.body, this.min, this.max, {required this.greedy})
+    : super(
+        minLength: _times(min, body.minLength),
+        size:
+            _times(min, body.size) +
+            _times(max == null ? 1 : max - min, body.size + 3) +
+            (max == null ? 1 : 0),
+      );
 
   final _Node body;
   final int min;
   final int? max;
   final bool greedy;
 
-  @override
-  double get minLength => _times(min, body.minLength);
-
-  @override
-  double get size {
-    final inOne = body.size;
-    final rounds = max == null ? 1 : max! - min;
-    return _times(min, inOne) +
-        _times(rounds, inOne + 3) +
-        (max == null ? 1 : 0);
-  }
-
   // Nothing at all is nothing, also of a part of infinite size.
   static double _times(int count, double size) => count == 0 ? 0 : count * size;
 
   @override
-  void emit(List<_Op> out, {required bool backward}) {
-    for (var i = 0; i < min; i++) {
-      final before = out.length;
-      body.emit(out, backward: backward);
-      if (out.length == before) break;
+  void emit(_Program out) {
+    final splits = <void Function()>[];
+    void begin() {
+      final split = out.length;
+      splits.add(
+        out._addLater(
+          () => greedy
+              ? _Split(split + 1, out.length)
+              : _Split(out.length, split + 1),
+        ),
+      );
+      out._add(const _Begin());
+      out._write([
+        body,
+        () {
+          out._add(const _Finish());
+          if (max == null) out._add(_Jump(split));
+        },
+      ]);
     }
-    final splits = <int>[];
-    final rounds = max == null ? 1 : max! - min;
-    for (var i = 0; i < rounds; i++) {
-      splits.add(out.length);
-      out
-        ..add(const _Match())
-        ..add(const _Begin());
-      body.emit(out, backward: backward);
-      out.add(const _Finish());
-    }
-    if (max == null) out.add(_Jump(splits.single));
-    for (final split in splits) {
-      out[split] = greedy
-          ? _Split(split + 1, out.length)
-          : _Split(out.length, split + 1);
-    }
+
+    out._write([
+      if (body.size > 0)
+        for (var i = 0; i < min; i++) body,
+      for (var i = max == null ? 1 : max! - min; i > 0; i--) begin,
+      () {
+        for (final split in splits) {
+          split();
+        }
+      },
+    ]);
   }
 }
 
@@ -627,8 +661,21 @@ final class _Parser {
   // The parts that look around, those inside others first.
   final looks = <({_Node body, bool behind})>[];
 
-  String _flags = '';
-  bool _isMultiline = false;
+  // Which flags the groups around this place switch on or off.
+  Map<String, bool> _flags = const {};
+
+  // The begin of a group with these flags.
+  String _flagged = '(?:';
+
+  void _setFlags(Map<String, bool> flags) {
+    _flags = flags;
+    String named({required bool on}) => [
+      for (final MapEntry(:key, :value) in flags.entries)
+        if (value == on) key,
+    ].join();
+    final off = named(on: false);
+    _flagged = '(?${named(on: true)}${off.isEmpty ? '' : '-$off'}:';
+  }
 
   static final _group = RegExp(r'\((?!\?)|\(\?(?::|<[^=!>][^>]*>)');
   static final _look = RegExp(r'\(\?(<?)([=!])');
@@ -653,43 +700,60 @@ final class _Parser {
 
   bool _sees(String char) => source.startsWith(char, _at);
 
-  _Node choice() {
-    final first = _sequence();
-    if (!_sees('|')) return first;
-    _at++;
-    return _Choice(first, choice());
-  }
-
-  _Node _sequence() {
-    final parts = <_Node>[];
-    while (_at < source.length && !_sees('|') && !_sees(')')) {
-      parts.add(_repeated(_part()));
+  _Node parse() {
+    final open = [_Group((inner) => inner)];
+    while (_at < source.length) {
+      if (_sees('|')) {
+        _at++;
+        open.last.options.add([]);
+      } else if (_sees(')')) {
+        _at++;
+        final closed = open.removeLast();
+        open.last.add(_repeated(closed.close()));
+      } else if (_begun() case final group?) {
+        open.add(group);
+      } else {
+        open.last.add(_repeated(_leaf()));
+      }
     }
-    return _Sequence(parts);
+    return open.single.close();
   }
 
-  _Node _part() {
-    if (_take(_group) != null) return _inner();
+  // The group that begins here, if one does.
+  _Group? _begun() {
+    if (_take(_group) != null) return _Group((inner) => inner);
     if (_take(_modified) case final modified?) {
-      final (around, wasMultiline) = (_flags, _isMultiline);
-      _flags += modified[0]!;
-      final flags = modified[0]!.split('-');
-      if (flags.first.contains('m')) _isMultiline = true;
-      if (flags.length > 1 && flags.last.contains('m')) _isMultiline = false;
-      final inner = _inner();
-      _flags = around;
-      _isMultiline = wasMultiline;
-      return inner;
+      final around = _flags;
+      final [on, ...off] = modified[0]!
+          .substring(2, modified[0]!.length - 1)
+          .split('-');
+      _setFlags({
+        ...around,
+        for (final flag in on.split('')) flag: true,
+        for (final flag in off.join().split('')) flag: false,
+      });
+      return _Group((inner) {
+        _setFlags(around);
+        return inner;
+      });
     }
     if (_take(_look) case final look?) {
-      looks.add((body: _inner(), behind: look[1]!.isNotEmpty));
-      return _Leaf(_Look(looks.length - 1, negated: look[2] == '!'));
+      return _Group((inner) {
+        looks.add((body: inner, behind: look[1]!.isNotEmpty));
+        return _Leaf(_Look(looks.length - 1, negated: look[2] == '!'));
+      });
     }
+    return null;
+  }
+
+  // The part here that has no others inside.
+  _Node _leaf() {
     if (_take(_edge) case final edge?) {
+      final isMultiline = _flags['m'] ?? false;
       return _Leaf(
         _Edge(switch (edge[0]) {
-          '^' => _isMultiline ? _EdgeKind.lineEntry : _EdgeKind.entry,
-          r'$' => _isMultiline ? _EdgeKind.lineExit : _EdgeKind.exit,
+          '^' => isMultiline ? _EdgeKind.lineEntry : _EdgeKind.entry,
+          r'$' => isMultiline ? _EdgeKind.lineExit : _EdgeKind.exit,
           r'\b' => _EdgeKind.word,
           _ => _EdgeKind.noWord,
         }),
@@ -710,17 +774,10 @@ final class _Parser {
     }
     if (_take(_unit) case final unit?) {
       return _Leaf(
-        _Unit(unit[0]!, caseSensitive: caseSensitive, flags: _flags),
+        _Unit(unit[0]!, caseSensitive: caseSensitive, flags: _flagged),
       );
     }
     throw FormatException('Pattern part not supported', source, _at);
-  }
-
-  // What is in the group that was just begun.
-  _Node _inner() {
-    final inner = choice();
-    _at++;
-    return inner;
   }
 
   _Node _repeated(_Node part) {
@@ -740,5 +797,27 @@ final class _Parser {
     final min = int.tryParse(match[2]!) ?? 0x7fffffff;
     if (match[3] == null) return (min, min);
     return (min, int.tryParse(match[4]!));
+  }
+}
+
+// A group that is not closed yet: the parts of each of its options so far, and
+// what it is once it is closed.
+final class _Group {
+  _Group(this._closed);
+
+  final _Node Function(_Node inner) _closed;
+  final List<List<_Node>> options = [[]];
+
+  // A part without steps matches nothing, always.
+  void add(_Node part) {
+    if (part.size > 0) options.last.add(part);
+  }
+
+  _Node close() {
+    final nodes = [
+      for (final parts in options)
+        if (parts case [final part]) part else _Sequence(parts),
+    ];
+    return _closed(nodes.length == 1 ? nodes.single : _Choice(nodes));
   }
 }
