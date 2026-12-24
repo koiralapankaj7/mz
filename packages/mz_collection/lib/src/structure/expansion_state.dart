@@ -33,16 +33,23 @@ final class NodeExpansion {
   /// Whether a group nobody decided about is open.
   final bool startsExpanded;
 
-  /// Whether the node [id] at [depth] (1 below the root) is open.
-  bool isExpanded(String id, int depth) => switch (role) {
-    .root => true,
-    .group => state.isGroupExpanded(
-      id,
-      depth,
-      startsExpanded: startsExpanded,
-    ),
-    .branch => state.isBranchExpanded(id, () => (groups: 0, branches: depth)),
-  };
+  /// Whether the node [id] at [depth] (1 below the root) is open, or was by
+  /// the [earlier] record.
+  bool isExpanded(String id, int depth, {ExpansionState? earlier}) {
+    final record = earlier ?? state;
+    return switch (role) {
+      .root => true,
+      .group => record.isGroupExpanded(
+        id,
+        depth,
+        startsExpanded: startsExpanded,
+      ),
+      .branch => record.isBranchExpanded(
+        id,
+        () => (groups: 0, branches: depth),
+      ),
+    };
+  }
 
   /// Records that the node [id] was opened or closed.
   void setExpanded(String id, {required bool expanded}) => switch (role) {
@@ -160,6 +167,17 @@ final class ExpansionState {
     _nextView?.decided = null;
   }
 
+  /// A record that keeps saying what is open now, whatever changes in this one.
+  ExpansionState copy() =>
+      ExpansionState(branchesStartOpenTo: branchesStartOpenTo)
+        .._base = _base
+        .._groups.addAll(_groups)
+        .._branches.addAll(_branches)
+        .._unversioned.addAll(_unversioned)
+        .._unversionedGrouping = _unversionedGrouping
+        .._view = _view?.copy()
+        .._opensMatches = _opensMatches;
+
   void _clear() {
     _base = null;
     _groups.clear();
@@ -248,4 +266,6 @@ final class _FilterView {
   Set<String>? decided;
 
   bool opens(String key) => !(decided?.contains(key) ?? true);
+
+  _FilterView copy() => _FilterView(decided);
 }

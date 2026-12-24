@@ -10,6 +10,7 @@ import '../../pagination.dart' show PaginationEdge, PaginationState;
 import '../query/aggregation.dart';
 import '../query/group_manager.dart';
 import '../structure/group_id.dart';
+import '../structure/item_forest.dart';
 import '../structure/node.dart';
 import '../utils/list_utils.dart';
 import 'collection_controller.dart';
@@ -870,11 +871,9 @@ class CollectionProjection<T> with ChangeListenable {
   Iterable<T> hiddenItems(int start, int end) sync* {
     RangeError.checkValidRange(start, end, _length);
     if (start == end) return;
-    // The section of a grouped tree being read: its items by index and level
-    // with every branch open, and how far they are read.
+    // The section of a grouped tree being read, and the tree it shows.
     Node<T>? section;
-    final rows = <(int, int)>[];
-    var at = 0;
+    ItemForest? forest;
     for (
       var run = _rangeIndex(start);
       run < _ranges.length && _ranges[run].start < end;
@@ -888,19 +887,11 @@ class CollectionProjection<T> with ChangeListenable {
       if (!range.treeBranch || range.treeOpen) continue;
       if (!identical(section, range.node)) {
         section = range.node;
-        rows.clear();
-        at = 0;
-        controller.visitSectionTree(
-          range.node,
-          (i, level, {isOpen}) => rows.add((i, level)),
-          all: true,
-        );
+        forest = controller.forestOf(range.node);
       }
-      while (rows[at].$1 != range.offset) {
-        at++;
-      }
-      for (at++; at < rows.length && rows[at].$2 > range.tree; at++) {
-        yield range.node.at(rows[at].$1);
+      final hidden = forest!.walkBelow(range.offset);
+      while (hidden.moveNext()) {
+        yield range.node.at(hidden.index);
       }
     }
   }

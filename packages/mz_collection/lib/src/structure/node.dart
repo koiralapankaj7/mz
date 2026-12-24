@@ -1573,6 +1573,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// Whether this node is expanded (not collapsed).
   bool get isExpanded => !isCollapsed;
 
+  /// Whether this node of a collection was open or closed as it is now when
+  /// the collection's record was [earlier].
+  @internal
+  bool isExpandedAsIn(ExpansionState earlier) =>
+      expansion?.isExpanded(id, _depth, earlier: earlier) == isExpanded;
+
   /// Toggles the collapse state.
   ///
   /// Returns the new collapse state.
@@ -1648,15 +1654,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
     ensureActive();
     final changed = <Node<T>>[];
     if (expansion case NodeExpansion(role: .root, :final state)) {
-      final open = {
-        for (final node in descendants())
-          if (node.isExpanded) node,
-      };
+      final before = state.copy();
       state.setAll(
         level == CollapseSnapshot.allLevels ? level : math.max(level - 1, 0),
       );
       for (final node in descendants()) {
-        if (node.isExpanded != open.contains(node)) {
+        if (!node.isExpandedAsIn(before)) {
           node._version++;
           changed.add(node);
         }

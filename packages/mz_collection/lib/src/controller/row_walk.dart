@@ -1,6 +1,7 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
+import '../structure/item_forest.dart';
 import '../structure/node.dart';
 import 'collection_controller.dart';
 
@@ -157,36 +158,36 @@ final class RowWalk<T> {
       count = node.length;
       return count > 0;
     }
-    final rows = step.rows ?? _treeRows(node);
-    if (step.from == rows.length) return false;
-    final first = rows[step.from];
-    offset = first.index;
-    treeLevel = first.level;
-    isTreeOpen = first.isOpen;
-    count = 1;
-    while (isTreeOpen == null &&
-        step.from + count < rows.length &&
-        rows[step.from + count] ==
-            (index: offset + count, level: treeLevel, isOpen: null)) {
-      count++;
+    var forest = step.forest;
+    var rows = step.rows;
+    if (forest == null || rows == null) {
+      forest = _collection.forestOf(node);
+      rows = forest.walk();
+      if (!rows.moveNext()) return false;
     }
-    _steps.add(_Step(.items, node, depth, from: step.from + count, rows: rows));
+    offset = rows.index;
+    treeLevel = rows.level;
+    count = 1;
+    if (forest.hasChildren(offset)) {
+      final isOpen = _collection.isOpenIn(node, offset, treeLevel);
+      isTreeOpen = isOpen;
+      if (!(all || isOpen)) rows.skipChildren();
+    }
+    var hasNext = rows.moveNext();
+    while (hasNext &&
+        isTreeOpen == null &&
+        rows.index == offset + count &&
+        rows.level == treeLevel &&
+        !forest.hasChildren(rows.index)) {
+      count++;
+      hasNext = rows.moveNext();
+    }
+    if (hasNext) {
+      _steps.add(_Step(.items, node, depth, forest: forest, rows: rows));
+    }
     return true;
   }
-
-  List<_TreeRow> _treeRows(Node<T> section) {
-    final rows = <_TreeRow>[];
-    _collection.visitSectionTree(
-      section,
-      (index, level, {isOpen}) =>
-          rows.add((index: index, level: level, isOpen: isOpen)),
-      all: all,
-    );
-    return rows;
-  }
 }
-
-typedef _TreeRow = ({int index, int level, bool? isOpen});
 
 final class _Step<T> {
   _Step(
@@ -195,6 +196,7 @@ final class _Step<T> {
     this.depth, {
     this.from = 0,
     this.branch,
+    this.forest,
     this.rows,
   }) : version = node.version;
 
@@ -202,12 +204,15 @@ final class _Step<T> {
   final Node<T> node;
   final int depth;
 
-  // The next item, an index in [node] or, in a grouped tree, in [rows].
+  // The next item, but for a grouped tree, where [rows] is at it.
   final int from;
 
   // The children of the item at [from], when they are known.
   final Node<T>? branch;
-  final List<_TreeRow>? rows;
+
+  // The tree a section of a grouped tree shows, and a walk over it.
+  final ItemForest? forest;
+  final ItemForestWalk? rows;
   final int version;
 }
 

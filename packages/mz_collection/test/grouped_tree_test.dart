@@ -228,6 +228,31 @@ void main() {
     ]);
   });
 
+  test('opening everything reads the parent of each item once', () {
+    var reads = 0;
+    final controller = CollectionController<_R>(
+      keyOf: (r) => r.id,
+      parentKeyOf: (r) {
+        reads++;
+        return r.parent;
+      },
+      group: GroupManager<_R>(options: [_byTeam()]),
+      treeInGroups: true,
+    )..addAll(_items);
+    addTearDown(controller.dispose);
+    final projection = CollectionProjection<_R>(controller: controller);
+    addTearDown(projection.dispose);
+    int readsOf({required bool expanded}) {
+      reads = 0;
+      controller.setAllExpanded(expanded: expanded);
+      expect(projection.totalSlots, expanded ? _items.length + 2 : 2);
+      return reads;
+    }
+
+    expect(readsOf(expanded: false), 0);
+    expect(readsOf(expanded: true), _items.length);
+  });
+
   test('parents on a cycle inside a section show from the first of them', () {
     final group = GroupManager<_R>(options: [_byTeam()]);
     final controller = CollectionController<_R>(

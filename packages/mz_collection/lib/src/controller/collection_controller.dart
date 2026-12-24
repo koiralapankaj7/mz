@@ -106,6 +106,7 @@ import '../selection/selection_manager.dart';
 import '../structure/expansion_state.dart';
 import '../structure/group_id.dart';
 import '../structure/group_id.dart' as group_id show groupKeysOf;
+import '../structure/item_forest.dart';
 import '../structure/node.dart';
 import '../utils/list_utils.dart';
 import 'collection_overlay.dart';
@@ -1791,89 +1792,27 @@ class CollectionController<T> with ChangeListenable {
       ? WalkedItems(this, section, all: true)
       : section;
 
-  /// Visits the items of [section] of a grouped tree ([isGroupedTree]) as the
-  /// tree they form there, those under a closed branch only with [all]: the
-  /// index in [section], the level (0 for a root) and, for an item with
-  /// children there, whether it is open.
-  ///
-  /// Siblings keep the section's order. Items whose parents in [section] form a
-  /// cycle show as roots. O(items of [section]).
+  /// The item tree that [section] of a grouped tree ([isGroupedTree]) shows. An
+  /// item whose parent is not in the section shows as a root.
   @internal
-  void visitSectionTree(
-    Node<T> section,
-    void Function(int index, int level, {bool? isOpen}) visit, {
-    bool all = false,
-  }) {
-    final count = section.length;
-    if (count == 0) return;
-    final (:parents, :children) = _sectionTree(section);
-    final groups = section.depth;
-    final stack = [
-      for (var i = count - 1; i >= 0; i--)
-        if (parents[i] < 0) (i, 0),
-    ];
-    while (stack.isNotEmpty) {
-      final (i, level) = stack.removeLast();
-      final kids = children[i];
-      final isOpen = kids == null
-          ? null
-          : _expansion.isBranchExpanded(
-              section.keyOf(section.at(i)),
-              () => (groups: groups, branches: level + 1),
-            );
-      visit(i, level, isOpen: isOpen);
-      if (kids == null || !(all || isOpen!)) continue;
-      for (final child in kids.reversed) {
-        stack.add((child, level + 1));
-      }
-    }
-  }
+  ItemForest forestOf(Node<T> section) => ItemForest(section.length, (index) {
+    final parent = parentKeyOf(section.at(index));
+    return parent == null ? -1 : section.indexOfKey(parent);
+  });
 
-  // The item tree that [section] of a grouped tree shows, by index in it: the
-  // parent of each item, -1 for a root, and the children of those with any.
-  ({List<int> parents, Map<int, List<int>> children}) _sectionTree(
+  /// Whether the item with children at [index] of [section] of a grouped tree
+  /// is open, at its [level] in the [forestOf] the section, or was by the
+  /// [earlier] record.
+  @internal
+  bool isOpenIn(
     Node<T> section,
-  ) {
-    final count = section.length;
-    final local = <String, int>{};
-    for (var i = 0; i < count; i++) {
-      local[section.keyOf(section.at(i))] = i;
-    }
-    final children = <int, List<int>>{};
-    final parents = List<int>.filled(count, -1);
-    for (var i = 0; i < count; i++) {
-      final parentKey = parentKeyOf(section.at(i));
-      final parent = parentKey == null ? null : local[parentKey];
-      if (parent == null || parent == i) continue;
-      parents[i] = parent;
-      (children[parent] ??= <int>[]).add(i);
-    }
-    // The items reached from a root; the rest sit on parent cycles: the
-    // first of each cycle shows as a root.
-    final reached = List<bool>.filled(count, false);
-    void reach(int from) {
-      final stack = [from];
-      while (stack.isNotEmpty) {
-        final i = stack.removeLast();
-        if (reached[i]) continue;
-        reached[i] = true;
-        stack.addAll(children[i] ?? const <int>[]);
-      }
-    }
-
-    for (var i = 0; i < count; i++) {
-      if (parents[i] < 0) reach(i);
-    }
-    for (var i = 0; i < count; i++) {
-      if (reached[i]) continue;
-      // Not a child of its parent any more: the cycle ends above it.
-      final siblings = children[parents[i]]!..remove(i);
-      if (siblings.isEmpty) children.remove(parents[i]);
-      parents[i] = -1;
-      reach(i);
-    }
-    return (parents: parents, children: children);
-  }
+    int index,
+    int level, {
+    ExpansionState? earlier,
+  }) => (earlier ?? _expansion).isBranchExpanded(
+    section.keyOf(section.at(index)),
+    () => (groups: section.depth, branches: level + 1),
+  );
 
   /// Whether this owner has permanently released its resources.
   @override
@@ -2817,10 +2756,14 @@ class CollectionController<T> with ChangeListenable {
       child = parent;
     }
     // On or below a parent cycle, which the tree cuts somewhere.
-    final (:parents, children: _) = _sectionTree(section);
-    final keys = [for (final item in section) section.keyOf(item)];
+    final forest = forestOf(section);
     return [
-      for (var i = parents[keys.indexOf(key)]; i >= 0; i = parents[i]) keys[i],
+      for (
+        var i = forest.parentOf(section.indexOfKey(key));
+        i >= 0;
+        i = forest.parentOf(i)
+      )
+        section.keyOf(section.at(i)),
     ];
   }
 
@@ -2840,29 +2783,31 @@ class CollectionController<T> with ChangeListenable {
 
   void _changeAll(void Function() change) {
     _requireOpen();
-    final before = _openNow();
+    final before = _expansion.copy();
     change();
-    final after = _openNow();
-    for (var i = 0; i < before.length; i++) {
-      if (before[i] == after[i]) continue;
-      _notify(const [CollectionRebuilt(cause: .expansion)]);
-      return;
-    }
+    if (_isShownOpenAsIn(before)) return;
+    _notify(const [CollectionRebuilt(cause: .expansion)]);
   }
 
-  // Whether each group and branch of the structure shown is open, in its
-  // order.
-  List<bool> _openNow() {
-    final open = <bool>[];
+  // Whether every group and branch of the structure shown is open or closed as
+  // [before] has it.
+  bool _isShownOpenAsIn(ExpansionState before) {
     final isGroupedTree = structureIsGroupedTree;
     for (final node in _root.descendants()) {
-      open.add(node.isExpanded);
+      if (!node.isExpandedAsIn(before)) return false;
       if (!isGroupedTree) continue;
-      visitSectionTree(node, (_, _, {isOpen}) {
-        if (isOpen != null) open.add(isOpen);
-      }, all: true);
+      final forest = forestOf(node);
+      final walk = forest.walk();
+      while (walk.moveNext()) {
+        final ItemForestWalk(:index, :level) = walk;
+        if (forest.hasChildren(index) &&
+            isOpenIn(node, index, level) !=
+                isOpenIn(node, index, level, earlier: before)) {
+          return false;
+        }
+      }
     }
-    return open;
+    return true;
   }
 
   /// Expands every collapsed ancestor section or tree branch enclosing [key]
