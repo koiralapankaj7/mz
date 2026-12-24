@@ -171,7 +171,25 @@ class _Page {
           Expanded(
             child: Row(
               children: [
-                SizedBox(width: 500, child: around?.call(first) ?? first),
+                SizedBox(
+                  width: 500,
+                  child: Stack(
+                    children: [
+                      around?.call(first) ?? first,
+                      Positioned(
+                        left: 300,
+                        top: 270,
+                        child: ColoredBox(
+                          color: const Color(0xFFFFFFFF),
+                          child: TextButton(
+                            onPressed: () => log.add('button'),
+                            child: const Text('Over'),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 SizedBox(
                   width: 300,
                   child: MzTable.builder(
@@ -189,9 +207,13 @@ class _Page {
               ],
             ),
           ),
-          TextButton(
-            onPressed: () => log.add('button'),
-            child: const Text('Save'),
+          Row(
+            children: [
+              TextButton(
+                onPressed: () => log.add('button'),
+                child: const Text('Save'),
+              ),
+            ],
           ),
         ],
       ),
@@ -245,6 +267,24 @@ List<String> _ends(String reason, {required bool row}) => [
   if (row) 'table ends its row $reason',
 ];
 
+/// Shows the upper part of [table], and a button in the room of the rest.
+Widget _clipped(Widget table) => Column(
+  children: [
+    ClipRect(
+      child: SizedBox(
+        height: 200,
+        child: OverflowBox(
+          alignment: Alignment.topLeft,
+          minHeight: 340,
+          maxHeight: 340,
+          child: table,
+        ),
+      ),
+    ),
+    TextButton(onPressed: () {}, child: const Text('Beside')),
+  ],
+);
+
 final _outside = <String, _Place>{
   'a text field': (
     at: (page) => page.tester.getCenter(find.byType(TextField)),
@@ -266,6 +306,18 @@ final _outside = <String, _Place>{
   'a button under the table': (
     at: (page) => page.tester.getCenter(find.text('Save')),
     hears: ({required row}) => [..._ends('focusLeft', row: row), 'button'],
+    done: (page) => !page.focusNode.hasFocus,
+  ),
+  // Both are where the first table has a row: the one under them, and the one
+  // that would be there but for the clip.
+  'a button over the table': (
+    at: (page) => page.tester.getCenter(find.text('Over')),
+    hears: ({required row}) => [..._ends('focusLeft', row: row), 'button'],
+    done: (page) => !page.focusNode.hasFocus,
+  ),
+  'a button beside the part shown of the table': (
+    at: (page) => page.tester.getCenter(find.text('Beside')),
+    hears: ({required row}) => _ends('focusLeft', row: row),
     done: (page) => !page.focusNode.hasFocus,
   ),
   'the page': (
@@ -434,6 +486,7 @@ void main() {
               mode: mode,
               editor: editor,
               rowCount: name == 'the room below the rows' ? 5 : 60,
+              around: name.contains('part shown') ? _clipped : null,
             );
             await page.open();
             await page.press(place.at(page), kind);

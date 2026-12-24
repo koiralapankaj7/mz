@@ -8,7 +8,7 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show GestureBinding;
+import 'package:flutter/gestures.dart' show GestureBinding, HitTestTarget;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -1259,21 +1259,10 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   Object? _commitAway(MzCellEditEndReason reason) =>
       _ownsDraft ? _ask(MzCommitEditIntent.draft(_cell, _draft, reason)) : null;
 
-  void _commitOutsideTap(Offset position) {
-    final inTable = _inTable(context, position);
-    final error = _commitAway(inTable ? .tap : .focusLeft);
-    if (error == null && !inTable) _unfocusOutside();
-  }
-
-  void _unfocusOutside() {
-    final target = mzFocusTarget();
-    if ([target, ...target.ancestors].contains(_keyboard)) _keyboard!.unfocus();
-  }
-
   // Commits as the pointer goes up, so that a button outside (Cancel, Discard)
   // handles its tap before.
   void _watchOutsideTap(PointerDownEvent event) {
-    if (_pickerOpen || _hitsDataRow(context, event.position)) return;
+    if (_pickerOpen || _hitsDataRow(context, _pressedBy(event))) return;
     _stopOutsideTap();
     _outsidePointer = event.pointer;
     GestureBinding.instance.pointerRouter.addGlobalRoute(_handleOutsidePointer);
@@ -1289,16 +1278,18 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
 
   void _handleOutsidePointer(PointerEvent event) {
     if (event.pointer != _outsidePointer) return;
-    if (event is PointerUpEvent) {
-      _stopOutsideTap();
-      if (!mounted) return;
-      final at = event.position;
-      if (_hitsDataRow(context, at)) return;
-      if (_ownsDraft && _commitsOutside) return _commitOutsideTap(at);
-      if (!_inTable(context, at)) _unfocusOutside();
-    } else if (event is PointerCancelEvent) {
-      _stopOutsideTap();
-    }
+    if (event is! PointerUpEvent && event is! PointerCancelEvent) return;
+    _stopOutsideTap();
+    if (!mounted || event is PointerCancelEvent) return;
+    final press = _pressedBy(event);
+    if (_hitsDataRow(context, press)) return;
+    final inTable = _inTable(context, press, event.position);
+    final refused = _commitsOutside
+        ? _commitAway(inTable ? .tap : .focusLeft)
+        : null;
+    if (refused != null || inTable) return;
+    final target = mzFocusTarget();
+    if ([target, ...target.ancestors].contains(_keyboard)) _keyboard!.unfocus();
   }
 
   _MzGiven _given(W widget);
@@ -1563,21 +1554,24 @@ mixin _MzScrollWatch<W extends StatefulWidget> on State<W> {
   }
 }
 
-bool _inTable(BuildContext context, Offset position) {
-  if (_tableNodeOf(context) case final node?) {
-    return node.globalViewport?.contains(position) ?? false;
-  }
-  final table = Scrollable.maybeOf(
-    context,
-    axis: Axis.vertical,
-  )?.context.findRenderObject();
-  return table is RenderBox &&
-      table.hasSize &&
-      table.paintBounds.contains(table.globalToLocal(position));
+// What a press is on, the topmost first. A table is not where something covers
+// it, nor beside the part that a clip leaves of it.
+typedef _MzPressed = Set<HitTestTarget>;
+
+_MzPressed _pressedBy(PointerEvent event) {
+  final hits = HitTestResult();
+  GestureBinding.instance.hitTestInView(hits, event.position, event.viewId);
+  return {for (final entry in hits.path) entry.target};
 }
 
-bool _hitsDataRow(BuildContext context, Offset position) =>
-    _tableNodeOf(context)?.hitsDataRow(position) ?? _inTable(context, position);
+bool _inTable(BuildContext context, _MzPressed press, Offset position) {
+  final view = Scrollable.maybeOf(context, axis: .vertical)?.context;
+  return press.contains(view?.findRenderObject()) &&
+      (_tableNodeOf(context)?.globalViewport?.contains(position) ?? false);
+}
+
+bool _hitsDataRow(BuildContext context, _MzPressed press) =>
+    _tableNodeOf(context)?.hitsDataRow(press) ?? false;
 
 // Whether [node] is one the editor at [context] sits in, or none has the focus.
 bool _aroundEditor(BuildContext context, FocusNode? node) {

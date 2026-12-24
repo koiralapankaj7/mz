@@ -1236,27 +1236,15 @@ class RenderMzTableNode extends RenderSliver
 
   void _focus() => _w.onFocus?.call();
 
-  /// Returns whether global [position] lands on an unoccluded laid-out data row
-  /// in the visible part of this table (whose own tap handler commits or moves
-  /// an open cell edit).
-  bool hitsDataRow(Offset position) {
-    var (overNonData, overData) = (false, false);
-    void visit(RenderObject child) {
-      if (overNonData || child is RenderMzTableNode) return;
-      if (child is! RenderMzTableRow) return child.visitChildren(visit);
-      if (!child.attached || !child.hasSize) return;
-      if (!child.paintBounds.contains(child.globalToLocal(position))) return;
-      if (child.role == .data && child.isRowEnabled) {
-        overData = true;
-      } else {
-        overNonData = true;
-      }
-    }
-
-    if (globalViewport?.contains(position) ?? false) {
-      _sliver?.visitChildren(visit);
-    }
-    return overData && !overNonData;
+  /// Whether a press on [targets] (of a hit test, the topmost first) is one on
+  /// a data row of this table, whose own tap handler commits or moves an open
+  /// cell edit.
+  bool hitsDataRow(Iterable<HitTestTarget> targets) {
+    final row = targets.whereType<RenderMzTableRow>().firstOrNull;
+    return row != null &&
+        row.role == .data &&
+        row.isRowEnabled &&
+        targets.whereType<RenderMzTableNode>().first == this;
   }
 
   /// Actual laid-out header height and per-band top offsets when laid out
