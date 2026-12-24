@@ -675,7 +675,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     // this pass measured, as the scroll physics would clamp it.
     if (result == null) return 0;
     final delta = asCorrection(
-      correctionWithinRange(asCorrection(result.target - pixels)),
+      moveWithinRange(asCorrection(result.target - pixels)),
     );
     return delta.abs() <= result.tolerance ? 0 : delta;
   }

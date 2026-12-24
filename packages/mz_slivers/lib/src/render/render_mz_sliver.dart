@@ -2330,9 +2330,9 @@ class RenderMzSliver extends RenderMzSliverBase
   //    change recorded, or the row held as its items were read again; a
   //    reveal's first move; extent easing's far jump;
   //  * after measuring ([_measureAndPlace]): the anchor held across a
-  //    data change; the list's end, for a pass laid out from it; else
-  //    every move the rows measured in this pass made (above the view,
-  //    filled in, re-estimated, pinned rows recovered);
+  //    data change; with extent easing the list's end, for a pass laid out
+  //    from it; else every move the rows measured in this pass made (above
+  //    the view, filled in, re-estimated, pinned rows recovered);
   //  * before reporting: a reveal's last move.
   //
   // Each stops at the end of the scroll range ([correctionWithinRange]).
@@ -2342,6 +2342,7 @@ class RenderMzSliver extends RenderMzSliverBase
     // Phase 0: the geometry follows the data, layout and cross extent.
     _beginPass();
     final offsetsRecomputed = _resolveFreshness();
+    extentToldTo = items.totalExtent;
     // A reveal asked for an item past the items, with the data this pass
     // lays out.
     adoptRevealItem();
@@ -2469,28 +2470,26 @@ class RenderMzSliver extends RenderMzSliverBase
   //
   // The first that applies wins: the anchor held across a data change
   // (every row measured before it moves it, not only the rows wholly
-  // above the scroll offset); for a pass laid out from the end ([pinEnd]),
-  // the correction that keeps the list's end at the viewport's end; else
-  // the sum of the moves of the rows measured above the view, the rows
-  // filled in, a re-estimate and the pinned rows recovered.
+  // above the scroll offset); with extent easing, for a pass laid out from
+  // the end ([pinEnd]), the correction that keeps the list's end at the
+  // viewport's end; else the sum of the moves of the rows measured above
+  // the view, the rows filled in, a re-estimate and the pinned rows
+  // recovered.
   ({double pending, bool revealing}) _measureAndPlace(
     double scrollOffset, {
     required bool pinEnd,
     required MzExtentEasingState? easing,
     required bool offsetsRecomputed,
   }) {
-    final endCorrection = !pinEnd
+    final endCorrection = !pinEnd || easing == null
         ? null
-        : easing != null
-        ? () => easing.endCorrection(
+        : () => easing.endCorrection(
             scrollOffset: constraints.scrollOffset,
             remaining: constraints.remainingPaintExtent,
             total: items.totalExtent,
-          )
-        : rangeEndShift;
-    final totalBeforeMeasure = items.totalExtent;
+          );
     bool asksForEnd() =>
-        items.totalExtent != totalBeforeMeasure ||
+        items.totalExtent != extentToldTo ||
         (easing?.pinnedToReported ?? false);
     final viewportExtent = constraints.viewportMainAxisExtent;
     final visibleOnly = _beginWindow(
@@ -2536,10 +2535,9 @@ class RenderMzSliver extends RenderMzSliverBase
         cacheEnd,
         measuredBefore: measuredItems,
         revealing: revealing,
-        // Without easing the view moves to the end in any case.
         endShift: endCorrection == null
             ? null
-            : () => easing == null || asksForEnd() ? endCorrection() : 0,
+            : () => asksForEnd() ? endCorrection() : 0,
       );
     }
     anchorHeld = null;
@@ -2591,7 +2589,6 @@ class RenderMzSliver extends RenderMzSliverBase
       }
       return true;
     }(), 'tracks correction chains in debug builds');
-    correctedSinceReport = true;
     geometry = SliverGeometry(scrollOffsetCorrection: correction);
     return true;
   }
@@ -2723,7 +2720,6 @@ class RenderMzSliver extends RenderMzSliverBase
       programmaticJump = true;
     }
     _jumpedLastLayout = jumping;
-    recordLayoutPixels(viewportExtent);
     // Lays out again in the next frame, so a list that stops on this
     // frame fills its cache area and promotes its placeholders.
     if (jumping) childManager.layoutNextFrame();
@@ -3025,9 +3021,7 @@ class RenderMzSliver extends RenderMzSliverBase
   // Phase 6: reports this pass's geometry.
   void _reportGeometry(double paintExtent) {
     final total = items.totalExtent;
-    lastReportedExtent = total;
-    lastPrecedingExtent = constraints.precedingScrollExtent;
-    correctedSinceReport = false;
+    recordReport();
     assert(() {
       _debugCorrections = 0;
       return true;
