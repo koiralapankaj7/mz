@@ -10,6 +10,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/render/render_parent_data.dart';
+import 'package:mz_slivers/src/widgets/tree_guide_pen.dart';
 import 'package:mz_slivers/src/widgets/tree_guides.dart';
 
 /// Paint-only state, interaction controller, and zero-allocation renderer for
@@ -790,17 +791,17 @@ final class MzSliverTreeGuidesController {
           highlightedLevelBits: bits,
         );
         try {
-          _guides.paintRowInputWithScratch(
-            canvas: canvas,
-            gutterRect: itemRect,
-            details: _rowInput,
-            linePaint: _linePaint,
-            glowPaint: _glowPaint,
-            scratchPath: _scratchPath,
+          MzTreeGuidePen(
+            canvas,
+            _guides,
+            _rowInput,
+            line: _linePaint,
+            glow: _glowPaint,
+            path: _scratchPath,
             restingShader: restingShader,
-            glowShader: shaders.glowShader,
             activeShader: shaders.activeShader,
-          );
+            glowShader: shaders.glowShader,
+          ).paint();
         } finally {
           _linePaint.shader = null;
           _glowPaint.shader = null;
@@ -1424,17 +1425,17 @@ final class MzSliverTreeGuidesController {
         ? activeGlowShader
         : (useHover ? hoverGlowShader : condGlowShader);
 
-    _guides.paintRowInputWithScratch(
-      canvas: canvas,
-      gutterRect: itemRect,
-      details: _rowInput,
-      linePaint: _linePaint,
-      glowPaint: _glowPaint,
-      scratchPath: _scratchPath,
+    MzTreeGuidePen(
+      canvas,
+      _guides,
+      _rowInput,
+      line: _linePaint,
+      glow: _glowPaint,
+      path: _scratchPath,
       restingShader: restingShader,
-      glowShader: glowShader,
       activeShader: activeShader,
-    );
+      glowShader: glowShader,
+    ).paint();
   }
 }
 
