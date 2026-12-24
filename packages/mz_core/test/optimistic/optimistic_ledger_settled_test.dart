@@ -59,6 +59,38 @@ void main() {
       ]);
     });
 
+    for (final isNewerStored in [false, true]) {
+      test('was given up for a newer one, and again when it was refused '
+          '${isNewerStored ? 'after' : 'before'} that one was stored', () {
+        final page = _Page();
+        final first = page.write(1);
+        final second = page.write(2);
+        page.ledger.abandon(first, isOpen: true);
+        if (isNewerStored) page.ledger.succeed(second);
+        page.told.clear();
+        page.ledger.fail(first, 'late', isOpen: true);
+        expect(page.told, isEmpty, reason: 'the server can still answer');
+        expect(page.ledger.fail(first, 'no'), {'title': 2});
+        expect(page.told, [('title', first, OptimisticWriteStatus.abandoned)]);
+        expect(first.error, 'no');
+        page.ledger.fail(first, 'no');
+        expect(page.told, hasLength(1));
+      });
+    }
+
+    for (final keepsFailure in [false, true]) {
+      test('was refused after a newer one was stored, '
+          'keepsFailure: $keepsFailure', () {
+        final page = _Page();
+        final first = page.write(1, keepsFailure: keepsFailure);
+        page
+          ..ledger.succeed(page.write(2))
+          ..told.clear()
+          ..ledger.fail(first, 'no');
+        expect(page.told, [('title', first, OptimisticWriteStatus.failed)]);
+      });
+    }
+
     test('was stored, for each key it was written for', () {
       final page = _Page();
       final write = page.ledger.begin(
@@ -125,6 +157,77 @@ void main() {
       ..revert('title');
     expect(page.told, isEmpty);
     expect(page.ledger.isEmpty, isTrue);
+  });
+
+  test('A ledger does not tell of the last value that was given up', () {
+    final page = _Page();
+    final last = page.write(3);
+    page.ledger
+      ..abandon(last, isOpen: true)
+      ..fail(last, 'no');
+    expect(page.told, isEmpty);
+    expect(page.ledger.isEmpty, isTrue);
+  });
+
+  test('What is told last of a value under a stored one is what the server '
+      'did, whatever is given up and whenever the replies come', () {
+    for (final seed in fuzzSeeds(1000)) {
+      final random = Random(seed);
+      final isStoredAsTold = <_Write, bool?>{};
+      final ledger = OptimisticLedger<String, int>(
+        onSettled: (key, write, by) => isStoredAsTold[write] =
+            write.status == OptimisticWriteStatus.confirmed
+            ? true
+            : write.error == null
+            ? null
+            : false,
+      );
+      final writes = <_Write>[];
+      final waiting = <_Write>[];
+      final stored = <_Write>{};
+      // Those that were refused with nothing on them, which is not told.
+      final known = <_Write>{};
+      for (var i = 0; i < 12 || waiting.isNotEmpty; i++) {
+        if (i < 12 && random.nextBool()) {
+          final write = ledger.begin(
+            {'title': i + 1},
+            before: {'title': 0},
+            keepsFailure: random.nextBool(),
+          );
+          writes.add(write);
+          waiting.add(write);
+        }
+        if (waiting.isEmpty) continue;
+        final write = waiting[random.nextInt(waiting.length)];
+        switch (random.nextInt(4)) {
+          case 0:
+            ledger.abandon(write, isOpen: true);
+          case 1 when write.status == OptimisticWriteStatus.abandoned:
+            ledger.fail(write, 'timeout', isOpen: true);
+          case 2:
+            stored.add(write);
+            waiting.remove(write);
+            ledger.succeed(write);
+          case 3:
+            final isUncovered = writes
+                .skipWhile((other) => other != write)
+                .skip(1)
+                .every((it) => it.status == OptimisticWriteStatus.abandoned);
+            if (isUncovered) known.add(write);
+            waiting.remove(write);
+            ledger.fail(write, 'no');
+        }
+      }
+      final lastStored = writes.lastIndexWhere(stored.contains);
+      for (final write in writes.take(max(lastStored, 0))) {
+        if (known.contains(write)) continue;
+        expect(
+          isStoredAsTold[write],
+          stored.contains(write),
+          reason: 'seed $seed: $write of $writes',
+        );
+      }
+    }
   });
 
   test('Each value is told of once, or it is the last one or marked', () {

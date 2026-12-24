@@ -46,7 +46,8 @@ final class OptimisticWrite<K, V> {
   OptimisticWriteStatus get status => _status;
   OptimisticWriteStatus _status = OptimisticWriteStatus.pending;
 
-  /// Why this write failed, or `null`.
+  /// Why this write failed, also when that was after it was given up, or
+  /// `null`.
   Object? get error => _error;
   Object? _error;
 
@@ -96,7 +97,7 @@ final class OptimisticRecord<K, V> {
   V _confirmed;
 
   // The write that set the confirmed value. Only later writes count.
-  int _confirmedBy = 0;
+  OptimisticWrite<K, V>? _confirmedBy;
 
   // When that was, on the clock that also numbers the writes.
   int _confirmedAt = 0;
@@ -121,7 +122,7 @@ final class OptimisticRecord<K, V> {
 
   /// The [OptimisticWrite.sequence] of the write that [shown] comes from, or 0
   /// when it comes from none that this record has seen.
-  int get shownBy => _shownWrite?.sequence ?? _confirmedBy;
+  int get shownBy => (_shownWrite ?? _confirmedBy)?.sequence ?? 0;
 
   /// Whether the value of this key was confirmed after [read] was sent, so
   /// that what it brings can be older.
@@ -168,13 +169,17 @@ final class OptimisticRecord<K, V> {
     }
   }
 
+  /// Whether a later write than [write] was stored.
+  bool _isStoredAfter(OptimisticWrite<K, V> write) =>
+      (_confirmedBy?.sequence ?? 0) > write.sequence;
+
   /// Tells that [write] was refused or given up under a later one, if there is
   /// one.
   void _tellReplaced(OptimisticWrite<K, V> write) {
-    final onSettled = _ledger._onSettled;
-    if (onSettled == null) return;
-    final later = _writes.where((other) => other.sequence > write.sequence);
-    if (later.firstOrNull case final by?) onSettled(key, write, by);
+    final by = _isStoredAfter(write)
+        ? _confirmedBy
+        : _writes.where((other) => other.sequence > write.sequence).firstOrNull;
+    if (by != null) _ledger._onSettled?.call(key, write, by);
   }
 
   /// Drops the failed writes that never count again, because a later one was
@@ -309,11 +314,15 @@ final class OptimisticLedger<K, V> {
   ///
   /// [onSettled] is told of a value that was stored, without a `by`. It is also
   /// told of one that is not shown or marked again because of a newer write
-  /// `by` of its key: it was refused or given up while `by` lies on it, or it
-  /// was marked until `by` was stored or refused as well. The
-  /// [OptimisticWrite.status] says which. A value that was given up can still
-  /// be stored, and is told of again then. It is called while the ledger
-  /// changes, so it must not use the ledger.
+  /// `by` of its key: it was refused or given up while `by` lies on it or after
+  /// `by` was stored, or it was marked until `by` was stored or refused as
+  /// well. The [OptimisticWrite.status] says which. A value that was given up
+  /// can still be stored or refused, and is told of again then. When it was
+  /// refused it stays [OptimisticWriteStatus.abandoned], and
+  /// [OptimisticWrite.error] says why. Of a value without a newer one nothing
+  /// is told but that it was stored: who calls [fail], [abandon] or [revert]
+  /// knows. It is called while the ledger changes, so it must not use the
+  /// ledger.
   OptimisticLedger({
     Object? Function(K key)? scopeOf,
     bool Function(K key, V a, V b)? equals,
@@ -513,9 +522,9 @@ final class OptimisticLedger<K, V> {
           }
         }
         _onSettled?.call(record.key, write, null);
-        if (record._confirmedBy > write.sequence) continue;
+        if (record._isStoredAfter(write)) continue;
         record
-          .._confirmedBy = write.sequence
+          .._confirmedBy = write
           .._confirmedAt = ++_clock
           .._confirmed = stored[record] as V
           .._writes.removeWhere((other) => other.sequence <= write.sequence);
@@ -534,16 +543,27 @@ final class OptimisticLedger<K, V> {
   ///
   /// Pass [isOpen] when the server may still answer, as after a timeout; call
   /// [succeed] or [fail] again when it does.
+  ///
+  /// Call it also for a write that was given up. That one stays
+  /// [OptimisticWriteStatus.abandoned] and nothing else is shown, but the
+  /// `onSettled` of this ledger is told that its values were refused.
   Map<K, V> fail(
     OptimisticWrite<K, V> write,
     Object error, {
     bool isOpen = false,
   }) {
     if (!write._isOpen) return const {};
+    final wasPending = write._status == OptimisticWriteStatus.pending;
+    final wasGivenUp = write._status == OptimisticWriteStatus.abandoned;
     write._error = error;
-    if (write._status == OptimisticWriteStatus.pending) {
-      write._status = OptimisticWriteStatus.failed;
-      if (!write.keepsFailure) _tellReplaced(write);
+    if (wasPending) write._status = OptimisticWriteStatus.failed;
+    for (final part in _partsOf(write)) {
+      for (final record in part.records) {
+        final canShow = write.keepsFailure && !record._isStoredAfter(write);
+        if (wasPending && !canShow || wasGivenUp && !isOpen) {
+          record._tellReplaced(write);
+        }
+      }
     }
     return _settle(write, isOpen: isOpen);
   }
@@ -553,15 +573,17 @@ final class OptimisticLedger<K, V> {
   /// Leave [isOpen] `false` only when the server never got it. Otherwise call
   /// [succeed] or [fail] when the reply arrives, because the server may have
   /// stored it all the same.
+  ///
+  /// The `onSettled` of this ledger is told now of the values that a newer
+  /// write lies on, and again with the reply.
   Map<K, V> abandon(OptimisticWrite<K, V> write, {bool isOpen = false}) {
     if (!write._isOpen) return const {};
-    final isNews =
-        write._status == OptimisticWriteStatus.pending || write.keepsFailure;
+    final wasPending = write._status == OptimisticWriteStatus.pending;
     write._status = OptimisticWriteStatus.abandoned;
-    if (isNews) _tellReplaced(write);
     for (final part in _partsOf(write)) {
       for (final record in part.records) {
-        record._writes.remove(write);
+        final couldShow = record._writes.remove(write) && write.keepsFailure;
+        if (wasPending || couldShow) record._tellReplaced(write);
       }
     }
     return _settle(write, isOpen: isOpen);
@@ -751,15 +773,6 @@ final class OptimisticLedger<K, V> {
       ._parts
       .values
       .where((part) => identical(_scopes[part.scope.id], part.scope));
-
-  /// Tells that [write] was given up, for each key that a later one lies on.
-  void _tellReplaced(OptimisticWrite<K, V> write) {
-    for (final part in _partsOf(write)) {
-      for (final record in part.records) {
-        record._tellReplaced(write);
-      }
-    }
-  }
 
   Map<K, V> _settle(OptimisticWrite<K, V> write, {required bool isOpen}) {
     write._isOpen = isOpen;
