@@ -75,11 +75,20 @@ class _LazyTreePageState extends State<LazyTreePage>
     }
   }
 
+  String _pagesOf(FileEntry entry) {
+    final paging = _controller.pagination;
+    final pages = PaginationEdge.node(entry.id).id;
+    if (paging.hasError(pages)) return 'error';
+    if (!entry.isFolder) return '${entry.size} B';
+    final loaded = paging.isExhausted(pages) ? ' · all loaded' : '';
+    return 'hint ${paging.hasHint(pages)}$loaded';
+  }
+
   Widget _leading(FileEntry entry, int index) {
     final row = _projection.treeAt(index);
     final paging = _controller.pagination;
     final Widget icon;
-    if (paging.isLoading(entry.id)) {
+    if (paging.isLoading(PaginationEdge.node(entry.id).id)) {
       icon = const SizedBox.square(
         dimension: 14,
         child: CircularProgressIndicator(strokeWidth: 2),
@@ -189,14 +198,7 @@ class _LazyTreePageState extends State<LazyTreePage>
         itemBuilder: (context, entry, index) => FileRow(
           entry: entry,
           leading: [_leading(entry, index)],
-          trailing: Text(
-            paging.hasError(entry.id)
-                ? 'error'
-                : entry.isFolder
-                ? 'hint ${paging.hasHint(entry.id)}'
-                      '${paging.isExhausted(entry.id) ? ' · all loaded' : ''}'
-                : '${entry.size} B',
-          ),
+          trailing: Text(_pagesOf(entry)),
           onTap: () => _toggle(entry.id),
         ),
       ),
