@@ -20,7 +20,13 @@ enum _Place { alone, detail, cell }
 class _Log {
   final said = <String>[];
 
-  void call(Object what) => said.add('$what');
+  /// What fails in the app.
+  String? failsOn;
+
+  void call(Object what) {
+    if (what == failsOn) throw StateError('$what');
+    said.add('$what');
+  }
 }
 
 /// A table with the keys of a sheet, and with those of every other feature when
@@ -446,6 +452,59 @@ void main() {
     },
   );
 
+  testWidgets('an error of the app in a table leaves the keys of the table '
+      'around as they were', (tester) async {
+    open(tester);
+    const delete = SingleActivator(LogicalKeyboardKey.delete);
+    for (final place in [_Place.detail, _Place.cell]) {
+      await page.show(place);
+      page.leaveCursorOutside();
+      await page.press(page.inner, 2, 'a');
+      page.innerLog.failsOn = 'clears';
+      await page.send(delete);
+      expect(tester.takeException(), isStateError);
+
+      page.innerLog
+        ..failsOn = null
+        ..said.clear();
+      await page.press(page.outer, 0, 'a');
+      page.outerLog.said.clear();
+      await page.send(delete);
+      expect(page.outerLog.said, ['clears'], reason: '$place');
+      expect(page.innerLog.said, isEmpty, reason: '$place');
+
+      await page.press(page.inner, 3, 'a');
+      page.innerLog.said.clear();
+      await page.send(delete);
+      expect(page.innerLog.said, ['clears'], reason: '$place');
+    }
+  });
+
+  testWidgets('Escape in a table in the menu of a cell closes that menu', (
+    tester,
+  ) async {
+    open(tester);
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    final menu = _Menu();
+    await page.show(
+      _Place.cell,
+      outerFocus: focus,
+      between: {DismissIntent: menu},
+    );
+    page.outer.cursor.value = const MzCellPosition(
+      row: 1,
+      rowKey: 1,
+      column: 'table',
+    );
+    await page.press(page.inner, 2, 'a');
+    const escape = SingleActivator(LogicalKeyboardKey.escape);
+    await page.send(escape);
+    expect((menu.isOpen, focus.hasPrimaryFocus), (false, false));
+    await page.send(escape);
+    expect(focus.hasPrimaryFocus, isTrue);
+  });
+
   testWidgets('an action above both tables overrides the one of the table the '
       'user is in', (tester) async {
     open(tester);
@@ -469,6 +528,17 @@ void main() {
         ..passesOn = false;
     }
   });
+}
+
+/// Closes the menu around a table.
+class _Menu extends DismissAction {
+  bool isOpen = true;
+
+  @override
+  bool isEnabled(DismissIntent intent) => isOpen;
+
+  @override
+  void invoke(DismissIntent intent) => isOpen = false;
 }
 
 /// An app's own Enter, which [passesOn] the key to the table when it says so.

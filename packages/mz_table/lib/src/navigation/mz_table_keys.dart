@@ -1191,6 +1191,9 @@ class MzTableKeysState extends State<MzTableKeys>
         around?.index == row;
   }
 
+  // Whether the focus is in a menu that a cell opened.
+  bool get _holdsOpenMenu => MzDismissIntent.isOpenInside(context);
+
   // Whether a control inside the focused widget cell holds the focus (no
   // editor open): Enter is the control's, Escape brings the focus back to
   // the cell, as in the grid pattern.
@@ -1335,8 +1338,8 @@ class MzTableKeysState extends State<MzTableKeys>
       this,
       _MzAction<T>((i) => !menuHoldsFocus && enabled(i), run),
     );
-    Action<T> editAct<T extends Intent>(Object? Function(T) run) =>
-        _MzTableAction<T>(this, CallbackAction<T>(onInvoke: run));
+    Action<T> editAct<T extends Intent>(void Function(T) run) =>
+        _MzTableAction<T>(this, _MzAction<T>((_) => true, run));
     return {
       MzMoveIntent: act<MzMoveIntent>(_takesMove, _move),
       MzExtendRangeIntent: act<MzExtendRangeIntent>(
@@ -1452,10 +1455,8 @@ class MzTableKeysState extends State<MzTableKeys>
       MzResizeColumnIntent: act<MzResizeColumnIntent>((_) => false, (_) {}),
       MzMoveColumnIntent: act<MzMoveColumnIntent>((_) => false, (_) {}),
       _MzLeaveCellIntent: _MzAction<_MzLeaveCellIntent>(
-        (i) =>
-            i.table._inCellControl ||
-            MzDismissIntent.isOpenInside(i.table.context),
-        (i) => MzDismissIntent.isOpenInside(i.table.context)
+        (i) => i.table._inCellControl || i.table._holdsOpenMenu,
+        (i) => i.table._holdsOpenMenu
             ? MzDismissIntent.dismiss(i.table.context)
             : i.table.widget.focusNode.requestFocus(),
       ),
@@ -1480,14 +1481,12 @@ class MzTableKeysState extends State<MzTableKeys>
         (i) => _leave(forward: i.forward),
       ),
       MzCommitEditIntent: editAct<MzCommitEditIntent>(commitEdit),
-      MzCancelEditIntent: editAct<MzCancelEditIntent>((i) {
-        cancelEdit(i.cell);
-        return null;
-      }),
-      MzEditChangedIntent: editAct<MzEditChangedIntent>((i) {
-        editTyped(i.cell, i.value);
-        return null;
-      }),
+      MzCancelEditIntent: editAct<MzCancelEditIntent>(
+        (i) => cancelEdit(i.cell),
+      ),
+      MzEditChangedIntent: editAct<MzEditChangedIntent>(
+        (i) => editTyped(i.cell, i.value),
+      ),
       MzContextMenuIntent: act<MzContextMenuIntent>(
         (_) => headerMenu(run: false) ?? menuKeyActs,
         (_) {
@@ -1606,13 +1605,10 @@ class MzTableKeysState extends State<MzTableKeys>
     if (navigation != null) {
       // Escape in a control of a widget cell (the rows are not under the
       // table's Shortcuts) brings the focus back to the cell.
+      final leaves = _MzLeaveCellIntent(this);
       keys = Shortcuts(
         includeSemantics: false,
-        shortcuts: {
-          const SingleActivator(LogicalKeyboardKey.escape): _MzLeaveCellIntent(
-            this,
-          ),
-        },
+        shortcuts: {const SingleActivator(LogicalKeyboardKey.escape): leaves},
         child: keys,
       );
     }
@@ -1641,16 +1637,16 @@ class _MzAction<T extends Intent> extends Action<T> {
   _MzAction(this.enabled, this.run);
 
   final bool Function(T intent) enabled;
-  final void Function(T intent) run;
+  final Object? Function(T intent) run;
+
+  // Whether the actions above its table are asked to override it right now.
+  bool isAsking = false;
 
   @override
   bool isEnabled(T intent) => enabled(intent);
 
   @override
-  Object? invoke(T intent) {
-    run(intent);
-    return null;
-  }
+  Object? invoke(T intent) => run(intent);
 }
 
 // A table's action on the intents from inside it, which the app's actions above
@@ -1664,24 +1660,34 @@ class _MzTableAction<T extends Intent> extends ContextAction<T> {
   _MzTableAction(this._keys, this._action);
 
   final MzTableKeysState _keys;
-  final Action<T> _action;
+  final _MzAction<T> _action;
 
-  ContextAction<T> get _asked {
-    final inner = callingAction;
-    return Action<T>.overridable(
-      defaultAction: inner ?? _action,
-      context: inner == null ? _keys.context : _keys.widget.view.context,
-    ) as ContextAction<T>;
+  R _ask<R>(R Function(ContextAction<T> action) ask) {
+    // An error leaves it behind when it does not ask any more.
+    final calling = callingAction;
+    final inner = calling is _MzAction<T> && !calling.isAsking ? null : calling;
+    final wasAsking = _action.isAsking;
+    _action.isAsking = true;
+    try {
+      return ask(
+        Action<T>.overridable(
+          defaultAction: inner ?? _action,
+          context: inner == null ? _keys.context : _keys.widget.view.context,
+        ) as ContextAction<T>,
+      );
+    } finally {
+      _action.isAsking = wasAsking;
+    }
   }
 
   @override
   bool isEnabled(T intent, [BuildContext? context]) =>
-      _asked.isEnabled(intent, context);
+      _ask((action) => action.isEnabled(intent, context));
 
   @override
-  bool consumesKey(T intent) => _asked.consumesKey(intent);
+  bool consumesKey(T intent) => _ask((action) => action.consumesKey(intent));
 
   @override
   Object? invoke(T intent, [BuildContext? context]) =>
-      _asked.invoke(intent, context);
+      _ask((action) => action.invoke(intent, context));
 }
