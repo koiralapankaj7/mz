@@ -36,6 +36,7 @@
 - Added `MzSliverFocus.isItemNode`, which tells the focus of an item from that of
   a control inside one. With it the controls of the items keep their Tab stops
   beside the one that `tabStop` gives the items.
+- Added `MzSliverState.rekeyItems`: a drag goes on when its items get other keys.
 - A header or footer pins as long as any space is left for other items, beside
   everything that is pinned in front of the list.
 - Fixed `revealIndex` leaving an item hidden behind pinned headers in a small view

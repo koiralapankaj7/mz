@@ -134,6 +134,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   collection of the same `SelectionManager` drops it.
 - Added `CollectionProjection.hiddenItems`: the items that closed sections and tree
   branches between two positions hide.
+- Added `CollectionController.rekey`: an item goes on under another key, such as a
+  new one that the server gave its key. Its place, selection, open branches, edits
+  and undo steps go with it. `addKeyListener` tells who else holds keys, and
+  `CollectionProjection.rekeyedSlotId` and `FieldChange.withKey` help them.
 - Added `CollectionController.overlay`: a `CollectionOverlay` changes the items
   that a page, a stream, a refresh or the application brings before they are
   stored, so that they do not take an edit off the screen that is not saved yet.

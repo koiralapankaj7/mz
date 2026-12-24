@@ -42,7 +42,7 @@
   has succeeded, and `BatchError.onRetry` leaves out what was canceled too.
   `BatchEvent.buildAction` throws outside of a manager.
 - Added `OptimisticLedger.rename`, for a ledger whose keys get other names while
-  writes are under way.
+  writes are under way. With `scopes` it costs the values of those scopes only.
 - Fixed an `OptimisticEvent` that was canceled as its batch failed: trying the
   batch again wrote its values over what later events had stored.
 - Fixed an operation that stayed failed, with nothing left to dismiss or to try
