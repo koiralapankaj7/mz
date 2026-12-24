@@ -576,14 +576,19 @@ final class _Repeat extends _Node {
   final bool greedy;
 
   @override
-  double get minLength => min == 0 ? 0 : min * body.minLength;
+  double get minLength => _times(min, body.minLength);
 
   @override
   double get size {
     final inOne = body.size;
     final rounds = max == null ? 1 : max! - min;
-    return min * inOne + rounds * (inOne + 3) + (max == null ? 1 : 0);
+    return _times(min, inOne) +
+        _times(rounds, inOne + 3) +
+        (max == null ? 1 : 0);
   }
+
+  // Nothing at all is nothing, also of a part of infinite size.
+  static double _times(int count, double size) => count == 0 ? 0 : count * size;
 
   @override
   void emit(List<_Op> out, {required bool backward}) {

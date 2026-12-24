@@ -215,6 +215,8 @@ void main() {
       r'^a{20000,99999999999999999999999}$',
       '(a{0,999}){999}',
       r'(\b){4000000000}x',
+      // More steps than a double can count.
+      '${'(' * 18}a${'){9000000000000000000}' * 18}',
     ]) {
       expect(
         () => SafePattern.compile(source),
