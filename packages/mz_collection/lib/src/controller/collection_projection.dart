@@ -1747,17 +1747,54 @@ class CollectionProjection<T> with ChangeListenable {
       // An insertion right after a run of leaves extends it.
       if (delta > 0 && index == end) target = run;
     }
-    if (target == null) return null;
+    if (target == null) {
+      return delta > 0 ? _insertLeaf(node, index, runs) : null;
+    }
+    // The branch that lost its last item is a leaf now.
+    if (node.isEmpty) return null;
     final range = _ranges[target];
-    if (delta < 0 && range.count <= 1) return null;
-    final at = range.start + index - range.offset;
-    _resizeRun(target, at, delta);
     for (final run in runs) {
       if (run > target) _ranges[run].offset += delta;
     }
+    if (delta < 0 && range.count <= 1) {
+      return _splice(target, target + 1, const []);
+    }
+    final at = range.start + index - range.offset;
+    _resizeRun(target, at, delta);
     return [
       if (delta > 0) ProjectionInsert(at, 1) else ProjectionRemove(at, 1),
     ];
+  }
+
+  // Shows item [index] of tree node [node], a leaf between branches, in a run
+  // of its own among the [runs] of the node; null when it is a branch.
+  List<ProjectionChange>? _insertLeaf(Node<T> node, int index, List<int> runs) {
+    if (index >= node.length ||
+        node.child(node.keyOf(node.at(index))) != null) {
+      return null;
+    }
+    final after = runs.where((run) => _ranges[run].offset >= index);
+    final depth = _ranges[runs.last].depth;
+    var at = after.firstOrNull ?? runs.last + 1;
+    if (after.isEmpty) {
+      // Below the rows of the last branch.
+      while (at < _ranges.length && _ranges[at].depth > depth) {
+        at++;
+      }
+    }
+    for (final run in after) {
+      _ranges[run].offset++;
+    }
+    return _splice(at, at, [
+      _Range(
+        node: node,
+        start: 0,
+        depth: depth,
+        count: 1,
+        header: false,
+        offset: index,
+      ),
+    ]);
   }
 
   // Rows a branch move reports one by one ([ProjectionRemove] and

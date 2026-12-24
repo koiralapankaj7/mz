@@ -37,9 +37,13 @@ int _readsOf(
   CollectionController<_Row> Function() make,
   int count,
   void Function(CollectionController<_Row> controller, int middle, String id)
-  edit,
-) {
-  final controller = make()..addAll([for (var i = 0; i < count; i++) _row(i)]);
+  edit, {
+  String? Function(int i)? parentOf,
+}) {
+  final controller = make()
+    ..addAll([
+      for (var i = 0; i < count; i++) _row(i, parent: parentOf?.call(i)),
+    ]);
   final projection = CollectionProjection<_Row>(controller: controller);
   addTearDown(projection.dispose);
   addTearDown(controller.dispose);
@@ -58,10 +62,11 @@ int _readsOf(
 void _expectSteady(
   CollectionController<_Row> Function() make,
   void Function(CollectionController<_Row> controller, int middle, String id)
-  edit,
-) {
-  final few = _readsOf(make, 1000, edit);
-  final many = _readsOf(make, 16000, edit);
+  edit, {
+  String? Function(int i)? parentOf,
+}) {
+  final few = _readsOf(make, 1000, edit, parentOf: parentOf);
+  final many = _readsOf(make, 16000, edit, parentOf: parentOf);
   // A search reads a few rows more for each time the rows double.
   expect(many, lessThan(few + 100), reason: '$few reads of 1,000 rows');
 }
@@ -85,6 +90,17 @@ void main() {
     _expectSteady(
       () => _controller(isTree: true, isGrouped: true),
       (c, middle, id) => c.add((id: id, parent: '7', team: 't0')),
+    );
+  });
+
+  test('a leaf put between branches of a tree', () {
+    _expectSteady(
+      () => _controller(isTree: true),
+      (c, middle, id) => c.insert(
+        id == 'first' ? 0 : middle,
+        (id: id, parent: null, team: 't0'),
+      ),
+      parentOf: (i) => i % 10 == 0 ? null : '${i - i % 10}',
     );
   });
 }
