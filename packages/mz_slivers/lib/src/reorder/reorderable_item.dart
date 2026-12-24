@@ -1108,10 +1108,8 @@ class MzReorderableItemState extends State<MzReorderableItem> {
         engine.unregisterItem(oldWidget.index, this);
       } else {
         _dragging = engine.session?.index == widget.index;
-        startOffset = targetOffset = .zero;
-        engine
-          ..registerItem(this)
-          ..syncDisplacement(this);
+        resetGap();
+        engine.registerItem(this);
       }
     } else if (!widget.parked && oldWidget.index != widget.index) {
       engine

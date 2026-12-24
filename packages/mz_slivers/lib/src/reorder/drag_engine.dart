@@ -394,20 +394,6 @@ final class MzReorderEngine {
     }
   }
 
-  /// Pushes [item]'s current interpolated displacement into [paint] (e.g.
-  /// when a parked item unparks mid-drag).
-  void syncDisplacement(MzReorderableItemState item) {
-    if (paint case final p?) {
-      _pushDisplacement(
-        p,
-        item,
-        displaceAnim == null
-            ? 1.0
-            : Curves.easeInOut.transform(displaceAnim!.value),
-      );
-    }
-  }
-
   void _onDisplaceAnimStatus(AnimationStatus status) {
     // When the tween settles, snap each item's start = target so the next
     // restart reads a clean baseline.
@@ -922,18 +908,12 @@ final class MzReorderEngine {
     // `registerItem` fires before the item's first layout, so `box.hasSize`
     // is false and an incremental add would silently skip the entry.
     _invalidateGeometryCache();
-    final session = this.session;
-    final insert = _insertIndex;
-    if (session != null && insert != null) {
-      // Items that mount mid-drag (a scroll) need their reflow targets too: all
-      // of them at once, as each one lays out the items from the gap to it.
-      if (reflowShifts case final shifts?
-          when !shifts.containsKey(item.index)) {
-        _needsReflowResync = true;
-        renderer?.requestLayoutSync();
-        return;
-      }
-      item.updateForGap(session, insert, animate: false);
+    if (session != null && _insertIndex != null) {
+      // An item that mounts in a drag (a scroll) moves for the gap with the
+      // others after the layout that mounts it: until then it has no render
+      // object to move, and its neighbors no place to move it to.
+      _needsReflowResync = true;
+      renderer?.requestLayoutSync();
     }
   }
 
