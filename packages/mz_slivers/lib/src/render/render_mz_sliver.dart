@@ -616,10 +616,6 @@ class RenderMzSliver extends RenderMzSliverBase
         _refreshSpace();
       }
     }
-    assert(
-      list.skeleton == null || list.pacing?.skeleton == null,
-      'Specify skeleton on MzMountPacing or MzSliver, not both',
-    );
     final nextSkeleton = list.pacing?.placeholderBuilder == null
         ? (list.pacing?.skeleton ?? list.skeleton)
         : null;

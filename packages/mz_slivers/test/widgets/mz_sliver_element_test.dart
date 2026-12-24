@@ -1447,7 +1447,7 @@ void main() {
     testWidgets('a bare list wraps its rows like a SliverList', (tester) async {
       late int notifiers;
       notifiers = await _notifiersCreated(
-        () => tester.pumpWidget(_rcHost(const MzSliver(delegate: _rcData))),
+        () => tester.pumpWidget(_rcHost(MzSliver(delegate: _rcData))),
       );
       final rows = find.byType(_RcCell, skipOffstage: false).evaluate().length;
       expect(rows, greaterThan(10));
@@ -1497,7 +1497,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        _rcHost(const MzSliver(delegate: _rcData, addTickerModes: true)),
+        _rcHost(MzSliver(delegate: _rcData, addTickerModes: true)),
       );
       expect(_rowChain(tester), [
         // Outermost: a parked row updates only the wrappers that follow it.
@@ -1518,7 +1518,7 @@ void main() {
         'no focus node of its own', (tester) async {
       await tester.pumpWidget(
         _rcHost(
-          const MzSliver(delegate: _rcData, itemReuse: MzSliverItemReuse()),
+          MzSliver(delegate: _rcData, itemReuse: const MzSliverItemReuse()),
         ),
       );
       expect(_rowChain(tester), [
@@ -1543,9 +1543,9 @@ void main() {
     ) async {
       await tester.pumpWidget(
         _rcHost(
-          const MzSliver(
+          MzSliver(
             delegate: _rcData,
-            pacing: MzMountPacing(mountBudgetIncludesLayout: true),
+            pacing: const MzMountPacing(mountBudgetIncludesLayout: true),
           ),
         ),
       );
@@ -1572,13 +1572,13 @@ void main() {
       // past the first frame's budget wait as placeholders and fill in.
       await tester.pumpWidget(
         _rcHost(
-          const MzSliver(
-            delegate: MzSliverChildBuilderDelegate(
+          MzSliver(
+            delegate: const MzSliverChildBuilderDelegate(
               childCount: 1000,
               itemExtent: _rcRow,
               builder: _cell,
             ),
-            pacing: MzMountPacing(
+            pacing: const MzMountPacing(
               progressiveMounting: true,
               chunkedMountBudget: 1,
               mountBudgetIncludesLayout: true,
@@ -1622,7 +1622,7 @@ void main() {
       final controller = ScrollController();
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _rcHost(const MzSliver(delegate: _rcData), controller: controller),
+        _rcHost(MzSliver(delegate: _rcData), controller: controller),
       );
       // A scroll that mounts new rows schedules nothing either: no budget to
       // reset, nothing to promote or release.
@@ -1642,9 +1642,9 @@ void main() {
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         _rcHost(
-          const MzSliver(
+          MzSliver(
             delegate: _rcData,
-            pacing: MzMountPacing(progressiveMounting: true),
+            pacing: const MzMountPacing(progressiveMounting: true),
           ),
           controller: controller,
         ),

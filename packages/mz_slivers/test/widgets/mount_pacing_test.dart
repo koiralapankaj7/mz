@@ -683,16 +683,27 @@ void main() {
       tester,
     ) async {
       const skeleton = MzSliverSkeleton(color: Color(0xFF00FF00));
-      expect(
+      const pacing = MzMountPacing(firstLayoutFrames: 2, skeleton: skeleton);
+      for (final make in <MzSliver Function()>[
+        () => MzSliver(
+          delegate: MzSliverChildListDelegate(const [SizedBox()]),
+          skeleton: skeleton,
+          pacing: pacing,
+        ),
         () => MzSliver.builder(
           itemCount: 4,
-          itemExtent: 40,
-          itemBuilder: (_, i) => SizedBox(height: 40, child: Text('$i')),
+          itemBuilder: (_, i) => Text('$i'),
           skeleton: skeleton,
-          pacing: const MzMountPacing(firstLayoutFrames: 2, skeleton: skeleton),
+          pacing: pacing,
         ),
-        throwsAssertionError,
-      );
+        () => MzSliver.list(
+          skeleton: skeleton,
+          pacing: pacing,
+          children: const [SizedBox()],
+        ),
+      ]) {
+        expect(make, throwsAssertionError);
+      }
 
       await tester.pumpWidget(
         testHost([

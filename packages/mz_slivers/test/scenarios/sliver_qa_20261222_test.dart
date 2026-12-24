@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Row;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/layout/item_extents.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
@@ -585,39 +584,6 @@ void main() {
         expect(render.items.placedBefore, lessThan(2000));
         expect(render.items.totalExtent, closeTo((count + 2) ~/ 3 * 80.0, 160));
       },
-    );
-
-    testWidgets(
-      'SLV-8: default const MzSliver rejects dual skeletons on mount while '
-      'preserving const construction',
-      (t) async {
-        const a = MzSliverSkeleton(color: Colors.red);
-        const b = MzSliverSkeleton(color: Colors.blue);
-        final errors = <Object>[];
-        final prev = FlutterError.onError;
-        FlutterError.onError = (d) => errors.add(d.exception);
-        try {
-          await t.pumpWidget(
-            _host([
-              MzSliver(
-                delegate: MzSliverChildListDelegate(const [SizedBox()]),
-                skeleton: a,
-                pacing: const MzMountPacing(skeleton: b),
-              ),
-            ]),
-          );
-        } finally {
-          FlutterError.onError = prev;
-        }
-        expect(errors, isNotEmpty);
-        expect(errors.first, isA<AssertionError>());
-        expect(
-          errors.first.toString(),
-          contains('Specify skeleton on MzMountPacing or MzSliver, not both'),
-        );
-        await t.pumpWidget(const SizedBox());
-      },
-      experimentalLeakTesting: LeakTesting.settings.withIgnoredAll(),
     );
 
     testWidgets(
