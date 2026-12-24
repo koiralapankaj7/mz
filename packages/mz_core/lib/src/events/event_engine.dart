@@ -1826,7 +1826,8 @@ sealed class ExecutionMode {
 /// action is supported and runs after the current event finishes. Do **not**
 /// `await manager.enqueue(...)` on the same [Sequential] manager from inside a
 /// running action: the outer event holds the single sequential slot while
-/// waiting for the inner event, causing a deadlock.
+/// waiting for the inner event, causing a deadlock. Await such an event on a
+/// manager of its own, or call what it does directly.
 ///
 /// ## Example
 ///
