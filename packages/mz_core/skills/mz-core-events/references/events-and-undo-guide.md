@@ -71,7 +71,7 @@ Subclass it to show values before the server has stored them. All events that wr
 
 ## `OperationTracker<T>` (`EventManager.operations`)
 
-- Lazily allocated only when `manager.operations` is accessed or a keyed event (`concurrencyKey != null`) runs — zero overhead when unused.
+- Lazily allocated only when `manager.operations` is accessed or a keyed event (`concurrencyKey != null`) runs.
 - Implements `Listenable` for global status banners/toolbars and offers O(1) scoped per-key listeners (`addKeyListener(key, listener)` / `removeKeyListener(key, listener)`).
 - Inspect status via `statusOf(key)` (`OperationSnapshot` with `OperationStatus` `idle | queued | running | retrying | failed`, `attempt`, `error`, `event`, `isBusy`, `hasError`), `isKeyBusy(key)`, `hasErrorFor(key)`, `activeKeys`, `failedOperations`, `hasActive`, and `hasFailed`.
 - Recover or cancel via `retryKey(key)`, `retryAllFailed()`, `cancelKey(key, {reason})`, and `dismissKey(key)`. Automatically disposed when `EventManager.dispose()` / `disposeAsync()` runs.
