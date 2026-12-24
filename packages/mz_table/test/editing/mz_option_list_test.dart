@@ -329,6 +329,63 @@ void main() {
       }
     }
 
+    testWidgets('$look: shows the current option from its first frame', (
+      tester,
+    ) async {
+      final controller = MzTableController();
+      addTearDown(controller.dispose);
+      await _show(
+        tester,
+        _options(500),
+        current: 250,
+        material: material,
+        controller: controller,
+      );
+      controller.cursor.value = const MzCellPosition(
+        row: 0,
+        rowKey: 0,
+        column: 'a',
+        active: true,
+      );
+      for (var i = 0; i < 5; i++) {
+        await tester.pump();
+        if (find.byType(MzOptionList).evaluate().isNotEmpty) break;
+      }
+      expect(_option('Option 250').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('$look: an arrow goes on from the focused option, however far '
+        'the list was scrolled', (tester) async {
+      final labels = _options(500);
+      for (final by in [-8000.0, 8000.0]) {
+        for (final (key, to) in [
+          (LogicalKeyboardKey.arrowDown, 251),
+          (LogicalKeyboardKey.arrowUp, 249),
+        ]) {
+          await _open(tester, labels, current: 250, material: material);
+          final view = _view(tester);
+          await tester.sendEventToBinding(
+            PointerScrollEvent(
+              position: view.center,
+              scrollDelta: Offset(0, by),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(_option('Option 250').hitTestable(), findsNothing);
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+          final reason = '${key.keyLabel} after scrolling by $by';
+          expect(_option(labels[to]), findsOneWidget, reason: reason);
+          expect(_focused(tester), labels[to], reason: reason);
+          final option = tester.getRect(_option(labels[to]));
+          expect(option.top, greaterThanOrEqualTo(view.top), reason: reason);
+          expect(option.bottom, lessThanOrEqualTo(view.bottom), reason: reason);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+        }
+      }
+    });
+
     testWidgets('$look: random labels, text scales and values', (tester) async {
       for (final seed in fuzzSeeds(12)) {
         final random = Random(seed);
