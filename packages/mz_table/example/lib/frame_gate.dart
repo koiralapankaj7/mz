@@ -793,14 +793,16 @@ String _text(int row, int column) => switch (column % 5) {
   _ => _words[(row * 3 + column) % _words.length],
 };
 
-/// [_text] of [record], a text no other record shows in any column: the
-/// names, dates and words of [_text] come from a few hundred values, so
-/// they and the amounts take the record's number too (audit P-9). The
-/// filtered scene and its twin show these, so every report brings text
-/// neither has laid out.
-String _freshText(int record, int column) => column % 5 == 0
-    ? _text(record, column)
-    : '${_text(record, column)} $record';
+/// [_text] of [record], a text no other cell shows: the names, dates and
+/// words of [_text] come from a few hundred values, so they and the amounts
+/// take the record's number too (audit P-9), and an id, the same in each
+/// fifth column, takes its column's. The filtered scene and its twin show
+/// these, so every report brings text neither has laid out.
+String _freshText(int record, int column) => switch (column) {
+  0 => _text(record, column),
+  _ when column % 5 == 0 => '${_text(record, column)}/$column',
+  _ => '${_text(record, column)} $record',
+};
 
 const _names = [
   'Avery Johnson',
