@@ -56,6 +56,11 @@ mixin MzHeaderKeys on State<MzTableKeys> {
   @protected
   MzCellGrid keysGrid();
 
+  /// Whether an action takes [intent], one of the table's or one above that
+  /// overrides it, doing it when [run].
+  @protected
+  bool takes<T extends Intent>(T intent, {required bool run});
+
   /// The first row in view.
   @protected
   int get keysFirstRowInView;
@@ -279,14 +284,7 @@ mixin MzHeaderKeys on State<MzTableKeys> {
     if (at.headerLevel > 0 || (move != .leftEdge && move != .rightEdge)) {
       return false;
     }
-    final intent = MzMoveColumnIntent(left: move == .leftEdge);
-    final action = Actions.maybeFind<MzMoveColumnIntent>(
-      context,
-      intent: intent,
-    );
-    if (action == null || !action.isEnabled(intent)) return false;
-    if (run) Actions.invoke(context, intent);
-    return true;
+    return takes(MzMoveColumnIntent(left: move == .leftEdge), run: run);
   }
 
   /// The menu keys (Shift+F10, the context menu key) on the header: the

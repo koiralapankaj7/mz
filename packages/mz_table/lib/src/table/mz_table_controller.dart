@@ -20,6 +20,9 @@ import 'package:mz_table/src/selection/mz_cell_range.dart';
 /// [MzTableController].
 @internal
 abstract interface class MzTableViewClient {
+  /// Where the table is in the app: above all that it builds.
+  BuildContext get context;
+
   /// Scrolls the cell at [row] and [columnId] into view.
   Future<void> revealCell(
     int row,

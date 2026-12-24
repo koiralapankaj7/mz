@@ -308,6 +308,9 @@ class MzTableNavigation with Diagnosticable {
   ///
   /// Built-in table actions are also overridable from an ancestor [Actions]
   /// widget via [Action.overridable].
+  ///
+  /// These are for this table alone: a table inside it (in a detail area, in a
+  /// cell) has its own.
   final Map<Type, Action<Intent>>? actions;
 
   /// Whether [focusMode] is [MzCellFocusMode.row].

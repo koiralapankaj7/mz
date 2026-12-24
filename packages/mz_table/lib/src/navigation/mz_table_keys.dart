@@ -671,16 +671,20 @@ class MzTableKeysState extends State<MzTableKeys>
   // the 1.x table dispatched it. Whether an action takes it.
   bool _foldGroup(int row, {required bool? expand, required bool run}) {
     final delegate = widget.delegate;
-    final intent = MzToggleGroupIntent(
-      key: delegate.groupAt(row)?.key ?? delegate.rowKey(row) ?? row,
-      index: row,
-      expand: expand,
+    return takes(
+      MzToggleGroupIntent(
+        key: delegate.groupAt(row)?.key ?? delegate.rowKey(row) ?? row,
+        index: row,
+        expand: expand,
+      ),
+      run: run,
     );
+  }
+
+  @override
+  bool takes<T extends Intent>(T intent, {required bool run}) {
     final under = widget.focusNode.context ?? context;
-    final action = Actions.maybeFind<MzToggleGroupIntent>(
-      under,
-      intent: intent,
-    );
+    final action = Actions.maybeFind<T>(under, intent: intent);
     if (action == null || !action.isEnabled(intent)) return false;
     if (run) Actions.invoke(under, intent);
     return true;
@@ -883,16 +887,11 @@ class MzTableKeysState extends State<MzTableKeys>
   void _moveTo(MzCellMove target, {required bool extend, bool down = false}) {
     final before = widget.controller.range.ranges;
     final id = widget.leaves[target.column].id;
-    final hadCursor = cursorAt() != null;
+    final ended = target.pastEnd && cursorAt() != null;
     // A group row holds the focus as a row: no cell, so the ranges stay.
     if (_isGroupRow(target.row)) {
       focusCell(target.row, target.column);
-      if (mounted &&
-          target.pastEnd &&
-          hadCursor &&
-          target.row < widget.delegate.rowCount) {
-        _pastEnd(target.row, id, down: down);
-      }
+      if (ended) _pastEnd(target.row, id, down: down);
       return;
     }
     final from = cursorAt();
@@ -946,15 +945,11 @@ class MzTableKeysState extends State<MzTableKeys>
       );
     }
     if (mounted) reportRange(before);
-    if (mounted &&
-        target.pastEnd &&
-        hadCursor &&
-        target.row < widget.delegate.rowCount) {
-      _pastEnd(target.row, id, down: down);
-    }
+    if (ended) _pastEnd(target.row, id, down: down);
   }
 
   void _pastEnd(int row, Object id, {required bool down}) {
+    if (!mounted || row >= widget.delegate.rowCount) return;
     final navigation = widget.navigation;
     if (navigation == null) return;
     if (down && (navigation.focusAfterRows?.call() ?? false)) return;
@@ -1182,22 +1177,17 @@ class MzTableKeysState extends State<MzTableKeys>
     ];
   }
 
-  static bool _isInDataRow(
-    FocusNode node,
-    int row,
-    RenderMzTableNode? tableNode,
-  ) {
-    var hit = false;
-    for (var r = node.context?.findRenderObject(); r != null; r = r.parent) {
-      if (!hit && r is RenderMzTableRow) {
-        if (r.role != MzTableRowRole.data || r.index != row) return false;
-        if (tableNode == null) return true;
-        hit = true;
-      } else if (hit && r is RenderMzTableNode) {
-        return identical(r, tableNode);
-      }
+  // Whether [node] is in the data row [row] of the table at [table]: also in a
+  // table that is in it.
+  static bool _isInDataRow(FocusNode node, int row, RenderMzTableNode? table) {
+    RenderMzTableRow? around;
+    var at = node.context?.findRenderObject();
+    for (; at != null && at != table; at = at.parent) {
+      if (at is RenderMzTableRow) around = at;
     }
-    return false;
+    return at == table &&
+        around?.role == MzTableRowRole.data &&
+        around?.index == row;
   }
 
   // Whether a control inside the focused widget cell holds the focus (no
@@ -1339,18 +1329,15 @@ class MzTableKeysState extends State<MzTableKeys>
   Map<Type, Action<Intent>> _builtInActions() {
     // The table's actions wait while an open menu (under its shortcuts)
     // holds the focus.
-    Action<T> over<T extends Intent>(Action<T> action) => Action<T>.overridable(
-      defaultAction: action is _MzAction<T>
-          ? action.unless(() => menuHoldsFocus)
-          : action,
-      context: context,
-    );
     Action<T> act<T extends Intent>(
       bool Function(T) enabled,
       void Function(T) run,
-    ) => over(_MzAction<T>(enabled, run));
+    ) => _MzTableAction<T>(
+      this,
+      _MzAction<T>((i) => !menuHoldsFocus && enabled(i), run),
+    );
     Action<T> editAct<T extends Intent>(Object? Function(T) run) =>
-        over(_MzEditAction<T>(run));
+        _MzTableAction<T>(this, CallbackAction<T>(onInvoke: run));
     return {
       MzMoveIntent: act<MzMoveIntent>(_takesMove, _move),
       MzExtendRangeIntent: act<MzExtendRangeIntent>(
@@ -1460,9 +1447,13 @@ class MzTableKeysState extends State<MzTableKeys>
             widget.view.hasActiveDrag,
         (_) => cancelNow(),
       ),
+      // Those of a table with movable columns are above these. Without one here
+      // the table around would take the key.
+      MzResizeColumnIntent: act<MzResizeColumnIntent>((_) => false, (_) {}),
+      MzMoveColumnIntent: act<MzMoveColumnIntent>((_) => false, (_) {}),
       _MzLeaveCellIntent: _MzAction<_MzLeaveCellIntent>(
-        (_) => _inCellControl,
-        (_) => widget.focusNode.requestFocus(),
+        (i) => i.table._inCellControl,
+        (i) => i.table.widget.focusNode.requestFocus(),
       ),
       MzUndoIntent: act<MzUndoIntent>(
         (_) => widget.editing?.onUndo != null,
@@ -1537,33 +1528,29 @@ class MzTableKeysState extends State<MzTableKeys>
         onFocusChange: _focusChanged,
         child: box,
       );
-      if (navigation != null) {
-        final base = mzTableShortcutsFor(defaultTargetPlatform);
-        final custom = navigation.shortcuts;
-        final col = widget.selection?.cellSelection?.columns ?? false;
-        box = Shortcuts(
-          // The table's node holds its focus (MzTableNode.onFocus): the
-          // shortcuts' focus node adds no node of its own.
-          includeSemantics: false,
-          // The first binding that accepts a key wins (ShortcutManager), and
-          // activators are not equal by value: the app's come first.
-          shortcuts: (custom?.isEmpty ?? true) && !col
-              ? base
-              : {...?custom, if (col) ...mzColumnSelectKeys, ...base},
-          child: box,
-        );
-      } else {
-        box = Shortcuts(
-          includeSemantics: false,
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true):
-                MzResizeColumnIntent(left: true),
-            SingleActivator(LogicalKeyboardKey.arrowRight, alt: true):
-                MzResizeColumnIntent(left: false),
-          },
-          child: box,
-        );
-      }
+      final base = navigation == null
+          ? const <ShortcutActivator, Intent>{
+              SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true):
+                  MzResizeColumnIntent(left: true),
+              SingleActivator(LogicalKeyboardKey.arrowRight, alt: true):
+                  MzResizeColumnIntent(left: false),
+            }
+          : mzTableShortcutsFor(defaultTargetPlatform);
+      final custom = navigation?.shortcuts;
+      final col =
+          navigation != null &&
+          (widget.selection?.cellSelection?.columns ?? false);
+      box = Shortcuts(
+        // The table's node holds its focus (MzTableNode.onFocus): the
+        // shortcuts' focus node adds no node of its own.
+        includeSemantics: false,
+        // The first binding that accepts a key wins (ShortcutManager), and
+        // activators are not equal by value: the app's come first.
+        shortcuts: (custom?.isEmpty ?? true) && !col
+            ? base
+            : {...?custom, if (col) ...mzColumnSelectKeys, ...base},
+        child: box,
+      );
     }
     // Typing on the focused cell edits it, once no shortcut took the key
     // (it is above the table's Shortcuts). Always the box's root, with no
@@ -1617,8 +1604,10 @@ class MzTableKeysState extends State<MzTableKeys>
       // table's Shortcuts) brings the focus back to the cell.
       keys = Shortcuts(
         includeSemantics: false,
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.escape): _MzLeaveCellIntent(),
+        shortcuts: {
+          const SingleActivator(LogicalKeyboardKey.escape): _MzLeaveCellIntent(
+            this,
+          ),
         },
         child: keys,
       );
@@ -1633,10 +1622,13 @@ class MzTableKeysState extends State<MzTableKeys>
   }
 }
 
-// Escape in a control of the focused widget cell: the focus goes back to
-// the cell (the grid pattern).
+// Escape in a control of the focused widget cell of [table]: the focus goes
+// back to the cell (the grid pattern). The control can be a table, whose
+// actions are the first to hear it.
 class _MzLeaveCellIntent extends Intent {
-  const _MzLeaveCellIntent();
+  const _MzLeaveCellIntent(this.table);
+
+  final MzTableKeysState table;
 }
 
 // A built-in table action: [enabled] says whether the key is the table's
@@ -1646,10 +1638,6 @@ class _MzAction<T extends Intent> extends Action<T> {
 
   final bool Function(T intent) enabled;
   final void Function(T intent) run;
-
-  // This action, not enabled while [waits] says so.
-  _MzAction<T> unless(ValueGetter<bool> waits) =>
-      _MzAction<T>((intent) => !waits() && enabled(intent), run);
 
   @override
   bool isEnabled(T intent) => enabled(intent);
@@ -1661,14 +1649,35 @@ class _MzAction<T extends Intent> extends Action<T> {
   }
 }
 
-// An editor's request to the table ([MzCommitEditIntent] and its
-// siblings): enabled while the table edits, its result what [run]
-// answers (a refusing message, or null).
-class _MzEditAction<T extends Intent> extends Action<T> {
-  _MzEditAction(this.run);
+// A table's action on the intents from inside it, which the app's actions above
+// it override (`Action.overridable`).
+//
+// An intent from a table inside this one (in a detail area, in a cell) comes
+// with that table's action as the `callingAction`. It is not for this table,
+// nor for the actions that the app gives it
+// (`MzTableNavigation.actions`): only those above this table override it.
+class _MzTableAction<T extends Intent> extends ContextAction<T> {
+  _MzTableAction(this._keys, this._action);
 
-  final Object? Function(T intent) run;
+  final MzTableKeysState _keys;
+  final Action<T> _action;
+
+  ContextAction<T> get _asked {
+    final inner = callingAction;
+    return Action<T>.overridable(
+      defaultAction: inner ?? _action,
+      context: inner == null ? _keys.context : _keys.widget.view.context,
+    ) as ContextAction<T>;
+  }
 
   @override
-  Object? invoke(T intent) => run(intent);
+  bool isEnabled(T intent, [BuildContext? context]) =>
+      _asked.isEnabled(intent, context);
+
+  @override
+  bool consumesKey(T intent) => _asked.consumesKey(intent);
+
+  @override
+  Object? invoke(T intent, [BuildContext? context]) =>
+      _asked.invoke(intent, context);
 }
