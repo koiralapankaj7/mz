@@ -48,6 +48,9 @@ inactive previews, or validation error popovers:
   app inserts itself is not known to belong to the cell: wrap both it and the
   editor's widget in a `TapRegion` with the same `groupId`. A dialog that the editor
   opens needs nothing: the edit goes on, and `editor.commit(...)` saves its result.
+- **Buttons beside the table for the text being edited** (Bold, a spinner): wrap them
+  in a `TextFieldTapRegion`, as for any `TextField`, and let them take no focus. A
+  text field in the same region is another field: a press on it ends the edit.
 
 ```dart
 import 'package:flutter/material.dart';

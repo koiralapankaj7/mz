@@ -1185,20 +1185,15 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   // text field).
   bool _shows(_MzPressed press) {
     final cell = _cellAround(context);
-    final around = {
-      for (var up = cell.renderObject?.parent; up != null; up = up.parent)
-        if (up is RenderTapRegion) up,
-    };
+    final regions = press.whereType<RenderTapRegion>();
+    final ids = {for (final region in regions) ?region.groupId};
     // All text fields are in one group: another one there is not the cell's.
-    final ids = {
-      for (final e in press)
-        if (e is RenderTapRegion &&
-            (e.groupId != EditableText || around.contains(e) || !_hasField(e)))
-          ?e.groupId,
-    };
+    if (regions.any(_isTextField)) ids.remove(EditableText);
     // Any other tap region around the cell has more in it.
-    for (final up in around) {
-      if (up.groupId != EditableText) ids.remove(up.groupId);
+    for (var up = cell.renderObject?.parent; up != null; up = up.parent) {
+      if (up is RenderTapRegion && up.groupId != EditableText) {
+        ids.remove(up.groupId);
+      }
     }
     var found = false;
     void visit(Element element) {
@@ -1213,10 +1208,23 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
     return found;
   }
 
-  static bool _hasField(RenderObject it) {
-    var found = it is RenderEditable;
-    it.visitChildren((child) => found = found || _hasField(child));
-    return found;
+  // Whether [region] is a part of a text field, around its text or decoration,
+  // and none that the app put around a field and what belongs to it (the
+  // buttons of a bar in a [TextFieldTapRegion]).
+  static bool _isTextField(RenderTapRegion region) {
+    RenderEditable? text;
+    void find(RenderObject it) =>
+        it is RenderEditable ? text = it : it.visitChildren(find);
+    find(region);
+    final editable = text?.textSelectionDelegate;
+    if (editable is! EditableTextState) return false;
+    var field = editable.context;
+    editable.context.visitAncestorElements((up) {
+      final state = up is StatefulElement ? up.state : null;
+      if (state is TextSelectionGestureDetectorBuilderDelegate) field = up;
+      return field == editable.context;
+    });
+    return region.depth >= field.findRenderObject()!.depth;
   }
 
   // Watches the keyboard and the presses of the editor [child], and shows its
@@ -1581,9 +1589,7 @@ bool _scrolls(BuildContext context, _MzPressed press) {
 // Whether [node] is one the editor at [context] sits in, or none has the focus.
 bool _aroundEditor(BuildContext context, FocusNode? node) {
   final parent = Focus.maybeOf(context, scopeOk: true, createDependency: false);
-  return node == null ||
-      parent == node ||
-      (parent?.ancestors.contains(node) ?? false);
+  return node == null || [parent, ...?parent?.ancestors].contains(node);
 }
 
 // Whether a route (a dialog, a menu) is over the page of [context], or over the
@@ -1923,8 +1929,10 @@ class MzCellEditorController {
 /// What the input shows over the page with an [OverlayPortal] (as a
 /// [RawMenuAnchor] does) is part of the editor: a press there does not end the
 /// edit. An [OverlayEntry] is part of it in a [TapRegion] whose group has a
-/// member in the cell. A dialog or another route over the page does not end the
-/// edit either: the editor has the keyboard back as it closes.
+/// member in the cell. For a text field that is a [TextFieldTapRegion]: a
+/// button in one goes on with the edit, another text field in it ends the edit.
+/// A dialog or another route over the page does not end the edit either: the
+/// editor has the keyboard back as it closes.
 ///
 /// ```dart
 /// MzColumn(

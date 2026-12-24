@@ -254,7 +254,8 @@
 - The keys of a table inside a detail or a cell act on that table, no longer on the
   one around it, and only one of the two has an open editor.
 - The arrow button of a menu in a cell keeps the edit open. A press on a text field
-  that takes no focus ends it.
+  that takes no focus ends it. One on a button in a `TextFieldTapRegion` goes on with
+  the edit of a text field, also when another text field is in that region.
 - A pinned row behind a nested group pins with its own group, at any level, and a
   pinned row that ends a group only while the group is in view.
 - The first pixel of a narrow pinned column resizes that column, not the one it

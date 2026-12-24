@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoTextField;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' as flutter;
 import 'package:flutter/services.dart';
@@ -439,6 +440,83 @@ void main() {
         await press(find.text('beta'));
         expect(ends, ['enter beta']);
       });
+    }
+  }
+
+  for (final (name, field)
+      in <
+        (String, Widget Function(FocusNode node, TextEditingController text))
+      >[
+        (
+          'a TextField',
+          (node, _) =>
+              TextField(focusNode: node, canRequestFocus: node.canRequestFocus),
+        ),
+        (
+          'a CupertinoTextField',
+          (node, _) => CupertinoTextField(
+            focusNode: node,
+            enabled: node.canRequestFocus,
+          ),
+        ),
+        (
+          'an EditableText',
+          (node, text) => EditableText(
+            controller: text,
+            focusNode: node,
+            style: const TextStyle(),
+            cursorColor: const Color(0xFF000000),
+            backgroundCursorColor: const Color(0xFF000000),
+          ),
+        ),
+      ]) {
+    for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+      for (final takesFocus in [true, false]) {
+        testWidgets('an edit goes on at a button of a TextFieldTapRegion with '
+            '$name in it, and ends at that field (${kind.name}, takes focus: '
+            '$takesFocus)', (tester) async {
+          final node = FocusNode(canRequestFocus: takesFocus);
+          final text = TextEditingController();
+          addTearDown(node.dispose);
+          addTearDown(text.dispose);
+          var presses = 0;
+          await open(
+            tester,
+            _hosting(
+              (context, editor) => TextField(
+                focusNode: editor.focusNode,
+                controller: editor.textController,
+              ),
+            ),
+            rowCount: 40,
+            around: (table) => Column(
+              children: [
+                TextFieldTapRegion(
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () => presses++,
+                        child: const Text('Bold'),
+                      ),
+                      SizedBox(width: 100, child: field(node, text)),
+                    ],
+                  ),
+                ),
+                Expanded(child: table),
+              ],
+            ),
+          );
+          await tester.tap(find.text('Bold'), kind: kind);
+          await tester.pumpAndSettle();
+          expect(presses, 1);
+          expect(ends, isEmpty);
+          expect(table.draft.editorFocus!.hasPrimaryFocus, isTrue);
+          await tester.tap(find.byType(EditableText).first, kind: kind);
+          await tester.pumpAndSettle();
+          expect(ends, ['focusLeft x1']);
+          expect(node.hasPrimaryFocus, takesFocus);
+        });
+      }
     }
   }
 
