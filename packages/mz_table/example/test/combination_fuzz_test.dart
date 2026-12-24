@@ -577,8 +577,20 @@ Future<void> _runClipboard(WidgetTester tester, int seed) async {
   }
   final before = {for (final item in setup.items) item.id: item.copy()};
   setup.log.add('paste at row $target col $k0');
+  // A tap on the focused cell would edit it (a date cell opens its picker,
+  // which takes the next tap): focus another one first.
+  final beside = (k0 + 1) % order.length;
+  final edits = _focusedAt(
+    setup.controller.cursor,
+    '${shown[target]!.id}',
+    order[beside],
+  );
   await tester.tapAt(
-    setup.cell(tester, shown[target]!, (k0 + 1) % order.length),
+    setup.cell(
+      tester,
+      shown[target]!,
+      edits ? (k0 + 2) % order.length : beside,
+    ),
     kind: PointerDeviceKind.mouse,
   );
   await tester.pump();
@@ -631,9 +643,7 @@ Future<void> _runClipboard(WidgetTester tester, int seed) async {
     'progress': '250 %',
   };
   setup.log.add('paste garbage at row $firstRow');
-  // A tap on the focused cell would edit it (a date or choice cell opens
-  // its picker, which takes the next tap): focus another one first, one
-  // that is not the focused cell itself.
+  // Focus another cell first, as above.
   final away = _focusedAt(setup.controller.cursor, '${victim.id}', order[1])
       ? 2
       : 1;
