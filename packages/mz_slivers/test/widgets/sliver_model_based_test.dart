@@ -2055,18 +2055,21 @@ void _check(
   }
 
   // Grid / masonry: within a section, cells do not overlap and their
-  // leading edges never go backwards in index order.
-  Rect? prev;
+  // leading edges never go backwards in index order. In a masonry that holds
+  // within a column: rows measured above the view settle in their column, so
+  // the shown tiles do not move.
+  final prevs = <double, Rect>{};
   final cells = <Rect>[];
   for (final s in entries) {
     if (s.header) {
-      prev = null;
+      prevs.clear();
       cells.clear();
       continue;
     }
     final r = rendered[s.id];
     if (r == null) continue;
-    if (prev != null) {
+    final column = mode == _Mode.masonry ? r.left.roundToDouble() : 0.0;
+    if (prevs[column] case final prev?) {
       expect(
         r.top,
         greaterThanOrEqualTo(prev.top - 0.5),
@@ -2081,7 +2084,7 @@ void _check(
       );
     }
     cells.add(r);
-    prev = r;
+    prevs[column] = r;
   }
   final visibleItems = entries.where((s) => !s.header).isNotEmpty;
   if (visibleItems) {
