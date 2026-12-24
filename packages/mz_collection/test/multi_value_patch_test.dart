@@ -148,6 +148,25 @@ void main() {
     });
   }
 
+  test('no section is the one of an item, whatever came before', () {
+    final fx = _Fx(() => [_tags()]);
+    addTearDown(fx.dispose);
+    final c = fx.make([(id: 'a', team: 't', tags: const [], n: 0)]);
+    void expectNone() {
+      for (final item in c.sourceItems) {
+        expect(c.sectionOf(item.id), isNull, reason: '$item');
+        expect(c.sectionIdOf(item.id), isNull, reason: '$item');
+        expect(c.sectionIndexOf(item.id), -1, reason: '$item');
+      }
+    }
+
+    expectNone();
+    c.add((id: 'b', team: 't', tags: ['x'], n: 0));
+    expectNone();
+    c.update('a', (r) => (id: 'a', team: 't', tags: ['x', 'y'], n: 0));
+    expectNone();
+  });
+
   test('a projection over the patched structure is a fresh one', () {
     final fx = _Fx(() => [_team(), _tags()], sorted: true);
     addTearDown(fx.dispose);

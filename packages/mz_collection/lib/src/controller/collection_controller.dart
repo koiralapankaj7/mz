@@ -1113,10 +1113,10 @@ class CollectionController<T> with ChangeListenable {
   Node<T>? _builtSectionOf(T item) {
     final root = _root;
     if (root is! _GroupedRoot<T>) return root;
+    if (root.multiValue) return null;
     Node<T> node = root;
     for (final option in root.levels) {
       if (!node.hasChildren) break;
-      if (option.isMultiValue) return null;
       final key = option.groupKeyFor(item);
       if (key == null) break;
       final child = node.child(_childId(node, option, key));
