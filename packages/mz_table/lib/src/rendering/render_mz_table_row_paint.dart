@@ -4,15 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show ClipRectLayer, LayerHandle;
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart'
-    show
-        MzDragSourceMode,
-        MzTreeGuidePaintOrder,
-        MzTreeGuideRowPainter,
-        MzTreeGuideStyle,
-        MzTreeGuides,
-        MzTreeItemInfo;
-import 'package:mz_table/src/cells/mz_cell_geometry.dart'
-    show MzRowSpanAlignment;
+    show MzTreeGuideRowPainter, MzTreeGuideStyle, MzTreeGuides, MzTreeItemInfo;
+import 'package:mz_table/src/cells/mz_cell_style.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
@@ -349,13 +342,57 @@ final class MzRowCellPainter {
     Set<WidgetState> rowStates,
   ) {
     final at = _passIndex?[cell.column.id] ?? -1;
-    final marks = at < 0 ? null : row.cursorMarks;
-    final m = marks == null
+    final marks = at < 0 || row.cursorMarks == null
         ? null
         : row.marksOn(cell, rowStates, _passLeaves, _passRects, at: at);
-    final cursorHere = m?.cursorHere ?? false;
-    final selectedHere = m?.selectedHere ?? false;
-    final states = m?.states ?? row.cellStatesOf(cell, rowStates);
+    final states = marks?.states ?? row.cellStatesOf(cell, rowStates);
+    final isDragged =
+        row.plan.preview?.value?.draggedId == cell.column.id &&
+        (row.role == .data || row.role == .header);
+    final dragMode = isDragged ? row.dragSourceMode : null;
+    _paintBehindCell(canvas, offset, rect, cell, rowStates);
+    if (dragMode == .ghost) {
+      final accent =
+          row.theme.tokens?.colors.primary ?? const Color(0xff1565c0);
+      canvas().drawRect(rect, _fill..color = accent.withValues(alpha: 0.06));
+    }
+    _paintCellFills(
+      canvas,
+      rect,
+      cell,
+      states,
+      mark: marks == null
+          ? null
+          : marks.cursorHere
+          ? row.cursorMarks?.focusColor
+          : marks.selectedHere
+          ? row.cursorMarks?.selectedColor
+          : null,
+    );
+    // The cell's border with its fill, then the column line over them,
+    // as on a widget cell (a band cell's line under it meets the column
+    // line at the cell's end).
+    if (cell.style case final style?) {
+      _paintCellBorder(canvas, rect, style, states);
+    }
+    _paintColumnLine(canvas, rect, offset, cell);
+    _paintEditableBox(canvas, rect, cell, states);
+    _paintBar(canvas, rect, cell);
+    if (dragMode == .hidden) return;
+    final ghosting = dragMode == .ghost;
+    if (ghosting) canvas().saveLayer(rect, _ghostLayer);
+    _paintContent(canvas, offset, rect, cell, states);
+    if (ghosting) canvas().restore();
+  }
+
+  // What lies under the cell's own fill.
+  void _paintBehindCell(
+    MzCanvasOf canvas,
+    Offset offset,
+    Rect rect,
+    MzRowCell cell,
+    Set<WidgetState> rowStates,
+  ) {
     // A scrolled-past cell stuck over the body covers what slides under it
     // (at its own place it is a body cell like the others), while preserving
     // header/band/filter/footer decorations, zebra stripes, and row state
@@ -376,30 +413,23 @@ final class MzRowCellPainter {
     // Column highlight paints under cell backgrounds, borders, selection, and
     // custom painters so cell-level styling remains visible over it.
     if (row.role == .data) _paintColumnHighlight(canvas, rect, cell);
-    final isDragged =
-        row.plan.preview?.value?.draggedId == cell.column.id &&
-        (row.role == .data || row.role == .header);
-    final dragMode = isDragged ? row.dragSourceMode : null;
-    if (dragMode == MzDragSourceMode.ghost) {
-      final accent =
-          row.theme.tokens?.colors.primary ?? const Color(0xff1565c0);
-      canvas().drawRect(rect, _fill..color = accent.withValues(alpha: 0.06));
-    }
+  }
+
+  // The fills of the cell: its style's, its flash, and [mark], the one of
+  // the table's focus or selection on it.
+  void _paintCellFills(
+    MzCanvasOf canvas,
+    Rect rect,
+    MzRowCell cell,
+    Set<WidgetState> states, {
+    required Color? mark,
+  }) {
     var flash = row.flashing;
     final style = cell.style;
+    final background = style?.background;
     if (style != null && style.paints) {
-      final radius = style.borderRadius;
-      if (style.gradient case final gradient?) {
-        final paint = _fill
-          ..color = const Color(0xff000000)
-          ..shader = gradient.createShader(
-            rect,
-            textDirection: row.textDirection,
-          );
-        _drawRect(canvas(), rect, paint, radius);
-        paint.shader = null;
-      }
-      if (style.background case final background?) {
+      _paintGradient(canvas, rect, style);
+      if (background != null) {
         final color = background.resolve(states);
         // The flash goes over the cell's resting fill (a format, a dirty
         // mark) and under its state look (hover, focus, selection).
@@ -408,100 +438,142 @@ final class MzRowCellPainter {
           flash = false;
         }
         if (color != null) {
-          _drawRect(canvas(), rect, _fill..color = color, radius);
+          _drawRect(canvas(), rect, _fill..color = color, style.borderRadius);
         }
       }
     }
     if (flash) _paintFlash(canvas(), rect, cell);
-    // The table's focus and selection fills, unless the cell's style
-    // answers for that state (resolves a background there), as
-    // `DataRow.color` hides `DataTable`'s.
-    if (marks != null && (cursorHere || selectedHere)) {
-      final fill = cursorHere ? marks.focusColor : marks.selectedColor;
-      final own = style?.background?.resolve(states) != null;
-      if (fill != null && !own) canvas().drawRect(rect, _fill..color = fill);
+    // The mark's fill, unless the cell's style answers for that state
+    // (resolves a background there), as `DataRow.color` hides `DataTable`'s.
+    if (mark != null && background?.resolve(states) == null) {
+      canvas().drawRect(rect, _fill..color = mark);
     }
-    // The cell's border with its fill, then the column line over them,
-    // as on a widget cell (a band cell's line under it meets the column
-    // line at the cell's end).
-    if (style?.border?.resolve(states) case final border?) {
-      border.paint(
-        canvas(),
-        rect,
-        borderRadius: border.isUniform ? style!.borderRadius : null,
-        textDirection: row.textDirection,
-      );
+  }
+
+  void _paintGradient(MzCanvasOf canvas, Rect rect, MzCellStyle style) {
+    final gradient = style.gradient;
+    if (gradient == null) return;
+    final paint = _fill
+      ..color = const Color(0xff000000)
+      ..shader = gradient.createShader(rect, textDirection: row.textDirection);
+    _drawRect(canvas(), rect, paint, style.borderRadius);
+    paint.shader = null;
+  }
+
+  void _paintCellBorder(
+    MzCanvasOf canvas,
+    Rect rect,
+    MzCellStyle style,
+    Set<WidgetState> states,
+  ) {
+    final border = style.border?.resolve(states);
+    border?.paint(
+      canvas(),
+      rect,
+      borderRadius: border.isUniform ? style.borderRadius : null,
+      textDirection: row.textDirection,
+    );
+  }
+
+  // The box that shows that a cell can be edited.
+  void _paintEditableBox(
+    MzCanvasOf canvas,
+    Rect rect,
+    MzRowCell cell,
+    Set<WidgetState> states,
+  ) {
+    final theme = row.theme.cellTheme;
+    final style = theme.editableCellStyle;
+    if (style == null ||
+        !style.paints ||
+        !row.isEditableCell(cell) ||
+        row.showsEditor(cell.column.id)) {
+      return;
     }
-    _paintColumnLine(canvas, rect, offset, cell);
-    if (row.theme.cellTheme.editableCellStyle case final editStyle?
-        when editStyle.paints &&
-            row.isEditableCell(cell) &&
-            !row.showsEditor(cell.column.id)) {
-      final inset =
-          (row.theme.cellTheme.editableCellInset ??
-                  const EdgeInsets.symmetric(horizontal: 4, vertical: 4))
-              .resolve(row.textDirection);
-      final box = inset.deflateRect(rect);
-      if (box.width > 0 && box.height > 0) {
-        final radius = editStyle.borderRadius;
-        if (editStyle.gradient case final gradient?) {
-          final paint = _fill
-            ..color = const Color(0xff000000)
-            ..shader = gradient.createShader(
-              box,
-              textDirection: row.textDirection,
-            );
-          _drawRect(canvas(), box, paint, radius);
-          paint.shader = null;
-        }
-        if (editStyle.background?.resolve(states) case final color?) {
-          _drawRect(canvas(), box, _fill..color = color, radius);
-        }
-        if (editStyle.border?.resolve(states) case final border?) {
-          border.paint(
-            canvas(),
-            box,
-            borderRadius: border.isUniform ? radius : null,
-            textDirection: row.textDirection,
-          );
-        }
-      }
+    final inset =
+        theme.editableCellInset ??
+        const EdgeInsets.symmetric(horizontal: 4, vertical: 4);
+    final box = inset.resolve(row.textDirection).deflateRect(rect);
+    if (box.width <= 0 || box.height <= 0) return;
+    _paintGradient(canvas, box, style);
+    if (style.background?.resolve(states) case final color?) {
+      _drawRect(canvas(), box, _fill..color = color, style.borderRadius);
     }
-    if (cell.bar case final bar? when bar.fraction > 0) {
-      final inner = kMzCellBarInset.deflateRect(rect);
-      if (inner.width > 0 && inner.height > 0) {
-        final width = inner.width * bar.fraction.clamp(0, 1);
-        final x = row.rtl ? inner.right - width : inner.left;
-        canvas().drawRect(
-          Rect.fromLTWH(x, inner.top, width, inner.height),
-          _fill..color = bar.color,
-        );
-      }
-    }
+    _paintCellBorder(canvas, box, style, states);
+  }
+
+  void _paintBar(MzCanvasOf canvas, Rect rect, MzRowCell cell) {
+    final bar = cell.bar;
+    if (bar == null || bar.fraction <= 0) return;
+    final inner = kMzCellBarInset.deflateRect(rect);
+    if (inner.width <= 0 || inner.height <= 0) return;
+    final width = inner.width * bar.fraction.clamp(0, 1);
+    final x = row.rtl ? inner.right - width : inner.left;
+    canvas().drawRect(
+      Rect.fromLTWH(x, inner.top, width, inner.height),
+      _fill..color = bar.color,
+    );
+  }
+
+  // What the cell holds: the app's paint, its text, and the glyphs and marks
+  // beside it.
+  void _paintContent(
+    MzCanvasOf canvas,
+    Offset offset,
+    Rect rect,
+    MzRowCell cell,
+    Set<WidgetState> states,
+  ) {
     // The text style of the cell's own states (as `MzRowText.show` resolves
     // the row's): the text is laid out again for it.
     final textStyle =
         identical(states, row.laidOutStates) || cell.style?.textStyle == null
         ? cell.textStyle
         : row.texts.widgetTextStyle(cell, row.baseTextStyle, states);
-    if (dragMode == MzDragSourceMode.hidden) return;
-    final ghosting = dragMode == MzDragSourceMode.ghost;
-    if (ghosting) canvas().saveLayer(rect, _ghostLayer);
-    var painted = false;
-    final guides = row.treeGuides;
-    if (guides != null &&
-        guides.paintOrder == MzTreeGuidePaintOrder.behindItems &&
-        row.disclosesIn(cell)) {
+    final guides = row.disclosesIn(cell) ? row.treeGuides?.paintOrder : null;
+    if (guides == .behindItems) paintTreeGuides(canvas(), offset, rect, cell);
+    if (row.role == .placeholder) _paintSkeleton(canvas(), rect, cell);
+    if (!_paintCustom(canvas, rect, cell, states, textStyle)) {
+      _paintText(canvas, offset, rect, cell, textStyle);
+    }
+    if (cell.icon case final icon?) {
+      _paintGlyph(canvas(), rect, icon, cell.iconX, cell.iconMirror);
+    }
+    final isPainted = cell.child == null;
+    if (guides == .aboveItems && isPainted) {
       paintTreeGuides(canvas(), offset, rect, cell);
     }
-    if (row.role == .placeholder) _paintSkeleton(canvas(), rect, cell);
-    if (row.role == .group && cell.column.id == row.checkboxColumn) {
+    // Guides above a widget cell are painted after it, and its toggle after
+    // them ([paintToggleGlyph]).
+    if (cell.toggle case final toggle?
+        when guides != .aboveItems || isPainted) {
+      _paintGlyph(canvas(), rect, toggle, cell.toggleX, cell.toggleMirror);
+    }
+    if (!isPainted) return;
+    if (cell.note != null && !cell.joinsUp) paintNoteMarker(canvas, rect);
+    if (row.edits?.errors?[cell.column.id] case final result?) {
+      _paintValidation(canvas(), rect, result);
+    }
+    if (cell.saving && !row.showsEditor(cell.column.id)) {
+      paintSaving(canvas(), rect);
+    }
+  }
+
+  // The app's own paint of the cell. True when it stands for the text.
+  bool _paintCustom(
+    MzCanvasOf canvas,
+    Rect rect,
+    MzRowCell cell,
+    Set<WidgetState> states,
+    TextStyle? textStyle,
+  ) {
+    if (row.role == .data ||
+        row.role == .group && cell.column.id == row.checkboxColumn) {
       cell.column.paint?.call(canvas(), rect, row.index);
     }
-    if (row.role == .data) {
-      cell.column.paint?.call(canvas(), rect, row.index);
-      if (row.style?.painter case final painter?) {
-        painted = painter(
+    final painter = row.role == .data ? row.style?.painter : null;
+    return painter != null &&
+        painter(
           canvas(),
           rect,
           MzCellPaintDetails(
@@ -513,79 +585,53 @@ final class MzRowCellPainter {
             textStyle: textStyle ?? row.textStyle,
           ),
         );
-      }
-    }
+  }
+
+  void _paintText(
+    MzCanvasOf canvas,
+    Offset offset,
+    Rect rect,
+    MzRowCell cell,
+    TextStyle? textStyle,
+  ) {
     // A cell continuing the one above shows its run's value once, above.
     // For sticky/center row-span alignments, RenderMzTableNode paints one
     // unified label across the full visible merged span height.
-    final spanOverlay =
-        (cell.joinsUp || cell.joinsDown) &&
-        (row.theme.cellTheme.rowSpanAlignment ?? MzRowSpanAlignment.sticky) !=
-            MzRowSpanAlignment.top;
-    final text = painted || cell.child != null || cell.joinsUp || spanOverlay
-        ? null
-        : textStyle == null || identical(textStyle, cell.textStyle)
+    if (cell.child != null || cell.joinsUp) return;
+    if (cell.joinsDown && row.theme.cellTheme.rowSpanAlignment != .top) return;
+    final text = textStyle == null || identical(textStyle, cell.textStyle)
         ? row.texts.laidOut(cell)
         : row.texts.paintedText(cell, textStyle);
-    if (text != null) {
-      final paragraph = text.paragraph;
-      var at = rect.topLeft + text.at(rect.height);
-      if (row.role == .band && cell.group != null && row.solution != null) {
-        final clip = row.regionRect(row.solution!, cell.region).shift(offset);
-        if (clip.width > 0 && rect.width > clip.width) {
-          final shift = (clip.left - rect.left).clamp(
-            0.0,
-            rect.width - clip.width,
-          );
-          final boxW = paragraph.boxed
-              ? math.min(paragraph.width, paragraph.paragraph.maxIntrinsicWidth)
-              : paragraph.layoutWidth;
-          at = Offset(rect.left + shift + (clip.width - boxW) / 2, at.dy);
-        }
-      }
-      final clips =
-          at.dx < rect.left ||
-          at.dx + paragraph.width > rect.right + 0.5 ||
-          at.dy < rect.top ||
-          at.dy + paragraph.height > rect.bottom + 0.5;
-      if (clips) {
-        canvas()
-          ..save()
-          ..clipRect(rect);
-      }
-      paragraph.paint(canvas(), at);
-      if (clips) canvas().restore();
-    }
-    if (cell.icon case final icon?) {
-      _paintGlyph(canvas(), rect, icon, cell.iconX, cell.iconMirror);
-    }
-    final deferredToggle =
-        cell.child != null &&
-        guides?.paintOrder == MzTreeGuidePaintOrder.aboveItems &&
-        row.disclosesIn(cell);
-    if (guides != null &&
-        guides.paintOrder == MzTreeGuidePaintOrder.aboveItems &&
-        cell.child == null &&
-        row.disclosesIn(cell)) {
-      paintTreeGuides(canvas(), offset, rect, cell);
-    }
-    if (!deferredToggle) {
-      if (cell.toggle case final toggle?) {
-        _paintGlyph(canvas(), rect, toggle, cell.toggleX, cell.toggleMirror);
+    if (text == null) return;
+    final paragraph = text.paragraph;
+    var at = rect.topLeft + text.at(rect.height);
+    if (row.role == .band && cell.group != null && row.solution != null) {
+      // The title of a group wider than its region stays in the middle of
+      // the part that shows.
+      final clip = row.regionRect(row.solution!, cell.region).shift(offset);
+      if (clip.width > 0 && rect.width > clip.width) {
+        final shift = (clip.left - rect.left).clamp(
+          0.0,
+          rect.width - clip.width,
+        );
+        final width = paragraph.boxed
+            ? math.min(paragraph.width, paragraph.paragraph.maxIntrinsicWidth)
+            : paragraph.layoutWidth;
+        at = Offset(rect.left + shift + (clip.width - width) / 2, at.dy);
       }
     }
-    if (cell.note != null && cell.child == null && !cell.joinsUp) {
-      paintNoteMarker(canvas, rect);
+    final clips =
+        at.dx < rect.left ||
+        at.dx + paragraph.width > rect.right + 0.5 ||
+        at.dy < rect.top ||
+        at.dy + paragraph.height > rect.bottom + 0.5;
+    if (clips) {
+      canvas()
+        ..save()
+        ..clipRect(rect);
     }
-    if (cell.child == null) {
-      if (row.edits?.errors?[cell.column.id] case final result?) {
-        _paintValidation(canvas(), rect, result);
-      }
-      if (cell.saving && !row.showsEditor(cell.column.id)) {
-        paintSaving(canvas(), rect);
-      }
-    }
-    if (ghosting) canvas().restore();
+    paragraph.paint(canvas(), at);
+    if (clips) canvas().restore();
   }
 
   /// Paints [toggle] above widget-cell tree guides so disclosure chevrons
