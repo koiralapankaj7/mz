@@ -4,11 +4,9 @@
 import 'support/mirror_rules.dart';
 
 /// Files at the root of test/: the package-wide checks (lib/, the
-/// README's snippets, the bundled skill), the test-port ledger's check and
-/// the test config.
+/// README's snippets, the bundled skill) and the test config.
 const _rootFiles = {
   'flutter_test_config.dart',
-  'ledger_test.dart',
   'lib_dartdoc_test.dart',
   'lib_diagnostics_test.dart',
   'lib_hygiene_test.dart',
