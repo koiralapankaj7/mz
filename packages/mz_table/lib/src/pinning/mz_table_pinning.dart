@@ -325,8 +325,9 @@ MzSliverItemKind mzRowSlotKind(
     return MzSliverItemKind.header(level: at, pinned: pinned);
   }
 
-  if (kind.isGroup) return headerOf(index, kind.level);
-  final pin = rowPin?.call(index);
+  final own = kind.isGroup ? headerOf(index, kind.level) : null;
+  if (own != null && rowPin == null) return own;
+  final pin = own == null ? rowPin?.call(index) : null;
   final pins = pin != null && pin.isPinned;
   if (grouping == null && !pins) return MzSliverItemKind.item;
   final group = grouping == null || run != null ? null : rows.groupRowOf(index);
@@ -341,23 +342,25 @@ MzSliverItemKind mzRowSlotKind(
     );
   }
   if (run != null) return MzSliverItemKind.itemAt(run.$2 + 1);
-  // Only a row that returns from another group closes what that opened: a
+  // Only a row that comes after another group closes what that opened: a
   // pinned row above in the same group stays pinned over this one.
-  final returns = index > first && _groupAfter(rows, index - 1) != group;
-  if (rowPin != null && !pins && !returns) return MzSliverItemKind.item;
+  final before = index > first ? _groupAfter(rows, index - 1) : group;
+  final returns = before != group;
+  if (rowPin != null && !pins && !returns) return own ?? MzSliverItemKind.item;
   // The level of what is right in the row's group. Level 0 is the header's.
   final around = group == null ? 0 : rows.rowKindAt(group).level + 1;
   final inside = (header?.level ?? around) + 1;
-  // A row that returns from a nested group ends that group and what pins in it:
-  // the pinned rows of its own group that the nested one stacked under stay.
+  // A row after a nested group ends that group and what pins in it: the pinned
+  // rows of its own group that the nested one stacked under stay.
   var ended = inside;
-  for (
-    var left = returns ? _groupAfter(rows, index - 1) : null;
-    left != null;
-  ) {
+  for (var left = returns ? before : null; left != null;) {
     final around = rows.groupRowOf(left);
     if (around == group && left >= first) ended = headerOf(left).level!;
     left = around;
+  }
+  if (own case MzSliverItemKind(level: final level?, :final pinned)) {
+    final closes = ended.clamp(0, level);
+    return .header(level: level, pinned: pinned, closes: closes);
   }
   if (!pins) return MzSliverItemKind.itemAt(ended);
   final level = inside + pin.level;

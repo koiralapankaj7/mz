@@ -325,13 +325,8 @@ class MzColumnReorderEnd extends MzColumnReorderEvent {
   /// This is a pure transformation that preserves [MzColumnGroup] metadata;
   /// if a group's leaves are split into non-contiguous runs, each run is
   /// wrapped in a copy of the group.
-  List<MzColumnNode> applyTo(List<MzColumnNode> columns) => mzOrderLeaves(
-    mzMapLeaves(
-      columns,
-      (c) => c.id == columnId && c.pin != pin ? c.copyWith(pin: pin) : c,
-    ),
-    order,
-  );
+  List<MzColumnNode> applyTo(List<MzColumnNode> columns) =>
+      MzColumnPinChange({columnId: pin}, order: order).applyTo(columns);
 
   @override
   String toString() =>

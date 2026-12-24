@@ -104,12 +104,19 @@ class _Table {
   }
 }
 
-/// The table of [random], whose group rows pin at any level with [levels].
-_Table _randomTable(Random random, {required bool levels, required bool top}) {
+/// The levels at which the group rows of a table pin.
+enum _Levels { one, byDepth, any }
+
+/// The table of [random], whose group rows pin at [levels].
+_Table _randomTable(
+  Random random, {
+  required _Levels levels,
+  required bool top,
+}) {
   final entries = <Object?>[];
   final groups = <int?>[];
   final pins = <int, MzRowPin>{};
-  final levelOf = List.generate(3, (_) => levels ? random.nextInt(3) : 0);
+  final levelOf = List.generate(3, (_) => random.nextInt(3));
   void add(Object? entry, int? group, [MzRowPin? pin]) {
     if (pin != null) pins[entries.length] = pin;
     entries.add(entry);
@@ -120,11 +127,11 @@ _Table _randomTable(Random random, {required bool levels, required bool top}) {
     for (var k = 1 + random.nextInt(5); k > 0; k--) {
       if (depth < 3 && random.nextInt(3) == 0) {
         final start = entries.length;
-        add(
-          _group('$start', depth: depth),
-          group,
-          levels ? MzRowPin.leading(level: levelOf[depth]) : null,
-        );
+        add(_group('$start', depth: depth), group, switch (levels) {
+          .one => null,
+          .byDepth => MzRowPin.leading(level: levelOf[depth]),
+          .any => MzRowPin.leading(level: random.nextInt(3)),
+        });
         rowsOf(start, depth + 1);
         if (random.nextInt(4) == 0) add(GroupEnd(depth), start);
       } else {
@@ -188,10 +195,23 @@ void main() {
     });
   });
 
-  for (final (name, levels, top) in [
-    ('groups that pin at one level', false, false),
-    ('groups that pin at any level', true, false),
-    ('groups among the rows that pin with the header', false, true),
+  test('a group that ended is not over the rows after a later one that pins '
+      'deeper', () {
+    final table = _Table(
+      [_group('A'), 'a', _group('B'), 'b', 'after'],
+      [null, 0, null, 2, null],
+      const {0: MzRowPin.leading(), 2: MzRowPin.leading(level: 1)},
+    );
+    expect(table.over(3), [2]);
+    expect(table.over(4), isEmpty);
+  });
+
+  for (final (name, levels, top) in const [
+    ('groups that pin at one level', _Levels.one, false),
+    ('groups that pin at a level by their depth', _Levels.byDepth, false),
+    ('groups that pin at any level', _Levels.any, false),
+    ('groups among the rows that pin with the header', _Levels.one, true),
+    ('groups at any level, also among those rows', _Levels.any, true),
   ]) {
     test('random rows with $name', () {
       for (final seed in fuzzSeeds(1000)) {
