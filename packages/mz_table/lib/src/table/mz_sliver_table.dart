@@ -1028,9 +1028,9 @@ class _MzSliverTableState extends State<MzSliverTable>
       ? null
       : (_rowSelection ??= MzRowSelectionInput(() => controller.existingRange));
 
-  // The key of the row whose swipe actions are open: opening one closes
-  // the others (`MzRowSwiping`).
-  final ValueNotifier<MzScreenPointer?> _swipeOpen = ValueNotifier(null);
+  // The row whose swipe actions are open ([MzTableRowShape.row]): opening one
+  // closes the others (`MzRowSwiping`).
+  final ValueNotifier<Key?> _swipeOpen = ValueNotifier(null);
   ScrollPosition? _swipeScroll;
 
   void _syncSwipeScroll() {
@@ -1043,9 +1043,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     _swipeScroll?.addListener(_closeSwipeOnScroll);
   }
 
-  void _closeSwipeOnScroll() {
-    if (_swipeOpen.value != null) _swipeOpen.value = null;
-  }
+  void _closeSwipeOnScroll() => _swipeOpen.value = null;
 
   // Number of mounted tables currently disabling the browser context menu
   // (web): Flutter's [BrowserContextMenu] is a page-global boolean toggle.
@@ -1307,15 +1305,28 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   RenderObject? get rowsRender => _sliverKey.currentContext?.findRenderObject();
 
+  // The names of the rows that have widgets, on screen or kept alive, and of
+  // those in a drag, which it finds by them.
+  Set<Object> _namesInUse() {
+    final names = <Object>{};
+    void visit(Element element) => switch (element.widget.key) {
+      MzRowKey(:final value) => names.add(value),
+      _ => element.visitChildren(visit),
+    };
+    (_sliverKey.currentContext as Element?)?.visitChildren(visit);
+    rowList?.rekeyItems((key) {
+      if (key is MzRowKey) names.add(key.value);
+      return key;
+    });
+    return names;
+  }
+
   @override
   void rekeyRows(MzRowKeyChange newKeyOf) {
-    _swipeOpen.value = _swipeOpen.value?.rekeyed(newKeyOf);
     _rowSelection?.rekey(newKeyOf);
     _keys.currentState?.rekeyMenu(newKeyOf);
     rekeyRowMove(newKeyOf);
-    rowList?.rekeyItems(
-      (key) => key is MzRowKey ? MzRowKey(newKeyOf(key.value)!, key.at) : key,
-    );
+    rowNames.rekey(_namesInUse(), newKeyOf);
   }
 
   @override

@@ -1043,6 +1043,15 @@ class MzTimelineController extends MzTableController implements Listenable {
     if (barDraft.value case (:final key, :final start, :final end)) {
       barDraft.value = (key: newKeyOf(key), start: start, end: end);
     }
+    if (linkDraft.value case final draft?) {
+      linkDraft.value = (
+        from: newKeyOf(draft.from),
+        fromRow: draft.fromRow,
+        fromEnd: draft.fromEnd,
+        source: draft.source,
+        pointer: draft.pointer,
+      );
+    }
   }
 
   @override

@@ -776,7 +776,7 @@ void main() {
           'ValueNotifier<MzTableVicinity?>': 1,
           'ValueNotifier<MzColumnPreview?>': 1,
           'ValueNotifier<MzCellTip?>': 1,
-          'ValueNotifier<MzScreenPointer?>': 1,
+          'ValueNotifier<Key?>': 1,
           'ValueNotifier<Object?>': 1,
           'MzCellCursor': 1,
         };

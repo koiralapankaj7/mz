@@ -13,7 +13,6 @@ import 'package:mz_table/src/rendering/mz_text_cache.dart';
 import 'package:mz_table/src/rows/mz_table_tree.dart'
     show MzTreeGuideHoverState;
 import 'package:mz_table/src/selection/mz_table_selection.dart';
-import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
@@ -183,8 +182,8 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
   /// The cell whose tooltip may show (the table's screen state).
   final ValueNotifier<MzCellTip?>? tip;
 
-  /// The key of the row whose swipe actions are open (screen state).
-  final ValueNotifier<MzScreenPointer?>? swipeOpen;
+  /// The row whose swipe actions are open (screen state).
+  final ValueNotifier<Key?>? swipeOpen;
 
   /// The row selection's input (its anchor, screen state).
   final MzRowSelectionInput? rowSelection;

@@ -336,6 +336,88 @@ void main() {
     });
   }
 
+  group('a row that gets its key during a drag of', () {
+    final (day, hour) = (at(DateTime(2026, 1, 8), 0), const Offset(4, 0));
+    final (start, end) = (
+      at(DateTime(2026, 1, 5), 0, dx: 0),
+      at(DateTime(2026, 1, 12), 0, dx: 0),
+    );
+    final onto = at(DateTime(2026, 1, 22), 2);
+    const days = Offset(56, 0);
+    for (final (what, row, from, to, log) in [
+      ('its bar', 0, day, day + days, 'changed 7 2026-01-07 2026-01-13'),
+      (
+        'the start of its bar',
+        0,
+        start + hour,
+        start + hour + days,
+        'changed 7 2026-01-07 2026-01-11',
+      ),
+      (
+        'the end of its bar',
+        0,
+        end - hour,
+        end - hour + days,
+        'changed 7 2026-01-05 2026-01-13',
+      ),
+      (
+        'a new bar',
+        1,
+        at(DateTime(2026, 1, 3), 1),
+        at(DateTime(2026, 1, 5), 1),
+        'created 7 2026-01-03 2026-01-05',
+      ),
+      ('a dependency from its start', 0, start - hour * 2, onto, 'link 2 7'),
+      ('a dependency from its end', 0, end + hour * 2, onto, 'link 7 2'),
+    ]) {
+      for (final last in [false, true]) {
+        testWidgets('$what goes on with it, at the last move: $last', (
+          tester,
+        ) async {
+          final h = await pumpTimeline(
+            tester,
+            rows: defaultTimelineRows(lastStart: DateTime(2026, 1, 19)),
+          );
+          void give(int id) {
+            final was = h.rows[row];
+            h.rows[row] = TimelineRow(id, was.start, was.end);
+            h.table.rekeyRows((key) => key == was.id ? id : key);
+            tester
+                .element(
+                  find
+                      .ancestor(
+                        of: find.byType(MzTimelineWheelZoom),
+                        matching: find.byType(Builder),
+                      )
+                      .first,
+                )
+                .markNeedsBuild();
+          }
+
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: at(DateTime(2026, 1, 8), row));
+          await tester.pump();
+          await mouse.moveTo(from);
+          await tester.pump();
+          await mouse.down(from);
+          await mouse.moveTo(Offset.lerp(from, to, 0.5)!);
+          await tester.pump();
+          if (last) await mouse.moveTo(to);
+          give(7);
+          expect(h.timeline.linkDraft.value?.from, anyOf(isNull, 7));
+          await tester.pump();
+          if (!last) await mouse.moveTo(to);
+          await tester.pump();
+          await mouse.up();
+          await tester.pump();
+          expect(h.log, [log]);
+        });
+      }
+    }
+  });
+
   testWidgets('swapping controller mid-drag clears old barDraft cleanly', (
     tester,
   ) async {

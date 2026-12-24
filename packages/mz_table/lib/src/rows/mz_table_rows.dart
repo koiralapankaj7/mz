@@ -18,6 +18,7 @@ import 'package:mz_table/src/rows/mz_table_tree.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 import 'package:mz_table/src/scrolling/mz_table_scroll_context.dart';
 import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
+import 'package:mz_table/src/table/mz_screen_pointer.dart' show MzRowKeyChange;
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
@@ -95,9 +96,9 @@ bool mzDebugCheckRowKeys(MzTableDelegate rows, String? feature) {
   return true;
 }
 
-/// The key of a data row that names its row ([MzTableDelegate.rowKey]): a
-/// `ValueKey` of its own type, so the rows' index lookup tells it from the
-/// table's other keys, with the row it was built at ([at], not compared).
+/// The key of a data row that names its row ([MzRowNames]): a `ValueKey` of its
+/// own type, so the rows' index lookup tells it from the table's other keys,
+/// with the row it was built at ([at], not compared).
 @internal
 class MzRowKey extends ValueKey<Object> {
   /// Creates an [MzRowKey] representing the key of the row named [value], built
@@ -110,15 +111,55 @@ class MzRowKey extends ValueKey<Object> {
   final int at;
 }
 
-/// The row of [delegate] the row keyed [key] is at now: its key's index, or
-/// null when gone; a delegate with no key index keeps the row where it was
-/// built ([MzRowKey.at]) while its key is there, read without building the row
-/// (`MzScreenPointer.rowIn`'s rule).
+/// The names of a table's rows in their widgets' keys: a row's key
+/// ([MzTableDelegate.rowKey]) as its widgets were made.
+///
+/// A row that goes on under another key keeps its name while its widgets are
+/// there, and so keeps them, their State and a drag that began on them: a
+/// widget with another [Key] is another widget.
 @internal
-int? mzRowOfKey(MzTableDelegate delegate, MzRowKey key) {
-  final at = key.at;
-  return delegate.indexOfRowKey(key.value) ??
-      (at < delegate.rowCount && delegate.rowKey(at) == key.value ? at : null);
+final class MzRowNames {
+  // The names that are not their row's key, by that key.
+  final Map<Object, Object> _names = {};
+  // The keys of the rows that have those names, by name.
+  final Map<Object, Object> _keys = {};
+
+  /// The name of the row keyed [key]: one of its own while another row, which
+  /// had that key before, is named by it.
+  Object of(Object key) {
+    final name = _names[key] ?? (_keys.containsKey(key) ? Object() : key);
+    _add(name, key);
+    return name;
+  }
+
+  /// The row of [delegate] the row named [name] is at now: its key's index, or
+  /// null when gone, or when another row has its key by now; a delegate with no
+  /// key index keeps the row where it was built ([at], [MzRowKey.at]) while its
+  /// key is there, read without building the row (`MzScreenPointer.rowIn`'s
+  /// rule).
+  int? rowIn(MzTableDelegate delegate, Object name, int at) {
+    final key = _keyOf(name);
+    if (of(key) != name) return null;
+    return delegate.indexOfRowKey(key) ??
+        (at < delegate.rowCount && delegate.rowKey(at) == key ? at : null);
+  }
+
+  /// Goes on with the keys that [newKeyOf] gives for those of the rows that
+  /// have [names], and with the names of no other row.
+  void rekey(Set<Object> names, MzRowKeyChange newKeyOf) {
+    final keys = {for (final name in names) name: newKeyOf(_keyOf(name))!};
+    _names.clear();
+    _keys.clear();
+    keys.forEach(_add);
+  }
+
+  Object _keyOf(Object name) => _keys[name] ?? name;
+
+  void _add(Object name, Object key) {
+    if (name == key) return;
+    _names[key] = name;
+    _keys[name] = key;
+  }
 }
 
 // The key of the footer slot, so it keeps its state when rows come or
@@ -152,6 +193,10 @@ mixin MzTableRowSlots
   /// [leadingRows] leading pinned data rows).
   @protected
   double topExtent({bool filterRow = true, int leadingRows = 0});
+
+  /// The names of the rows in their widgets' keys.
+  @protected
+  final MzRowNames rowNames = MzRowNames();
 
   Widget _dataRow(
     BuildContext context,
@@ -244,7 +289,7 @@ mixin MzTableRowSlots
       kind: kind,
       // The row's identity: a row the list gives another item mounts anew
       // (`Widget.canUpdate`), with or without row reuse.
-      key: key == null ? null : MzRowKey(key, index),
+      key: key == null ? null : MzRowKey(rowNames.of(key), index),
       padding: padding,
       detail: detail,
     );
@@ -400,7 +445,7 @@ mixin MzTableRowSlots
       findChildIndexCallback: (key) {
         if (key == _kTrailingSlotKey) return bottom == 0 ? null : top + body;
         if (key is! MzRowKey) return null;
-        final row = mzRowOfKey(delegate, key);
+        final row = rowNames.rowIn(delegate, key.value, key.at);
         return row == null ? null : rowSlotOf(row);
       },
       builder: (context, slot) {

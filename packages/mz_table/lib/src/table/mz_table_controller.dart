@@ -228,11 +228,10 @@ class MzTableController {
   /// ([MzTableDelegate.rowKey]), as when a server has given a new row its key.
   /// The [cursor], the open editor with what was typed into it and where the
   /// caret is, the cell [range]s and a row that is being dragged stay on their
-  /// rows then. To a table that is not told, a row with another key is another
-  /// row, and the one before is gone.
-  ///
-  /// The widgets of the row itself are made anew, as for every widget that gets
-  /// another [Key]. What they are to keep belongs outside of them.
+  /// rows then. So do the widgets of the rows, with their [State] and a drag
+  /// that began on them, such as that of a timeline's bar. To a table that is
+  /// not told, a row with another key is another row, and the one before is
+  /// gone.
   ///
   /// ```dart
   /// setState(() {

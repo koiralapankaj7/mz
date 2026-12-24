@@ -1496,6 +1496,173 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       expect(last?.selected, unorderedEquals(<Object>['b', 'a', 'c']));
     });
+
+    testWidgets('stay in a drag of several rows, on screen or not', (
+      tester,
+    ) async {
+      final events = <MzRowReorderEvent>[];
+      final table = await pump(
+        tester,
+        _Named(
+          controller: controller,
+          rows: ['a', 'tmp', 'c', for (var i = 3; i < 60; i++) 'r$i'],
+          onReorder: events.add,
+          dragItems: (index) => [index - 1, index],
+          indexed: true,
+        ),
+      );
+      final gesture = await tester.startGesture(const Offset(50, 100));
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.moveBy(const Offset(0, 40));
+      await tester.pump();
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(1200);
+      await tester.pump();
+      expect(find.text('x tmp'), findsNothing);
+      table.give('b', ['new', 'a', 'b', ...table.rows.skip(2)]);
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, 10));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final end = events.last as MzRowReorderEnd;
+      expect((end.rowKey, end.cancelled), ('c', false));
+      expect(end.move?.indexes, [2, 3]);
+    });
+
+    testWidgets('stay in a drag over cells that began on them', (tester) async {
+      final table = await pump(
+        tester,
+        _Named(controller: controller, onFill: (_) {}),
+      );
+      final gesture = await tester.startGesture(
+        const Offset(50, 60),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveTo(const Offset(50, 100));
+      await tester.pump();
+      expect(controller.range.range, const MzCellRange(1, 'x', 2, 'x'));
+      table.give('b', ['a', 'b', 'c', 'd', 'e']);
+      await tester.pump();
+      await gesture.moveTo(const Offset(150, 140));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump(kDoubleTapTimeout);
+      expect(controller.range.range, const MzCellRange(1, 'x', 3, 'y'));
+    });
+
+    testWidgets('stay in a drag of their fill handle', (tester) async {
+      final fills = <MzCellFill>[];
+      final table = await pump(
+        tester,
+        _Named(controller: controller, onFill: fills.add),
+      );
+      await tapCell(tester, 1, 'x', kind: PointerDeviceKind.mouse);
+      await tester.pump(kDoubleTapTimeout);
+      final gesture = await tester.startGesture(
+        const Offset(98, 78),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveTo(const Offset(98, 100));
+      await tester.pump();
+      table.give('b', ['a', 'b', 'c', 'd', 'e']);
+      await tester.pump();
+      await gesture.moveTo(const Offset(98, 140));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump(kDoubleTapTimeout);
+      expect(fills.single.sourceRows, [1]);
+      expect(fills.single.targetRows, [2, 3]);
+    });
+
+    testWidgets('keep their swipe actions open', (tester) async {
+      final deleted = <int>[];
+      final table = await pump(
+        tester,
+        _Named(controller: controller, onDelete: deleted.add, indexed: true),
+      );
+      await tester.flingFrom(const Offset(180, 60), const Offset(-60, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete'), findsOneWidget);
+      table.give('b', ['a', 'c', 'b', 'd', 'e']);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      expect(deleted, [2]);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete'), findsNothing);
+    });
+
+    testWidgets('keep their widgets, whatever key another row has or had', (
+      tester,
+    ) async {
+      for (final seed in fuzzSeeds(100)) {
+        final random = math.Random(seed);
+        final table = await pump(
+          tester,
+          _Named(
+            key: ValueKey(seed),
+            controller: controller,
+            states: true,
+            indexed: true,
+          ),
+        );
+        Map<String, _RowState> states() {
+          final all = tester.stateList<_RowState>(find.byType(_Row));
+          final byRow = {for (final state in all) state.widget.row: state};
+          expect(byRow, hasLength(all.length));
+          return byRow;
+        }
+
+        final had = <String>{};
+        for (var step = 0; step < 8; step++) {
+          final before = states();
+          final rows = [...table.rows];
+          final names = <String, String>{};
+          if (random.nextInt(4) > 0) {
+            final row = rows[random.nextInt(rows.length)];
+            // The key of a row that came with it already, or one of its own.
+            final came = rows.where((name) => !had.contains(name)).toList();
+            final name = came.isNotEmpty && random.nextInt(4) == 0
+                ? came[random.nextInt(came.length)]
+                : 'key $step';
+            if (name != row) {
+              rows.remove(name);
+              rows[rows.indexOf(row)] = names[row] = name;
+              had.addAll([row, name]);
+            }
+          }
+          if (random.nextBool() && rows.length > 2) {
+            had.add(rows.removeAt(random.nextInt(rows.length)));
+          }
+          if (random.nextBool() && rows.length < 12) {
+            final free = [...had.where((name) => !rows.contains(name))];
+            rows.insert(
+              random.nextInt(rows.length),
+              free.isNotEmpty && random.nextBool() ? free.last : 'new $step',
+            );
+          }
+          if (random.nextInt(3) == 0) rows.shuffle(random);
+          table.rename(names, rows);
+          await tester.pump();
+          final after = states();
+          expect(after.keys, unorderedEquals(rows));
+          for (final MapEntry(key: row, value: state) in after.entries) {
+            final was = names.entries
+                .where((name) => name.value == row)
+                .firstOrNull
+                ?.key;
+            final kept = names.containsKey(row) ? null : before[row];
+            expect(
+              before.values.contains(state) ? state : null,
+              was == null ? kept : before[was],
+              reason: 'seed $seed, step $step: $row of $rows, by $names',
+            );
+          }
+        }
+      }
+    });
   });
 }
 
@@ -1549,30 +1716,54 @@ Widget _tables(
 class _Named extends StatefulWidget {
   const _Named({
     required this.controller,
+    super.key,
+    this.rows = const ['a', 'tmp', 'c', 'd', 'e'],
     this.onEdit,
+    this.onFill,
     this.onReorder,
     this.onRows,
+    this.dragItems,
+    this.onDelete,
     this.menu,
+    this.states = false,
+    this.indexed = false,
   });
 
   final MzTableController controller;
+  final List<String> rows;
   final ValueChanged<MzCellEditEvent>? onEdit;
+  final ValueChanged<MzCellFill>? onFill;
   final ValueChanged<MzRowReorderEvent>? onReorder;
   final ValueChanged<MzRowSelectionChange>? onRows;
+  final List<int> Function(int index)? dragItems;
+  final ValueChanged<int>? onDelete;
   final MzTableContextMenuBuilder? menu;
+
+  /// Whether each row has a [_Row] in it.
+  final bool states;
+
+  /// Whether the table can look a row up by its key.
+  final bool indexed;
 
   @override
   State<_Named> createState() => _NamedState();
 }
 
 class _NamedState extends State<_Named> {
-  List<String> rows = ['a', 'tmp', 'c', 'd', 'e'];
+  late List<String> rows = widget.rows;
 
   /// The row tmp is named [name] now, among [rows].
-  void give(String name, List<String> rows, {bool tells = true}) {
+  void give(String name, List<String> rows, {bool tells = true}) =>
+      rename({'tmp': name}, rows, tells: tells);
+
+  /// The rows with [names] are named by their values now, among [rows].
+  void rename(
+    Map<String, String> names,
+    List<String> rows, {
+    bool tells = true,
+  }) {
     setState(() => this.rows = rows);
-    if (!tells) return;
-    widget.controller.rekeyRows((key) => key == 'tmp' ? name : key);
+    if (tells) widget.controller.rekeyRows((key) => names[key] ?? key);
   }
 
   @override
@@ -1582,6 +1773,12 @@ class _NamedState extends State<_Named> {
         controller: widget.controller,
         rowCount: rows.length,
         rowKey: (i) => rows[i],
+        indexOfRowKey: widget.indexed
+            ? (key) => switch (rows.indexOf(key as String)) {
+                -1 => null,
+                final i => i,
+              }
+            : null,
         itemExtent: 40,
         header: null,
         columns: [
@@ -1591,15 +1788,30 @@ class _NamedState extends State<_Named> {
               width: const MzColumnWidth.fixed(100),
               text: (i) => '$id ${rows[i]}',
               editor: widget.onEdit == null ? null : textEditor,
+              cellBuilder: widget.states && id == 'x'
+                  ? (context, cell) => _Row(rows[cell.row])
+                  : null,
             ),
         ],
         navigation: const MzTableNavigation.cells(),
-        editing: switch (widget.onEdit) {
-          final onEdit? => MzTableEditing(onEdit: onEdit),
+        editing: switch ((widget.onEdit, widget.onFill)) {
+          (null, null) => null,
+          (final onEdit, final onFill) => MzTableEditing(
+            onEdit: onEdit ?? (_) {},
+            onFill: onFill,
+          ),
+        },
+        rowSwiping: switch (widget.onDelete) {
+          final onDelete? => MzRowSwiping(
+            end: [MzSwipeAction(label: 'Delete', onPressed: onDelete)],
+          ),
           null => null,
         },
         rowReordering: switch (widget.onReorder) {
-          final onReorder? => MzRowReordering(onReorder: onReorder),
+          final onReorder? => MzRowReordering(
+            onReorder: onReorder,
+            dragItems: widget.dragItems,
+          ),
           null => null,
         },
         selection: switch (widget.onRows) {
@@ -1607,12 +1819,28 @@ class _NamedState extends State<_Named> {
             selected: MzSelectedRows.none,
             onChanged: onRows,
           ),
+          null when widget.onFill != null => const MzTableSelection.cells(),
           null => null,
         },
         contextMenuBuilder: widget.menu,
       ),
     ),
   );
+}
+
+/// A widget with a State in the row keyed [row].
+class _Row extends StatefulWidget {
+  const _Row(this.row);
+
+  final String row;
+
+  @override
+  State<_Row> createState() => _RowState();
+}
+
+class _RowState extends State<_Row> {
+  @override
+  Widget build(BuildContext context) => Text(widget.row);
 }
 
 class _Client implements MzTableViewClient {

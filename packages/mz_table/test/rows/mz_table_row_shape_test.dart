@@ -4,14 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_table_row_shape.dart';
-import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
 import '../support/table_harness.dart';
 
-/// The swipe pointer of row [i], keyed 'k[i]'.
-MzScreenPointer _at(int i) =>
-    MzScreenPointer(row: i, rowKey: 'k$i', kind: MzTableRowKind.row);
+/// The key of row [i], which names it in the open row's notifier.
+Key _at(int i) => ValueKey('k$i');
 
 // MzTableRowShape, the fixed shape of every row: one widget and one box
 // with any input on or off, the recognizers of the callbacks that are set
@@ -212,34 +210,30 @@ void main() {
       end: [MzSwipeAction(label: 'Delete', onPressed: pressed.add)],
     );
 
-    Widget rows(ValueNotifier<MzScreenPointer?> open, {int count = 2}) =>
-        MaterialApp(
-          home: Column(
-            children: [
-              for (var i = 0; i < count; i++)
-                SizedBox(
-                  height: 40,
-                  child: MzTableRowShape(
-                    swiping: swiping,
-                    index: i,
-                    rowKey: _at(i),
-                    open: open,
-                    swipes: () => true,
-                    child: SizedBox.expand(
-                      key: ValueKey(i),
-                      child: Text('row $i'),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
+    Widget rows(ValueNotifier<Key?> open, {int count = 2}) => MaterialApp(
+      home: Column(
+        children: [
+          for (var i = 0; i < count; i++)
+            SizedBox(
+              height: 40,
+              child: MzTableRowShape(
+                swiping: swiping,
+                index: i,
+                key: _at(i),
+                open: open,
+                swipes: () => true,
+                child: SizedBox.expand(key: ValueKey(i), child: Text('row $i')),
+              ),
+            ),
+        ],
+      ),
+    );
 
     double left(WidgetTester tester, int i) =>
         tester.getTopLeft(find.byKey(ValueKey(i))).dx;
 
     testWidgets('a fling opens the row at once', (tester) async {
-      final open = ValueNotifier<MzScreenPointer?>(null);
+      final open = ValueNotifier<Key?>(null);
       addTearDown(open.dispose);
       await tester.pumpWidget(rows(open));
       await tester.fling(find.text('row 0'), const Offset(-60, 0), 1000);
@@ -253,7 +247,7 @@ void main() {
     });
 
     testWidgets('another key opening closes the row', (tester) async {
-      final open = ValueNotifier<MzScreenPointer?>(null);
+      final open = ValueNotifier<Key?>(null);
       addTearDown(open.dispose);
       await tester.pumpWidget(rows(open));
       await tester.fling(find.text('row 0'), const Offset(-60, 0), 1000);
@@ -264,7 +258,7 @@ void main() {
     });
 
     testWidgets('an open row that leaves lets go of its key', (tester) async {
-      final open = ValueNotifier<MzScreenPointer?>(null);
+      final open = ValueNotifier<Key?>(null);
       addTearDown(open.dispose);
       await tester.pumpWidget(rows(open));
       await tester.fling(find.text('row 1'), const Offset(-60, 0), 1000);
@@ -451,7 +445,7 @@ void main() {
     (tester) async {
       var dir = TextDirection.ltr;
       var devices = const <PointerDeviceKind>{PointerDeviceKind.touch};
-      final open = ValueNotifier<MzScreenPointer?>(null);
+      final open = ValueNotifier<Key?>(null);
       addTearDown(open.dispose);
       late StateSetter rebuild;
       await tester.pumpWidget(
@@ -468,7 +462,7 @@ void main() {
                       width: 320,
                       child: MzTableRowShape(
                         index: 0,
-                        rowKey: _at(0),
+                        key: _at(0),
                         open: open,
                         swipes: () => true,
                         swiping: MzRowSwiping(
@@ -509,7 +503,7 @@ void main() {
     tester,
   ) async {
     var swipingOn = true;
-    final open = ValueNotifier<MzScreenPointer?>(null);
+    final open = ValueNotifier<Key?>(null);
     addTearDown(open.dispose);
     late StateSetter rebuild;
     await tester.pumpWidget(
@@ -520,7 +514,7 @@ void main() {
               rebuild = setState;
               return MzTableRowShape(
                 index: 0,
-                rowKey: _at(0),
+                key: _at(0),
                 open: open,
                 swipes: () => true,
                 swiping: swipingOn
@@ -568,7 +562,7 @@ void main() {
                     if (stolenOut) keyed,
                     MzTableRowShape(
                       index: 0,
-                      rowKey: _at(0),
+                      key: _at(0),
                       detail: inDetail && !stolenOut ? keyed : null,
                       child: !inDetail && !stolenOut
                           ? keyed

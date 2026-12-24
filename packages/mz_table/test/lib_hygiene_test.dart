@@ -393,6 +393,9 @@ const _stored = <String, String>{
           '_MzTableScrollbarHostState._hostedStrip':
       'the hosted horizontal scrollbar strip widget, kept identical across '
       'table rebuilds so unrelated updates rebuild nothing in the strip',
+  'lib/src/rows/mz_table_rows.dart MzTableRowSlots.rowNames':
+      'row keys (pointers): those the widgets of a row were made with, for a '
+      'row that goes on under another one',
   'lib/src/selection/mz_cell_range.dart MzCellRangeController._rows':
       'row keys (pointers): the rows each range was made over, compared with '
       'those between its ends as the rows change',

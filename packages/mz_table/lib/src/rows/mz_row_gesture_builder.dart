@@ -147,9 +147,6 @@ class MzRowGestureBuilder
       detail: detail,
       swiping: activeSwiping,
       index: index,
-      rowKey: sw
-          ? MzScreenPointer(row: index, rowKey: rowKey, kind: kind)
-          : null,
       open: sw ? scope.swipeOpen : null,
       swipes: sw ? () => _swipes(context) : null,
       swipeTheme: sw ? scope.theme.swipeActionTheme : null,

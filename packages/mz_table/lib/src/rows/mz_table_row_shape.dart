@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_swiping.dart';
-import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableMotion, MzTableTokens;
@@ -42,7 +41,6 @@ class MzTableRowShape extends RenderObjectWidget {
     this.detail,
     this.swiping,
     this.index = -1,
-    this.rowKey,
     this.open,
     this.swipes,
     this.swipeTheme,
@@ -82,12 +80,12 @@ class MzTableRowShape extends RenderObjectWidget {
   /// The row's index in the delegate, which the swipe actions get.
   final int index;
 
-  /// The row in [open] (A7): a pointer at it, equal for the same row
-  /// wherever it moves.
-  final MzScreenPointer? rowKey;
+  /// The row in [open]: its [key], the same wherever it moves, or its [index]
+  /// without one.
+  Key get row => key ?? ValueKey(index);
 
   /// The table's open row; null for a row that never swipes.
-  final ValueNotifier<MzScreenPointer?>? open;
+  final ValueNotifier<Key?>? open;
 
   /// Whether a drag swipes the row now (the columns fit), asked as a drag
   /// starts.
@@ -361,28 +359,23 @@ final class _MzRowSwipe implements TickerProvider {
 
   void _setSilentOffset(double value) {
     _inUpdate = true;
-    try {
-      _offset!.value = value;
-    } finally {
-      _inUpdate = false;
-    }
+    _offset!.value = value;
+    _inUpdate = false;
   }
 
   void didChangeDependencies() {
     if (_w.swiping != null) _motion = MzTableTokens.of(_el).motion;
     if (_ticker case final t?) t.muted = !TickerMode.valuesOf(_el).enabled;
     final dir = Directionality.maybeOf(_el);
-    final changed = _direction != null && _direction != dir;
-    _direction = dir;
-    if (changed && _x != 0) {
-      _clearOpen();
+    if (_x != 0 && _direction != null && _direction != dir) {
+      _clearOpen(_w);
       _setSilentOffset(0);
-      _syncSide();
     }
+    _direction = dir;
   }
 
-  void _clearOpen() {
-    if (_w.open?.value == _w.rowKey) _w.open?.value = null;
+  void _clearOpen(MzTableRowShape of) {
+    if (of.open?.value == of.row) of.open?.value = null;
   }
 
   void didUpdate(MzTableRowShape oldWidget) {
@@ -403,19 +396,14 @@ final class _MzRowSwipe implements TickerProvider {
     if (_x == 0) return;
     final target = _w.swiping == null ? 0.0 : _x.clamp(_bounds.$1, _bounds.$2);
     if (target != _x) {
-      if (target == 0) {
-        if (oldWidget.open?.value == oldWidget.rowKey) {
-          oldWidget.open?.value = null;
-        }
-        _clearOpen();
-      }
+      if (target == 0) _clearOpen(oldWidget);
       _setSilentOffset(target);
     }
   }
 
   void dispose() {
     _w.open?.removeListener(_openChanged);
-    _clearOpen();
+    _clearOpen(_w);
     _offset?.dispose();
     _drag?.dispose();
     _close?.dispose();
@@ -463,16 +451,14 @@ final class _MzRowSwipe implements TickerProvider {
   }
 
   void _openChanged() {
-    if (_w.open?.value != _w.rowKey && _x != 0) {
-      _animate(0);
-    }
+    if (_w.open?.value != _w.row && _x != 0) _animate(0);
   }
 
   void _animate(double x) {
     if (x == 0) {
-      _clearOpen();
+      _clearOpen(_w);
     } else {
-      _w.open?.value = _w.rowKey;
+      _w.open?.value = _w.row;
     }
     _controller.animateTo(x, duration: _motion.short, curve: _motion.curve);
   }
