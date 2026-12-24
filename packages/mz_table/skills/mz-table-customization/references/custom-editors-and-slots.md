@@ -41,6 +41,12 @@ inactive previews, or validation error popovers:
   `MzEditChangedIntent` and `selectAllOnEdit`), `value`, `validation`,
   `ownsDraft`, `isFocused`, `setText(...)`, `setValue(...)`, `commit([value])`,
   and `cancel()`.
+- **Menus and suggestions**: a press on what the editor shows over the page does
+  not end the edit, and what the user picks there is saved. This needs nothing
+  from the app for all that `OverlayPortal` shows (`DropdownMenu`, `MenuAnchor`,
+  `Autocomplete`), nor for the toolbar of a text field. An `OverlayEntry` that the
+  app inserts itself is not known to belong to the cell: wrap both it and the
+  editor's widget in a `TapRegion` with the same `groupId`.
 
 ```dart
 import 'package:flutter/material.dart';

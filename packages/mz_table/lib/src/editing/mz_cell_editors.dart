@@ -758,12 +758,6 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
     if (!_picked && _ownsDraft) _ask(MzCancelEditIntent(widget.cell));
   }
 
-  // Whether a text field in the app's list has the keyboard.
-  bool get _typesInList =>
-      FocusManager.instance.primaryFocus?.context
-          ?.findAncestorWidgetOfExactType<EditableText>() !=
-      null;
-
   @override
   void dispose() {
     _list.dispose();
@@ -822,30 +816,21 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
               cell: anchor,
               direction: Directionality.of(context),
             ),
-            // A press here is outside of no menu around the table.
+            // A press here is outside of no menu around the table, nor of the
+            // editor when the app opens a part of this menu over the page.
             child: TapRegion(
               groupId: info.tapRegionGroupId,
-              // Nor of the editor, as one in a menu that the app opens here.
-              child: TapRegion(
-                groupId: _menu,
-                onTapInside: (_) => _stopOutsideTap(),
-                // Nor is one on what a text field here shows (its toolbar, its
-                // suggestions) while the user types in it.
-                child: TextFieldTapRegion(
-                  onTapInside: (_) => _typesInList ? _stopOutsideTap() : null,
-                  // The list's own keys, as a menu's: the arrows walk its
-                  // options and Enter or Space picks one, before the table's
-                  // keys (which move the cell) hear them.
-                  child: Shortcuts(
-                    shortcuts: _choiceKeys,
-                    // Its own scope, so that the option it opens on takes the
-                    // focus from the editor (autofocus), and its own Tab order
-                    // (the table is one Tab stop; a list's options are many).
-                    child: FocusScope(
-                      node: _list,
-                      child: FocusTraversalGroup(child: list),
-                    ),
-                  ),
+              // The list's own keys, as a menu's: the arrows walk its options
+              // and Enter or Space picks one, before the table's keys (which
+              // move the cell) hear them.
+              child: Shortcuts(
+                shortcuts: _choiceKeys,
+                // Its own scope, so that the option it opens on takes the focus
+                // from the editor (autofocus), and its own Tab order (the table
+                // is one Tab stop; a list's options are many).
+                child: FocusScope(
+                  node: _list,
+                  child: FocusTraversalGroup(child: list),
                 ),
               ),
             ),
@@ -1261,11 +1246,37 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   Object? _commitAway(MzCellEditEndReason reason) =>
       _ownsDraft ? _ask(MzCommitEditIntent.draft(_cell, _draft, reason)) : null;
 
+  // Whether [press] is on what the open cell shows, be it over the page (a
+  // menu), or on what counts as inside a tap region there (the toolbar of a
+  // text field).
+  bool _shows(_MzPressed press) {
+    final cell = _cellAround(context);
+    final ids = {
+      for (final e in press)
+        if (e is RenderTapRegion) ?e.groupId,
+    };
+    // A tap region around the cell has more in it.
+    for (var up = cell.renderObject?.parent; up != null; up = up.parent) {
+      if (up is RenderTapRegion) ids.remove(up.groupId);
+    }
+    var found = false;
+    void visit(Element element) {
+      final it = element is RenderObjectElement ? element.renderObject : null;
+      found |= press.contains(it);
+      found |= it is RenderTapRegion && ids.contains(it.groupId);
+      if (!found) element.visitChildren(visit);
+    }
+
+    visit(cell);
+    return found;
+  }
+
   // Commits as the pointer goes up, so that a button outside (Cancel, Discard)
   // handles its tap before.
   void _watchOutsideTap(PointerDownEvent event) {
     final press = _pressedBy(event);
-    if (_pickerHas(press) || _hitsDataRow(context, press)) return;
+    if (_pickerHas(press) || _shows(press)) return;
+    if (_hitsDataRow(context, press)) return;
     _stopOutsideTap();
     _outsidePointer = event.pointer;
     GestureBinding.instance.pointerRouter.addGlobalRoute(_handleOutsidePointer);
@@ -1440,7 +1451,6 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
 
   @override
   void dispose() {
-    _stopOutsideTap();
     _leave(_draft);
     _focusNode?.dispose();
     _preview?.dispose();
@@ -1573,6 +1583,19 @@ bool _inTable(BuildContext context, _MzPressed press, Offset position) {
   final view = Scrollable.maybeOf(context, axis: .vertical)?.context;
   return press.contains(view?.findRenderObject()) &&
       (_tableNodeOf(context)?.globalViewport?.contains(position) ?? false);
+}
+
+// All that the app shows in the cell of the editor at [context], which can be
+// the child of a widget of the app.
+Element _cellAround(BuildContext context) {
+  Element? cell;
+  var around = context as Element;
+  context.visitAncestorElements((up) {
+    if (up.renderObject is RenderMzTableRow) cell = around;
+    around = up;
+    return cell == null;
+  });
+  return cell ?? context;
 }
 
 bool _hitsDataRow(BuildContext context, _MzPressed press) =>
@@ -1918,6 +1941,11 @@ class MzCellEditorController {
 /// Escape, F2, and Control+Tab), window-switch-safe focus-loss commits,
 /// outside-tap pointer routing, optional [MzCellEditorStyle] boxing, and
 /// validation error popovers.
+///
+/// What the input shows over the page with an [OverlayPortal] (as a
+/// [RawMenuAnchor] does) is part of the editor: a press there does not end the
+/// edit. An [OverlayEntry] is part of it in a [TapRegion] whose group has a
+/// member in the cell.
 ///
 /// ```dart
 /// MzColumn(
