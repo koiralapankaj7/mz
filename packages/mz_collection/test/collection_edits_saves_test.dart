@@ -71,7 +71,7 @@ class _Saves {
     }
   }
 
-  void refuse([List<FieldChange<_Row>>? changes]) {
+  void refuse([List<FieldChange<_Row>>? changes, bool isFinal = false]) {
     final refused = changes ?? [...underWay];
     edits.forget(
       refused,
@@ -81,7 +81,22 @@ class _Saves {
           _show(change);
         }
       },
+      isFinal: isFinal,
+      isSettled: (change) =>
+          !underWay.any((other) => _cell(other) == _cell(change)),
     );
+  }
+
+  /// Refuses [change] together with the older ones of its cell, which the
+  /// writer had kept without a word.
+  void refuseWithOlder(FieldChange<_Row> change) {
+    final at = underWay.indexOf(change);
+    final older = [
+      for (final other in underWay.take(at))
+        if (_cell(other) == _cell(change)) other,
+    ];
+    older.forEach(underWay.remove);
+    refuse([change]);
   }
 
   void set(String key, ItemField<_Row> field, int value) =>
@@ -205,6 +220,53 @@ void main() {
     expect(saves.edits.isDirty, isFalse);
   });
 
+  test('values refused one after the other leave no step when they are taken '
+      'back together', () async {
+    final saves = _Saves()
+      ..set('0', _b, 7)
+      ..accept()
+      ..edits.setFields([FieldChange('0', _a, 5), FieldChange('1', _a, 5)])
+      ..set('0', _a, 6)
+      ..set('0', _a, 7);
+    saves.refuseWithOlder(saves.underWay.last);
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.undoCount, 2);
+    await saves.edits.undo();
+    expect(saves.calls.last, '1a=1');
+    await saves.edits.undo();
+    expect(saves.calls.last, '0b=0');
+    expect(saves.edits.isDirty, isFalse);
+  });
+
+  test('a stored edit stays a step when the ones after it are refused', () {
+    final saves = _Saves()
+      ..set('0', _a, 5)
+      ..accept()
+      ..set('0', _a, 6)
+      ..set('0', _a, 7);
+    saves.refuseWithOlder(saves.underWay.last);
+    expect(saves.rows['0']!.a, 5);
+    expect(saves.edits.undoCount, 1);
+  });
+
+  test('an edit of the row that was there before stays a step', () async {
+    final saves = _Saves()
+      ..set('0', _a, 5)
+      ..accept();
+    final edits = saves.edits..remove('0');
+    saves.stored.clear();
+    edits.add((id: '0', a: 0, b: 0));
+    saves
+      ..set('0', _a, 6)
+      ..refuse();
+    expect(edits.undoCount, 3);
+    await edits.undo();
+    await edits.undo();
+    expect(saves.rows['0']!.a, 5);
+    await edits.undo();
+    expect(saves.rows['0']!.a, 0);
+  });
+
   test('part of a refused edit leaves the step', () async {
     final saves = _Saves()
       ..edits.setFields([FieldChange('0', _a, 5), FieldChange('1', _a, 5)]);
@@ -246,6 +308,50 @@ void main() {
       expect(saves.rows['0']!.a, 5);
     });
   }
+
+  test('an undo that can never be made is given up: the next one goes back '
+      'to the value before both steps', () async {
+    final saves = _Saves()
+      ..set('0', _a, 5)
+      ..edits.setFields([FieldChange('0', _a, 6), FieldChange('1', _a, 6)])
+      ..accept();
+    await saves.edits.undo();
+    saves
+      ..refuse([saves.underWay.last], true)
+      ..accept();
+    expect((saves.rows['0']!.a, saves.rows['1']!.a), (6, 1));
+    expect((saves.edits.undoCount, saves.edits.redoCount), (1, 1));
+    expect(saves.edits.dirtyKeys, {'0'});
+
+    await saves.edits.undo();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.isDirty, isFalse);
+    await saves.edits.redo();
+    expect((saves.rows['0']!.a, saves.rows['1']!.a), (6, 1));
+    await saves.edits.redo();
+    expect((saves.rows['0']!.a, saves.rows['1']!.a), (6, 6));
+    expect(saves.edits.canRedo, isFalse);
+  });
+
+  test('a redo that can never be made is given up: the next one starts from '
+      'the value that is there', () async {
+    final saves = _Saves()
+      ..set('0', _a, 5)
+      ..set('0', _a, 6)
+      ..accept();
+    await saves.edits.undo();
+    await saves.edits.undo();
+    saves.accept();
+    await saves.edits.redo();
+    saves.refuse(null, true);
+    expect(saves.rows['0']!.a, 0);
+    expect((saves.edits.undoCount, saves.edits.redoCount), (0, 1));
+    await saves.edits.redo();
+    expect(saves.rows['0']!.a, 6);
+    await saves.edits.undo();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.isDirty, isFalse);
+  });
 
   test('what was refused of an undo can be undone next', () async {
     final saves = _Saves()
@@ -297,7 +403,7 @@ void main() {
               (row.id, field.id),
       };
       for (var i = 0; i < 30; i++) {
-        switch (random.nextInt(9)) {
+        switch (random.nextInt(10)) {
           case 0 || 1 || 2:
             edits.setFields([
               for (var n = random.nextInt(4); n >= 0; n--)
@@ -314,8 +420,14 @@ void main() {
           case 6 when saves.underWay.isNotEmpty:
             saves.accept([...saves.underWay.where((_) => random.nextBool())]);
           case 7 when saves.underWay.isNotEmpty:
-            saves.refuse([...saves.underWay.where((_) => random.nextBool())]);
-          case 8 when random.nextInt(4) == 0:
+            saves.refuse([
+              ...saves.underWay.where((_) => random.nextBool()),
+            ], random.nextBool());
+          case 8 when saves.underWay.isNotEmpty:
+            saves.refuseWithOlder(
+              saves.underWay[random.nextInt(saves.underWay.length)],
+            );
+          case 9 when random.nextInt(4) == 0:
             edits.accept();
             accepted = saves.values;
           case _:

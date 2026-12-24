@@ -170,7 +170,15 @@ class CollectionEdits<T> with ChangeListenable {
 
   // How many writes are being made now, and what was refused of them so far.
   int _writing = 0;
-  final _refused = <({List<_StepChange<T>> steps, List<_Move<T>> moves})>[];
+  final _refused =
+      <
+        ({
+          List<_StepChange<T>> steps,
+          List<_Move<T>> moves,
+          bool isFinal,
+          List<FieldChange<T>> settled,
+        })
+      >[];
   bool _disposed = false;
   bool _applying = false;
 
@@ -419,10 +427,18 @@ class CollectionEdits<T> with ChangeListenable {
   ///
   /// They are changes that the function given to this tracker had to write. A
   /// refused edit is no step any more. A refused [undo] or [redo] can be done
-  /// again, unless another step followed it.
+  /// again, unless another step followed it. When the refusal [isFinal], as of
+  /// a value that its row cannot hold, it is not: the next one goes on with the
+  /// step after it.
+  ///
+  /// [isSettled] tells, once they are taken back, whether nothing that was
+  /// written to the field of a change can be stored any more. Then the refused
+  /// edits that it replaced are no steps either.
   void forget(
     Iterable<FieldChange<T>> changes, {
     required void Function() restore,
+    bool isFinal = false,
+    bool Function(FieldChange<T> change)? isSettled,
   }) {
     ensureActive();
     final refused = [...changes];
@@ -435,6 +451,8 @@ class CollectionEdits<T> with ChangeListenable {
     _refused.add((
       steps: [...refused.whereType<_StepChange<T>>()],
       moves: _movesOf(cells, before),
+      isFinal: isFinal,
+      settled: isSettled == null ? const [] : [...cells.where(isSettled)],
     ));
     // What is being written now is not a step yet.
     if (_writing > 0) return;
@@ -445,13 +463,52 @@ class CollectionEdits<T> with ChangeListenable {
   void _forgetRefused() {
     final refused = [..._refused];
     _refused.clear();
-    for (final (:steps, :moves) in refused) {
+    for (final (:steps, :moves, :isFinal, :settled) in refused) {
       moves.forEach(_track);
-      steps.forEach(_forgetStep);
+      for (final change in steps) {
+        _forgetStep(change, isFinal: isFinal);
+      }
+      settled.forEach(_forgetReplaced);
     }
   }
 
-  void _forgetStep(_StepChange<T> change) {
+  // The value that is there now is the one from before several edits of the
+  // cell when those before the refused one were refused as well. Undoing one of
+  // them would change nothing or bring a refused value back.
+  void _forgetReplaced(FieldChange<T> change) {
+    final FieldChange(:key, :field) = change;
+    final found = _find(key);
+    if (found == null) return;
+    final now = field.read(found.item);
+    final cell = (key, field.id);
+    final replaced = <_FieldsEdit<T>>[];
+    for (final edit
+        in _history.steps
+            .take(_history.undoCount)
+            .expand(_editsIn)
+            .toList()
+            .reversed) {
+      switch (edit) {
+        case _FieldsEdit<T>(:final fields):
+          final made = fields[cell];
+          if (made == null) continue;
+          if (_sameValue(made.after, now)) return;
+          replaced.add(edit);
+          if (!_sameValue(made.before, now)) continue;
+          for (final step in replaced) {
+            step.fields.remove(cell);
+            _removeIfEmpty(step);
+          }
+          return;
+        case _RowEdit<T>(key: final other) when other != key:
+          continue;
+        case _RowEdit<T>() || _CustomEdit<T>() || _Group<T>():
+          return;
+      }
+    }
+  }
+
+  void _forgetStep(_StepChange<T> change, {required bool isFinal}) {
     final _StepChange(:key, :field, :value, :step, :repeats) = change;
     final cell = (key, field.id);
     final edit = step.fields[cell];
@@ -459,47 +516,57 @@ class CollectionEdits<T> with ChangeListenable {
     final isUndo = repeats == false;
     // A later edit of the same transaction took its place.
     if (!_sameValue(isUndo ? edit.before : edit.after, value)) return;
-    if (repeats != null && identical(step, _history.last(redo: isUndo))) {
+    if (repeats != null &&
+        !isFinal &&
+        identical(step, _history.last(redo: isUndo))) {
       _giveBack(step, cell, forward: repeats);
-    } else if (!isUndo) {
-      _takeOut(step, cell);
+    } else if (!isUndo || isFinal) {
+      _takeOut(step, cell, lasts: isUndo);
     }
   }
 
-  // The edit of [cell] in [step] never happened: the next edit of the cell was
-  // made to the value from before it.
-  void _takeOut(_FieldsEdit<T> step, (String, Object) cell) {
+  // The edit of [cell] in [step] is no part of it any more. It never happened,
+  // so that the next edit of the cell was made to the value from before it. Or
+  // it [lasts], so that the edit before it made its value.
+  void _takeOut(
+    _FieldsEdit<T> step,
+    (String, Object) cell, {
+    required bool lasts,
+  }) {
     final steps = _history.steps;
     final at = steps.indexWhere((edit) => _fieldsEditsIn(edit).contains(step));
     // Undone in the meantime: redoing it tries again.
-    if (at >= _history.undoCount) return;
-    final before = step.fields.remove(cell)!.before;
-    final next = at < 0
-        ? null
-        : steps
-              .skip(at + 1)
-              .expand(_fieldsEditsIn)
-              .where((edit) => edit.fields.containsKey(cell))
-              .firstOrNull;
-    if (next != null) {
-      final edit = next.fields[cell]!..before = before;
-      if (_sameValue(edit.before, edit.after)) next.fields.remove(cell);
+    if (!lasts && at >= _history.undoCount) return;
+    final taken = step.fields.remove(cell)!;
+    Iterable<_FieldsEdit<T>> editsIn(Iterable<_Edit<T>> steps) => steps
+        .expand(_fieldsEditsIn)
+        .where((edit) => edit.fields.containsKey(cell));
+    final neighbour = switch (at) {
+      < 0 => null,
+      _ when lasts => editsIn(steps.take(at)).lastOrNull,
+      _ => editsIn(steps.skip(at + 1)).firstOrNull,
+    };
+    if (neighbour?.fields[cell] case final edit?) {
+      lasts ? edit.after = taken.after : edit.before = taken.before;
+      if (_sameValue(edit.before, edit.after)) neighbour!.fields.remove(cell);
     }
-    for (final edit in [step, ?next]) {
-      if (edit.fields.isNotEmpty) continue;
-      final accepted = _history.undoCount - _sinceAccept;
-      final at = _history.remove(edit);
-      if (at < 0) continue;
-      _sinceAccept = _history.undoCount - accepted + (at < accepted ? 1 : 0);
-    }
+    _removeIfEmpty(step);
+    if (neighbour != null) _removeIfEmpty(neighbour);
   }
 
+  void _removeIfEmpty(_FieldsEdit<T> step) {
+    if (step.fields.isNotEmpty) return;
+    final accepted = _history.undoCount - _sinceAccept;
+    final at = _history.remove(step);
+    if (at < 0) return;
+    _sinceAccept = _history.undoCount - accepted + (at < accepted ? 1 : 0);
+  }
+
+  static Iterable<_Edit<T>> _editsIn<T>(_Edit<T> edit) =>
+      edit is _Group<T> ? edit.edits.expand(_editsIn<T>) : [edit];
+
   static Iterable<_FieldsEdit<T>> _fieldsEditsIn<T>(_Edit<T> edit) =>
-      switch (edit) {
-        _FieldsEdit<T>() => [edit],
-        _Group<T>(:final edits) => edits.expand(_fieldsEditsIn<T>),
-        _CustomEdit<T>() || _RowEdit<T>() => const [],
-      };
+      _editsIn(edit).whereType();
 
   // Undoing (or, with [forward], redoing) the edit of [cell] in [step] failed.
   // It becomes a step of its own that can be undone (or redone) next.
