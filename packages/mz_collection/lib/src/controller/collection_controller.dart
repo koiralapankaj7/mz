@@ -2206,16 +2206,30 @@ class CollectionController<T> with ChangeListenable {
     final sortedIndex = sorted == null
         ? -1
         : _sortedIndexOf((i) => sorted[i], sorted.length, item);
-    moveWithin(_items, from, to, item);
-    final moved = to == _items.length - 1
-        ? _nextSequence++
-        : _rankBefore(to, skip: to);
-    _sequence[key] = moved;
-    _rankEpoch++;
-    if (_positionsReady) {
-      for (var i = math.min(from, to); i <= math.max(from, to); i++) {
-        _positions[keyOf(_items[i])] = i;
+    int put(int from, int to) {
+      moveWithin(_items, from, to, item);
+      _rankEpoch++;
+      if (_positionsReady) {
+        for (var i = math.min(from, to); i <= math.max(from, to); i++) {
+          _positions[keyOf(_items[i])] = i;
+        }
       }
+      return _sequence[key] = to == _items.length - 1
+          ? _nextSequence++
+          : _rankBefore(to, skip: to);
+    }
+
+    final moved = put(from, to);
+    final edit = _Edit<T>();
+    for (final (node, index) in shown) {
+      edit.stay(node, index, item, item);
+    }
+    final _Orders<T> orders;
+    try {
+      orders = _sortedOrdersAfter(edit);
+    } catch (_) {
+      put(to, from);
+      rethrow;
     }
     if (sorted != null) {
       if (sortedIndex < 0) {
@@ -2230,7 +2244,6 @@ class CollectionController<T> with ChangeListenable {
       }
     }
     final changes = <CollectionChange>[];
-    final unsettled = LinkedHashSet<Node<T>>.identity();
     for (final (node, index) in shown) {
       final at = _movedIndex(node.at, node.length, index, item);
       if (at != index) {
@@ -2239,15 +2252,12 @@ class CollectionController<T> with ChangeListenable {
           ..add(CollectionItemRemoved.inSection(node, index, key, item))
           ..add(CollectionItemInserted.inSection(node, at, item, isNew: false));
       }
-      if (index == 0 || at == 0) {
-        unsettled.addAll(_sectionsUpFrom(node).where(_isSorted));
-      }
     }
     // The item can have taken the rank of the next one, which moved up.
-    ranks.forEach((section, first) {
-      if (first == rank || moved <= first) unsettled.add(section);
-    });
-    final settled = _settle(unsettled);
+    final settled = _settle(orders, [
+      for (final MapEntry(key: section, value: first) in ranks.entries)
+        if (first == rank || moved <= first) section,
+    ]);
     _commitPatch(
       settled == null
           ? const [CollectionRebuilt(cause: CollectionRebuildCause.moved)]
@@ -2268,8 +2278,8 @@ class CollectionController<T> with ChangeListenable {
 
   /// Applies removals and keyed upserts in one coherent notification.
   ///
-  /// When a callback throws on an item (a filter, a sort or a group value),
-  /// nothing changes.
+  /// When a callback throws on an item (a filter, a sort, a group value or a
+  /// group sort), nothing changes.
   void applyDiff({
     Iterable<T> upserts = const [],
     Iterable<String> removals = const [],
@@ -3096,15 +3106,15 @@ class CollectionController<T> with ChangeListenable {
     final group = _group;
     if (isTree || group == null || group.isEmpty || !_canPatch) return false;
     final sort = _sort;
+    final sorted = LinkedHashMap<Node<T>, List<T>>.identity();
     for (final node in _root.descendants()) {
-      if (node.length < 2) continue;
       if (flip && sort != null) {
         final sectionItems = List<T>.generate(
           node.length,
           node.at,
           growable: false,
         );
-        node.reorderUnique(sort.reverseOrder(sectionItems));
+        sorted[node] = sort.reverseOrder(sectionItems);
       } else {
         // Source-rank order first, so equal sort keys keep rank order.
         final ranks = [
@@ -3113,11 +3123,16 @@ class CollectionController<T> with ChangeListenable {
         final order = List<int>.generate(node.length, (i) => i)
           ..sort((a, b) => ranks[a] - ranks[b]);
         final byRank = [for (final i in order) node.at(i)];
-        node.reorderUnique(sort == null ? byRank : sort.sort(byRank));
+        sorted[node] = sort == null ? byRank : sort.sort(byRank);
       }
     }
     // Sections that tie under their group sort follow their new first items.
-    _settle(_root.descendants().where(_isSorted));
+    final orders = _sortedOrders({
+      for (final MapEntry(key: node, value: items) in sorted.entries)
+        node: items.isEmpty ? null : (items.first,),
+    });
+    sorted.forEach((node, items) => node.reorderUnique(items));
+    _settle(orders);
     return true;
   }
 
@@ -3403,7 +3418,7 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// For each item, if an item with the same key exists, it is replaced.
   /// Otherwise, the item is added. When a callback throws on an item (a filter,
-  /// a sort or a group value), nothing changes.
+  /// a sort, a group value or a group sort), nothing changes.
   ///
   /// Returns the count of newly added items (not updates).
   int upsertAll(Iterable<T> items) {
@@ -4327,11 +4342,22 @@ class CollectionController<T> with ChangeListenable {
   }
 
   // The first item in display order under [node] (a rebuild sorts groups
-  // by it), or null when it holds none.
-  (T,)? _firstItemOf(Node<T> node) {
-    var first = node.isEmpty ? null : (node.at(0),);
-    for (final child in node.children) {
-      final candidate = _firstItemOf(child);
+  // by it), or null when it holds none, once the nodes of [firsts] have those
+  // first items of their own and the [opened] ones are below their parents.
+  (T,)? _firstItemOf(
+    Node<T> node,
+    Map<Node<T>, (T,)?> firsts,
+    _Opened<T> opened,
+  ) {
+    var first = firsts.containsKey(node)
+        ? firsts[node]
+        : node.isEmpty
+        ? null
+        : (node.at(0),);
+    for (final child in node.children.followedBy(
+      opened[node]?.values ?? const [],
+    )) {
+      final candidate = _firstItemOf(child, firsts, opened);
       if (candidate != null &&
           (first == null || _sectionCompare(candidate.$1, first.$1) < 0)) {
         first = candidate;
@@ -4346,6 +4372,7 @@ class CollectionController<T> with ChangeListenable {
   // appears first in source order. Sections one item opens go in the order of
   // its keys, sections without items last.
   int _compareSections(
+    Node<T> parent,
     GroupOption<T, dynamic> option,
     _SectionOrder<T> a,
     _SectionOrder<T> b,
@@ -4369,58 +4396,125 @@ class CollectionController<T> with ChangeListenable {
         ? _items[_sourceIndexOfRank(a.rank)]
         : a.first!.$1;
     for (final key in option.groupKeysFor(opener)) {
-      final id = _childId(a.section.parent!, option, key);
+      final id = _childId(parent, option, key);
       if (id == a.section.id) return -1;
       if (id == b.section.id) return 1;
     }
     return 0;
   }
 
-  // What [_compareSections] reads of [section], a group of [option].
-  _SectionOrder<T> _orderOf(Node<T> section, GroupOption<T, dynamic> option) {
-    if (option.sortOption == null) {
-      return (
-        section: section,
-        rank: _firstRank(section),
-        first: null,
-        value: null,
-      );
+  // The group value of [section], below [parent] on the level [option], as its
+  // [first] item gives it.
+  Object? _groupValueOf(
+    Node<T> parent,
+    Node<T> section,
+    GroupOption<T, dynamic> option,
+    T first,
+  ) {
+    if (!option.isMultiValue) return option.valueBuilder(first);
+    for (final (key, value) in option.groupEntriesFor(first)) {
+      if (_childId(parent, option, key) == section.id) return value;
     }
-    final first = _firstItemOf(section);
-    Object? value;
-    if (first != null) {
-      if (option.isMultiValue) {
-        for (final (key, entry) in option.groupEntriesFor(first.$1)) {
-          if (_childId(section.parent!, option, key) == section.id) {
-            value = entry;
-          }
-        }
-      } else {
-        value = option.valueBuilder(first.$1);
-      }
-    }
-    return (section: section, rank: -1, first: first, value: value);
+    return null;
   }
 
-  // Puts [sections], whose first items may have changed, where a rebuild puts
-  // them among their siblings (which are in order), deepest first. Returns the
-  // moves, or null when they are too many to report ([_maxReportedMoves]).
-  List<CollectionChange>? _settle(Iterable<Node<T>> sections) {
+  // The order of the sections on the levels with a group sort, by parent, once
+  // the nodes of [firsts] have those first items of their own and the [opened]
+  // ones are below their parents; only where it changes.
+  //
+  // It asks the group sorts, so it comes before the change it is for: one that
+  // cannot read a group value throws while everything is as it was.
+  _Orders<T> _sortedOrders(
+    Map<Node<T>, (T,)?> firsts, [
+    _Opened<T> opened = const {},
+  ]) {
     final byParent = LinkedHashMap<Node<T>, Set<Node<T>>>.identity();
-    for (final section in sections) {
+    void place(Node<T> section, Node<T> parent) {
+      if (_isSorted(section)) {
+        (byParent[parent] ??= Set.identity()).add(section);
+      }
+    }
+
+    for (final node in firsts.keys.followedBy(opened.keys)) {
+      for (final section in _sectionsUpFrom(node)) {
+        place(section, section.parent!);
+      }
+    }
+    opened.forEach((parent, sections) {
+      for (final section in sections.values) {
+        place(section, parent);
+      }
+    });
+
+    final firstItems = Map<Node<T>, (T,)?>.identity();
+    (T,)? firstOf(Node<T> section) => firstItems.putIfAbsent(
+      section,
+      () => _firstItemOf(section, firsts, opened),
+    );
+    final orders = _Orders<T>.identity();
+    byParent.forEach((parent, moved) {
+      final option = moved.first.extra! as GroupOption<T, dynamic>;
+      final order = _settledOrder(
+        parent,
+        [
+          for (final section in parent.children)
+            if (!moved.contains(section) || firstOf(section) != null) section,
+          ...?opened[parent]?.values,
+        ],
+        moved,
+        (section) {
+          final first = firstOf(section);
+          return (
+            section: section,
+            rank: -1,
+            first: first,
+            value: first == null
+                ? null
+                : _groupValueOf(parent, section, option, first.$1),
+          );
+        },
+      );
+      if (order != null) orders[parent] = (moved: moved, order: order);
+    });
+    return orders;
+  }
+
+  // Puts the sections of [sorted] in their order and the [unsorted] ones, whose
+  // first ranks may have changed, where a rebuild puts them among their
+  // siblings (which are in order), deepest first. Returns the moves, or null
+  // when they are too many to report ([_maxReportedMoves]).
+  List<CollectionChange>? _settle(
+    _Orders<T> sorted, [
+    Iterable<Node<T>> unsorted = const [],
+  ]) {
+    final byParent = LinkedHashMap<Node<T>, Set<Node<T>>>.identity();
+    for (final section in unsorted) {
       if (section.parent case final parent? when parent.childCount > 1) {
         (byParent[parent] ??= Set.identity()).add(section);
       }
     }
-    final parents = byParent.keys.toList()
+    final orders = _Orders<T>.identity()..addAll(sorted);
+    byParent.forEach((parent, moved) {
+      final order = _settledOrder(
+        parent,
+        parent.children.toList(),
+        moved,
+        (section) => (
+          section: section,
+          rank: _firstRank(section),
+          first: null,
+          value: null,
+        ),
+      );
+      if (order != null) orders[parent] = (moved: moved, order: order);
+    });
+    final parents = orders.keys.toList()
       ..sort((a, b) => b.depth.compareTo(a.depth));
     final moves = <CollectionChange>[];
     var reported = true;
     for (final parent in parents) {
-      final moved = byParent[parent]!;
+      final (:moved, :order) = orders[parent]!;
       final siblings = parent.children.toList();
-      final order = _settledOrder(siblings, moved);
-      if (order == null) continue;
       if (moved.length > _maxReportedMoves) {
         final position = Map<Node<T>, int>.identity();
         for (var i = 0; i < order.length; i++) {
@@ -4449,15 +4543,21 @@ class CollectionController<T> with ChangeListenable {
     return reported ? moves : null;
   }
 
-  // [siblings], which are in order but for the [moved] ones, in order; null
-  // when they are.
-  List<Node<T>>? _settledOrder(List<Node<T>> siblings, Set<Node<T>> moved) {
-    final option = siblings.first.extra! as GroupOption<T, dynamic>;
+  // The [siblings] below [parent], which are in order but for the [moved] ones,
+  // in order by what [read] says of each; null when they are.
+  List<Node<T>>? _settledOrder(
+    Node<T> parent,
+    List<Node<T>> siblings,
+    Set<Node<T>> moved,
+    _SectionOrder<T> Function(Node<T> section) read,
+  ) {
+    final option = moved.first.extra! as GroupOption<T, dynamic>;
     final orders = Map<Node<T>, _SectionOrder<T>>.identity();
     int compare(Node<T> a, Node<T> b) => _compareSections(
+      parent,
       option,
-      orders[a] ??= _orderOf(a, option),
-      orders[b] ??= _orderOf(b, option),
+      orders[a] ??= read(a),
+      orders[b] ??= read(b),
     );
     // Usually they stay: their neighbours tell.
     var settled = true;
@@ -4703,12 +4803,13 @@ class CollectionController<T> with ChangeListenable {
     entry.version = node.version;
   }
 
-  // The id of [parent]'s section for the group [key] of [option].
+  // The id of [parent]'s section for the group [key] of [option]. A section has
+  // its option as its extra, also before it is part of the structure.
   static String _childId(
     Node<Object?> parent,
     GroupOption<Object?, dynamic> option,
     String key,
-  ) => groupIdOf(parent.hasParent ? parent.id : null, option.id, key);
+  ) => groupIdOf(parent.extra == null ? null : parent.id, option.id, key);
 
   // Orders sections as their items are displayed: depth first, a
   // section's children before its own items.
@@ -4874,9 +4975,11 @@ class CollectionController<T> with ChangeListenable {
     for (var i = 0; i < fresh.length; i++) {
       _sequence[fresh[i]] = rank + i;
     }
+    final _Orders<T> sorted;
     try {
       _checkOrder(edit);
       _resort(removed, updates, added);
+      sorted = _sortedOrdersAfter(edit);
     } catch (_) {
       _sortedItems = null;
       fresh.forEach(_sequence.remove);
@@ -4911,7 +5014,12 @@ class CollectionController<T> with ChangeListenable {
       _items.insertAll(at, added);
       _firstSequence = math.min(_firstSequence, rank);
     }
-    final changes = _applyEdit(edit, ranks, isNew: fresh.toSet().contains);
+    final changes = _applyEdit(
+      edit,
+      sorted,
+      ranks,
+      isNew: fresh.toSet().contains,
+    );
     if (removed.isNotEmpty) {
       final keys = [for (final item in removed) keyOf(item)];
       for (final key in keys) {
@@ -4993,21 +5101,21 @@ class CollectionController<T> with ChangeListenable {
         if (_passesLocalFilter(item))
           for (final place in _placesOf(item)) place.lastOrNull: place,
       };
-      final order = [...places.keys];
-      var before = -1;
+      // Sections it opens go by the order of its groups, on every level: the
+      // ones above a section it leaves can change places as well.
+      if (places.length > 1 &&
+          (places.length != shown.length ||
+              places.keys.indexed.any(
+                (place) => place.$2 != _Edit.idOf(shown[place.$1].$1),
+              ))) {
+        edit.reordered.addAll(places.values);
+      }
       for (final (node, index) in shown) {
-        final id = _Edit.idOf(node);
-        if (places.remove(id) == null) {
+        if (places.remove(_Edit.idOf(node)) == null) {
           edit.leave(node, index, stored);
-          continue;
+        } else {
+          edit.stay(node, index, stored, item);
         }
-        edit.stay(node, index, stored, item);
-        if (shown.length == 1) continue;
-        final position = order.indexOf(id);
-        if (position < before) {
-          edit.reordered.addAll([for (final (node, _) in shown) node]);
-        }
-        before = position;
       }
       for (final place in places.values) {
         edit.join(place, item);
@@ -5190,6 +5298,47 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
+  // [_sortedOrders] once [edit], whose joining items are in order, is applied.
+  _Orders<T> _sortedOrdersAfter(_Edit<T> edit) {
+    if (isTree || structureGrouping.every((o) => o.sortOption == null)) {
+      return const {};
+    }
+    final joining = LinkedHashMap<Node<T>, List<T>>.identity();
+    for (final (place, items) in edit.joining.values) {
+      joining[_openNode(place, edit.opened)] = items;
+    }
+    final firsts = LinkedHashMap<Node<T>, (T,)?>.identity();
+    for (final node
+        in LinkedHashSet<Node<T>>.identity()
+          ..addAll(edit.leaving.keys)
+          ..addAll(edit.staying.keys)
+          ..addAll(joining.keys)) {
+      final staying = edit.staying[node] ?? const [];
+      final changed = {
+        for (final (index, _) in edit.leaving[node] ?? <(int, T)>[]) index,
+        for (final (index, _, _) in staying) index,
+      };
+      var index = 0;
+      while (changed.contains(index)) {
+        index++;
+      }
+      // Of the items that neither leave nor change.
+      var first = index < node.length ? (node.at(index),) : null;
+      var isOther = index > 0;
+      for (final item in [
+        for (final (_, _, item) in staying) item,
+        ...?joining[node]?.take(1),
+      ]) {
+        if (first == null || _sectionCompare(item, first.$1) < 0) {
+          first = (item,);
+          isOther = true;
+        }
+      }
+      if (isOther) firsts[node] = first;
+    }
+    return _sortedOrders(firsts, edit.opened);
+  }
+
   // The first ranks of the unsorted sections that may appear elsewhere in
   // source order after [edit]: those an item leaves, and those one joins that
   // is not among [newest], the keys of items that come after every stored one.
@@ -5232,26 +5381,22 @@ class CollectionController<T> with ChangeListenable {
   // Applies [edit] to the structure and returns the changes to report, each at
   // the index it had or has once the ones before it are applied, or null when
   // these are more than a reader follows one by one ([_maxReportedMoves]) or a
-  // section or branch came or went. [ranks] are from before the edit
-  // ([_firstRanksAround]); [isNew] tells the keys of added items.
+  // section or branch came or went. [sorted] ([_sortedOrdersAfter]) and [ranks]
+  // ([_firstRanksAround]) are from before the edit; [isNew] tells the keys of
+  // added items.
   List<CollectionChange>? _applyEdit(
     _Edit<T> edit,
+    _Orders<T> sorted,
     Map<Node<T>, int> ranks, {
     required bool Function(String key) isNew,
   }) {
     var rebuilt = edit.moves > _maxReportedMoves;
-    // The sections that may go elsewhere among their siblings.
-    final unsettled = LinkedHashSet<Node<T>>.identity();
-    void firstChanged(Node<T> node) =>
-        unsettled.addAll(_sectionsUpFrom(node).where(_isSorted));
-    edit.reordered.map(_sectionsUpFrom).forEach(unsettled.addAll);
 
     // The branches of the items that leave: each goes where its item goes.
     final branches = <String, Node<T>>{};
     final removals = <CollectionChange>[];
     for (final MapEntry(key: node, value: items) in edit.leaving.entries) {
       items.sort((a, b) => a.$1.compareTo(b.$1));
-      if (items.first.$1 == 0) firstChanged(node);
       final firstRank = _firstRankBefore(node);
       final keepsFirst =
           firstRank != null &&
@@ -5270,13 +5415,16 @@ class CollectionController<T> with ChangeListenable {
       }
     }
 
-    final opened = <Node<T>>[];
     final joined = [
       for (final (place, items) in edit.joining.values)
-        (_openNode(place, branches, opened), items),
+        (_openNode(place, edit.opened, branches), items),
     ];
-    if (opened.isNotEmpty) rebuilt = true;
-    if (!isTree) unsettled.addAll(opened);
+    if (edit.opened.isNotEmpty) rebuilt = true;
+    edit.opened.forEach((parent, nodes) {
+      for (final node in nodes.values) {
+        parent.addChild(node, notify: false);
+      }
+    });
     for (final (node, items) in joined) {
       // Rows that come to a node without any have no index to follow.
       if (node.isEmpty && items.length > 1) rebuilt = true;
@@ -5286,7 +5434,6 @@ class CollectionController<T> with ChangeListenable {
         final ranks = [for (final item in items) _sequence[keyOf(item)]!];
         _keepFirstRank(node, firstRank, joined: ranks.reduce(math.min));
       }
-      if (identical(node.at(0), items.first)) firstChanged(node);
     }
     if (isTree && _attachBranches(joined, branches)) rebuilt = true;
     for (var node in edit.leaving.keys) {
@@ -5321,7 +5468,6 @@ class CollectionController<T> with ChangeListenable {
           edit.leaving.containsKey(node) ||
           joined.any((join) => identical(join.$1, node));
       final firstRank = _firstRankBefore(node);
-      final first = node.at(0);
       final followed = _changeIn(
         node,
         shifted
@@ -5346,19 +5492,12 @@ class CollectionController<T> with ChangeListenable {
       );
       if (!followed) rebuilt = true;
       _keepFirstRank(node, firstRank);
-      if (items.any(
-        (e) => identical(e.$2, first) || identical(e.$3, node.at(0)),
-      )) {
-        firstChanged(node);
-      }
     }
 
-    ranks.forEach((section, rank) {
-      if (section.hasParent && _firstRank(section) != rank) {
-        unsettled.add(section);
-      }
-    });
-    final sections = _settle(unsettled);
+    final sections = _settle(
+      sorted,
+      isTree ? const [] : _unsettled(edit, ranks),
+    );
     if (rebuilt || sections == null || moves.length > 2 * _maxReportedMoves) {
       return null;
     }
@@ -5377,35 +5516,51 @@ class CollectionController<T> with ChangeListenable {
     ];
   }
 
-  // The node at [place], opening the ones that are missing: a branch of
-  // [branches] when one has the id, else a new one (added to [opened]), after
-  // its siblings.
+  // The sections on the levels without a group sort that may go elsewhere among
+  // their siblings now that [edit] is applied: the ones it opened, those with
+  // another first rank than in [ranks], and those of an item that names its
+  // groups in another order.
+  Set<Node<T>> _unsettled(_Edit<T> edit, Map<Node<T>, int> ranks) {
+    final sections = LinkedHashSet<Node<T>>.identity();
+    for (final nodes in edit.opened.values) {
+      sections.addAll(nodes.values);
+    }
+    for (final place in edit.reordered) {
+      sections.addAll(_sectionsUpFrom(_nodeAtPlace(place)!));
+    }
+    sections.removeWhere(_isSorted);
+    ranks.forEach((section, rank) {
+      if (section.hasParent && _firstRank(section) != rank) {
+        sections.add(section);
+      }
+    });
+    return sections;
+  }
+
+  // The node at [place]. The ones that are missing are added to [opened], after
+  // the others there: a branch of [branches] when one has the id, else a new
+  // one.
   Node<T> _openNode(
     List<String> place,
-    Map<String, Node<T>> branches,
-    List<Node<T>> opened,
-  ) {
+    _Opened<T> opened, [
+    Map<String, Node<T>>? branches,
+  ]) {
     final levels = structureGrouping;
     var node = _root;
     for (var level = 0; level < place.length; level++) {
       final id = place[level];
-      var child = node.child(id);
-      if (child == null) {
-        child = branches.remove(id);
-        if (child == null) {
-          child = Node<T>(
-            id: id,
-            keyOf: keyOf,
-            extra: isTree ? null : levels[level],
-            expansion: isTree
-                ? _branchExpansion
-                : _groupExpansion(_expansion, levels[level]),
-          );
-          opened.add(child);
-        }
-        node.addChild(child, notify: false);
-      }
-      node = child;
+      node =
+          node.child(id) ??
+          ((opened[node] ??= {})[id] ??=
+              branches?.remove(id) ??
+              Node<T>(
+                id: id,
+                keyOf: keyOf,
+                extra: isTree ? null : levels[level],
+                expansion: isTree
+                    ? _branchExpansion
+                    : _groupExpansion(_expansion, levels[level]),
+              ));
     }
     return node;
   }
@@ -7060,6 +7215,13 @@ typedef _SectionOrder<T> = ({
   Object? value,
 });
 
+// Nodes that are not in the structure yet, by id, for each parent they go
+// under.
+typedef _Opened<T> = Map<Node<T>, Map<String, Node<T>>>;
+
+// The new order of the sections of a parent, and which of them may have moved.
+typedef _Orders<T> = Map<Node<T>, ({Set<Node<T>> moved, List<Node<T>> order})>;
+
 // What an edit changes in the structure: the items that leave a node, by their
 // index there, the ones that stay in it with another value, and the ones that
 // join a place, by the id of its node (null for the root).
@@ -7068,8 +7230,11 @@ final class _Edit<T> {
   final staying = LinkedHashMap<Node<T>, List<(int, T, T)>>.identity();
   final joining = <String?, (List<String>, List<T>)>{};
 
-  // The nodes whose items name their groups in another order now.
-  final reordered = <Node<T>>[];
+  // The nodes [joining] names that are missing.
+  final _Opened<T> opened = LinkedHashMap.identity();
+
+  // The places of the items that name their groups in another order now.
+  final reordered = <List<String>>[];
 
   // How many items leave or join a node.
   int get moves =>

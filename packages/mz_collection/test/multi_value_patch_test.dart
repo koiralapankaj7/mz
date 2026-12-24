@@ -12,11 +12,16 @@ import 'package:test/test.dart';
 import '_fuzz/fuzz_seeds.dart';
 
 typedef _R = ({String id, String team, List<String> tags, int n});
+typedef _Controller = CollectionController<_R>;
 
 int _valueReads = 0;
 
-GroupOption<_R, String> _team({bool sorted = false}) => GroupOption<_R, String>(
+GroupOption<_R, String> _team({
+  bool sorted = false,
+  int order = 0,
+}) => GroupOption<_R, String>(
   id: 'team',
+  order: order,
   valueBuilder: (r) => r.team,
   sortOption: sorted
       ? ValueSortOption<String, String>(id: 'v', sortIdentifier: (v) => v)
@@ -133,6 +138,31 @@ void main() {
     c.update('r6', (r) => (id: r.id, team: r.team, tags: const [], n: r.n));
     expect(_shape(c.root), _shape(fx.make(c.sourceItems.toList()).root));
   });
+
+  for (final (name, edit) in <(String, void Function(_Controller, _R))>[
+    ('update', (c, r) => c.update(r.id, (_) => r)),
+    ('upsert', (c, r) => c.upsert(r)),
+    ('upsertAll', (c, r) => c.upsertAll([r])),
+    (
+      'applyDiff',
+      (c, r) => c.applyDiff(removals: ['r9'], upserts: [r]),
+    ),
+  ]) {
+    test('$name that turns the tags around and changes the team', () {
+      final fx = _Fx(() => [_tags(), _team(order: 1)]);
+      addTearDown(fx.dispose);
+      final c = fx.make([
+        (id: 'a', team: 'red', tags: ['x', 'y'], n: 0),
+        for (var i = 0; i < 12; i++) (id: 'r$i', team: 't', tags: ['q'], n: 0),
+      ]);
+      edit(c, (id: 'a', team: 'blue', tags: ['y', 'x'], n: 0));
+      expect(
+        [for (final section in c.root.children) section.id],
+        ['tags:y', 'tags:x', 'tags:q'],
+      );
+      expect(_shape(c.root), _shape(fx.make(c.sourceItems.toList()).root));
+    });
+  }
 
   for (final (name, to) in [('its neighbour', 2), ('all of them', 0)]) {
     test('an item that moves before $name in two shared sections', () {
