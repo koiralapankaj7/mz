@@ -292,6 +292,7 @@ sample row count.
 - [x] `MzPinReleaseOrder`: pinning/pin_budget_page
 - [ ] `MzPinReleasePicker`: no page
 - [x] `MzPinShadow`: grouping/budget_statement_page, pinning/pin_sides_page, pinning/scrollbars_page (+2)
+- [ ] `MzPinShadowPainter`: no page
 - [ ] `MzPinShadowSide`: no page
 - [x] `MzPinShadowVisibility`: grouping/budget_statement_page, pinning/scrollbars_page, showcase/showcase_widgets
 - [x] `MzRowPin`: showcase/forecasting_page

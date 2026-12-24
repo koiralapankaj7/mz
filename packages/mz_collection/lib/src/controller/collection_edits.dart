@@ -323,7 +323,10 @@ class CollectionEdits<T> with ChangeListenable {
           final edit = step.add(
             change,
             before: before[index],
-            previous: last,
+            // A custom step can have changed the field in between.
+            previous: last != null && _sameValue(last.after, before[index])
+                ? last
+                : null,
           );
           change.turn
             ..edit = edit
@@ -449,9 +452,12 @@ class CollectionEdits<T> with ChangeListenable {
   /// Takes back [changes] that were refused. [restore] puts the values into
   /// the rows that they show without them.
   ///
-  /// They are changes that the function given to this tracker had to write, in
-  /// that order. A refused edit is no step any more. A refused [undo] or [redo]
-  /// can be done again, unless another edit of the field followed it.
+  /// They are the very changes that the function given to this tracker had to
+  /// write, or what [FieldChange.withKey] made of them once their row got
+  /// another key, in that order: an equal change says nothing about a step. A
+  /// refused edit is no step any more, unless it was undone before: then [redo]
+  /// tries it again. A refused [undo] or [redo] can be done again, unless
+  /// another edit of the field followed it.
   ///
   /// When the refusal [isFinal], as of a value that its row cannot hold, doing
   /// it again would do nothing. So the field leaves the step: the next [undo]
@@ -863,8 +869,15 @@ class CollectionEdits<T> with ChangeListenable {
     if (isEditedByCallback) _editedByCallbacks.add(newKey);
     if (unsettled == null) return;
     _unsettled[newKey] = unsettled;
-    for (final turns in unsettled.values) {
-      turns.key = newKey;
+    for (final MapEntry(key: field, value: ofField) in unsettled.entries) {
+      ofField.key = newKey;
+      for (final turn in ofField.turns) {
+        // An edit that a newer one pushed out of the history can come back.
+        final fields = turn.edit!.step.fields;
+        if (fields.remove((key, field)) case final edit?) {
+          fields[(newKey, field)] = edit;
+        }
+      }
     }
   }
 
@@ -959,7 +972,6 @@ class CollectionEdits<T> with ChangeListenable {
   /// Adds a custom undoable step whose [redo] has already been done.
   void record({required void Function() undo, required void Function() redo}) {
     ensureActive();
-    _unsettled.clear();
     _edit(() => _transaction?.add(_CustomEdit<T>(undo: undo, redo: redo)));
   }
 
@@ -1163,7 +1175,6 @@ class CollectionEdits<T> with ChangeListenable {
           rethrow;
         }
       case _CustomEdit(:final undo, :final redo):
-        _unsettled.clear();
         forward ? redo() : undo();
       case final _FieldsEdit<T> step:
         final changes = [
@@ -1471,9 +1482,12 @@ final class _StepChange<T> extends FieldChange<T> {
 
   final _Turn<T> turn;
 
+  /// The history may no longer follow the row, so this tells it the new key.
   @override
-  _StepChange<T> withKey(String key) =>
-      _StepChange(key, field, value, turn: turn);
+  _StepChange<T> withKey(String key) {
+    turn.isOf?.key = key;
+    return _StepChange(key, field, value, turn: turn);
+  }
 }
 
 /// What a change does in the history of its field.
