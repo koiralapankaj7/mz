@@ -879,12 +879,11 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   void _syncGuideGlow(MzTreeGuides? guides, {bool rescan = false}) {
     if (guides == null || !guides.needsPointerHitTesting) {
-      if (_guideHover case final gh?) {
-        gh
-          ..removeListener(_onGuideHoverChanged)
-          ..dispose();
-        _guideHover = null;
-      }
+      // Kept until the table goes: rows that move in the tree are attached,
+      // and listen to it again, before they are updated.
+      _guideHover
+        ?..removeListener(_onGuideHoverChanged)
+        ..setHover(null, null);
     } else {
       (_guideHover ??= MzTreeGuideHoverState())
         ..removeListener(_onGuideHoverChanged)
