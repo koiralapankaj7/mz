@@ -608,285 +608,292 @@ class RenderMzTableRow extends RenderBox
     Object? editingColumn,
     MzRowEdits? edits,
   }) {
-    final oldW = _w;
-    final oldScope = _scope;
     final heightBefore = _ownHeight;
-    var textLayout = false;
-    var layout = false;
-    var repaint = false;
-    var semantics = false;
-    var checkHeight = false;
-
-    if (!identical(scope, oldScope)) {
-      final planChanged = !identical(scope.plan, oldScope.plan);
-      final (nh, oh) = (scope.horizontal, oldScope.horizontal);
-      final horizChanged =
-          !identical(nh.body, oh.body) ||
-          !identical(nh.leading, oh.leading) ||
-          !identical(nh.trailing, oh.trailing);
-      final hoverChanged = !identical(scope.hover, oldScope.hover);
-      final marksChanged = !identical(scope.marks, oldScope.marks);
-      final flashChanged = !identical(scope.flash, oldScope.flash);
-      final savingChanged = !identical(scope.saving, oldScope.saving);
-      final savingReducedChanged =
-          scope.savingReducedMotion != oldScope.savingReducedMotion;
-      final guideHoverChanged = !identical(
-        scope.treeGuideHover,
-        oldScope.treeGuideHover,
-      );
-      final guideGlowChanged = !identical(
-        scope.treeGuideGlow,
-        oldScope.treeGuideGlow,
-      );
-      final guideRepaintChanged = !identical(
-        scope.treeGuides?.repaint,
-        oldScope.treeGuides?.repaint,
-      );
-      final guidesChanged =
-          scope.treeGuides != oldScope.treeGuides ||
-          scope.activeGuideSpan != oldScope.activeGuideSpan;
-      void bindScope({required bool add}) {
-        if (planChanged) _bindPlan(add: add);
-        if (horizChanged) _bindHorizontal(add: add);
-        if (hoverChanged) _listen(_scope.hover, _hoverChanged, add: add);
-        if (marksChanged) _listen(_scope.marks, _marksChanged, add: add);
-        if (flashChanged) _listen(_scope.flash, _flashTick, add: add);
-        if (savingChanged) _listen(_scope.saving, _savingTick, add: add);
-        if (guideHoverChanged) {
-          _listen(_scope.treeGuideHover, _guideRepaintTick, add: add);
-        }
-        if (guideGlowChanged) {
-          _listen(_scope.treeGuideGlow, _guideGlowTick, add: add);
-        }
-        if (guideRepaintChanged) {
-          _listen(_scope.treeGuides?.repaint, _guideRepaintTick, add: add);
-        }
-      }
-
-      if (attached) bindScope(add: false);
-      _scope = scope;
-      if (attached) bindScope(add: true);
-      if (planChanged) textLayout = checkHeight = true;
-      if (horizChanged ||
-          scope.columnCacheExtent != oldScope.columnCacheExtent) {
-        layout = true;
-      }
-      if (!identical(scope.textCache, oldScope.textCache) ||
-          scope.textStyle != oldScope.textStyle ||
-          scope.textScaler != oldScope.textScaler ||
-          marksChanged) {
-        textLayout = true;
-      }
-      if (!identical(scope.theme, oldScope.theme)) {
-        if (scope.theme.equalsLayoutForRows(oldScope.theme)) {
-          if (scope.theme.equalsPaintTextForRows(oldScope.theme)) {
-            _cells.forEach(_text.restyle);
-          } else {
-            _rowText = _text.rowTextStyle(_rowStyle, _rowStates);
-            _text.recolor(_cells, _rowText, _rowStates);
-            if (_restyledCells case final cells?) {
-              _childManager?.restyleCells(_askedCells = cells);
-            }
-          }
-          repaint = true;
-        } else {
-          textLayout = checkHeight = true;
-        }
-      }
-      if (!identical(scope.style, oldScope.style)) {
-        if (_rowStyle != _laidOutRowStyle ||
-            _cells.any(
-              (c) => !MzRowText.laysOutSame(c.style, _text.cellStyleOf(c)),
-            )) {
-          textLayout = true;
-        } else {
-          repaint |=
-              oldScope.style?.painter != null || scope.style?.painter != null;
-          for (final cell in _cells) {
-            final (s, cs) = (
-              _text.cellStyleOf(cell),
-              _text.columnStyleOf(cell),
-            );
-            if (s != cell.style || cs != cell.columnStyle) {
-              cell
-                ..style = s
-                ..columnStyle = cs;
-              repaint = true;
-            }
-          }
-        }
-      }
-      if (hoverChanged) {
-        _readHover();
-        repaint = true;
-      }
-      if (flashChanged ||
-          savingChanged ||
-          savingReducedChanged ||
-          guidesChanged ||
-          guideHoverChanged ||
-          guideGlowChanged ||
-          guideRepaintChanged) {
-        repaint = true;
-      }
-      if (scope.tooltips != oldScope.tooltips) textLayout = semantics = true;
-    }
-
+    final changes = _RowChanges();
+    if (!identical(scope, _scope)) _updateScope(scope, changes);
+    final old = _w;
     _w = next;
     _syncSemanticsListener();
     if (textDirection != _textDirection) {
       _textDirection = textDirection;
-      textLayout = true;
+      changes.textLayout = true;
     }
-    var sigDirty = false;
-    if (next.role != oldW.role) {
-      sigDirty = textLayout = checkHeight = semantics = true;
+    _updateIdentity(old, changes);
+    if (!identical(next.cellText, old.cellText)) {
+      _updateCellText(old.cellText, changes);
     }
-    var rowIdentityChanged = false;
-    if (next.index != oldW.index) {
-      _readHover();
-      sigDirty = textLayout = semantics = rowIdentityChanged = true;
-    }
-    if (next.rowKey != oldW.rowKey) {
-      sigDirty = repaint = semantics = rowIdentityChanged = true;
-    }
-    if (next.groupKey != oldW.groupKey || next.rowDepth != oldW.rowDepth) {
-      semantics = true;
-    }
-    if (rowIdentityChanged && owner?.semanticsOwner != null) {
-      _markDescendantSemanticsSlotsDirty();
-    }
-    if (next.extent != oldW.extent || next.autoHeight != oldW.autoHeight) {
-      layout = checkHeight = true;
-    }
-    if (!identical(next.cellText, oldW.cellText)) {
-      final ct = next.cellText;
-      final old = oldW.cellText;
-      if (ct == null ||
-          old == null ||
-          ct.runtimeType != old.runtimeType ||
-          ct.spans != old.spans ||
-          (ct.spans &&
-              !listEquals(
-                _ownStartsOf(ct, _solution),
-                _ownStartsOf(old, _solution),
-              ))) {
-        textLayout = semantics = true;
-      } else if (SemanticsBinding.instance.semanticsEnabled &&
-          _cells.any((c) => ct.semanticsOf(c.column) != c.heard)) {
-        semantics = true;
-      }
-    }
-    if (next.label != oldW.label || next.itemIndex != oldW.itemIndex) {
-      textLayout = semantics = true;
-    }
-    if (next.disclosure != oldW.disclosure ||
-        editingColumn != _editingColumn ||
-        next.geometry != oldW.geometry) {
-      if (editingColumn != _editingColumn) semantics = true;
+    if (editingColumn != _editingColumn) {
       _editingColumn = editingColumn;
-      textLayout = true;
+      changes.textLayout = changes.semantics = true;
     }
-    if ((next.onToggle == null) != (oldW.onToggle == null) ||
-        !identical(next.headerWords, oldW.headerWords) ||
-        !identical(next.semanticsActions, oldW.semanticsActions) ||
-        next.checkboxColumn != oldW.checkboxColumn) {
-      semantics = true;
-    }
-    if (next.decoration != oldW.decoration ||
-        next.decorationInset != oldW.decorationInset ||
-        next.decorationRadius != oldW.decorationRadius ||
-        next.lines != oldW.lines) {
-      repaint = true;
-    }
-    if (next.selected != oldW.selected) {
-      final rs = _rowStyle;
-      if (_text.rowTextStyle(rs, _states(rs)) != _rowText) {
-        textLayout = true;
-      } else {
-        repaint = true;
-      }
-      semantics = true;
-    }
+    _updateLook(old, changes);
     if (!identical(moveActions, _moveActions)) {
       if (attached) _listen(_moveActions, markNeedsSemanticsUpdate, add: false);
       _moveActions = moveActions;
       if (attached) _listen(moveActions, markNeedsSemanticsUpdate, add: true);
-      semantics = true;
+      changes.semantics = true;
     }
-    if (!setEquals(next.keepMounted, oldW.keepMounted)) layout = true;
     if (edits != _edits || edits?.canActivate != _edits?.canActivate) {
-      final old = _edits;
-      _edits = edits;
-      final pendingDiff = _changedKeys(old?.pending, edits?.pending);
-      if (old?.editing != edits?.editing ||
-          old?.allEditors != edits?.allEditors ||
-          !setEquals(old?.editors, edits?.editors) ||
-          ((old?.allEditors ?? false) || (edits?.allEditors ?? false)) &&
-              old?.canActivate != edits?.canActivate ||
-          pendingDiff.any(
-            (id) => _scope.plan.columnById(id)?.cellBuilder == null,
-          )) {
-        textLayout = true;
-      } else if (pendingDiff.isNotEmpty) {
-        _cells.forEach(_text.restyle);
-        repaint = true;
-      } else if (_changedKeys(
-        old?.errors,
-        edits?.errors,
-      ).any((id) => _scope.plan.columnById(id)?.cellBuilder == null)) {
-        repaint = true;
-      }
-      if (!setEquals(old?.saving, edits?.saving) ||
-          old?.savingStyle != edits?.savingStyle ||
-          old?.savingPainter != edits?.savingPainter) {
-        _syncSavingCells();
-        repaint = true;
-      }
-      semantics = true;
+      _updateEdits(edits, changes);
     }
     if (cursorMarks != _cursorMarks) {
-      final listens = !identical(
-        cursorMarks?.listenable,
-        _cursorMarks?.listenable,
-      );
-      if (attached && listens) {
-        _listen(_cursorMarks?.listenable, _cursorMarksChanged, add: false);
-      }
-      final old = _cursorMarks;
-      _cursorMarks = cursorMarks;
-      if (attached && listens) {
-        _listen(_cursorMarks?.listenable, _cursorMarksChanged, add: true);
-      }
-      final (sig, rf) = (_signature, _rowFocused);
-      _updateSignature();
-      sigDirty = false;
-      if (old == null ||
-          cursorMarks == null ||
-          !cursorMarks.paintsLike(old) ||
-          _signature != sig ||
-          _rowFocused != rf) {
-        repaint = true;
-      }
-    } else if (sigDirty) {
+      _updateCursorMarks(cursorMarks, changes);
+    } else if (changes.signature) {
       _updateSignature();
     }
-
     final firstTrail = isFirstTrailingPinnedRow;
     if (firstTrail != _wasFirstTrailingPinned) {
       _wasFirstTrailingPinned = firstTrail;
-      repaint = true;
+      changes.repaint = true;
     }
 
-    if (textLayout) {
+    if (changes.textLayout) {
       _markNeedsTextLayout();
-    } else if (layout) {
+    } else if (changes.layout) {
       markNeedsLayout();
-    } else if (repaint) {
+    } else if (changes.repaint) {
       markNeedsPaint();
     }
-    if (checkHeight) _ownHeightChanged(heightBefore);
-    if (semantics) markNeedsSemanticsUpdate();
+    if (changes.checkHeight) _ownHeightChanged(heightBefore);
+    if (changes.semantics) markNeedsSemanticsUpdate();
+  }
+
+  void _updateScope(MzTableScope scope, _RowChanges changes) {
+    final old = _scope;
+    final planChanged = !identical(scope.plan, old.plan);
+    final (nh, oh) = (scope.horizontal, old.horizontal);
+    final horizChanged =
+        !identical(nh.body, oh.body) ||
+        !identical(nh.leading, oh.leading) ||
+        !identical(nh.trailing, oh.trailing);
+    // What the row listens to, with what a tick of it does.
+    final listened = [
+      if (!identical(scope.hover, old.hover))
+        (old.hover, scope.hover, _hoverChanged),
+      if (!identical(scope.marks, old.marks))
+        (old.marks, scope.marks, _marksChanged),
+      if (!identical(scope.flash, old.flash))
+        (old.flash, scope.flash, _flashTick),
+      if (!identical(scope.saving, old.saving))
+        (old.saving, scope.saving, _savingTick),
+      if (!identical(scope.treeGuideHover, old.treeGuideHover))
+        (old.treeGuideHover, scope.treeGuideHover, _guideRepaintTick),
+      if (!identical(scope.treeGuideGlow, old.treeGuideGlow))
+        (old.treeGuideGlow, scope.treeGuideGlow, _guideGlowTick),
+      if (!identical(scope.treeGuides?.repaint, old.treeGuides?.repaint))
+        (old.treeGuides?.repaint, scope.treeGuides?.repaint, _guideRepaintTick),
+    ];
+    if (attached) {
+      if (planChanged) _bindPlan(add: false);
+      if (horizChanged) _bindHorizontal(add: false);
+      for (final (before, _, tick) in listened) {
+        _listen(before, tick, add: false);
+      }
+    }
+    _scope = scope;
+    if (attached) {
+      if (planChanged) _bindPlan(add: true);
+      if (horizChanged) _bindHorizontal(add: true);
+      for (final (_, after, tick) in listened) {
+        _listen(after, tick, add: true);
+      }
+    }
+    if (planChanged) changes.textLayout = changes.checkHeight = true;
+    if (horizChanged || scope.columnCacheExtent != old.columnCacheExtent) {
+      changes.layout = true;
+    }
+    if (!identical(scope.textCache, old.textCache) ||
+        scope.textStyle != old.textStyle ||
+        scope.textScaler != old.textScaler ||
+        !identical(scope.marks, old.marks)) {
+      changes.textLayout = true;
+    }
+    if (!identical(scope.theme, old.theme)) _updateTheme(old.theme, changes);
+    if (!identical(scope.style, old.style)) _updateStyle(old.style, changes);
+    if (!identical(scope.hover, old.hover)) _readHover();
+    if (listened.isNotEmpty ||
+        scope.savingReducedMotion != old.savingReducedMotion ||
+        scope.treeGuides != old.treeGuides ||
+        scope.activeGuideSpan != old.activeGuideSpan) {
+      changes.repaint = true;
+    }
+    if (scope.tooltips != old.tooltips) {
+      changes.textLayout = changes.semantics = true;
+    }
+  }
+
+  void _updateTheme(MzTableThemeData old, _RowChanges changes) {
+    final theme = _scope.theme;
+    if (!theme.equalsLayoutForRows(old)) {
+      changes.textLayout = changes.checkHeight = true;
+      return;
+    }
+    if (theme.equalsPaintTextForRows(old)) {
+      _cells.forEach(_text.restyle);
+    } else {
+      _rowText = _text.rowTextStyle(_rowStyle, _rowStates);
+      _text.recolor(_cells, _rowText, _rowStates);
+      if (_restyledCells case final cells?) {
+        _childManager?.restyleCells(_askedCells = cells);
+      }
+    }
+    changes.repaint = true;
+  }
+
+  void _updateStyle(MzTableStyle? old, _RowChanges changes) {
+    if (_rowStyle != _laidOutRowStyle ||
+        _cells.any(
+          (c) => !MzRowText.laysOutSame(c.style, _text.cellStyleOf(c)),
+        )) {
+      changes.textLayout = true;
+      return;
+    }
+    if (old?.painter != null || _scope.style?.painter != null) {
+      changes.repaint = true;
+    }
+    for (final cell in _cells) {
+      final style = _text.cellStyleOf(cell);
+      final columnStyle = _text.columnStyleOf(cell);
+      if (style != cell.style || columnStyle != cell.columnStyle) {
+        cell
+          ..style = style
+          ..columnStyle = columnStyle;
+        changes.repaint = true;
+      }
+    }
+  }
+
+  // Which row of the table this is.
+  void _updateIdentity(RawMzTableRow old, _RowChanges changes) {
+    if (_w.role != old.role) {
+      changes
+        ..signature = true
+        ..textLayout = true
+        ..checkHeight = true
+        ..semantics = true;
+    }
+    if (_w.index != old.index) {
+      _readHover();
+      changes
+        ..signature = true
+        ..textLayout = true
+        ..semantics = true;
+    }
+    if (_w.rowKey != old.rowKey) {
+      changes
+        ..signature = true
+        ..repaint = true
+        ..semantics = true;
+    }
+    if (_w.groupKey != old.groupKey || _w.rowDepth != old.rowDepth) {
+      changes.semantics = true;
+    }
+    if ((_w.index != old.index || _w.rowKey != old.rowKey) &&
+        owner?.semanticsOwner != null) {
+      _markDescendantSemanticsSlotsDirty();
+    }
+  }
+
+  void _updateCellText(MzTableRowCellText? old, _RowChanges changes) {
+    final text = _w.cellText;
+    if (text == null ||
+        old == null ||
+        text.runtimeType != old.runtimeType ||
+        text.spans != old.spans ||
+        (text.spans &&
+            !listEquals(
+              _ownStartsOf(text, _solution),
+              _ownStartsOf(old, _solution),
+            ))) {
+      changes.textLayout = changes.semantics = true;
+    } else if (SemanticsBinding.instance.semanticsEnabled &&
+        _cells.any((c) => text.semanticsOf(c.column) != c.heard)) {
+      changes.semantics = true;
+    }
+  }
+
+  // The row's own size, words and paint.
+  void _updateLook(RawMzTableRow old, _RowChanges changes) {
+    if (_w.extent != old.extent || _w.autoHeight != old.autoHeight) {
+      changes.layout = changes.checkHeight = true;
+    }
+    if (!setEquals(_w.keepMounted, old.keepMounted)) changes.layout = true;
+    if (_w.label != old.label || _w.itemIndex != old.itemIndex) {
+      changes.textLayout = changes.semantics = true;
+    }
+    if (_w.disclosure != old.disclosure || _w.geometry != old.geometry) {
+      changes.textLayout = true;
+    }
+    if ((_w.onToggle == null) != (old.onToggle == null) ||
+        !identical(_w.headerWords, old.headerWords) ||
+        !identical(_w.semanticsActions, old.semanticsActions) ||
+        _w.checkboxColumn != old.checkboxColumn) {
+      changes.semantics = true;
+    }
+    if (_w.decoration != old.decoration ||
+        _w.decorationInset != old.decorationInset ||
+        _w.decorationRadius != old.decorationRadius ||
+        _w.lines != old.lines) {
+      changes.repaint = true;
+    }
+    if (_w.selected != old.selected) {
+      final style = _rowStyle;
+      if (_text.rowTextStyle(style, _states(style)) != _rowText) {
+        changes.textLayout = true;
+      } else {
+        changes.repaint = true;
+      }
+      changes.semantics = true;
+    }
+  }
+
+  void _updateEdits(MzRowEdits? edits, _RowChanges changes) {
+    final old = _edits;
+    _edits = edits;
+    bool isPainted(Object id) =>
+        _scope.plan.columnById(id)?.cellBuilder == null;
+    final pending = _changedKeys(old?.pending, edits?.pending);
+    if (old?.editing != edits?.editing ||
+        old?.allEditors != edits?.allEditors ||
+        !setEquals(old?.editors, edits?.editors) ||
+        (edits?.allEditors ?? false) &&
+            old?.canActivate != edits?.canActivate ||
+        pending.any(isPainted)) {
+      changes.textLayout = true;
+    } else if (pending.isNotEmpty) {
+      _cells.forEach(_text.restyle);
+      changes.repaint = true;
+    } else if (_changedKeys(old?.errors, edits?.errors).any(isPainted)) {
+      changes.repaint = true;
+    }
+    if (!setEquals(old?.saving, edits?.saving) ||
+        old?.savingStyle != edits?.savingStyle ||
+        old?.savingPainter != edits?.savingPainter) {
+      _syncSavingCells();
+      changes.repaint = true;
+    }
+    changes.semantics = true;
+  }
+
+  void _updateCursorMarks(MzCursorRangeMarks? marks, _RowChanges changes) {
+    final old = _cursorMarks;
+    final listens = !identical(marks?.listenable, old?.listenable);
+    if (attached && listens) {
+      _listen(old?.listenable, _cursorMarksChanged, add: false);
+    }
+    _cursorMarks = marks;
+    if (attached && listens) {
+      _listen(marks?.listenable, _cursorMarksChanged, add: true);
+    }
+    final (signature, rowFocused) = (_signature, _rowFocused);
+    _updateSignature();
+    if (old == null ||
+        marks == null ||
+        !marks.paintsLike(old) ||
+        _signature != signature ||
+        _rowFocused != rowFocused) {
+      changes.repaint = true;
+    }
   }
 
   /// Reads the laid-out painted cells again and compares them, as
@@ -3821,4 +3828,18 @@ RenderMzTableRow? mzDataRowWhere(
 
   root?.visitChildren(visit);
   return found;
+}
+
+// What an update of a row changes.
+final class _RowChanges {
+  bool textLayout = false;
+  bool layout = false;
+  bool repaint = false;
+  bool semantics = false;
+
+  /// Whether the row's own height can be another one.
+  bool checkHeight = false;
+
+  /// Whether the marks of the row are to be read again.
+  bool signature = false;
 }
