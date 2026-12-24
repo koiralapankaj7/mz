@@ -284,6 +284,8 @@ const _texts = {
       '  passwords:\n$_mask\nuser: bob',
   // A tag or an anchor before a value of several lines that has an end.
   'password: !!str "a\n  SECRET"\nuser: bob': 'password: "$_mask"\nuser: bob',
+  'password: !x "a" SECRET\nuser: bob': 'password: $_mask\nuser: bob',
+  'password: &x "a", SECRET': 'password: $_mask',
   "password: &a !!str 'a\n\n  SECRET'\nuser: bob":
       "password: '$_mask'\nuser: bob",
   'secrets: !vault {a: b,\n  c: SECRET}\nuser: bob':
@@ -661,6 +663,9 @@ void main() {
         (n) => '${'"key":{' * n}${'}' * n}${' ' * n}a',
         length ~/ 4,
       ),
+      ('names in one command', (n) => r'$((Bearer ))' * n, length ~/ 8),
+      ('names in commands', (n) => r'$(?token=Bearer ))' * n, length ~/ 8),
+      ('options in commands', (n) => r'$())$(--password ' * n, length ~/ 8),
       (
         'names in a comment above a long line',
         (n) => '${'key: #' * n}\n${'a' * n}',

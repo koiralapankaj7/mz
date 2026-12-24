@@ -437,6 +437,7 @@ final class _SecretMasker {
   int _shellStart = 0;
   int _shellStop = 0;
   final _commands = <int, ({int from, int stop})>{};
+  ({int from, int stop}) _run = (from: 0, stop: 0);
   int _propertiesStop = 0;
   (int, int) _string = (-1, 0);
 
@@ -818,6 +819,8 @@ final class _SecretMasker {
         ? (last: _endOf(rest, start), isOver: false)
         : _lasts[(stop, rest, after)] ??= _lastOf(stop, rest, after);
     if (keyQuote == null && !isOver) last = _behindCommands(stop, last, rest);
+    // A tag can also begin a plain text, which has the whole line: `!x "a" b`.
+    if (content > start) last = max(last, _endOf(end, stop));
     if (last > stop) quote = keyQuote;
     _replace(start, last, quote ?? '');
     if (isLine && last > _titleStop && last == _endOf(_lineEnd, from)) {
@@ -847,7 +850,8 @@ final class _SecretMasker {
   }
 
   /// The end of a value that would end at [last], when the commands in it from
-  /// [index] on go on behind that. Many values can end there.
+  /// [index] on go on behind that. Many values can end there, and many names
+  /// can stand in one run of commands.
   int _behindCommands(int index, int last, RegExp end) {
     if (_commands[last] case (
       :final from,
@@ -855,6 +859,7 @@ final class _SecretMasker {
     ) when from <= index) {
       return stop;
     }
+    if (_run.from <= index && last <= _run.stop) return _run.stop;
     var stop = last;
     var command = _endOf(_command, index);
     while (command < stop) {
@@ -862,7 +867,7 @@ final class _SecretMasker {
       if (behind > stop) stop = _endOf(end, behind);
       command = _endOf(_command, behind);
     }
-    _commands[last] = (from: index, stop: stop);
+    _commands[last] = _run = (from: index, stop: stop);
     return stop;
   }
 
