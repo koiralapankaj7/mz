@@ -2838,15 +2838,17 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
     (key) => ledger[key]?.failedWrites.contains(write) ?? false,
   );
 
-  void _takeBack(OptimisticWrite<K, V> write) {
+  void _takeBack(OptimisticWrite<K, V> write, EventManager<T> manager) {
     final marked = {
       for (final key in write.values.keys)
         if (_marks(key, write)) key,
     };
-    final values = {
-      for (final key in write.values.keys) ...ledger.revert(key, upTo: write),
-    }..removeWhere((key, _) => !marked.contains(key));
-    if (values.isNotEmpty) showRefused(values);
+    _changing(manager, write.values.keys, () {
+      final values = {
+        for (final key in write.values.keys) ...ledger.revert(key, upTo: write),
+      }..removeWhere((key, _) => !marked.contains(key));
+      if (values.isNotEmpty) showRefused(values);
+    });
   }
 
   /// What to save when this event is added again after its save failed.
@@ -2907,6 +2909,15 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
       return false;
     }
   }
+
+  void _changing(
+    EventManager<T> manager,
+    Iterable<K> keys,
+    void Function() change,
+  ) => switch (manager._operations) {
+    final operations? => operations.changeLedger(ledger, keys, change),
+    null => change(),
+  };
 
   @override
   BaseEvent<T> _forRetry() {
@@ -2975,7 +2986,9 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
       _showError = AsyncError(error, stackTrace);
       if (_write case final write?) {
         _write = _event._write = null;
-        _report(() => _event.show(_ledger.abandon(write)));
+        _event._changing(_manager, write.values.keys, () {
+          _report(() => _event.show(_ledger.abandon(write)));
+        });
       }
       return;
     }
@@ -2995,13 +3008,15 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     _failed = _event._failedWrite;
     final values = _event._toSave;
     if (values.isEmpty) return false;
-    final write = _write = _event._write = _ledger.begin(
-      values,
-      before: {for (final key in values.keys) key: _event.read(key)},
-      keepsFailure: _event.keepsFailure,
-      tag: _event,
-    );
-    _event.show(write.values);
+    _event._changing(_manager, values.keys, () {
+      final write = _write = _event._write = _ledger.begin(
+        values,
+        before: {for (final key in values.keys) key: _event.read(key)},
+        keepsFailure: _event.keepsFailure,
+        tag: _event,
+      );
+      _event.show(write.values);
+    });
     return true;
   }
 
@@ -3123,13 +3138,20 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     final write = _write!;
     if (_manager._closed || !write.isOpen) return;
     _result = result;
-    OptimisticReply<K, V>? reply;
-    _report(() {
-      reply = _ledger.succeed(write, returned: _event.returned(result));
+    var returned = <Object?, V Function(K key)>{};
+    _report(() => returned = _event.returned(result));
+    final keys = {
+      ...write.values.keys,
+      for (final scope in returned.keys)
+        for (final record in _ledger.recordsIn(scope)) record.key,
+    };
+    _event._changing(_manager, keys, () {
+      OptimisticReply<K, V>? reply;
+      _report(() => reply = _ledger.succeed(write, returned: returned));
+      // The values are stored, whatever is wrong with the state that came back.
+      final known = reply ?? _ledger.succeed(write);
+      _report(() => _event.showReply(known, result));
     });
-    // The values are stored, whatever is wrong with the state that came back.
-    final known = reply ?? _ledger.succeed(write);
-    _report(() => _event.showReply(known, result));
     if (_hasEnded) _report(ended);
   }
 
@@ -3137,9 +3159,12 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     _isCalling = false;
     // Until it has ended, the engine decides whether to try again.
     if (!_hasEnded || _manager._closed) return;
-    _report(() {
-      final failure = _event.buildError(error, stackTrace, _manager);
-      _event.show(_ledger.fail(_write!, failure));
+    final write = _write!;
+    _event._changing(_manager, write.values.keys, () {
+      _report(() {
+        final failure = _event.buildError(error, stackTrace, _manager);
+        _event.show(_ledger.fail(write, failure));
+      });
     });
   }
 
@@ -3160,12 +3185,14 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     _error = failure ?? _canceled(state ?? _event.state);
     final write = _write;
     if (write == null || write.status != OptimisticWriteStatus.pending) return;
-    final values = failure != null
-        ? _ledger.fail(write, failure, isOpen: _isCalling)
-        : _ledger.abandon(write, isOpen: _isCalling);
-    // The one from before is marked again.
-    if (failure == null) _event._write = _failed ?? write;
-    _admission._superseded ? _event.show(values) : _event.showRefused(values);
+    _event._changing(_manager, write.values.keys, () {
+      final values = failure != null
+          ? _ledger.fail(write, failure, isOpen: _isCalling)
+          : _ledger.abandon(write, isOpen: _isCalling);
+      // The one from before is marked again.
+      if (failure == null) _event._write = _failed ?? write;
+      _admission._superseded ? _event.show(values) : _event.showRefused(values);
+    });
   }
 
   BaseError _canceled(EventState? state) {

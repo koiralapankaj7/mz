@@ -284,7 +284,7 @@ final class OperationTracker<T> implements Listenable {
     _snapshots.remove(key);
     final errors = EventCallbackErrors();
     for (final failure in [failed, ...?_earlierFailures.remove(key)]) {
-      errors.invoke(failure.takeBack);
+      errors.invoke(() => failure.takeBack(_manager));
     }
     errors
       ..invoke(() => _notifyKey(key))
@@ -292,25 +292,50 @@ final class OperationTracker<T> implements Listenable {
     return true;
   }
 
-  /// Takes notice of a change of what is marked for [key] in the
-  /// [OptimisticLedger] of its failed events.
+  /// Runs [change], which changes [keys] of a [ledger] directly, for example
+  /// with [OptimisticLedger.revert] or [OptimisticLedger.rebase].
   ///
   /// The refused values of an [OptimisticEvent] are not marked any more when
-  /// others are written, and they are marked again when those are given up.
-  /// Call this for the [BaseEvent.concurrencyKey] of the event when that
-  /// happened, so that its operation is [OperationStatus.failed] only while
-  /// they are.
-  void checkFailure(Object key) {
-    if (_disposed || _owners.containsKey(key)) return;
+  /// others are written, and they are marked again when those are given up. Its
+  /// operation is [OperationStatus.failed] only while they are. The events see
+  /// to that when they change their [OptimisticEvent.ledger]; this does it for
+  /// any other change.
+  void changeLedger<K, V>(
+    OptimisticLedger<K, V> ledger,
+    Iterable<K> keys,
+    void Function() change,
+  ) {
+    final changed = [...keys];
+    Set<Object> failedNow() => {
+      for (final key in changed)
+        for (final write in [...?ledger[key]?.failedWrites])
+          if (write.tag case BaseEvent<T>(:final concurrencyKey?))
+            concurrencyKey,
+    };
+    final concerned = failedNow();
+    try {
+      change();
+    } finally {
+      for (final key in concerned..addAll(failedNow())) {
+        _OptimisticSave._report(() {
+          if (_updateFailure(key)) _notifyKey(key);
+        });
+      }
+    }
+  }
+
+  /// Whether the snapshot of [key] has changed.
+  bool _updateFailure(Object key) {
+    if (_disposed || _owners.containsKey(key)) return false;
     final before = _snapshots[key];
     if (before != null &&
         before.event is! OptimisticEvent<T, Object?, Object?>) {
-      return;
+      return false;
     }
     _leaveFailure(key);
     _snapshots.remove(key);
     _restoreFailure(key);
-    if (!identical(_snapshots[key], before)) _notifyKey(key);
+    return !identical(_snapshots[key], before);
   }
 
   void _setFailure(Object key, _Failure<T> failure) {
@@ -457,13 +482,18 @@ final class OperationTracker<T> implements Listenable {
         event: owner._event,
       ),
     );
-    if (!identical(_owners[key], owner)) {
-      return _addEarlierFailure(key, failure);
+    final isOwner = identical(_owners[key], owner);
+    if (isOwner) _owners.remove(key);
+    if (failure.write != null) {
+      _addEarlierFailure(key, failure);
+      if (!_updateFailure(key)) return;
+    } else {
+      if (!isOwner) return;
+      _setFailure(key, failure);
     }
-    _owners.remove(key);
-    _setFailure(key, failure);
-    if (_notifier.globalListenersCount + _notifier.keyedListenersCount(key) >
-        0) {
+    if (identical(_failures[key], failure) &&
+        _notifier.globalListenersCount + _notifier.keyedListenersCount(key) >
+            0) {
       state._markReceived();
     }
     _notifyKey(key);
@@ -486,8 +516,11 @@ final class OperationTracker<T> implements Listenable {
         ),
       );
     }
-    if (!identical(_owners[key], owner)) return;
-    _promoteOrClear(key, owner);
+    if (identical(_owners[key], owner)) {
+      _promoteOrClear(key, owner);
+    } else if (_updateFailure(key)) {
+      _notifyKey(key);
+    }
   }
 
   void _dispose() {
@@ -524,8 +557,8 @@ final class _Failure<T> {
   bool get hasRefused => _save._hasRefused(write!);
 
   /// Shows the confirmed values instead of the refused ones.
-  void takeBack() {
-    if (write case final write?) _save._takeBack(write);
+  void takeBack(EventManager<T> manager) {
+    if (write case final write?) _save._takeBack(write, manager);
   }
 }
 

@@ -62,8 +62,9 @@
 - Added `OptimisticLedger`, the record of values shown before the server has
   stored them: what to show and what to mark as saving or failed, whatever order
   the replies arrive in.
-- Added `OperationTracker.checkFailure`, for an application that writes to the
-  ledger of its events by itself.
+- Added `OperationTracker.changeLedger`, for an application that writes to the
+  ledger of its events by itself: the operations of its failed saves stay in
+  step with it.
 - **Breaking:** `OptimisticEvent<T>` is now `OptimisticEvent<T, K, V>` and keeps
   its values in an `OptimisticLedger<K, V>`, which all events that write the
   same values share. What an event shows after a failure, a timeout or a cancel

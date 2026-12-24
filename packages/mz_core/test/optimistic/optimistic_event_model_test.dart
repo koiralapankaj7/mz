@@ -14,6 +14,7 @@ typedef _Cell = (int row, String field);
 
 const _rows = 3;
 const _fields = ['a', 'b'];
+const _operations = ['x', 'y'];
 
 /// A request that has reached the server.
 class _Call {
@@ -77,10 +78,13 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
     required this.retries,
     required this.keepsFailure,
     required this.returnsRows,
+    this.concurrencyKey,
     super.token,
   });
 
   final _Walk walk;
+  @override
+  final String? concurrencyKey;
   @override
   final Map<_Cell, int> values;
   @override
@@ -96,6 +100,10 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
 
   /// What it was told last.
   bool? isStored;
+
+  /// Whether that came after it had ended, as the answer to a call that it no
+  /// longer waited for.
+  bool wasToldLate = false;
   int calls = 0;
 
   @override
@@ -135,12 +143,16 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
       : const {};
 
   @override
-  void onConfirmed(EventManager<void> manager, Object? result) =>
-      isStored = true;
+  void onConfirmed(EventManager<void> manager, Object? result) {
+    isStored = true;
+    wasToldLate = state is EventError || state is EventCancel;
+  }
 
   @override
-  void onFailed(EventManager<void> manager, BaseError error) =>
-      isStored = false;
+  void onFailed(EventManager<void> manager, BaseError error) {
+    isStored = false;
+    wasToldLate = false;
+  }
 }
 
 class _Walk {
@@ -183,6 +195,9 @@ class _Walk {
       retries: random.nextInt(4) == 0 ? 1 + random.nextInt(2) : 0,
       keepsFailure: random.nextInt(3) == 0,
       returnsRows: random.nextBool(),
+      concurrencyKey: random.nextInt(3) == 0
+          ? _operations[random.nextInt(_operations.length)]
+          : null,
       token: random.nextInt(4) == 0 ? EventToken() : null,
     );
     saves.add(save);
@@ -219,7 +234,7 @@ class _Walk {
   }
 
   void step(FakeAsync clock) {
-    switch (random.nextInt(12)) {
+    switch (random.nextInt(13)) {
       case < 4:
         add(save());
       case 4:
@@ -242,7 +257,22 @@ class _Walk {
         final records = [...ledger.records];
         if (records.isEmpty) break;
         final record = records[random.nextInt(records.length)];
-        screen.addAll(ledger.revert(record.key));
+        manager.operations.changeLedger(ledger, [record.key], () {
+          screen.addAll(ledger.revert(record.key));
+        });
+      case 12:
+        final key = _operations[random.nextInt(_operations.length)];
+        switch (random.nextInt(3)) {
+          case 0:
+            manager.operations.cancelKey(key);
+          case 1:
+            manager.operations.dismissKey(key);
+          case _:
+            final retried = Future<Object?>.sync(
+              () => manager.operations.retryKey(key),
+            );
+            unawaited(retried.then((_) {}, onError: (Object _) {}));
+        }
       default:
         clock.elapse(Duration(seconds: random.nextInt(4)));
     }
@@ -255,6 +285,34 @@ class _Walk {
       final record = ledger[cell];
       if (record != null) {
         expect(screen[cell], record.shown, reason: '$cell, $name');
+      }
+    }
+    checkOperations();
+  }
+
+  /// An operation that is not under way has failed while a refused value of it
+  /// is marked, and only then.
+  void checkOperations() {
+    final operations = manager.operations;
+    for (final key in _operations) {
+      if (operations.isKeyBusy(key)) continue;
+      final marked = [
+        for (final record in ledger.records)
+          if (record.failure case OptimisticWrite(
+            :final _Save tag,
+          ) when tag.concurrencyKey == key)
+            record.key,
+      ];
+      final status = operations.statusOf(key);
+      if (marked.isNotEmpty) {
+        expect(status.hasError, isTrue, reason: '$key: $marked, $name');
+      } else if (status.event case final _Save save?) {
+        final cells = save.values.keys;
+        expect(
+          cells.any((cell) => ledger[cell]?.failure != null),
+          isTrue,
+          reason: '$key has failed without a mark, $name',
+        );
       }
     }
   }
@@ -290,7 +348,7 @@ class _Walk {
           expect(save.isStored, isTrue, reason: name);
           expect(wasSent, isTrue, reason: name);
         case EventError():
-          expect(save.isStored, isFalse, reason: name);
+          expect(save.isStored, save.wasToldLate, reason: name);
         case _:
           break;
       }

@@ -648,11 +648,9 @@ void main() {
         ..add(second)
         ..refuse(1)
         ..add(newer);
-      operations.checkFailure('a');
       expect(operations.statusOf('a').event, same(first));
       newer.cancel();
       page.clock.elapse(Duration.zero);
-      operations.checkFailure('a');
       expect(operations.statusOf('a').event, same(second));
     }, mode: const Keyed());
 
@@ -709,13 +707,74 @@ void main() {
         ..add(_Operation(page, {_title: 't1'}, 'a'))
         ..refuse(0)
         ..add(newer);
-      operations.checkFailure('a');
       expect(operations.statusOf('a').status, OperationStatus.idle);
       newer.cancel();
       page.clock.elapse(Duration.zero);
-      operations.checkFailure('a');
       expect(operations.hasErrorFor('a'), isTrue);
       expect(page.screen, containsPair(_title, 't1'));
+    }, mode: const Keyed());
+
+    _test('is not failed when a newer value shows as it is refused', (page) {
+      final operations = page.manager.operations;
+      final newer = _Save(page, {_title: 't2'});
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..add(newer)
+        ..refuse(0);
+      expect(operations.hasFailed, isFalse);
+      newer.cancel();
+      page.clock.elapse(Duration.zero);
+      expect(page.screen, containsPair(_title, 't1'));
+      expect(operations.hasErrorFor('a'), isTrue);
+    });
+
+    _test('is not failed any more when its canceled retry was stored', (page) {
+      final operations = page.manager.operations;
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..refuse(0);
+      unawaited(Future<Object?>.value(operations.retryKey('a')));
+      page.clock.elapse(Duration.zero);
+      operations.cancelKey('a');
+      expect(operations.hasErrorFor('a'), isTrue);
+      var notified = 0;
+      operations.addKeyListener('a', () => notified++);
+      page.store(1);
+      expect(page.screen, containsPair(_title, 't1'));
+      expect(operations.hasFailed, isFalse);
+      expect(notified, 1);
+    }, mode: const Keyed());
+
+    _test('is not failed any more when the server has what it asked for', (
+      page,
+    ) {
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..refuse(0)
+        ..add(
+          _Save(page, {
+            _hours: 'h1',
+          }, readsRow: (cell) => cell == _title ? 't1' : 'h1'),
+        );
+      expect(page.manager.operations.hasErrorFor('a'), isTrue);
+      page.store(1);
+      expect(page.ledger.isEmpty, isTrue);
+      expect(page.manager.operations.hasFailed, isFalse);
+    });
+
+    _test('goes with the later one whose value took the place of its own', (
+      page,
+    ) {
+      final operations = page.manager.operations;
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..refuse(0)
+        ..add(_Operation(page, {_title: 't2'}, 'b'))
+        ..refuse(1);
+      expect(operations.failedOperations.single.key, 'b');
+      expect(operations.dismissKey('b'), isTrue);
+      expect(page.screen, containsPair(_title, 't0'));
+      expect(operations.hasFailed, isFalse);
     }, mode: const Keyed());
 
     _test('takes back the values of all its failed saves', (page) {
