@@ -443,11 +443,12 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
         _snapshotContentVersion == world.contentVersion &&
         (world.hasPendingMounts || _controller.isDrainingMounts);
 
-    // Only use the GPU snapshot during active zooming/camera animations (and
-    // while draining mounts after zoom settle). Pure pan drags composite the
-    // live RepaintBoundary directly at native DPR so text stays razor-sharp,
-    // newly panned cards mount live, and dynamic card repaints appear at once.
-    if ((!_controller.isZooming && !keepSnapshotForDrain) ||
+    // Only use the GPU snapshot while the camera moves by itself (and while
+    // draining mounts after it arrives). Drags and pinches, which may rest at
+    // any point, composite the live RepaintBoundary directly at native DPR so
+    // text stays razor-sharp, newly revealed cards mount live, and dynamic card
+    // repaints appear at once.
+    if ((!_controller.isAnimating && !keepSnapshotForDrain) ||
         liveLod ||
         world.isLodActive ||
         world.childCount == 0 ||
@@ -603,7 +604,7 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
         worldViewport != null &&
         (liveLod
             ? _controller.isInteracting
-            : _controller.isZooming && worldViewport.childCount == 0);
+            : _controller.isAnimating && worldViewport.childCount == 0);
     final snapshot = !animateDirectLod && worldViewport != null
         ? _resolveInteractiveSnapshot(worldViewport)
         : null;
@@ -1575,13 +1576,13 @@ final class RenderMzHierarchyViewport extends RenderBox
       return false;
     }
 
-    // While actively zooming (pinch, smooth wheel zoom, or camera animation),
-    // defer widget mount/unmount churn until settle — _RenderMzHierarchyCamera
+    // While the camera moves by itself (smooth wheel zoom or animation), defer
+    // widget mount/unmount churn until it arrives — _RenderMzHierarchyCamera
     // renders the cached GPU snapshot + local outer-rim texture at 120 Hz.
-    // During pure pan drags, skip layout only while visibleNow remains inside
-    // _mountedWorldRect; once panning exposes new world area, run paced layout
-    // so new cards mount live as the user drags.
-    if (_controller.isZooming) {
+    // During drags and pinches, skip layout only while visibleNow remains
+    // inside _mountedWorldRect; once they expose new world area, run paced
+    // layout so new cards mount live under the fingers.
+    if (_controller.isAnimating) {
       return true;
     }
 

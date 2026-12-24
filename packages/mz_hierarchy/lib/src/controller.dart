@@ -86,9 +86,6 @@ class MzHierarchyController extends ChangeNotifier {
   Offset _smoothFocalViewport = Offset.zero;
   Duration _lastSmoothElapsed = Duration.zero;
 
-  // Progressive mount continuation (drains remaining cards across 120 Hz
-  // frames without using SchedulerBinding or Timers).
-  bool _isDrainingMounts = false;
   bool _needsPacedSettle = false;
 
   // True while an interactive pan/pinch pointer gesture is actively dragging,
@@ -126,7 +123,8 @@ class MzHierarchyController extends ChangeNotifier {
   bool get isZooming => _isTimedAnim || _isSmoothZoom || _isGestureScaling;
 
   /// Whether progressive post-animation widget mount draining is active.
-  bool get isDrainingMounts => _isDrainingMounts;
+  bool get isDrainingMounts =>
+      _hasPendingMounts && !isAnimating && !_isSettling;
 
   /// Whether the next settle layout pass should pace widget mounts across
   /// frames (set whenever an interactive drag, scroll, or zoom ends).
@@ -295,7 +293,6 @@ class MzHierarchyController extends ChangeNotifier {
         _cancelTimedAnimation();
       }
       _isSmoothZoom = false;
-      _isDrainingMounts = false;
       _settleLater();
       _applyTransform(panOffset: _panOffset + screenDelta);
     });
@@ -374,8 +371,6 @@ class MzHierarchyController extends ChangeNotifier {
       if (_isTimedAnim) {
         _cancelTimedAnimation();
       }
-      _isDrainingMounts = false;
-
       if ((nextTarget - _zoomScale).abs() < 1e-6 && !_isSmoothZoom) {
         return;
       }
@@ -729,20 +724,10 @@ class MzHierarchyController extends ChangeNotifier {
     _viewportSize = viewportSize;
     _mountedNodeCount = mountedNodeCount;
     _hasPendingMounts = hasPendingMounts;
-    if (hasPendingMounts &&
-        !_disposed &&
-        _vsync != null &&
-        !_isTimedAnim &&
-        !_isSmoothZoom &&
-        !_isSettling &&
-        !_isDrainingMounts) {
-      _isDrainingMounts = true;
-      _ensureTickerRunning(resetElapsed: true);
-    } else if (!hasPendingMounts && _isDrainingMounts) {
-      _isDrainingMounts = false;
-      if (!_isTimedAnim && !_isSmoothZoom && !_isSettling) {
-        _ticker?.stop();
-      }
+    if (hasPendingMounts) {
+      _ensureTickerRunning(resetElapsed: false);
+    } else {
+      _stopIdleTicker();
     }
   }
 
@@ -938,12 +923,16 @@ class MzHierarchyController extends ChangeNotifier {
       return;
     }
 
-    if (_isDrainingMounts && _hasPendingMounts) {
+    if (_hasPendingMounts) {
       notifyListeners();
     } else {
-      _isDrainingMounts = false;
-      _ticker?.stop();
+      _stopIdleTicker();
     }
+  }
+
+  /// Stops the ticker unless a movement or cards left to mount need it.
+  void _stopIdleTicker() {
+    if (!isAnimating && !_isSettling && !_hasPendingMounts) _ticker?.stop();
   }
 
   void _stopSmoothZoom() {
@@ -955,11 +944,7 @@ class MzHierarchyController extends ChangeNotifier {
   /// any the ticker stops, unless another movement still needs it.
   void _mountRest() {
     _needsPacedSettle = true;
-    if (_hasPendingMounts && !_disposed && _vsync != null) {
-      _isDrainingMounts = true;
-    } else if (!_isSettling) {
-      _ticker?.stop();
-    }
+    _stopIdleTicker();
   }
 
   void _finishTimedAnimation() {
@@ -979,9 +964,8 @@ class MzHierarchyController extends ChangeNotifier {
   void _cancelAnimation() {
     _isSmoothZoom = false;
     _isSettling = false;
-    _isDrainingMounts = false;
     _cancelTimedAnimation();
-    _ticker?.stop();
+    _stopIdleTicker();
   }
 
   void _applyTransform({Offset? panOffset, double? zoomScale}) {
