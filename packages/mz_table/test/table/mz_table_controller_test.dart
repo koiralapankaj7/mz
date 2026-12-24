@@ -1328,6 +1328,36 @@ void main() {
       ]);
     });
 
+    for (final its in [0, 1]) {
+      testWidgets('are all of the table they are in when code adds one '
+          '(table $its)', (tester) async {
+        await pumpApp(tester, _tables(controller, tables));
+        await select(tester, its, 1, 2);
+        final ranges = controller.range;
+        ranges.setRanges([...ranges.ranges, const MzCellRange.cell(5, 'id')]);
+        await pumpApp(tester, _tables(controller, tables));
+        tables[1 - its].removeAt(0);
+        await pumpApp(tester, _tables(controller, tables));
+        tables[its].insert(0, '${tables[its].first[0]}9');
+        await pumpApp(tester, _tables(controller, tables));
+        expect(ranges.ranges, const [
+          MzCellRange(2, 'id', 3, 'id'),
+          MzCellRange.cell(6, 'id'),
+        ]);
+      });
+    }
+
+    testWidgets('hold no table that is gone', (tester) async {
+      await pumpApp(tester, _tables(controller, tables));
+      await select(tester, 0, 2, 3);
+      expect(controller.range.of, isNotNull);
+      expect(controller.cursor.of, controller.range.of);
+      await pumpApp(tester, const SizedBox());
+      expect(controller.range.ranges, const [MzCellRange(2, 'id', 3, 'id')]);
+      expect(controller.range.of, isNull);
+      expect(controller.cursor.of, isNull);
+    });
+
     testWidgets('are cleared in the table the user is in', (tester) async {
       final cleared = <Object?>[];
       Future<void> pump() => pumpApp(

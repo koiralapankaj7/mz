@@ -1618,7 +1618,7 @@ class _MzSliverTableState extends State<MzSliverTable>
       }
     }
     final at = cursor.value;
-    if (at == null || cursor.isElsewhere(this)) return;
+    if (at == null || (cursor.of ?? this) != this) return;
     // A keyed cursor whose key is gone ends, as a keyed child's state goes
     // with its key (A9-2): on the row that takes its place
     // (`MzTableNavigation.handsFocusOn`), else nowhere, telling no one

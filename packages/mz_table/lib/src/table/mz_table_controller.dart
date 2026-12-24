@@ -250,8 +250,9 @@ class MzTableController {
   void detach(MzTableViewClient client) {
     assert(_clients.contains(client), 'Not attached.');
     _clients.remove(client);
-    _range?.release(client);
-    cursor.release(client);
+    // What the user made on its rows is the next table's.
+    if (cursor.of == client) cursor.of = null;
+    if (_range?.of == client) _range!.of = null;
   }
 
   /// Scrolls the cell at [row] and [columnId] into view on every attached

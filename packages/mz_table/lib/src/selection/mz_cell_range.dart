@@ -207,6 +207,11 @@ class MzCellRangeController extends ChangeNotifier {
   // gets with it.
   List<_HeldRows?> _rows = const [];
 
+  /// The table the rows of [ranges] are of, once they are taken from it and
+  /// while it is attached: only that one knows where they are.
+  @internal
+  MzTableViewClient? of;
+
   bool _isCut = false;
 
   /// An unmodifiable list of the selected ranges, ordered oldest first,
@@ -300,9 +305,10 @@ class MzCellRangeController extends ChangeNotifier {
     // On a table the user selects rows of that table, also where the ranges
     // were on those of another one.
     final held = {
-      for (final (i, range) in _ranges.indexed)
-        if (on == null || _rows[i]?.of == on) range: ?_rows[i],
+      if (on == null || on == of)
+        for (final (i, range) in _ranges.indexed) range: ?_rows[i],
     };
+    of = on ?? (next.any(held.containsKey) ? of : null);
     final known = {
       for (final MapEntry(key: range, value: rows) in held.entries)
         for (final end in {rows.anchor, rows.focus})
@@ -328,20 +334,12 @@ class MzCellRangeController extends ChangeNotifier {
   /// Takes the rows of ranges made in code from those of [table].
   @internal
   void take(MzTableViewClient table) {
-    if (!_rows.contains(null)) return;
+    if (!_rows.contains(null) || (of ?? table) != table) return;
+    of = table;
     _rows = [
       for (final (i, range) in _ranges.indexed)
         _rows[i] ?? _rowsOf(range, table),
     ];
-  }
-
-  /// Leaves the ranges of [table], which is going, to the next one that shows
-  /// them.
-  @internal
-  void release(MzTableViewClient table) {
-    for (final held in _rows) {
-      if (held?.of == table) held!.of = null;
-    }
   }
 
   // The rows of [range] in [table], read but for the ends that are [known] and
@@ -369,7 +367,11 @@ class MzCellRangeController extends ChangeNotifier {
           else
             rows.rowKey(row),
     ];
-    return _HeldRows(at(range.anchorRow), at(range.focusRow), between, table);
+    return (
+      anchor: at(range.anchorRow),
+      focus: at(range.focusRow),
+      between: between,
+    );
   }
 
   /// Makes the ranges made on [table] follow their rows to where they are in
@@ -387,18 +389,17 @@ class MzCellRangeController extends ChangeNotifier {
     required bool rows,
     MzColumnPlan? from,
   }) {
-    if (_ranges.isEmpty) return false;
+    if (_ranges.isEmpty || (of ?? table) != table) return false;
     final to = table.activeColumnPlan;
     final orders = from == null || to == null || identical(from, to)
         ? null
         : (mzColumnOrderOf(from), mzColumnOrderOf(to));
     final moved = orders != null && !listEquals(orders.$1, orders.$2);
     final delegate = table.delegate;
-    bool isMine(_HeldRows held) => held.of == null || held.of == table;
     final now = Map.fromEntries([
       if (rows)
         ...mzRowsOfKeys(delegate, [
-          for (final held in _rows.nonNulls.where(isMine))
+          for (final held in _rows.nonNulls)
             for (final end in {held.anchor, held.focus})
               if (end.rowKey case final key?) (key, end.row),
         ]),
@@ -406,18 +407,16 @@ class MzCellRangeController extends ChangeNotifier {
     final next = <(MzCellRange, _HeldRows?)>[];
     for (final (i, range) in _ranges.indexed) {
       final held = _rows[i];
-      if (held != null && !isMine(held)) {
-        next.add((range, held));
-        continue;
-      }
       var (at, holds) = (range, held);
       if (rows && held == null) {
+        of = table;
         holds = _rowsOf(range, table);
       } else if (rows && held != null) {
         int? rowOf(MzScreenPointer end) => end.rowKey == null
             ? end.row
             : end.kindAt(delegate, now[end.rowKey]);
         final row = rowOf(held.anchor);
+        if (row != null) of = table;
         final whole = _movedTo(row, rowOf(held.focus), range, held, table);
         // The active range keeps its anchor's cell, gone or not: with no range
         // at all a command would take the ticked rows.
@@ -538,16 +537,12 @@ class MzCellRangeController extends ChangeNotifier {
 }
 
 // The rows of a range: the two it ends on, and the keys of those between; none
-// for places, whatever rows are there. They are [of] the table the range was
-// made on: only that one knows where they are, until it goes.
-class _HeldRows {
-  _HeldRows(this.anchor, this.focus, this.between, this.of);
-
-  final MzScreenPointer anchor;
-  final MzScreenPointer focus;
-  final List<Object?> between;
-  MzTableViewClient? of;
-}
+// for places, whatever rows are there.
+typedef _HeldRows = ({
+  MzScreenPointer anchor,
+  MzScreenPointer focus,
+  List<Object?> between,
+});
 
 /// The runs of consecutive numbers in [sorted], as (first, last).
 @internal

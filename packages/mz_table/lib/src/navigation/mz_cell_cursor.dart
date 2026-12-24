@@ -195,31 +195,22 @@ class MzCellCursor extends ValueNotifier<MzCellPosition?> {
   @override
   MzCellPosition? get value => _at;
 
-  // The table the cursor's row is of, where a table put it there: only that
-  // one knows whether the row is gone.
-  MzTableViewClient? _of;
+  /// The table the cursor's row is of, where a table put it there and is still
+  /// attached: only that one knows whether the row is gone.
+  @internal
+  MzTableViewClient? of;
 
   @override
   set value(MzCellPosition? value) =>
-      put(value, value?.rowKey == _at?.rowKey ? _of : null);
+      put(value, value?.rowKey == _at?.rowKey ? of : null);
 
   /// Sets [value], on a row of [table].
   @internal
   void put(MzCellPosition? value, MzTableViewClient? table) {
-    _of = table;
+    of = table;
     if (_at == value) return;
     _at = value;
     notifyListeners();
-  }
-
-  /// Whether the cursor is on a row of another table than [table].
-  @internal
-  bool isElsewhere(MzTableViewClient table) => _of != null && _of != table;
-
-  /// Leaves the cursor on a row of [table], which is going, to the next one.
-  @internal
-  void release(MzTableViewClient table) {
-    if (_of == table) _of = null;
   }
 
   /// Updates the stored row, [rowKey] and [column] (the same one when `null`)
