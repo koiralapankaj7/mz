@@ -962,6 +962,7 @@ class RenderMzTableRow extends RenderBox
       repaint = true;
       if (enabledChanged) markNeedsSemanticsUpdate();
     }
+    relayout |= _measured.any(_measuresAnew);
     if (relayout) {
       markNeedsLayout();
       markNeedsSemanticsUpdate();
@@ -2647,6 +2648,15 @@ class RenderMzTableRow extends RenderBox
   TextStyle _ownTextStyle(MzRowCell cell) =>
       _rowText.merge(cell.style?.textStyle?.resolve(_rowStates));
 
+  // Whether [cell], measured out of the window, has another text or layout
+  // style now.
+  bool _measuresAnew(MzRowCell cell) {
+    if (cell.child != null || !_drives(cell)) return false;
+    final text = _text.textOf(cell.column);
+    return (text == '' ? null : text) != cell.content ||
+        !MzRowText.laysOutSame(cell.style, _text.cellStyleOf(cell));
+  }
+
   // Returns [least], or what the texts of the [measured] cells need.
   double _measureTexts(List<MzRowCell> measured, double least) {
     var height = least;
@@ -2668,9 +2678,7 @@ class RenderMzTableRow extends RenderBox
         height = math.max(height, laidOut.height);
         laidOut.paragraph.release();
       }
-      cell
-        ..content = null
-        ..laidOut = null;
+      cell.laidOut = null;
     }
     return height;
   }

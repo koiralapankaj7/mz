@@ -438,6 +438,16 @@ void main() {
           expect(reports, everyElement(contains('row 1, column $column')));
           expect((first, reports.length), (1, 2));
         });
+
+        testWidgets('another text gives the row its height', (tester) async {
+          double height() => _dataRows(tester).elementAt(1).size.height;
+          await show(tester, 'short');
+          final short = height();
+          await show(tester, 'one\ntwo\nthree');
+          expect(height(), greaterThan(short));
+          await show(tester, 'short');
+          expect(height(), short);
+        });
       });
     }
 
