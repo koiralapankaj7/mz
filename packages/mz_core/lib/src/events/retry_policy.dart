@@ -3,6 +3,7 @@
 
 /// @docImport 'dart:async';
 /// @docImport 'package:mz_core/src/events/event_engine.dart';
+/// @docImport 'package:mz_core/src/events/event_state.dart';
 library;
 
 import 'dart:math' as math;
