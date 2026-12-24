@@ -2509,15 +2509,24 @@ class CollectionController<T> with ChangeListenable {
 
   /// Returns whether group or tree branch [nodeId] is expanded.
   ///
-  /// For a [nodeId] that is not loaded, returns what [setExpanded] or
-  /// [restoreState] decided for it, else `false`. Where an item has the id of
-  /// a group as its key, [nodeId] names the group, as in [setExpanded].
+  /// For one that a filter hides, and a group that is not loaded, returns what
+  /// it is once it shows. For an item that is not loaded, returns what
+  /// [setExpanded] or [restoreState] decided for it, else `false`. Where an
+  /// item has the id of a group as its key, [nodeId] names the group, as in
+  /// [setExpanded].
   bool isExpanded(String nodeId) {
     if (nodeId == _root.id && !_itemIndex.containsKey(nodeId)) return true;
     if (_namesBranch(nodeId)) return isBranchExpanded(nodeId);
-    return _groupAt(nodeId)?.isExpanded ??
-        _expansion.groupChoice(nodeId) ??
-        false;
+    if (_groupAt(nodeId) case final node?) return node.isExpanded;
+    if (!isGroupId(nodeId)) return false;
+    final optionIds = groupOptionsOf(nodeId);
+    final option = _group?[optionIds.last];
+    return option == null
+        ? _expansion.groupChoice(nodeId) ?? false
+        : _groupExpansion(
+            _expansion,
+            option,
+          ).isExpanded(nodeId, optionIds.length);
   }
 
   /// Whether the item [key] of an item tree or grouped tree shows its
@@ -2526,23 +2535,44 @@ class CollectionController<T> with ChangeListenable {
   /// several groups can start open in one and closed in another, where it has
   /// another level.
   ///
-  /// For a [key] that is not loaded, returns what was decided for it, else
-  /// `false`.
+  /// For an item that a filter hides, or without children, returns what it is
+  /// once they show. For a [key] that is not loaded, returns what was decided
+  /// for it, else `false`.
   bool isBranchExpanded(String key, {Node<T>? section}) {
-    if (!structureIsGroupedTree || !_itemIndex.containsKey(key)) {
-      return _branchAt(key)?.isExpanded ??
-          _expansion.branchChoice(key) ??
-          false;
+    if (_branchAt(key) case final node?) return node.isExpanded;
+    final item = _itemIndex[key];
+    if (item == null || _parentKeyOf == null) {
+      return _expansion.branchChoice(key) ?? false;
     }
     return _expansion.isBranchExpanded(key, () {
-      final holder = section ?? _sectionHolding(key);
+      final holder = structureIsGroupedTree
+          ? section ?? _sectionHolding(key)
+          : null;
       return holder == null
-          ? (groups: structureGrouping.length, branches: 1)
+          ? _levelsOf(item)
           : (
               groups: holder.depth,
               branches: _parentsIn(holder, key).length + 1,
             );
-    });
+    }, inFilter: false);
+  }
+
+  // The groups around [item] while no filter hides it, and its level among the
+  // items there; of several places the first.
+  ({int groups, int branches}) _levelsOf(T item) {
+    final place = groupPathOf(item);
+    bool isThere(T other) =>
+        isTree ||
+        _placesOf(other).any((path) => path.lastOrNull == place.lastOrNull);
+    final above = _ancestorsOf(
+      item,
+      (key) => switch (_stored(key)) {
+        final found? when isThere(found.$1) => found,
+        _ => null,
+      },
+    );
+    // A parent cycle in a group shows from a root.
+    return (groups: place.length, branches: (above?.length ?? 0) + 1);
   }
 
   // The section that shows the item with [key]: the first of several.

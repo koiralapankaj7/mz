@@ -1093,6 +1093,51 @@ void main() {
     });
   });
 
+  group('a branch and a group that a filter hides', () {
+    test('are open or closed as they start', () {
+      for (final startOpen in [true, false]) {
+        final tree = makeTree(startOpen: startOpen)
+          ..addAll([_row('a', n: 1), _row('b', parent: 'a', n: 1), _row('c')]);
+        final groups = make(startOpen: startOpen)
+          ..addAll([_row('a', g: 'x', n: 1), _row('b', g: 'y')]);
+        filterBy(tree, 2);
+        filterBy(groups, 1);
+        expect(tree.isExpanded('a'), startOpen);
+        expect(tree.isBranchExpanded('a'), startOpen);
+        expect(groups.isExpanded('g:x'), startOpen);
+        expect(groups.isExpanded('g:y'), startOpen);
+      }
+    });
+
+    test('are at the level they have without the filter', () {
+      for (final groupBy in [
+        ['g'],
+        <String>[],
+      ]) {
+        final controller = make(groupBy: groupBy, tree: true)
+          ..addAll([
+            _row('1', g: 'x'),
+            _row('2', g: 'x', parent: '1'),
+            _row('3', g: 'x', parent: '2'),
+            _row('4', g: 'x', parent: '3'),
+          ])
+          ..collapseToLevel(groupBy.length + 2);
+        filterBy(controller, 1);
+        expect(
+          [for (final id in '1234'.split('')) controller.isExpanded(id)],
+          [true, true, false, false],
+        );
+      }
+    });
+  });
+
+  test('a branch that is not loaded is closed until it is opened', () {
+    final tree = makeTree(startOpen: true)..add(_row('a'));
+    expect(tree.isExpanded('b'), isFalse);
+    tree.setExpanded('b', expanded: true);
+    expect(tree.isExpanded('b'), isTrue);
+  });
+
   test('the nodes of a collection write the same record', () {
     final controller = make()..addAll([_row('a', g: 'x'), _row('b', g: 'y')]);
     controller.root.child('g:x')!.toggle();

@@ -95,11 +95,15 @@ final class ExpansionState {
 
   /// Whether the tree branch [key] is open; [levels] says how many groups it
   /// is in, and the level it has among the branches there (1 for a root).
+  ///
+  /// The filter opens the branches of its matches: not [inFilter] for one it
+  /// does not show.
   bool isBranchExpanded(
     String key,
-    ({int groups, int branches}) Function() levels,
-  ) {
-    if (_opensMatches && (_view?.opens(key) ?? false)) return true;
+    ({int groups, int branches}) Function() levels, {
+    bool inFilter = true,
+  }) {
+    if (inFilter && _opensMatches && (_view?.opens(key) ?? false)) return true;
     if (_branches[key] case final choice?) return choice;
     return switch (_base) {
       null => _opens(branchesStartOpenTo, () => levels().branches),

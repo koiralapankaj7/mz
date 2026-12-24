@@ -154,8 +154,16 @@ final class _Model {
     return path.last.$1 != 'g' || groupsStartOpen;
   }
 
-  bool isBranchOpen(String key, {required int groups, required int level}) {
-    if (showsTree && min != null && !(record.decided?.contains(key) ?? true)) {
+  bool isBranchOpen(
+    String key, {
+    required int groups,
+    required int level,
+    bool filtered = true,
+  }) {
+    if (showsTree &&
+        filtered &&
+        min != null &&
+        !(record.decided?.contains(key) ?? true)) {
       return true;
     }
     if (record.branches[key] case final choice?) return choice;
@@ -197,14 +205,17 @@ final class _Model {
   }
 
   /// The ids of the headers and rows shown, sorted, and whether each group
-  /// and branch there is is open: by id, a branch with its group.
-  ({List<String> rows, Map<(String?, String), bool> open}) show() {
+  /// and branch there is is open: by id, a branch with its group. With all of
+  /// them when not [filtered].
+  ({List<String> rows, Map<(String?, String), bool> open}) show({
+    bool filtered = true,
+  }) {
     final rows = <String>[];
     final open = <(String?, String), bool>{};
     final byId = {for (final item in loaded) item.id: item};
     var kept = [
       for (final item in loaded)
-        if (min == null || item.n >= min!) item,
+        if (!filtered || min == null || item.n >= min!) item,
     ];
     if (showsTree) {
       final ids = <String>{};
@@ -249,6 +260,7 @@ final class _Model {
             parent,
             groups: path.length,
             level: parents.length - i,
+            filtered: filtered,
           );
           open[(id, parent)] = isOpen;
           shown &= isOpen;
@@ -675,6 +687,20 @@ Future<void> _run(int seed) async {
         expect(controller.isExpanded(id), open[(section, id)], reason: id);
       }
     }
+    // What the filter hides is as it will be without the filter.
+    final items = {for (final item in model.loaded) item.id: item};
+    model.show(filtered: false).open.forEach((at, isOpen) {
+      final (section, id) = at;
+      if (open.containsKey(at)) return;
+      if (section == null) {
+        if (model.namesItem(id)) return;
+        expect(controller.isExpanded(id), isOpen, reason: '$id, ${reason()}');
+      } else if (model.showsTree || items[id]!.n < model.min!) {
+        if (model.groupsOf(items[id]!).length > 1) return;
+        final shown = controller.isBranchExpanded(id);
+        expect(shown, isOpen, reason: '$id in $section, ${reason()}');
+      }
+    });
   }
 
   // An item has a level of its own in each group once its parent and a child
