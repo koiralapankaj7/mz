@@ -152,6 +152,42 @@ void main() {
     expect(detail.calls, 0);
   });
 
+  testWidgets('an overlay in a dialog that is closed covers nothing', (
+    tester,
+  ) async {
+    final detail = _Dismiss(isOpen: true, takesKey: true);
+    final page = GlobalKey();
+    final list = GlobalKey();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: .ltr,
+        child: Navigator(
+          onGenerateRoute: (_) => PageRouteBuilder<void>(
+            pageBuilder: (_, _, _) => SizedBox(key: page),
+          ),
+        ),
+      ),
+    );
+    Navigator.of(page.currentContext!)
+        .push(
+          RawDialogRoute<void>(
+            barrierDismissible: false,
+            pageBuilder: (_, _, _) => Actions(
+              actions: {MzDismissIntent: detail},
+              child: Actions(
+                actions: {DismissIntent: _Overlay()..isOpen = false},
+                child: Focus(autofocus: true, child: SizedBox(key: list)),
+              ),
+            ),
+          ),
+        )
+        .ignore();
+    await tester.pumpAndSettle();
+    expect(MzDismissIntent.takesKey(list.currentContext!), isTrue);
+    expect(MzDismissIntent.dismiss(list.currentContext!), isTrue);
+    expect(detail.calls, 1);
+  });
+
   testWidgets('what leaves the key to the widgets around is not closed', (
     tester,
   ) async {

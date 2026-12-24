@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 /// selection of the list and before what is open beside the menu or dialog. One
 /// that only its buttons close ([ModalRoute.barrierDismissible]) keeps the key
 /// from what is behind it.
+///
 /// For an overlay of your own, use a [DismissAction] that is enabled while the
 /// overlay is open. Other actions for [DismissIntent] do not tell whether they
 /// have something to close, and are passed over.
@@ -65,8 +66,12 @@ final class MzDismissIntent extends Intent {
             if (_isInside(element, context)) nearest = (action, own);
             return false;
           }
-          // A dialog that only its buttons close covers what is behind it.
-          if (ModalRoute.of(element) is PopupRoute) return false;
+          // A dialog that only its buttons close covers what is behind it. An
+          // overlay in its content that is closed now covers nothing.
+          if (ModalRoute.of(element) case PopupRoute(:final subtreeContext?)
+              when !_isInside(element, subtreeContext)) {
+            return false;
+          }
         }
       }
       return true;
