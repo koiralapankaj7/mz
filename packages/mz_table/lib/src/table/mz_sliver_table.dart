@@ -1163,20 +1163,17 @@ class _MzSliverTableState extends State<MzSliverTable>
   /// keyed children on every build.
   ///
   /// A key found gone ends the pointer ([_screenStateFollows]), so it is
-  /// searched for once.
+  /// searched for once. With [live], one that was found is looked at again
+  /// there: an app that keeps its rows in one list may have sorted that list as
+  /// it heard of something, and answers of its new order before it builds.
   @override
-  int? rowOf(MzScreenPointer at, {bool standIn = false}) {
+  int? rowOf(MzScreenPointer at, {bool standIn = false, bool live = false}) {
     if (at.isHeader) return null;
     final (rows, kept) = (widget.delegate, (at.row, at.rowKey, widget));
     var last = _rowOf;
-    if (last == null || last.$1 != kept) {
-      final from = switch (last) {
-        ((final row, final key, _), final int own, _)
-            when key != null && row == at.row && key == at.rowKey =>
-          own,
-        _ => at.row,
-      };
-      final found = at.rowOfKey(rows, from);
+    if (last == null || last.$1 != kept || (live && last.$2 != null)) {
+      final same = last?.$1.$1 == at.row && last?.$1.$2 == at.rowKey;
+      final found = at.rowOfKey(rows, (same ? last?.$2 : null) ?? at.row);
       last = _rowOf = (kept, found, found ?? mzStandInRow(at.row, rows));
     }
     final own = at.kindAt(rows, last.$2);

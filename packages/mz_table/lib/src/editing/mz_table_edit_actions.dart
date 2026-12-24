@@ -162,7 +162,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     final position = widget.controller.cursor.value;
     final id = position?.column;
     if (position == null || !position.active || id == null) return null;
-    final row = widget.rowOf(MzScreenPointer.cursor(position));
+    final row = widget.rowOf(MzScreenPointer.cursor(position), live: true);
     return row != null && editsAt(row, id) ? _cellAt(row, id) : null;
   }
 
@@ -333,7 +333,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     final at = widget.leaves.indexWhere((c) => c.id == column);
     focusCell(row, at, cause: cause);
     if (!mounted) return false;
-    final liveRow = widget.rowOf(pointer);
+    final liveRow = widget.rowOf(pointer, live: true);
     if (liveRow == null || !editsAt(liveRow, column)) return false;
     final cell = _cellAt(liveRow, column);
     _seed(cell, reported, typed: typed, moved: moved);
@@ -599,7 +599,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     // The app opened another editor as it heard of the end.
     if (openCell != null && !(edits && draft.holds(open))) return null;
     final reported = draft.reported.value;
-    final row = widget.rowOf(at);
+    final row = widget.rowOf(at, live: true);
     final column = widget.leaves.indexWhere((c) => c.id == at.column);
     final found = row != null && column >= 0;
     if (edits && !_gaveAway(focus)) {
@@ -806,6 +806,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
         rowKey: cell.rowKey,
         kind: MzTableRowKind.row,
       ),
+      live: true,
     );
     if (resolved == null) return;
     final values = Map<Object, Object?>.unmodifiable({

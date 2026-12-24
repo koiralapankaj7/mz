@@ -98,8 +98,9 @@ final class MzScreenPointer {
   /// it; a row of another kind than [kind] is gone too.
   ///
   /// A delegate that finds the key of the row now at the old place has a key
-  /// index: a key it does not find is gone. Null for the header. The one rule
-  /// every piece of screen state finds its row by (A7).
+  /// index: a key it does not find is gone, and one it finds at a row with
+  /// another key moved since the index was made. Null for the header. The one
+  /// rule every piece of screen state finds its row by (A7).
   int? rowIn(MzTableDelegate rows) => kindAt(rows, rowOfKey(rows, row));
 
   /// [found] when its row in [rows] is of [kind], else null: the kind
@@ -116,21 +117,24 @@ final class MzScreenPointer {
     final (count, key) = (rows.rowCount, rowKey);
     if (isHeader || count == 0) return null;
     if (key == null) return at >= 0 && at < count ? at : null;
-    if (rows.indexOfRowKey(key) case final index?) {
-      return index >= 0 && index < count ? index : null;
-    }
     final start = at.clamp(0, count - 1);
     final probe = rows.rowKey(start);
     if (probe == key) return start;
+    final index = rows.indexOfRowKey(key);
+    if (index != null && (index < 0 || index >= count)) return null;
     // A delegate that looks keys up (it finds the key of the row now at the
     // old place, or the last one) and did not find this one no longer has
     // it: no search.
-    if (probe != null && rows.indexOfRowKey(probe) != null) return null;
-    // The key moved and the delegate cannot say where: one search outward
-    // from where it was, once for the action that reads it.
-    for (var d = 1; start - d >= 0 || start + d < count; d++) {
-      if (start + d < count && rows.rowKey(start + d) == key) return start + d;
-      if (start - d >= 0 && rows.rowKey(start - d) == key) return start - d;
+    if (index == null && probe != null && rows.indexOfRowKey(probe) != null) {
+      return null;
+    }
+    // Where the delegate says, or when it cannot say, or names the place the
+    // key had before the app sorted its list, one search outward from there,
+    // once for the action that reads it.
+    final from = index ?? start;
+    for (var d = 0; from - d >= 0 || from + d < count; d++) {
+      if (from + d < count && rows.rowKey(from + d) == key) return from + d;
+      if (from - d >= 0 && rows.rowKey(from - d) == key) return from - d;
     }
     return null;
   }

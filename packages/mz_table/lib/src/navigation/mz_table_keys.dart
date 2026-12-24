@@ -267,7 +267,7 @@ class MzTableKeys extends StatefulWidget {
   /// The row of a pointer now, or with `standIn` the row showing its
   /// focus while it is gone: the table's one row search (A7), kept for the
   /// pointer and the rows stamp (contract rule 6).
-  final int? Function(MzScreenPointer at, {bool standIn}) rowOf;
+  final int? Function(MzScreenPointer at, {bool standIn, bool live}) rowOf;
 
   /// The table under the keys' box.
   final Widget Function(BuildContext context, Widget? keys) builder;
