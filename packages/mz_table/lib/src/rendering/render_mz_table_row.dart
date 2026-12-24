@@ -962,7 +962,7 @@ class RenderMzTableRow extends RenderBox
       repaint = true;
       if (enabledChanged) markNeedsSemanticsUpdate();
     }
-    relayout |= _measured.any(_measuresAnew);
+    relayout = relayout || _measured.any(_measuresAnew);
     if (relayout) {
       markNeedsLayout();
       markNeedsSemanticsUpdate();
