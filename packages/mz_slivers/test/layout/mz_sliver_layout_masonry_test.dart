@@ -416,9 +416,11 @@ void main() {
         while (start > 0 && !kindOf.containsKey(start - 1)) {
           start--;
         }
-        // What the estimates above those measured in the run of the first
+        // What the estimates above those that changed in the run of the first
         // kept row can still give, by column.
-        final above = changes.keys.where((j) => j >= start && j < first);
+        final above = changes.keys.where(
+          (j) => j >= start && j < first && changes[j] != old[count + j],
+        );
         final lowest = above.fold(start, math.max);
         final room = <double, double>{};
         for (var i = start; i < last && !kindOf.containsKey(i); i++) {
