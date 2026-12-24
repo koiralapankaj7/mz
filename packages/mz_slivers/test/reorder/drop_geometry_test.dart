@@ -172,4 +172,75 @@ void main() {
       }
     }
   });
+
+  test('a row dropped after a footer of no section stays in the open one', () {
+    for (final pinned in [true, false]) {
+      final open = _index([
+        .header(level: 0, pinned: pinned),
+        .item,
+        .footer(level: 1, pinned: pinned),
+        .item,
+      ]);
+      expect(MzDropGeometry.sectionOfGap(open, 1, 2), 0);
+
+      final ended = _index([
+        .header(level: 0, pinned: pinned),
+        .header(level: 1, pinned: pinned),
+        .item,
+        .footer(level: 1, pinned: pinned, closes: 1),
+        .item,
+      ]);
+      expect(MzDropGeometry.sectionOfGap(ended, 2, 3), 0);
+    }
+  });
+
+  test('a drop names the section its item is in then', () {
+    for (final seed in fuzzSeeds(600)) {
+      final kinds = _randomKinds(math.Random(seed));
+      final index = _index(kinds);
+      for (var gap = 1; gap <= kinds.length; gap++) {
+        expect(
+          MzDropGeometry.sectionOfGap(index, -1, gap - 1),
+          _index([...kinds]..insert(gap, .item)).sectionOf(gap),
+          reason: 'seed $seed: a row at gap $gap of $kinds',
+        );
+      }
+    }
+  });
+
+  test('a section move names the section it is in then', () {
+    for (final seed in fuzzSeeds(600)) {
+      final kinds = _randomKinds(math.Random(seed));
+      final index = _index(kinds);
+      for (final (header, kind) in kinds.indexed) {
+        if (!kind.isHeader) continue;
+        final end = index.sectionEndOf(header);
+        final section = [for (var i = header; i < end; i++) i];
+        final targets = MzDropGeometry.sectionMoveTargets(index, header)!;
+        for (final to in {
+          ?targets.up,
+          ?targets.start,
+          ?targets.down,
+          ?targets.end,
+        }) {
+          final drop = MzDropGeometry.drop(
+            from: header,
+            indices: section,
+            gap: to < header ? to : to + section.length,
+            itemCount: kinds.length,
+            index: index,
+          );
+          final order = [for (var i = 0; i < kinds.length; i++) i]
+            ..removeRange(header, end)
+            ..insertAll(to, section);
+          final now = _index([for (final i in order) kinds[i]]).sectionOf(to);
+          expect(
+            drop.sectionIndex,
+            now == null ? null : order[now],
+            reason: 'seed $seed: header $header of $kinds to $to',
+          );
+        }
+      }
+    }
+  });
 }

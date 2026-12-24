@@ -299,29 +299,46 @@ abstract final class MzDropGeometry {
       index.isPinnedHeaderAt(i) || index.isLooseHeader(i);
 
   /// The section start whose section an item dropped after [before] lands in:
-  /// [before] itself when it starts a section, the section a footer closes'
-  /// parent, else [before]'s section.
+  /// the section that is open there.
   ///
   /// A dragged section start lands beside the sections of its own depth, so it
   /// gets the nearest shallower one. Null at top level.
   static int? sectionOfGap(MzSliverIndex? index, int from, int before) {
     if (index == null || before < 0 || before >= index.itemCount) return null;
-    final parents = index.sectionParentAt;
-    var section = index.isPinnedFooterAt(before) || index.isLooseFooter(before)
-        ? switch (parents(before)) {
-            >= 0 && final o => parents(o),
-            _ => -1,
-          }
-        : isHeader(index, before)
-        ? before
-        : parents(before);
+    var section = _openAfter(index, before);
     if (from >= 0 && from < index.itemCount && isHeader(index, from)) {
-      final depth = index.kindAt(from).endsFrom!;
-      while (section >= 0 && index.sectionDepthAt(section) >= depth) {
-        section = parents(section);
-      }
+      section = _shallower(index, section, index.kindAt(from).endsFrom!);
     }
     return section >= 0 ? section : null;
+  }
+
+  // The start of the section that is open after the item at [item], or -1:
+  // [item] itself when it starts one, the parent of the section a footer
+  // closes, else [item]'s section. A footer of no section leaves the one before
+  // it open, up to the level it ends ([MzSliverItemKind.closes]).
+  static int _openAfter(MzSliverIndex index, int item) {
+    final parents = index.sectionParentAt;
+    int? ended;
+    for (var i = item; i >= 0; i--) {
+      final kind = index.kindAt(i);
+      final section = kind.isHeader ? i : parents(i);
+      if (kind.isFooter && section < 0) {
+        ended = math.min(ended ?? kind.endsFrom!, kind.endsFrom!);
+        continue;
+      }
+      final open = kind.isFooter ? parents(section) : section;
+      return ended == null ? open : _shallower(index, open, ended);
+    }
+    return -1;
+  }
+
+  // [section], or the nearest one around it, that is shallower than [depth].
+  static int _shallower(MzSliverIndex index, int section, int depth) {
+    var open = section;
+    while (open >= 0 && index.sectionDepthAt(open) >= depth) {
+      open = index.sectionParentAt(open);
+    }
+    return open;
   }
 
   static bool _boundary(MzSliverIndex index, int gap, int depth) {
