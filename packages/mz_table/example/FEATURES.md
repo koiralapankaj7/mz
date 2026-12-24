@@ -361,7 +361,7 @@ sample row count.
 - [x] `MzCheckboxColumn`: data_loading/pagination_page, editing/edit_modes_page, editing/row_editing_page (+15)
 - [x] `MzCheckboxStyle`: selection/row_selection_page, showcase/showcase_widgets
 - [x] `MzRowClickSelect`: basics/gestures_page, selection/row_selection_page, spans/row_spans_page
-- [x] `MzRowSelectionChange`: selection/row_selection_page, showcase/advanced_log_page, showcase/forecasting_page (+1)
+- [x] `MzRowSelectionChange`: showcase/advanced_log_page, showcase/forecasting_page, showcase/requisitions_page
 - [x] `MzSelectAllScope`: data_loading/lazy_data_page, data_loading/pagination_page, i18n/localization_page (+1)
 - [x] `MzSelectedRows`: basics/gestures_page, composition/frame_page, data_loading/lazy_data_page (+10)
 - [x] `MzSelectionMode`: selection/cell_column_selection_page, selection/row_selection_page
