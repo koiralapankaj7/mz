@@ -1153,56 +1153,40 @@ class MzTableKeysState extends State<MzTableKeys>
     _ => false,
   };
 
-  // The controls inside the widget cell at the cursor (the focus nodes of
-  // the table's scope over that cell, as `mzDetailAreaNodes` finds a
-  // detail area's), in traversal order.
-  List<FocusNode> _cellControls() {
-    final at = cursorAt();
-    if (at == null || _isGroupRow(at.$1)) return const [];
-    final column = widget.leaves[at.$2];
-    if (column.cellBuilder == null) return const [];
-    final rect = widget.view.cellRect(at.$1, column.id);
-    if (rect == null) return const [];
-    final tableNode = menuAnchorKey.currentContext
+  // The index of the data row that [node] is in: also in a table that is in it,
+  // but in no detail area of it.
+  int? _rowOf(FocusNode? node) {
+    final table = menuAnchorKey.currentContext
         ?.findAncestorRenderObjectOfType<RenderMzTableNode>();
-    return [
-      for (final node
-          in widget.focusNode.nearestScope?.traversalDescendants ??
-              const <FocusNode>[])
-        if (node != widget.focusNode &&
-            _isInDataRow(node, at.$1, tableNode) &&
-            rect.contains(node.rect.center))
-          node,
-    ];
-  }
-
-  // Whether [node] is in the data row [row] of the table at [table]: also in a
-  // table that is in it.
-  static bool _isInDataRow(FocusNode node, int row, RenderMzTableNode? table) {
-    RenderMzTableRow? around;
-    var at = node.context?.findRenderObject();
+    RenderMzTableRow? row;
+    var at = node?.context?.findRenderObject();
     for (; at != null && at != table; at = at.parent) {
-      if (at is RenderMzTableRow) around = at;
+      if (at is RenderMzTableRow) row = at;
     }
-    return at == table &&
-        around?.role == MzTableRowRole.data &&
-        around?.index == row;
+    return at != null && row?.role == .data ? row!.index : null;
   }
 
   // Whether the focus is in a menu that a cell opened.
   bool get _holdsOpenMenu => MzDismissIntent.isOpenInside(context);
 
-  // Whether a control inside the focused widget cell holds the focus (no
-  // editor open): Enter is the control's, Escape brings the focus back to
-  // the cell, as in the grid pattern.
+  // Whether a control inside a row holds the focus (no editor open), also away
+  // from the cursor, as after a press on it: Enter is the control's, Escape
+  // brings the focus back to the table, as in the grid pattern.
   bool get _inCellControl =>
-      openCell == null &&
-      _cellControls().contains(FocusManager.instance.primaryFocus);
+      openCell == null && _rowOf(FocusManager.instance.primaryFocus) != null;
 
   // Enter on a widget cell with controls moves the focus to its first
-  // one (the grid pattern); whether it did.
+  // one in traversal order (the grid pattern); whether it did.
   bool _enterCell() {
-    final control = _cellControls().firstOrNull;
+    final at = cursorAt();
+    if (at == null || _isGroupRow(at.$1)) return false;
+    final column = widget.leaves[at.$2];
+    if (column.cellBuilder == null) return false;
+    final rect = widget.view.cellRect(at.$1, column.id);
+    final control = widget.focusNode.nearestScope?.traversalDescendants
+        .where((node) => _rowOf(node) == at.$1)
+        .where((node) => rect?.contains(node.rect.center) ?? false)
+        .firstOrNull;
     control?.requestFocus();
     return control != null;
   }
@@ -1620,9 +1604,9 @@ class MzTableKeysState extends State<MzTableKeys>
   }
 }
 
-// Escape in a control of the focused widget cell of [table] closes its menu,
-// else the focus goes back to the cell (the grid pattern). The control can be a
-// table, whose actions are the first to hear it.
+// Escape in a control of a widget cell of [table] closes its menu, else the
+// focus goes back to the table (the grid pattern). The control can be a table,
+// whose actions are the first to hear it.
 class _MzLeaveCellIntent extends Intent {
   const _MzLeaveCellIntent(this.table);
 

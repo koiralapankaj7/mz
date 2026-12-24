@@ -163,7 +163,8 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
     `MzMoveRowIntent`.
 - `Escape` closes one thing per press, the nearest first: a drag, a menu that a
   cell opened, the edit, then what is open beside the table, then the selected
-  ranges. For the thing beside the table (a detail pane), put an
+  ranges. In a control of a cell it gives the keyboard back to the table first.
+  For the thing beside the table (a detail pane), put an
   `Action<MzDismissIntent>` in `Actions` around the table, enabled while it is
   open.
 

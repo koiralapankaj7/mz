@@ -1093,6 +1093,60 @@ void main() {
       expect(left, 2);
     });
 
+    for (final clicked in ['id', null]) {
+      testWidgets('Escape in a control of a cell gives the keyboard back to '
+          'the table, ${clicked == null ? 'without a focused cell' : 'with '
+                    'the focused cell elsewhere'}', (tester) async {
+        final controller = _s2Controller();
+        final beside = _Beside()..isOpen = true;
+        final (table, control) = (FocusNode(), FocusNode());
+        addTearDown(table.dispose);
+        addTearDown(control.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Material(
+              child: Actions(
+                actions: {MzDismissIntent: beside},
+                child: MzTable.builder(
+                  rowCount: 4,
+                  rowKey: (i) => i,
+                  controller: controller,
+                  focusNode: table,
+                  columns: [
+                    ..._s2Columns,
+                    MzColumn(
+                      id: 'control',
+                      width: const MzColumnWidth.fixed(100),
+                      cellBuilder: (_, cell) => TextButton(
+                        focusNode: cell.row == 3 ? control : null,
+                        onPressed: () {},
+                        child: Text('do ${cell.row}'),
+                      ),
+                    ),
+                  ],
+                  navigation: const MzTableNavigation.cells(),
+                ),
+              ),
+            ),
+          ),
+        );
+        if (clicked != null) {
+          await tester.tapAt(cellRect(tester, dataRow(1), clicked)!.center);
+          await tester.pump(kDoubleTapTimeout);
+        }
+        final cursor = controller.cursor.value;
+        expect(cursor?.column, clicked);
+        control.requestFocus();
+        await tester.pump();
+
+        await _s2Key(tester, LogicalKeyboardKey.escape);
+        expect((table.hasPrimaryFocus, beside.isOpen), (true, true));
+        expect(controller.cursor.value, cursor);
+        await _s2Key(tester, LogicalKeyboardKey.escape);
+        expect(beside.isOpen, isFalse);
+      });
+    }
+
     testWidgets('Escape that ends the drag of a row does nothing else', (
       tester,
     ) async {
