@@ -42,13 +42,16 @@ class CallingMethods {
   String _statement(int method, int depth) {
     final target = _targets[_random.nextInt(_targets.length)];
     final next = method + 1 + _random.nextInt(_count);
-    return switch (_random.nextInt(8)) {
+    return switch (_random.nextInt(9)) {
       0 || 1 => '<${_marks++}>$target.addListener(_f)<>;',
       2 => '$target.removeListener(_f);',
       3 when depth > 0 =>
         'if (isOn) { ${_statements(method, 2, depth - 1)} } '
             'else { ${_statements(method, 1, depth - 1)} }',
       4 when next < _count => '_x0 = _made(); _m$next();',
+      5 when next < _count =>
+        '_m$next(); _m$next(); $target.removeListener(_f); '
+            '<${_marks++}>$target.addListener(_f)<>;',
       _ when next < _count => '_m$next(); _m$next();',
       _ => 'final l${_marks++} = $target;',
     };
@@ -78,6 +81,16 @@ class CallingMethods {
   String get calling => _members('_m0();', _bodies);
 
   String get inlined => _members(_inlined('_m0();'), const []);
+
+  /// Whether no addition runs more than twice. The rule does not tell three
+  /// listeners from two, so then every single report is the same.
+  bool get isCounted {
+    final runs = <String, int>{};
+    for (final mark in RegExp(r'<(\d+)>').allMatches(inlined)) {
+      runs.update(mark[1]!, (count) => count + 1, ifAbsent: () => 1);
+    }
+    return runs.values.every((count) => count <= 2);
+  }
 }
 
 @reflectiveTest
@@ -112,20 +125,20 @@ class DuplicateListenerBetweenMethodsTest extends StateClassTest {
 
   Future<void> test_reports_the_same_as_without_methods() async {
     final failed = <int>[];
-    var reported = 0;
+    var counted = 0;
     for (final seed in fuzzSeeds(80)) {
       final methods = CallingMethods(seed);
       final expected = await _reported(methods.inlined, 'inlined_$seed');
       final actual = await _reported(methods.calling, 'calling_$seed');
-      reported += expected.length;
-      if (!_isEqual(expected, actual)) failed.add(seed);
+      final isSame = methods.isCounted
+          ? actual.length == expected.length
+          : actual.isEmpty == expected.isEmpty;
+      if (!isSame || !expected.containsAll(actual)) failed.add(seed);
+      if (methods.isCounted && expected.isNotEmpty) counted++;
     }
     expect(failed, isEmpty, reason: 'seeds that differ');
-    expect(reported, isPositive);
+    expect(counted, isPositive);
   }
-
-  bool _isEqual(Set<String> a, Set<String> b) =>
-      a.length == b.length && a.containsAll(b);
 
   Future<void> test_follows_getters_that_read_the_next_one_twice() => expectIn(
     '''
@@ -161,6 +174,80 @@ class DuplicateListenerBetweenMethodsTest extends StateClassTest {
   }
 ''',
   );
+
+  Future<void> test_follows_methods_with_branches_of_their_own() => expectIn(
+    '''
+  bool _isOn = true;
+  void _m0() {
+    if (_isOn) {
+      [!widget.a.addListener(_f)!];
+    } else {
+      [!widget.b.addListener(_f)!];
+    }
+  }
+  ${[for (var i = 1; i < 60; i++) 'void _m$i() { _m${i - 1}(); _m${i - 1}(); }'].join('\n  ')}
+  void initState() => _m59();
+''',
+  );
+
+  Future<void> test_a_listener_is_still_on_when_one_of_two_is_removed() =>
+      expectIn('''
+  bool _isOn = true;
+  void _on() {
+    if (_isOn) [!widget.a.addListener(_f)!];
+  }
+  void initState() {
+    _on();
+    _on();
+    widget.a.removeListener(_f);
+    [!widget.a.addListener(_f)!];
+  }
+''');
+
+  Future<void> test_a_method_that_leaves_before_it_joins_joins_once() =>
+      expectIn('''
+  void _again() {
+    widget.a.removeListener(_f);
+    widget.a.addListener(_f);
+  }
+  void initState() {
+    _again();
+    _again();
+    _again();
+  }
+''');
+
+  Future<void> test_joins_either_of_two_objects_each_time() => expectIn('''
+  bool _isFirst = true;
+  late ScrollController _on;
+  late ScrollController _other;
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _on = widget.c ?? widget.a;
+    [!_on.addListener(_f)!];
+  }
+  void didUpdateWidget(W old) {
+    super.didUpdateWidget(old);
+    _other = _isFirst ? widget.a : widget.b;
+    [!_other.addListener(_f)!];
+  }
+''');
+
+  Future<void> test_joins_either_of_two_objects_and_leaves_the_last() =>
+      expectIn('''
+  ScrollController? _on;
+  void _join() {
+    final last = _on;
+    final next = _on = widget.c ?? widget.a;
+    next.addListener(_f);
+    last?.removeListener(_f);
+  }
+  void initState() {
+    super.initState();
+    _join();
+    _join();
+  }
+''');
 
   Future<void> test_a_getter_that_reads_itself_ends() => expectIn('''
   bool get _isOn => _isOff;

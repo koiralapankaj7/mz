@@ -1643,21 +1643,17 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
           _unsettled.add((added: call, earlier: earlier));
       }
     }
-    // One that is on already stays on once, however often its call runs.
-    if (_state.registrations.any((r) => r.calls.singleOrNull == call)) return;
-    _state.registrations.add(_Registration({call}, call.objects.toSet()));
-    _changes++;
+    if (_state.register(call)) _changes++;
   }
 
   // Leaving the old object may come after listening to the new one, so only
   // what is left when the method is done counts.
   void _settle() {
     for (final (:added, :earlier) in _unsettled) {
-      final after = _state.registrations.where((r) => r.calls.contains(added));
-      final before = _state.registrations.where(
-        (r) => r.calls.any(earlier.calls.contains),
+      final left = _state.registrations.where(
+        (r) => r.calls.contains(added) || r.calls.any(earlier.calls.contains),
       );
-      if (after.isNotEmpty && before.any((r) => !after.contains(r))) {
+      if (left.length > 1 && left.any((r) => r.calls.contains(added))) {
         _report(added);
       }
     }
@@ -1824,11 +1820,27 @@ class _State {
   bool isSameAs(_State other) =>
       lastMade == other.lastMade &&
       registrations.length == other.registrations.length &&
-      registrations.every((r) => other.registrations.any(r.isSameAs)) &&
+      registrations.every(
+        (r) =>
+            registrations.where(r.isSameAs).length ==
+            other.registrations.where(r.isSameAs).length,
+      ) &&
       places.length == other.places.length &&
       places.entries.every(
         (place) => _isEqualList(place.value, other.places[place.key]),
       );
+
+  /// Puts on the listener [call] adds and returns whether that is news.
+  bool register(ListenerCall call) =>
+      _add(registrations, _Registration({call}, call.objects.toSet()));
+
+  // A listener is on once or more than once: a third time is no news, however
+  // often its call runs.
+  static bool _add(List<_Registration> all, _Registration registration) {
+    if (all.where(registration.isSameAs).length > 1) return false;
+    all.add(registration);
+    return true;
+  }
 
   /// Takes off the listener [call] removes and returns whether there was one.
   bool unregister(ListenerCall call) {
@@ -1885,9 +1897,12 @@ class _State {
               .firstOrNull ??
           same.firstOrNull;
       others.remove(other);
-      merged.add(other == null ? registration : registration.or(other));
+      _add(merged, other == null ? registration : registration.or(other));
     }
-    return merged..addAll(others);
+    for (final registration in others) {
+      _add(merged, registration);
+    }
+    return merged;
   }
 }
 
