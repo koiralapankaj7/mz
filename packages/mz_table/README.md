@@ -9,10 +9,8 @@
 [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_table)](https://codecov.io/gh/koiralapankaj7/mz)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-![120 FPS Web](https://img.shields.io/badge/web%20CanvasKit-120%20FPS-blueviolet)
 ![Scale](https://img.shields.io/badge/scale-100k%2B%20rows%20%7C%20365%2B%20cols-orange)
 ![Data Agnostic](https://img.shields.io/badge/architecture-data--agnostic-02569B?logo=flutter&logoColor=white)
-![Coverage](https://img.shields.io/badge/coverage-99%25-brightgreen)
 
 [Features](#features) • [Showcase](#showcase) • [Why mz_table?](#why-mz_table) • [Quick Start](#quick-start) • [Settings Matrix](#feature-settings) • [Recipes](#recipes) • [Theming](#theming--material-slots) • [Example Gallery](#example-gallery) • [AI Skills](#bundled-ai-skills)
 
@@ -39,7 +37,7 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>⚡ 2D Virtualization at 120 FPS</strong><br />
+      <strong>⚡ 2D Virtualization</strong><br />
       Rows lay out lazily via <code>mz_slivers</code> and off-viewport columns are culled (<code>MzTablePerformance.columnCacheExtent</code>). Painted text cells draw directly with <code>dart:ui</code> paragraphs, and optional <code>mountOverFrames</code> spreads heavy widget rows across frames.
     </td>
     <td width="50%" valign="top">
@@ -152,7 +150,7 @@ Widget peopleTable() => MzTable.builder(
 
 ## Feature Settings
 
-Every optional feature is a single parameter (`null` = off, zero cost):
+Every optional feature is a single parameter (`null` = off, its code does not run):
 
 | Parameter | Settings Object | Emitted Events / Callbacks |
 | --- | --- | --- |
@@ -351,7 +349,7 @@ Pass an optional `MzTableController` to observe or drive table-owned UI state ou
 
 ## Opt-in Timeline & Gantt Column
 
-Import `package:mz_table/timeline.dart` (and optionally `package:mz_table/timeline_material.dart` for `MzMaterialTimelineTheme` / `MzTimelineThemeExtension`) beside `package:mz_table/mz_table.dart` to render a virtualized Gantt/timeline column inside any `MzTable` or `MzSliverTable`. Core `package:mz_table/mz_table.dart` never imports timeline code, so non-timeline tables pay zero overhead.
+Import `package:mz_table/timeline.dart` (and optionally `package:mz_table/timeline_material.dart` for `MzMaterialTimelineTheme` / `MzTimelineThemeExtension`) beside `package:mz_table/mz_table.dart` to render a virtualized Gantt/timeline column inside any `MzTable` or `MzSliverTable`. Core `package:mz_table/mz_table.dart` never imports timeline code, so an app without timelines does not ship it.
 
 - **Widgets & controller:** `MzTimeline`, `MzTimeline.column`, `MzTimelineController`, `MzTimelineHeader`, `MzTimelineWheelZoom`, `MzTimelineLinks`, `MzTimelineTheme`, `MzTimelineSemantics`
 - **Capabilities:** zoom presets (`MzTimeZoom`) and smooth wheel/pinch/keyboard zoom, milestone and progress bars (`MzTimelineBar`), header lanes (`MzTimelineLane`, `MzTimelineSpan`), drag/resize/create/keyboard editing (`MzTimelineEditing`), dependency lines with conflict & critical-path styling (`MzTimelineLink`), WCAG AA contrast, RTL support, and lazy `MzSemanticsResolver` injection.

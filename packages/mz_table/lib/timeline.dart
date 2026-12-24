@@ -5,8 +5,8 @@
 /// (`MzTimelineLinks`) and wheel zoom (`MzTimelineWheelZoom`).
 ///
 /// Import this opt-in library beside `package:mz_table/mz_table.dart`; it
-/// does not re-export the table and adds zero overhead to tables that do not
-/// import it. Give the table a header (the timeline's month and day rows are
+/// does not re-export the table, and an app that does not import it does not
+/// ship it. Give the table a header (the timeline's month and day rows are
 /// its header cell).
 library;
 

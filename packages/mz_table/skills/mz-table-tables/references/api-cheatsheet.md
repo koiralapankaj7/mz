@@ -11,7 +11,7 @@ Topic guides:
 
 - [`columns-and-pinning.md`](columns-and-pinning.md) — columns, groups, types, widths, resize/reorder/hide/menu/panel, pinning & budgets
 - [`features-and-interaction.md`](features-and-interaction.md) — sorting, filtering, selection, navigation, editing, clipboard, grouping, tree, details, row reorder & swipe
-- [`scrolling-performance-theming.md`](scrolling-performance-theming.md) — `MzTable` vs `MzSliverTable`, delegates, controller, 120 FPS pacing, scrollbars, theme & Material
+- [`scrolling-performance-theming.md`](scrolling-performance-theming.md) — `MzTable` vs `MzSliverTable`, delegates, controller, pacing, scrollbars, theme & Material
 - Companion skill `mz-table-customization` — custom cell painters, marks, custom editors, `MzTableRow.cells`, `MzTableSlots`, and `extension.dart`
 
 ---

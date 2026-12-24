@@ -10,7 +10,7 @@ description: >-
   MzCheckboxColumn), keyboard navigation and intents, inline editing and
   validation (MzTableEditing, MzEditDraft), clipboard and fill-range, grouped
   rows and tree hierarchies, row details, row reordering and swiping, footers
-  and status bars, 120 FPS performance with MzMountPacing and dataVersion,
+  and status bars, large tables with MzMountPacing and dataVersion,
   MzTableTheme, MzTableLocalizations, or Material defaults via
   package:mz_table/material.dart (MzMaterialTableTheme, MzTablePager).
 ---
@@ -37,7 +37,7 @@ Cupertino — import `package:mz_table/material.dart` for Material defaults
 | Inline cell/row/batch editing, custom input host, saving visuals, triggers, validation, fill & clipboard | `MzTableEditing`, `MzEditTrigger`, `MzEnterMove`, `MzCellSavingStyle`, `MzCellEditorHost`, `MzEditDraft`, `MzValidation`, `MzTableClipboard`, `mzFillRange` | [`references/features-and-interaction.md`](references/features-and-interaction.md) |
 | Grouped rows, trees, row details, row reorder & swipe | `MzTableGrouping`, `MzTableTree`, `MzRowDetails`, `MzRowReordering`, `MzRowSwiping`, `MzTableGestures` | [`references/features-and-interaction.md`](references/features-and-interaction.md) |
 | Totals footer, status bar, pager & animated theme | `MzTableFooter`, `MzTableStatusBar`, `MzTableTheme`, `MzAnimatedTableTheme`, `MzMaterialTableTheme`, `MzTablePager` | [`references/scrolling-performance-theming.md`](references/scrolling-performance-theming.md) |
-| 120 FPS tuning for large tables or heavy widget cells | `dataVersion`, `itemExtent`, `mountOverFrames`, `MzTablePerformance(pacing: MzMountPacing(...))` | [`references/scrolling-performance-theming.md`](references/scrolling-performance-theming.md) |
+| Large tables or heavy widget cells | `dataVersion`, `itemExtent`, `mountOverFrames`, `MzTablePerformance(pacing: MzMountPacing(...))` | [`references/scrolling-performance-theming.md`](references/scrolling-performance-theming.md) |
 | Complete exported API (all 325 symbols across all 3 barrels) | Exact signatures & defaults | [`references/api-cheatsheet.md`](references/api-cheatsheet.md) |
 | Custom cell painters, cell marks, `MzCellEditorHost` / custom editors, interactive `MzCellTooltips`, `MzCellStyle.inputField`, custom rows/headers, `MzTableSlots`, or `extension.dart` | `MzCellPainter`, `MzCellMarks`, `MzCellEditorHost`, `MzCellTooltips`, `MzCellStyle.inputField`, `MzTableRow.cells`, `MzTableSlots`, `MzTextCache`, `MzTableForeground` | Companion skill `mz-table-customization` |
 
@@ -72,8 +72,8 @@ Cupertino — import `package:mz_table/material.dart` for Material defaults
 6. **Use `MzSliverTable` inside `CustomScrollView`**: never nest `MzTable`
    inside a scrollable expecting shared scroll physics or pinned headers across
    slivers. `MzTable` is a self-scrolling box wrapper around `MzSliverTable`.
-7. **Prefer painted cells (`text` / `richText` / `paint`) over `cellBuilder`
-   for 120 FPS**: painted cells draw paragraphs directly through the table's
+7. **Prefer painted cells (`text` / `richText` / `paint`) over `cellBuilder`**:
+   painted cells draw paragraphs directly through the table's
    `MzTextCache` with zero widgets per cell. When widget cells are heavy, keep
    `addRepaintBoundaries: true` (default) and enable `mountOverFrames: true` or
    `performance: MzTablePerformance(pacing: MzMountPacing(...))`.
@@ -118,7 +118,7 @@ Read only the reference relevant to your task:
   row details, row reordering & swiping, gestures, context menu, footer, and
   status bar.
 - [`references/scrolling-performance-theming.md`](references/scrolling-performance-theming.md) —
-  `MzTable` vs `MzSliverTable`, delegates, `MzTableController`, 120 FPS tuning
+  `MzTable` vs `MzSliverTable`, delegates, `MzTableController`, performance
   (`MzTablePerformance`, `MzMountPacing`, `dataVersion`), scrollbars &
   `MzTableHorizontalScroll`, `MzTableThemeData`, `MzTableBorder`,
   `MzTableLocalizations`, and `package:mz_table/material.dart`.

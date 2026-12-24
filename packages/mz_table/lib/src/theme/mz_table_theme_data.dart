@@ -1883,7 +1883,7 @@ class MzTableCellThemeData with Diagnosticable {
   /// The canvas-painted resting and hover affordance drawn on enabled editable
   /// cells while no editor is active (for example, [MzCellStyle.inputField]).
   ///
-  /// Defaults to `null`, which paints nothing at zero cost.
+  /// Defaults to `null`, which paints nothing.
   final MzCellStyle? editableCellStyle;
 
   /// The inset inside each editable cell's bounds used to paint

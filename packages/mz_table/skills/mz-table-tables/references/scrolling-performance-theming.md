@@ -72,7 +72,7 @@ or toolbars) need shared access to:
 `MzDefaultTableController(controller:, columnId:, child:)` shares a controller
 across a subtree (`MzDefaultTableController.maybeOf(context, columns)`).
 
-## 3. 120 FPS Performance Tuning
+## 3. Performance
 
 1. **Painted cells first**: `MzColumn.text` / `richText` / `paint` render
    through `MzTextCache` with zero widgets per cell.
