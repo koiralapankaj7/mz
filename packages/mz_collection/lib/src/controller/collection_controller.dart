@@ -119,6 +119,7 @@ import 'collection_stream.dart';
 import 'item_order.dart';
 import 'item_places.dart';
 import 'queued_updates.dart';
+import 'remote_query.dart';
 import 'row_walk.dart';
 import 'section_order.dart';
 import 'sliced_rebuilds.dart';
@@ -251,6 +252,9 @@ class CollectionController<T> with ChangeListenable {
     _setupListeners();
     _structure.rebuild();
   }
+
+  // What the server is asked.
+  late final _remote = RemoteQuery<T>(_places, _order);
 
   // What the listeners are told, and when.
   late final _reports = ChangeReports(
@@ -900,21 +904,13 @@ class CollectionController<T> with ChangeListenable {
   /// listener.
   void afterBatch(void Function() callback) => _reports.afterwards(callback);
 
-  // Whether the [batch] in progress changed the remote filters or sorts:
-  // [_checkRemoteQuery] compares the final query when it ends.
-  bool _remoteQueryChanged = false;
-
   // Reloads once when the remote query a [batch] leaves differs from the
   // one the server last saw.
   void _checkRemoteQuery() {
-    if (!_remoteQueryChanged || _isDisposed) return;
-    _remoteQueryChanged = false;
-    final filters = _remoteFilterState();
-    final sorts = _remoteSortState();
-    final filtersChanged = filters != _lastRemoteFilterState;
-    final sortsChanged = sorts != _lastRemoteSortState;
-    _lastRemoteFilterState = filters;
-    _lastRemoteSortState = sorts;
+    if (!_remote.isCompareDue || _isDisposed) return;
+    _remote.isCompareDue = false;
+    final filtersChanged = _remote.askFilters();
+    final sortsChanged = _remote.askSorts();
     if (filtersChanged) _selection.queryChanged();
     if (sortsChanged || filtersChanged) _refreshInBackground();
   }
@@ -1404,14 +1400,8 @@ class CollectionController<T> with ChangeListenable {
       .replaced,
       keepSelection: keepSelection,
     );
-    _answered = _asked;
+    _remote.answered();
   }
-
-  // What the server was asked last: its filters and its sorts.
-  (int?, int?) get _asked => (_lastRemoteFilterState, _lastRemoteSortState);
-
-  // The question the items held answer.
-  (int?, int?) _answered = (null, null);
 
   /// Applies removals and keyed upserts in one coherent notification.
   ///
@@ -1914,7 +1904,7 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     if (_places.filter != null) throw StateError('The collection has filters');
     _places.filter = manager..addChangeListener(_onQueryChanged);
-    _lastRemoteFilterState = _remoteFilterState();
+    _remote.askFilters();
     if (manager.isNotEmpty) _onQueryChanged();
   }
 
@@ -1927,7 +1917,7 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     if (_order.sort != null) throw StateError('The collection has sorts');
     _order.sort = manager..addChangeListener(_onSortChanged);
-    _lastRemoteSortState = _remoteSortState();
+    _remote.askSorts();
     if (manager.isNotEmpty) _onSortChanged();
   }
 
@@ -2024,9 +2014,10 @@ class CollectionController<T> with ChangeListenable {
 
   void _setupListeners() {
     _places.filter?.addChangeListener(_onQueryChanged);
-    _lastRemoteFilterState = _remoteFilterState();
-    _lastRemoteSortState = _remoteSortState();
-    _answered = _asked;
+    _remote
+      ..askFilters()
+      ..askSorts()
+      ..answered();
     _order.sort?.addChangeListener(_onSortChanged);
     _places.group?.addChangeListener(_onGroupChanged);
     _selection.addChangeListener(notifyChanged);
@@ -2080,14 +2071,10 @@ class CollectionController<T> with ChangeListenable {
     }
 
     // Only a change to a remote filter's values asks the server again.
-    final remote = _remoteFilterState();
-    if (remote != _lastRemoteFilterState) {
-      // In a batch, the query it leaves is compared when it ends.
-      if (isBatching) {
-        _remoteQueryChanged = true;
-        return;
-      }
-      _lastRemoteFilterState = remote;
+    // In a batch, the query it leaves is compared when it ends.
+    if (isBatching) {
+      _remote.isCompareDue |= _remote.filtersChanged;
+    } else if (_remote.askFilters()) {
       _selection.queryChanged();
       _refreshInBackground();
     }
@@ -2135,27 +2122,6 @@ class CollectionController<T> with ChangeListenable {
     callEach(_remoteRefreshListeners, (listener) => listener(refreshing));
   }
 
-  // The remote filters' ids and values when the server last saw them.
-  int? _lastRemoteFilterState;
-
-  // What the server sees of the remote filters: those with values (a
-  // request leaves out a filter without values), so adding one without
-  // values asks nothing, and removing one with values asks again.
-  int _remoteFilterState() => Object.hashAll([
-    for (final filter
-        in _places.filter?.remoteFilters ?? <Filter<T, dynamic>>[])
-      if (filter.isNotEmpty)
-        Object.hash(filter.id, Object.hashAllUnordered(filter.values)),
-  ]);
-
-  // The remote sorts' ids and directions when the server last saw them.
-  int? _lastRemoteSortState;
-
-  int _remoteSortState() => Object.hashAll([
-    for (final sort in _order.sort?.remoteSorts ?? <SortOption<T, dynamic>>[])
-      Object.hash(sort.id, sort.sortString),
-  ]);
-
   void _onSortChanged() {
     if (_isDisposed) return;
     final before = _order.forget();
@@ -2172,11 +2138,10 @@ class CollectionController<T> with ChangeListenable {
     }
     // Only a change to the remote sorts (added, removed, reordered or a new
     // direction) asks the server again.
-    final remote = _remoteSortState();
-    if (remote != _lastRemoteSortState) {
+    if (_remote.sortsChanged) {
       final localUnchanged = before.sorted != null && _order.isAs(before.by);
       if (!isBatching) {
-        _lastRemoteSortState = remote;
+        _remote.askSorts();
         _refreshInBackground();
         if (localUnchanged) return _order.restore(before);
         if (before.by == null && _order.localSorts.isEmpty) return;
@@ -2184,7 +2149,7 @@ class CollectionController<T> with ChangeListenable {
         // In a batch, the query it leaves is compared when it ends; the local
         // order is applied now when it changed, as it would be after a
         // remote change undone in the same batch.
-        _remoteQueryChanged = true;
+        _remote.isCompareDue = true;
         if (localUnchanged) return _order.restore(before);
       }
     }
@@ -2959,9 +2924,10 @@ class CollectionController<T> with ChangeListenable {
         pageSize: _defaultPageSize,
         loader: _loadWithCurrent,
         startLoad: _startLoad,
-        requestBuilder: (token) => _buildRequest(
+        requestBuilder: (token) => _remote.requestFor(
           edge: edge,
           token: token,
+          limit: _defaultPageSize,
           extra: nodeId == null ? null : {'nodeId': nodeId},
         ),
         apply: (response, mode, {required initial}) {
@@ -3012,7 +2978,7 @@ class CollectionController<T> with ChangeListenable {
               _staleIds.clear();
               // A row that is missing from the answer to another question was
               // not deleted.
-              replaceAll(response.items, keepSelection: _answered != _asked);
+              replaceAll(response.items, keepSelection: !_remote.isAnswered);
             case PageApplication.prepend:
               final additions = _lay(
                 _prepareGiven(response.items, replaceDuplicates: false),
@@ -3513,44 +3479,6 @@ class CollectionController<T> with ChangeListenable {
       }
       rethrow;
     }
-  }
-
-  // ===========================================================================
-  // Request Building - Internal
-  // ===========================================================================
-
-  PageRequest _buildRequest({
-    required PaginationEdge edge,
-    required PageToken token,
-    Map<String, dynamic>? extra,
-  }) {
-    String? searchTerm;
-    final searchFilter = _places.filter?.filters
-        .whereType<SearchFilter<T>>()
-        .firstOrNull;
-    if (searchFilter != null && searchFilter.isNotEmpty) {
-      searchTerm = searchFilter.query;
-    }
-
-    return PageRequest(
-      edge: edge,
-      token: token,
-      limit: _defaultPageSize,
-      extra: extra,
-      search: searchTerm,
-      filters: _places.filter?.filters
-          .where((f) => f.isNotEmpty && f is! SearchFilter<T>)
-          .map(
-            (f) => FilterCriteria(id: f.id, values: f.values.cast<Object?>()),
-          )
-          .toList(),
-      sort: _order.sort?.activeSorts
-          .map((s) => SortCriteria(id: s.id, order: s.sortOrder))
-          .toList(),
-      groups: _places.group?.options
-          .map((option) => GroupCriteria(id: option.id, order: option.order))
-          .toList(),
-    );
   }
 
   // ===========================================================================
