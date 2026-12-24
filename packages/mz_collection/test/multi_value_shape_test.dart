@@ -55,6 +55,18 @@ void main() {
     expect(controller.hasMultiValueSections, isTrue);
   });
 
+  test('an item without a value is found where it shows', () {
+    final controller = _controller([_tags])
+      ..replaceAll(_records().sublist(0, 3));
+    final projection = CollectionProjection<_R>(controller: controller);
+    addTearDown(projection.dispose);
+    expect(projection.isGrouped, isFalse);
+    for (var i = 0; i < 3; i++) {
+      expect(projection.indexOfKey('a$i'), i);
+      expect(projection.indexOfSlotId(projection.slotIdAt(i)), i);
+    }
+  });
+
   test('single-value grouping, no grouping and an empty collection', () {
     expect(
       (_controller([_team])..replaceAll(_records())).hasMultiValueSections,

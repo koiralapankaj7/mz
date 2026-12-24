@@ -795,7 +795,7 @@ class CollectionProjection<T> with ChangeListenable {
         !controller.structureIsTree &&
         !controller.isDisposed &&
         controller.root.hasChildren;
-    _multiValue = _grouped && controller.hasMultiValueSections;
+    _multiValue = controller.hasMultiValueSections;
   }
 
   /// Tree information for the row at [index] of an item tree, or `null` for
