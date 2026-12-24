@@ -1309,7 +1309,7 @@ class CollectionController<T> with ChangeListenable {
       }
     }
     // The sections it was the first of, and those it is the first of now. The
-    // ranks around it can be other ones than before ([_rankBefore]).
+    // ranks around it can be other ones than before ([SourceItems.move]).
     final settled = _sections.settle(orders, [
       for (final MapEntry(key: section, value: first) in ranks.entries)
         if (first == rank || moved == _sections.firstRankOf(section)) section,
@@ -2907,7 +2907,7 @@ class CollectionController<T> with ChangeListenable {
   // nodes from the top level down to the section (or tree branch) that holds
   // it. There is one in a flat or grouped collection and in a tree, one per
   // group with a multi-value option, and none while a filter hides the item.
-  // [_groupEdit] and [_treeEdit] find the places an edit takes items from and
+  // [StructurePatcher.plan] finds the places an edit takes items from and
   // puts them in, before anything changes; [_patch] then does it.
 
   /// Returns the section IDs (outermost first) that [item] maps to under the
