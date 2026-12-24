@@ -2811,8 +2811,9 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   /// it is added again. The reply to it can still come.
   OptimisticWrite<K, V>? _failedWrite;
 
-  /// Whether the last admission of this event has stored its values.
-  bool _isStored = false;
+  /// Whether the last admission of this event left nothing to make good: its
+  /// values were stored, or it was given up without a failure.
+  bool _isSettled = false;
 
   @override
   bool get _isOptimistic => true;
@@ -2967,7 +2968,7 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
     if (next is OptimisticEvent<T, K, V>) {
       next
         .._failedWrite = _failedWrite
-        .._isStored = _isStored;
+        .._isSettled = _isSettled;
     }
     return next;
   }
@@ -3047,7 +3048,7 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
   /// Records what to save and shows it. Returns whether there is anything.
   bool _show() {
     // It has failed before that, and is only now tried again because of it.
-    if (_admission.isAgain && _event._isStored) return false;
+    if (_admission.isAgain && _event._isSettled) return false;
     _failed = _event._failedWrite;
     final values = _event._toSave;
     if (values.isEmpty) return false;
@@ -3243,11 +3244,12 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     final failure = state is EventError ? state.error : _admission.failure;
     _error = failure ?? _canceled(state ?? _event.state);
     final write = _write;
-    _event._isStored = state is EventComplete;
-    _event._failedWrite = switch (state) {
-      EventComplete() => null,
-      _ => failure == null ? _failed : write ?? _failed,
-    };
+    _event
+      .._failedWrite = switch (state) {
+        EventComplete() => null,
+        _ => failure == null ? _failed : write ?? _failed,
+      }
+      .._isSettled = failure == null && _event._failedWrite == null;
     if (write == null || !write.isOpen) return;
     _event._changing(_manager, write.values.keys, () {
       final values = failure != null

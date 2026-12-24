@@ -1079,6 +1079,37 @@ void main() {
       });
     }
 
+    _test('that is tried again, a save that was canceled as the batch failed '
+        'stays canceled', (page) {
+      final failed = _Save(page, {_title: 't1'}, breaks: true);
+      final canceled = _Save(page, {_hours: 'h1'});
+      unawaited(
+        Future<Object?>.value(
+          page.manager.addEventToQueue(
+            BatchEvent<void, _Save>([
+              failed,
+              canceled,
+            ]),
+            onError: page.errors.add,
+          ),
+        ),
+      );
+      canceled.cancel();
+      page
+        ..clock.elapse(Duration.zero)
+        ..add(_Save(page, {_hours: 'h2'}))
+        ..store(0);
+      failed.breaks = false;
+      page
+        ..retry()
+        ..store(1);
+      expect(page.sent, [
+        {_hours: 'h2'},
+        {_title: 't1'},
+      ]);
+      expect(page.screen, {_title: 't1', _hours: 'h2', _other: 'o0'});
+    });
+
     _test('that fails names a save once, and none that had nothing to save', (
       page,
     ) {
