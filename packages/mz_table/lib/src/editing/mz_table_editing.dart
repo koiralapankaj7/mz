@@ -674,9 +674,11 @@ class MzTableEditing with Diagnosticable {
   /// value holds.
   ///
   /// An application that stages later than that build shows the value it staged
-  /// before until then, also in [MzRowEditEnd.values]. One that keeps the very
-  /// value it stores already looks like one that does not answer: refuse a
-  /// value with [validate].
+  /// before until then, also in [MzRowEditEnd.values]. When it heard of two
+  /// values of a cell by then, it stages the last alone: the table cannot tell
+  /// which of them a value answers. One that keeps the very value it stores
+  /// already looks like one that does not answer: refuse a value with
+  /// [validate].
   ///
   /// When Enter ends the row right in the cell the user typed in, the table has
   /// not built with the answer yet. An application that stages corrected values
