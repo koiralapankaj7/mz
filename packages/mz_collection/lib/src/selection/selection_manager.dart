@@ -444,20 +444,21 @@ class SelectionManager with ChangeListenable {
   bool isInverted({Object? scope}) => _byScope[scope]?.isQuery ?? false;
 
   /// The keys an inverted [scope] leaves out; none for another scope.
-  Set<String> excludedKeys({Object? scope}) =>
-      isInverted(scope: scope) ? keysLeftOut(scope: scope)! : const {};
+  Set<String> excludedKeys({Object? scope}) => switch (_byScope[scope]) {
+    final ticks? when ticks.isQuery => Set.unmodifiable(ticks.keys),
+    _ => const {},
+  };
 
-  /// The keys of the collection that [scope] does not select, where it keeps
-  /// those instead of the selected ones; `null` where it keeps the selected
-  /// keys ([allSelectedIn]).
-  ///
-  /// After "select all" the keys left out are the few. A view of the items
-  /// held (a table) takes its selection from them without a key per row.
-  Set<String>? keysLeftOut({Object? scope}) {
-    final ticks = _byScope[scope];
-    if (ticks == null || !ticks.leavesOut) return null;
-    return Set.unmodifiable(ticks.keys);
-  }
+  /// The keys [scope] leaves out of the items of [held], where it keeps those
+  /// instead of the selected ones; `null` where it does not, or keeps the ones
+  /// left out of the items of another collection.
+  @internal
+  Set<String>? keysLeftOutOf(HeldItems held, {Object? scope}) =>
+      switch (_byScope[scope]) {
+        final ticks? when ticks.isQuery || ticks.isHeldBy(held) =>
+          Set.unmodifiable(ticks.keys),
+        _ => null,
+      };
 
   /// How many keys [scope] selects out of [total] keys: [total] less the
   /// excluded ones in an inverted scope ([selectAllExcept]).
@@ -872,24 +873,19 @@ class SelectionManager with ChangeListenable {
     var changed = false;
     for (final ticks in _byScope.values) {
       if (ticks.isQuery) continue;
-      // A key that was not left out was selected.
-      final selected = ticks.isHeldBy(held)
-          ? [
-              for (final key in items.keys)
-                if (!ticks.keys.remove(key)) key,
-            ]
-          : [
-              for (final key in items.keys)
-                if (ticks.keys.contains(key)) key,
-            ];
+      final isOwn = ticks.isHeldBy(held);
+      final selected = [
+        for (final key in items.keys)
+          // [held] is without them by now, so its own scope cannot say: there
+          // a key that was not left out was selected.
+          if (isOwn ? !ticks.keys.remove(key) : ticks.contains(key)) key,
+      ];
       for (final key in selected) {
         if (keep) _items[key] = items[key];
-        if (_items.containsKey(key)) {
-          ticks.set(key, selected: true);
-        } else {
-          ticks.keys.remove(key);
-          changed = true;
-        }
+        final stays = _items.containsKey(key);
+        if (stays || !isOwn) ticks.set(key, selected: stays);
+        // A scope of its own that keeps a key lists them all from now on.
+        if (isOwn || !stays) changed = true;
       }
     }
     if (!changed) return;
@@ -917,7 +913,7 @@ class SelectionManager with ChangeListenable {
       ticks.list();
       listed = true;
     }
-    // [keysLeftOut] answers otherwise now.
+    // [keysLeftOutOf] answers otherwise now.
     if (listed) _changed(null, notify: false);
   }
 
@@ -951,9 +947,7 @@ class SelectionManager with ChangeListenable {
   /// selection.restoreState(restored);
   /// ```
   SelectionSnapshot captureState() {
-    if (keysLeftOut() case final excluded? when isInverted()) {
-      return SelectionSnapshot.allExcept(excluded);
-    }
+    if (isInverted()) return SelectionSnapshot.allExcept(excludedKeys());
     return SelectionSnapshot.fromKeys(allSelectedIn());
   }
 

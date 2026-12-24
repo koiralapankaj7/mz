@@ -1175,6 +1175,15 @@ class CollectionController<T> with ChangeListenable {
   // For the selection, which keeps "every item held but these" as these.
   Map<String, T> _heldItems() => _itemIndex;
 
+  /// The keys of the items held that [scope] of the [selection] does not
+  /// select, where it keeps those instead of the selected ones; `null` where
+  /// it keeps the selected keys ([SelectionManager.allSelectedIn]).
+  ///
+  /// After [selectAll] the keys left out are the few. A view of the items
+  /// (a table) takes its selection from them without a key per row.
+  Set<String>? keysLeftOut({Object? scope}) =>
+      _selection.keysLeftOutOf(_heldItems, scope: scope);
+
   /// Selects the item with [key] together with every descendant in the
   /// current tree.
   ///

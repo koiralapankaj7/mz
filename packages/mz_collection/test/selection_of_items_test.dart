@@ -207,7 +207,7 @@ class _Model {
       expect(selection.isInverted(scope: scope), isFalse);
       final all = {for (var i = 0; i < _next + 2; i++) 'r$i'};
       expect(selection.selectedIn(all, scope: scope), keys, reason: log);
-      if (selection.keysLeftOut(scope: scope) case final left?) {
+      if (controller.keysLeftOut(scope: scope) case final left?) {
         expect(left, held.difference(keys), reason: '$log\nleft out');
       }
     }
@@ -245,13 +245,13 @@ void main() {
         ..addAll(_rows(0, 100));
       addTearDown(controller.dispose);
       controller.selectAll();
-      expect(controller.selection.keysLeftOut(), isEmpty);
+      expect(controller.keysLeftOut(), isEmpty);
       expect(controller.selection.countAllIn(), 100);
       controller.selection.select('r7');
-      expect(controller.selection.keysLeftOut(), {'r7'});
+      expect(controller.keysLeftOut(), {'r7'});
       controller.add(_row('new'));
       expect(controller.selection.isSelected('new'), isFalse);
-      expect(controller.selection.keysLeftOut(), {'r7', 'new'});
+      expect(controller.keysLeftOut(), {'r7', 'new'});
     });
 
     test('tells nobody when nothing is new', () {
@@ -299,10 +299,10 @@ void main() {
             ..addAll(_rows(0, 3))
             ..selectAll();
       final version = selection.version;
-      expect(selection.keysLeftOut(), isEmpty);
+      expect(controller.keysLeftOut(), isEmpty);
       controller.dispose();
       expect(selection.allSelected, {'r0', 'r1', 'r2'});
-      expect(selection.keysLeftOut(), isNull);
+      expect(controller.keysLeftOut(), isNull);
       expect(selection.version, isNot(version));
     });
   });
@@ -399,6 +399,17 @@ void main() {
       addTearDown(selection.dispose);
     });
 
+    test('do not select what the user left out when one of them loses it', () {
+      final a = collection(_rows(0, 3))..selectAll();
+      final b = collection(_rows(0, 3));
+      selection.select('r1', state: Tristate.no);
+      b.replaceAll([_row('r0'), _row('r2')]);
+      expect(selection.allSelected, {'r0', 'r2'});
+      b.replaceAll([_row('r0')]);
+      expect(selection.allSelected, {'r0'});
+      expect(a.keysLeftOut(), {'r1', 'r2'});
+    });
+
     test('lose only the ticks of the items that one of them clears', () {
       collection(_rows(0, 2));
       final b = collection(_rows(5, 7));
@@ -410,6 +421,16 @@ void main() {
       b.clear();
       expect(selection.allSelectedIn(), {'r0'});
       expect(selection.allSelectedIn(scope: 'tab'), {'r1'});
+    });
+
+    test('are told the keys left out of their own items only', () {
+      final a = collection(_rows(0, 3))..selectAll();
+      final b = collection(_rows(5, 7));
+      expect(a.keysLeftOut(), isEmpty);
+      expect(b.keysLeftOut(), isNull);
+      selection.selectAllExcept(except: ['r6']);
+      expect(a.keysLeftOut(), {'r6'});
+      expect(b.keysLeftOut(), {'r6'});
     });
   });
 
