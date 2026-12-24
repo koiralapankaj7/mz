@@ -12,6 +12,8 @@
 // test/legacy/editing/mz_table_editing_fill_resize_test.dart and
 // test/legacy/editing/mz_table_editing_resize_zone_test.dart.
 
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -26,6 +28,7 @@ import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart'
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
 import '../support/edit_harness.dart';
+import '../support/fuzz_seeds.dart';
 import '../support/table_harness.dart';
 
 const _line = BorderSide(color: Color(0xff0000ff), width: 2);
@@ -1679,6 +1682,83 @@ void main() {
         _handles,
         paints..line(p1: const Offset(99, 28), p2: const Offset(99, 200)),
       );
+    });
+
+    test('the first pixel of a pinned column is its own, not that of the '
+        'column it covers', () {
+      const cols = [
+        MzColumn(id: 'a', width: MzColumnWidth.fixed(150)),
+        MzColumn(id: 'b', width: MzColumnWidth.fixed(150)),
+        MzColumn(id: 'pin', width: MzColumnWidth.fixed(8), pin: .trailing),
+      ];
+      final plan = MzColumnPlan(cols);
+      Object? at(double x, double scroll) => mzResizeZoneAt(
+        plan.solve(300),
+        plan.leavesById,
+        x,
+        300,
+        zone: 12,
+        resizes: (_) => true,
+        minimized: (_) => false,
+        scroll: scroll,
+      );
+      // Column b ends 4 px under the pinned one, which starts at 292.
+      expect(at(291.5, 4), 'b');
+      expect(at(292, 4), 'pin');
+      // At the end of the scroll its edge is there.
+      expect(at(292, 8), 'b');
+      expect(at(292.5, 8), 'pin');
+    });
+
+    test('a zone is that of the column that ends there, else of the one that '
+        'shows', () {
+      for (final seed in fuzzSeeds(200)) {
+        final random = Random(seed);
+        final plan = MzColumnPlan([
+          for (var i = 0; i < 7; i++)
+            MzColumn(
+              id: i,
+              width: MzColumnWidth.fixed(
+                (random.nextBool() ? 4 : 30) + random.nextInt(60).toDouble(),
+              ),
+              pin: MzColumnPin.values[random.nextInt(5)],
+            ),
+        ]);
+        final width = 150 + random.nextInt(150).toDouble();
+        final solution = plan.solve(width);
+        final scroll = random.nextInt(200).toDouble();
+        const zone = 12.0;
+        for (var x = 0.0; x <= width; x += 0.5) {
+          bool holds(Object id) {
+            final (start, end) = solution.shownSpanOf(id, scroll: scroll)!;
+            return end - start >= solution.widthById[id]! && x >= end - zone;
+          }
+
+          final shown = solution.shownColumnAt(x, scroll: scroll);
+          final before = solution.shownColumnAt(x - 0.25, scroll: scroll);
+          final ends =
+              before != null &&
+              solution.shownSpanOf(before, scroll: scroll)!.$2 == x;
+          expect(
+            mzResizeZoneAt(
+              solution,
+              plan.leavesById,
+              x,
+              width,
+              zone: zone,
+              resizes: (_) => true,
+              minimized: (_) => false,
+              scroll: scroll,
+            ),
+            ends && holds(before)
+                ? before
+                : shown != null && holds(shown)
+                ? shown
+                : null,
+            reason: 'seed $seed, x $x, scroll $scroll, width $width',
+          );
+        }
+      }
     });
 
     test(

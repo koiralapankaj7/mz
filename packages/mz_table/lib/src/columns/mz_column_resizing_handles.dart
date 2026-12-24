@@ -46,7 +46,7 @@ Object? mzResizeZoneAt(
   final (stuckLead, stuckTrail) = solution.stuckWidths(scroll);
   final plainStart = bodyStart + stuckLead;
   final plainEnd = bodyEnd - stuckTrail;
-  bool holds(MzColumn column) {
+  bool holds(MzColumn column, double at) {
     if (!resizes(column) || minimized(column.id)) return false;
     final span = solution.shownSpanOf(
       column.id,
@@ -57,6 +57,8 @@ Object? mzResizeZoneAt(
     if (span == null) return false;
     final columnWidth = solution.widthById[column.id] ?? 0;
     if (span.$2 - span.$1 < columnWidth - kMzEdgeTolerance) return false;
+    // It goes on past the point, under what shows there.
+    if (at < logical && span.$2 > logical) return false;
     final effectiveZone = (isStrip?.call(column.id) ?? false)
         ? math.min(zone, columnWidth / 3)
         : zone;
@@ -79,7 +81,7 @@ Object? mzResizeZoneAt(
           leadingScrollAreaScroll: leadingScrollAreaScroll,
           trailingScrollAreaScroll: trailingScrollAreaScroll,
         )];
-    if (column != null && holds(column)) return column.id;
+    if (column != null && holds(column, at)) return column.id;
   }
   return null;
 }
