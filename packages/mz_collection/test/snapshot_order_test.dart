@@ -15,6 +15,7 @@ typedef _R = ({String id, String team, int n});
 CollectionController<_R> _collection({
   bool sorted = false,
   bool grouped = false,
+  void Function()? onKey,
 }) {
   final sort = SortManager<_R>(
     options: [
@@ -28,7 +29,10 @@ CollectionController<_R> _collection({
     ],
   );
   final controller = CollectionController<_R>(
-    keyOf: (r) => r.id,
+    keyOf: (r) {
+      onKey?.call();
+      return r.id;
+    },
     sort: sort,
     group: group,
   );
@@ -94,6 +98,48 @@ void main() {
       expect(_ids(controller.items).take(3), ['500', '0', '1']);
       expect(told.whereType<CollectionRebuilt>(), isEmpty);
     });
+  });
+
+  test('many rows elsewhere are put in place in one pass', () async {
+    for (final (name, sorted, grouped) in [
+      ('a plain list', false, false),
+      ('a sorted list', true, false),
+      ('groups', false, true),
+      ('sorted groups', true, true),
+    ]) {
+      const count = 5000;
+      for (final elsewhere in [1, 2, 50, 1000]) {
+        var reads = 0;
+        final snapshots = StreamController<List<_R>>(sync: true);
+        final controller = _collection(
+          sorted: sorted,
+          grouped: grouped,
+          onKey: () => reads++,
+        )..bindStream(snapshots.stream);
+        final rows = [for (var i = 0; i < count; i++) row(i, n: i % 7)];
+        snapshots.add(rows);
+        var told = 0;
+        controller.addChangeListener(() => told++);
+        final next = [...rows];
+        for (var i = 0; i < elsewhere; i++) {
+          next.insert(
+            (i * 7919 + 17) % count,
+            next.removeAt((i * 104729) % count),
+          );
+        }
+
+        reads = 0;
+        snapshots.add(next);
+        final reason = '$elsewhere of $name';
+        // For each row a few times, however many are elsewhere: to compare
+        // it, to rank it, to find it, and to merge the others in next to it,
+        // in its section and among the sorted items.
+        expect(reads, lessThan(10 * count), reason: reason);
+        expect(told, 1, reason: reason);
+        expect(controller.sourceItems, next, reason: reason);
+        await snapshots.close();
+      }
+    }
   });
 
   test('random snapshots leave what a new collection holds', () async {

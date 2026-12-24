@@ -3,6 +3,7 @@
 // After each one the controller is what a new controller with the same items
 // is, and a copy kept only from the reported changes is the same too.
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
@@ -440,7 +441,7 @@ final class _Source {
       return [for (final r in base ?? items) byId[r.id] ?? r];
     }
 
-    switch (random.nextInt(items.isEmpty ? 4 : 13)) {
+    switch (random.nextInt(items.isEmpty ? 4 : 15)) {
       case 0:
         return ('add', [...items, batch.first], (c) => c.add(batch.first));
       case 1:
@@ -492,6 +493,39 @@ final class _Source {
           'upsertAll $updates and $batch',
           [...replaced(updates), ...batch],
           (c) => c.upsertAll([...updates, ...batch]),
+        );
+      case 11 || 12:
+        // Mostly rows that are the same, elsewhere.
+        final updates = [
+          for (final r in some)
+            if (random.nextInt(4) == 0) _edited(r, items),
+        ];
+        final next = random.nextInt(4) == 0
+            ? without([some.first])
+            : replaced(updates);
+        for (var i = 0; i < many && next.isNotEmpty; i++) {
+          final item = next.removeAt(random.nextInt(next.length));
+          next.insert(random.nextInt(next.length + 1), item);
+        }
+        if (random.nextInt(4) == 0) {
+          next.insert(random.nextInt(next.length + 1), batch.first);
+        }
+        return (
+          'snapshot ${[for (final r in next) r.id]} with $updates',
+          next,
+          (c) {
+            final snapshots = StreamController<List<_R>>(sync: true);
+            (Object, StackTrace)? thrown;
+            runZonedGuarded(() {
+              c.bindStream(snapshots.stream);
+              snapshots.add(next);
+            }, (error, stack) => thrown = (error, stack));
+            c.unbindStreams();
+            unawaited(snapshots.close());
+            if (thrown case (final error, final stack)) {
+              Error.throwWithStackTrace(error, stack);
+            }
+          },
         );
       default:
         final gone = some.take(many ~/ 2).toList();

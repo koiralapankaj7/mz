@@ -2044,11 +2044,7 @@ class CollectionController<T> with ChangeListenable {
     _sortedBy = _sortedItems == null ? null : _localSortChain();
     _lastSorted = null;
     _sequence = ranks;
-    _rankEpoch++;
-    _nextSequence = next.length * _rankStep;
-    _firstSequence = 0;
-    _positions.clear();
-    _positionsReady = false;
+    _ranked();
     _cachedFilteredItems = filtered;
     _root = root;
     _structureBuilt();
@@ -2321,6 +2317,78 @@ class CollectionController<T> with ChangeListenable {
           : [...changes, ...settled],
     );
     return true;
+  }
+
+  // Puts the stored items in the order of [next], which differs from theirs
+  // only in where the ones with the [moved] keys are. One edit, whatever their
+  // number: it reads each section once, and those that are out of order now
+  // take their moved items out and merge them in again. Returns false, changing
+  // nothing, when a rebuild is needed.
+  bool _patchOrder(List<T> next, Set<String> moved) {
+    if (!_canPatch) return false;
+    final ranked = _Edit<T>();
+    void find(Node<T> node) {
+      for (var i = 0; i < node.length; i++) {
+        final item = node.at(i);
+        if (moved.contains(keyOf(item))) ranked.stay(node, i, item, item);
+      }
+      node.children.forEach(find);
+    }
+
+    find(_root);
+    final ranks = _sequence;
+    _sequence = {
+      for (final (i, item) in next.indexed) keyOf(item): i * _rankStep,
+    };
+    final edit = _Edit<T>();
+    final _Orders<T> orders;
+    try {
+      ranked.staying.forEach((node, items) {
+        final place = [
+          for (final section in _sectionsUpFrom(node).reversed) section.id,
+        ];
+        edit.reordered.add(place);
+        if (items.every((e) => _fitsAt(node.at, node.length, e.$1, e.$2))) {
+          return;
+        }
+        for (final (index, item, _) in items) {
+          edit
+            ..leave(node, index, item)
+            ..join(place, item);
+        }
+      });
+      _checkOrder(edit);
+      orders = _sortedOrdersAfter(ranked);
+      if (_sortedItems case final sorted?) {
+        final again = <T>[];
+        sorted.removeWhere((item) {
+          if (!moved.contains(keyOf(item))) return false;
+          again.add(item);
+          return true;
+        });
+        mergeOrdered(sorted, _sortBySection(again), _sectionCompare);
+      }
+    } catch (_) {
+      _sequence = ranks;
+      _sortedItems = null;
+      rethrow;
+    }
+    _items.setAll(0, next);
+    _ranked();
+    final changes = _applyEdit(edit, orders, const {}, isNew: (_) => false);
+    _commitPatch(
+      changes ?? const [CollectionRebuilt(cause: CollectionRebuildCause.moved)],
+    );
+    return true;
+  }
+
+  // The items took ranks of their own, in steps from zero.
+  void _ranked() {
+    _rankEpoch++;
+    _nextSequence = _items.length * _rankStep;
+    _firstSequence = 0;
+    _positions.clear();
+    _positionsReady = false;
   }
 
   /// Atomically replaces source order; last duplicate identity wins.
@@ -6295,10 +6363,10 @@ class CollectionController<T> with ChangeListenable {
     final stays = longestIncreasing([
       for (final (i, key) in keys.indexed) _sequence[key] ?? _nextSequence + i,
     ]);
-    final misplaced = [
+    final misplaced = {
       for (final (i, key) in keys.indexed)
-        if (!stays[i]) (i, key),
-    ];
+        if (!stays[i]) key,
+    };
     void apply() {
       if (gone.isEmpty && changed.length == 1) {
         _upsert(changed.keys.first, changed.values.first);
@@ -6317,13 +6385,13 @@ class CollectionController<T> with ChangeListenable {
     if (!_canPatch || (count > 1 && count * 4 > _items.length)) return false;
     batch(() {
       apply();
-      for (final (i, key) in misplaced) {
-        final from = sourceIndexOf(key);
-        // Right after the one before it, which is in its place by now.
-        final after = i == 0 ? -1 : sourceIndexOf(keys[i - 1]);
-        final to = from > after ? after + 1 : after;
-        if (from != to) move(from, to);
+      // One row shifts only the rows it passes: no need to read them all.
+      if (misplaced.length == 1) {
+        final key = misplaced.single;
+        return move(sourceIndexOf(key), keys.indexOf(key));
       }
+      final next = [for (final key in keys) _itemIndex[key] as T];
+      if (!_patchOrder(next, misplaced)) _commitItems(next, .moved);
     });
     return true;
   }
