@@ -2762,6 +2762,9 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
 /// [priority]. An event that waits for that holds up no other work. In a
 /// [Keyed] manager an event without a [concurrencyKey] has a key of its own.
 ///
+/// A [BatchEvent] that its [retryPolicy] runs again keeps its place: its writes
+/// go before those of events that were added later and have not started.
+///
 /// Of two calls that run at once, after a timeout or when an event took the
 /// place of one that was on its way, only the server knows which it handles
 /// last.
