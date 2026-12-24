@@ -106,13 +106,9 @@ class MzCellRange {
   /// within bounds.
   MzCellRange? clampTo(int rowCount) {
     final last = rowCount - 1;
-    if (rows.$2 < 0 || rows.$1 > last) return null;
-    if (anchorRow >= 0 &&
-        anchorRow <= last &&
-        focusRow >= 0 &&
-        focusRow <= last) {
-      return this;
-    }
+    final (top, bottom) = rows;
+    if (bottom < 0 || top > last) return null;
+    if (top >= 0 && bottom <= last) return this;
     return MzCellRange(
       anchorRow.clamp(0, last),
       anchorColumn,
