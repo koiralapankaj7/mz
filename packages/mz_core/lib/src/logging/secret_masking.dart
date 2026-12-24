@@ -208,12 +208,31 @@ final RegExp _afterQuoted = RegExp(
 /// What says for certain that a quoted argument is over.
 final RegExp _afterArgument = RegExp(r'[\s,;}\])]|$');
 
+/// The tags and the anchor before a value in YAML. A word without a blank
+/// behind it is matched as a whole, so that no word is read again.
+const String _tags = r'(?:[!&]\S*(?:[^\S\r\n]+|$|(?=[\r\n])))*';
+final RegExp _properties = RegExp(_tags);
+
 /// What can stand between a name and its lines in YAML: tags, an anchor and the
 /// sign for a block.
 final RegExp _blockSign = RegExp(
-  r'[^\S\r\n]*(?:[!&]\S*(?:[^\S\r\n]+|$|(?=[\r\n])))*'
+  '[^\\S\\r\\n]*$_tags'
   r'(?:[|>][\d+-]*[^\S\r\n]*)?',
 );
+
+/// The start of a command whose output is the value, or a part of it.
+final RegExp _command = RegExp(r'\$\(');
+
+/// The start of a here-document, with the word that ends it, and what is not a
+/// part of that word: its quotes and backslashes.
+final RegExp _hereDocument = RegExp(
+  r'<<-?[^\S\r\n]*((?:\\[^\r\n]|"[^"\r\n]*"|'
+  r"'[^'\r\n]*'|"
+  r'[^\s;&|<>()"'
+  "'"
+  r'\\])+)',
+);
+final RegExp _quoting = RegExp(r"""\\(.)|["']""");
 
 /// The way to the next line that is not empty, with its blanks and the dash of
 /// a list or the sign of a comment, and the way behind the comments.
@@ -273,6 +292,8 @@ const int _newline = 0x0a;
 const int _return = 0x0d;
 const int _blank = 0x20;
 const int _doubleQuote = 0x22;
+const int _hash = 0x23;
+const int _dollar = 0x24;
 const int _percent = 0x25;
 const int _ampersand = 0x26;
 const int _singleQuote = 0x27;
@@ -285,6 +306,7 @@ const int _zero = 0x30;
 const int _nine = 0x39;
 const int _colon = 0x3a;
 const int _semicolon = 0x3b;
+const int _less = 0x3c;
 const int _equals = 0x3d;
 const int _question = 0x3f;
 const int _at = 0x40;
@@ -332,6 +354,9 @@ int _level(int backslashes) => ((backslashes + 1) & -(backslashes + 1)) - 1;
 
 bool _isInWord(int char) => char > _blank && !_isDelimiter(char);
 
+/// What the text of a shell script stands in.
+enum _Shell { quotes, command, arithmetic }
+
 /// Finds secrets by the names before them, from left to right.
 ///
 /// A separator (`:`, `=` or one of them percent-encoded) gives a value to the
@@ -348,6 +373,8 @@ bool _isInWord(int char) => char > _blank && !_isDelimiter(char);
 ///  * with its parameter in a URL;
 ///  * with its word behind an option or `Bearer`, or at the next comma in a
 ///    printed list of arguments;
+///  * behind the commands of a shell script that it has in it, `$(…)`, and the
+///    here-documents in them;
 ///  * with the last line that is indented deeper than its name, or the last
 ///    item of its list, when it begins below its name or with the sign, a tag
 ///    or a comment of a YAML block;
@@ -359,8 +386,9 @@ bool _isInWord(int char) => char > _blank && !_isDelimiter(char);
 /// masked without a name.
 ///
 /// Not masked is what no such name stands before: `password hunter2`,
-/// `-p hunter2`, `<password>hunter2</password>` or
-/// `{"name": "password", "value": "hunter2"}`. Nor is what follows a colon that
+/// `-p hunter2`, `<password>hunter2</password>`,
+/// `{"name": "password", "value": "hunter2"}` or a here-document that a script
+/// writes to a file with such a name. Nor is what follows a colon that
 /// is no separator for certain: in the host of a URL, in a date or complete
 /// time, and in a position in a source file.
 ///
@@ -403,6 +431,14 @@ final class _SecretMasker {
 
   // The end of the last container. What begins in it ends with it or before.
   int _containerStop = 0;
+
+  // The same for the commands and strings of a shell script, and for the tags
+  // before a value. Many names in these can ask for the string behind them.
+  int _shellStart = 0;
+  int _shellStop = 0;
+  final _commands = <int, ({int from, int stop})>{};
+  int _propertiesStop = 0;
+  (int, int) _string = (-1, 0);
 
   // The end of the last block of indented lines and of the last sign or comment
   // that such a block can begin with, and each line that was looked at, by the
@@ -507,6 +543,7 @@ final class _SecretMasker {
     return _maskValue(
       value,
       end: gap.contains(',') ? _argumentEnd : _wordEnd,
+      isShell: true,
       isSure: isWhole && start >= _written && gap.trim().isEmpty,
     );
   }
@@ -550,8 +587,19 @@ final class _SecretMasker {
     final isSure =
         index >= _written && (quote != null || !_holdsDelimiter(name));
     return next - index == 3 || !isColon && isParameter
-        ? _maskValue(next, end: _urlValueEnd, isSure: isSure)
-        : _maskValue(next, end: _lineEnd, keyQuote: quote, isSure: isSure);
+        ? _maskValue(
+            next,
+            end: _urlValueEnd,
+            isShell: !isColon,
+            isSure: isSure,
+          )
+        : _maskValue(
+            next,
+            end: _lineEnd,
+            isShell: !isColon && quote == null,
+            keyQuote: quote,
+            isSure: isSure,
+          );
   }
 
   /// What divides a name must not join the words on both sides of it into a
@@ -717,7 +765,8 @@ final class _SecretMasker {
   ///
   /// A value whose syntax says that it is over ends there, any other one at
   /// [end]. A [keyQuote] means JSON, where literals and containers have an end
-  /// of their own.
+  /// of their own. In a shell script ([isShell]) a string can hold a command
+  /// with further strings in it.
   ///
   /// What is not over for certain can hold the name of a further value, as in
   /// `Bearer token for bob: x`, so the scan goes on inside it. It is not
@@ -726,12 +775,14 @@ final class _SecretMasker {
   int _maskValue(
     int from, {
     required RegExp end,
+    required bool isShell,
     required bool isSure,
     String? keyQuote,
   }) {
     final isLine = end == _lineEnd;
     final start = isLine ? _space.matchAsPrefix(text, from)!.end : from;
-    final opening = _afterBackslashes(start);
+    final content = isLine && keyQuote == null ? _behindTags(start) : start;
+    final opening = _afterBackslashes(content);
     final first = opening < text.length ? text.codeUnitAt(opening) : 0;
     var stop = start;
     var quote = keyQuote;
@@ -742,12 +793,15 @@ final class _SecretMasker {
         ? _afterArgument
         : _afterQuoted;
     if (_isQuote(first)) {
-      final level = _level(opening - start);
+      final level = _level(opening - content);
       quote = text.substring(opening - level, opening + 1);
-      stop = _closingQuote(opening, level);
-    } else if (opening == start &&
+      final isString = opening == content && first == _doubleQuote;
+      stop = isShell && isString && !text.startsWith('""', opening + 1)
+          ? _endOfShell(opening)
+          : _endOfString(opening, level);
+    } else if (opening == content &&
         (first == _openBrace || first == _openBracket)) {
-      stop = _closingBracket(start);
+      stop = _closingBracket(opening);
       if (keyQuote == null) after = null;
     } else if (text.startsWith('-----BEGIN ', start)) {
       stop = _endOf(_pemClose, start);
@@ -760,15 +814,16 @@ final class _SecretMasker {
       stop = literal?.end ?? _blockEnd(from, start) ?? start;
       if (literal == null) after = null;
     }
-    final (:last, :isOver) = stop == start
+    var (:last, :isOver) = stop == start
         ? (last: _endOf(rest, start), isOver: false)
         : _lasts[(stop, rest, after)] ??= _lastOf(stop, rest, after);
+    if (keyQuote == null && !isOver) last = _behindCommands(stop, last, rest);
     if (last > stop) quote = keyQuote;
     _replace(start, last, quote ?? '');
     if (isLine && last > _titleStop && last == _endOf(_lineEnd, from)) {
       _titleStop = last;
       if (text.substring(start, last).trimRight().endsWith(':')) {
-        _maskValue(last, end: end, isSure: false);
+        _maskValue(last, end: end, isShell: isShell, isSure: false);
       }
     }
     if (isSure && isOver) {
@@ -789,6 +844,123 @@ final class _SecretMasker {
   ({int last, bool isOver}) _lastOf(int stop, RegExp end, RegExp? after) {
     final isOver = after?.matchAsPrefix(text, stop) != null;
     return (last: isOver ? stop : _endOf(end, stop), isOver: isOver);
+  }
+
+  /// The end of a value that would end at [last], when the commands in it from
+  /// [index] on go on behind that. Many values can end there.
+  int _behindCommands(int index, int last, RegExp end) {
+    if (_commands[last] case (
+      :final from,
+      :final stop,
+    ) when from <= index) {
+      return stop;
+    }
+    var stop = last;
+    var command = _endOf(_command, index);
+    while (command < stop) {
+      final behind = _endOfShell(command);
+      if (behind > stop) stop = _endOf(end, behind);
+      command = _endOf(_command, behind);
+    }
+    _commands[last] = (from: index, stop: stop);
+    return stop;
+  }
+
+  /// The end of the string or the command that begins at [opening] in a shell
+  /// script. In both of them other ones can begin, and in a command a
+  /// here-document, which holds whatever it likes up to its last line.
+  int _endOfShell(int opening) {
+    // The quote that ends a string can begin the next value.
+    if (_shellStart <= opening && opening < _shellStop - 1) return _shellStop;
+    _shellStart = opening;
+    final open = <_Shell>[];
+    final documents = <String>[];
+    var index = opening;
+    while (index < text.length) {
+      final char = text.codeUnitAt(index);
+      final isInQuotes = open.lastOrNull == _Shell.quotes;
+      switch (char) {
+        case _backslash:
+          index++;
+        case _doubleQuote when isInQuotes:
+          open.removeLast();
+        case _doubleQuote:
+          open.add(_Shell.quotes);
+        case _dollar when text.startsWith(_command, index):
+          index++;
+          open.add(
+            text.startsWith('(', index + 1)
+                ? _Shell.arithmetic
+                : _Shell.command,
+          );
+        case _ when isInQuotes:
+          break;
+        case _openParenthesis:
+          open.add(open.last);
+        case _closeParenthesis:
+          open.removeLast();
+        case _singleQuote || _backtick:
+          index = _closingQuote(index, 0) - 1;
+        case _hash when text.codeUnitAt(index - 1) <= _blank:
+          index = _endOf(_lineEnd, index) - 1;
+        case _less when open.last == _Shell.command:
+          if (text.startsWith('<<<', index)) {
+            index += 2;
+          } else if (_hereDocument.matchAsPrefix(text, index)
+              case final document?) {
+            documents.add(
+              document[1]!
+                  .replaceAllMapped(_quoting, (quoting) => quoting[1] ?? '')
+                  .trim(),
+            );
+            index = document.end - 1;
+          }
+        case _newline when documents.isNotEmpty:
+          index = _behindDocuments(index + 1, documents) - 1;
+          documents.clear();
+      }
+      index++;
+      if (open.isEmpty) return _shellStop = index;
+    }
+    return _shellStop = text.length;
+  }
+
+  /// The end of the last line of the here-documents that begin at [start], one
+  /// behind the other. [words] are their last lines.
+  ///
+  /// These can be indented, as the whole script can be.
+  int _behindDocuments(int start, List<String> words) {
+    var open = 0;
+    var line = start;
+    while (line < text.length) {
+      final end = text.indexOf('\n', line);
+      final stop = end < 0 ? text.length : end;
+      if (text.substring(line, stop).trim() == words[open]) open++;
+      if (open == words.length) return stop;
+      line = stop + 1;
+    }
+    return text.length;
+  }
+
+  /// Where the value behind the tags and the anchor at [index] begins, when it
+  /// has an end of its own.
+  int _behindTags(int index) {
+    if (index >= _propertiesStop) {
+      _propertiesStop = _properties.matchAsPrefix(text, index)?.end ?? index;
+    }
+    final char = _propertiesStop < text.length
+        ? text.codeUnitAt(_propertiesStop)
+        : 0;
+    return _isQuote(char) || char == _openBrace || char == _openBracket
+        ? _propertiesStop
+        : index;
+  }
+
+  int _endOfString(int opening, int level) {
+    final (known, stop) = _string;
+    if (known == opening) return stop;
+    _string = (opening, _closingQuote(opening, level));
+    return _string.$2;
   }
 
   int _afterBackslashes(int index) {

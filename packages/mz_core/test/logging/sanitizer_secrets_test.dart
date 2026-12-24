@@ -282,6 +282,44 @@ const _texts = {
       'password: $_mask\nuser: bob',
   '  passwords:\n# token:\n    - a\n  SECRET\nuser: bob':
       '  passwords:\n$_mask\nuser: bob',
+  // A tag or an anchor before a value of several lines that has an end.
+  'password: !!str "a\n  SECRET"\nuser: bob': 'password: "$_mask"\nuser: bob',
+  "password: &a !!str 'a\n\n  SECRET'\nuser: bob":
+      "password: '$_mask'\nuser: bob",
+  'secrets: !vault {a: b,\n  c: SECRET}\nuser: bob':
+      'secrets: $_mask\nuser: bob',
+  'secrets: &c [\n  SECRET\n]\nuser: bob': 'secrets: $_mask\nuser: bob',
+  'password: !!str\n  "SECRET"\nuser: bob': 'password: $_mask\nuser: bob',
+  // Commands in a shell script, with here-documents in them.
+  'PASSWORD=\$(\n  echo SECRET\n)\nuser=bob': 'PASSWORD=$_mask\nuser=bob',
+  'PASSWORD="\$(cat <<EOF\na "b" c\nSECRET\nEOF\n)"\nuser=bob':
+      'PASSWORD="$_mask"\nuser=bob',
+  'PASSWORD="\$(cat <<EOF\na "\nSECRET\nEOF\n)"\nuser=bob':
+      'PASSWORD="$_mask"\nuser=bob',
+  'mysql --password "\$(cat <<EOF\na "b" c\nSECRET\nEOF\n)" -v':
+      'mysql --password "$_mask" -v',
+  'mysql --password=\$(cat <<EOF\na)\nSECRET\nEOF\n)\nuser=bob':
+      'mysql --password=$_mask\nuser=bob',
+  'mysql --password a\$(cat <<EOF\nSECRET\nEOF\n)b -v':
+      'mysql --password $_mask -v',
+  'PASSWORD=\$(cat <<A - <<B\na\nA\nSECRET\nB\n)\nuser=bob':
+      'PASSWORD=$_mask\nuser=bob',
+  'PASSWORD=\$(cat <<"END OF"\nEND\nSECRET\nEND OF\n)\nuser=bob':
+      'PASSWORD=$_mask\nuser=bob',
+  "PASSWORD=\$(cat <<'A'\\!\nA\nSECRET\nA!\n)\nuser=bob":
+      'PASSWORD=$_mask\nuser=bob',
+  'PASSWORD=\$(cat <<-EOF-1\n\tEOF)\n\tSECRET\n\tEOF-1\n)\nuser=bob':
+      'PASSWORD=$_mask\nuser=bob',
+  'run: |\n  TOKEN=\$(cat <<EOF\n  a)\n  SECRET\n  EOF\n  )\n  user=bob':
+      'run: |\n  TOKEN=$_mask\n  user=bob',
+  'PASSWORD=\$(cat <<<")" # )\necho SECRET)\nuser=bob':
+      'PASSWORD=$_mask\nuser=bob',
+  "PASSWORD=\$(echo ')' `echo ')'` \\) (a)\necho SECRET)\nuser=bob":
+      'PASSWORD=$_mask\nuser=bob',
+  'PIN=\$((1 << 2))\nuser=bob': 'PIN=$_mask\nuser=bob',
+  'PASSWORD="a\$(echo "b" "\$(c)")SECRET"\nuser=bob':
+      'PASSWORD="$_mask"\nuser=bob',
+  'PASSWORD=\$(cat <<EOF\nSECRET\nuser=bob': 'PASSWORD=$_mask',
   // What only looks like the start of a heredoc or a stack trace.
   'secrets:\n  - cat <<EOF\n    a\n    EOF\n  - SECRET\nuser: bob':
       'secrets:\n  $_mask\nuser: bob',
@@ -595,7 +633,10 @@ void main() {
       'http://[::1]', '.dart:1:2', 'package:a.', 'Bearer key ', 'key%3D', //
       'key a:\n', r'\n', r'\npin: ', r'--key\n', 'key:\n#a\n', '# key:\n',
       '#key=\n', 'key: !a\n', 'key: &a ', '!a ', ' # key:\n', 'key:!',
-      'key:\n # a\n# b\n', ' key:\n# key:\n  a\n', //
+      'key:\n # a\n# b\n', ' key:\n# key:\n  a\n', r'key=$(', r'key="$(',
+      r'key=$() ', r'key="$()" ', r'key=a key="$()" ', r'--key $() ',
+      r'key=$(<<A <<"', r'key=$( #', 'key=\$()\n', 'key=\$(<<A\n',
+      'key: !key: ', '&key: "', //
     ]) {
       test(jsonEncode(part), () {
         expectLinearText((length) => textOf(part, length), length);
@@ -794,6 +835,25 @@ void main() {
           'ok$blank$key$sign$raw',
           'ok$blank--$option $encoded x',
         ],
+        for (final tag in ['!a', '&a', '!!str &a'])
+          '\n$key: $tag "$word\n  ${jsonEncode(raw).substring(1)}',
+        for (final assign in ['$name=', '$name: ', '--$option ', '--$option='])
+          for (final (open, close) in [
+            (r'$(cat <<EOF', 'EOF\n)'),
+            ('\$(\n  cat <<"A B" | a', 'A B\n)'),
+            ('a\$(\n  cat <<-\\A!', '\tA!\n)'),
+          ])
+            [
+              '$assign$open',
+              ...pick([
+                <String>[],
+                ["it's )"],
+                ['a "b" "'],
+              ]),
+              raw,
+              raw,
+              close,
+            ].join('\n'),
         for (final quotes in ['"""', "'''"])
           '$key$sign$quotes${pick(['', '\n', "it's "])}$raw\n$raw$quotes',
         // A name that could be the value before it as well.
