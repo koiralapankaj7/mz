@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart'
     show MzSliverItemKind, MzSliverItemRuns;
 import 'package:mz_table/mz_table.dart';
-import 'package:mz_table/src/pinning/mz_table_pinning.dart' show mzRowSlotKind;
+import 'package:mz_table/src/pinning/mz_table_pinning.dart' show MzRowSlotKinds;
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 
 import '../support/fuzz_seeds.dart';
@@ -467,10 +467,11 @@ List<int?> _sectionsOf(
 }) {
   final rows = _Told(entries, groups);
   final grouping = MzTableGrouping(pinFooters: footers);
+  final kinds = MzRowSlotKinds(rows, 0, grouping, (i) => pins[i]);
   final index = MzSliverItemRuns.build((add) {
     add(1, kind: const MzSliverItemKind.header(level: 0));
     for (var i = 0; i < entries.length; i++) {
-      add(1, kind: mzRowSlotKind(rows, i, null, 0, grouping, (i) => pins[i]));
+      add(1, kind: kinds.of(i));
     }
     // ignore: invalid_use_of_internal_member
   }).index;
@@ -811,19 +812,11 @@ void _run1() {
               _ => MzRowPin.leading(level: random.nextInt(3)),
             },
       };
+      const grouping = MzTableGrouping();
+      final kinds = MzRowSlotKinds(rows, 0, grouping, (i) => pins[i]);
       final index = MzSliverItemRuns.build((add) {
         for (var i = 0; i < entries.length; i++) {
-          add(
-            1,
-            kind: mzRowSlotKind(
-              rows,
-              i,
-              null,
-              0,
-              const MzTableGrouping(),
-              (i) => pins[i],
-            ),
-          );
+          add(1, kind: kinds.of(i));
         }
         // ignore: invalid_use_of_internal_member
       }).index;

@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_table/mz_table.dart';
-import 'package:mz_table/src/pinning/mz_table_pinning.dart' show mzRowSlotKind;
+import 'package:mz_table/src/pinning/mz_table_pinning.dart' show MzRowSlotKinds;
 
 import '../support/fuzz_seeds.dart';
 import '../support/grouped_rows.dart';
@@ -35,22 +35,18 @@ class _Rows extends GroupedRows {
 
 /// A table's rows with their pins. Those before [first] pin with the header.
 class _Table {
-  _Table(List<Object?> entries, List<int?> groups, this.pins, {this.first = 0})
-    : rows = _Rows(entries, groups) {
+  _Table(
+    List<Object?> entries,
+    List<int?> groups,
+    this.pins, {
+    this.first = 0,
+    MzTableGrouping grouping = const MzTableGrouping(),
+  }) : rows = _Rows(entries, groups) {
+    final kinds = MzRowSlotKinds(rows, first, grouping, (i) => pins[i]);
     _index = MzSliverItemRuns.build((add) {
       add(1, kind: const MzSliverItemKind.header(level: 0));
       for (var i = first; i < entries.length; i++) {
-        add(
-          1,
-          kind: mzRowSlotKind(
-            rows,
-            i,
-            null,
-            first,
-            const MzTableGrouping(),
-            (i) => pins[i],
-          ),
-        );
+        add(1, kind: kinds.of(i));
       }
     }).index;
   }
@@ -105,7 +101,7 @@ class _Table {
 }
 
 /// The levels at which the group rows of a table pin.
-enum _Levels { one, byDepth, any }
+enum _Levels { one, byDepth, any, none }
 
 /// The table of [random], whose group rows pin at [levels].
 _Table _randomTable(
@@ -131,6 +127,10 @@ _Table _randomTable(
           .one => null,
           .byDepth => MzRowPin.leading(level: levelOf[depth]),
           .any => MzRowPin.leading(level: random.nextInt(3)),
+          .none => switch (random.nextInt(4)) {
+            0 => MzRowPin.none,
+            final level => MzRowPin.leading(level: level - 1),
+          },
         });
         rowsOf(start, depth + 1);
         if (random.nextInt(4) == 0) add(GroupEnd(depth), start);
@@ -206,12 +206,37 @@ void main() {
     expect(table.over(4), isEmpty);
   });
 
+  for (final (name, grouping, pin) in const [
+    ('MzRowPin.none', MzTableGrouping(), MzRowPin.none),
+    ('its grouping', MzTableGrouping(pinned: false), null),
+  ]) {
+    test('a pinned row stays over a nested group that does not pin by $name, '
+        'and over the rows after it', () {
+      final table = _Table(
+        [_group('A'), 'total', _group('B', depth: 1), 'b', 'a'],
+        [null, 0, 0, 2, 0],
+        {0: MzRowPin.none, 1: const MzRowPin.leading(level: 2), 2: ?pin},
+        grouping: grouping,
+      );
+      expect(
+        [for (var i = 2; i < 5; i++) table.over(i)],
+        [
+          [1],
+          [1],
+          [1],
+        ],
+      );
+    });
+  }
+
   for (final (name, levels, top) in const [
     ('groups that pin at one level', _Levels.one, false),
     ('groups that pin at a level by their depth', _Levels.byDepth, false),
     ('groups that pin at any level', _Levels.any, false),
     ('groups among the rows that pin with the header', _Levels.one, true),
     ('groups at any level, also among those rows', _Levels.any, true),
+    ('groups at any level or none', _Levels.none, false),
+    ('groups at any level or none, also among those rows', _Levels.none, true),
   ]) {
     test('random rows with $name', () {
       for (final seed in fuzzSeeds(1000)) {

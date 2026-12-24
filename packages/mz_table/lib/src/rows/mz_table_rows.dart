@@ -8,7 +8,7 @@ import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/filtering/mz_filter_row.dart';
 import 'package:mz_table/src/grouping/mz_group_rows.dart';
 import 'package:mz_table/src/header/mz_table_header_row.dart';
-import 'package:mz_table/src/pinning/mz_table_pinning.dart' show mzRowSlotKind;
+import 'package:mz_table/src/pinning/mz_table_pinning.dart' show MzRowSlotKinds;
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_details.dart';
 import 'package:mz_table/src/rows/mz_row_gesture_builder.dart';
@@ -364,11 +364,10 @@ mixin MzTableRowSlots
         ? trailingPinnedExtent
         : null;
 
-    MzSliverItemKind bodyKind(int row, [(MzTableRowKind, int)? run]) =>
-        mzRowSlotKind(delegate, row, run, lead, grouping, rowPin);
+    final kinds = MzRowSlotKinds(delegate, lead, grouping, rowPin);
     MzSliverItemKind kindAt(int slot) {
       if (slot >= top + body) return const MzSliverItemKind.footer(level: 0);
-      if (slot >= top) return bodyKind(slot - top + lead);
+      if (slot >= top) return kinds.of(slot - top + lead);
       // A header that scrolls away opens no section: it is a row above them.
       return pinnedTop && slot == top - 1
           ? const MzSliverItemKind.header(level: 0)
@@ -381,7 +380,7 @@ mixin MzTableRowSlots
       if (slot >= top + body) return bottomExtent;
       // A pinned group row measures: it is as tall as its content.
       final fits = extents != null || delegate.rowKindAt(row).isRow;
-      return fits || !bodyKind(row).pinned ? extentOf(row) : null;
+      return fits || !kinds.of(row).pinned ? extentOf(row) : null;
     }
 
     // An extent or a pin of its own for each row: the list asks for it.
@@ -421,7 +420,7 @@ mixin MzTableRowSlots
         runs?.forEach((start, n, kind, level) {
           final end = lead + body;
           final shown = (start + n).clamp(lead, end) - start.clamp(lead, end);
-          final slot = bodyKind(start, (kind, level));
+          final slot = kinds.of(start, (kind, level));
           add(shown, kind: slot, extent: slot.pinned ? null : itemExtent);
         });
         add(bottom, kind: kindAt(top + body), extent: bottomExtent);
