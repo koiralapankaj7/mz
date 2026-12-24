@@ -556,8 +556,7 @@ class RenderMzResizeHandles extends RenderBox
   @override
   void detach() {
     _validForMouseTracker = false;
-    _heldMouse = null;
-    _hovered = _pressed = null;
+    _hovered = null;
     _bands = null;
     _listen(add: false);
     super.detach();

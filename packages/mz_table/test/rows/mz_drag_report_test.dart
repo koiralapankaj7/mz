@@ -1,6 +1,6 @@
 // A drag the app heard the start of has one end, whatever ends it: the user,
 // Escape, a cancelled pointer, or its row, its column, the feature or the
-// table going away under it.
+// table going away under it, or the table taking another place in the tree.
 
 import 'dart:math';
 
@@ -26,6 +26,7 @@ enum _End {
   itemGone,
   otherItemGone,
   rebuild,
+  tableMoves,
 }
 
 /// A table with the three drags, and the starts and ends it reports.
@@ -38,6 +39,8 @@ class _App {
   List<String> columns = ['a', 'b', 'c'];
   bool on = true;
   bool shown = true;
+  bool wrapped = false;
+  final _key = GlobalKey();
   final log = <String>[];
 
   void _hear(Object event) {
@@ -60,7 +63,8 @@ class _App {
       builder: (context, setState) {
         _set = setState;
         if (!shown) return const SizedBox();
-        return MzTable.builder(
+        final table = MzTable.builder(
+          key: _key,
           rowCount: rows.length,
           rowKey: (row) => rows[row],
           dataVersion: rows,
@@ -80,6 +84,7 @@ class _App {
           columnReordering: on ? MzColumnReordering(onReorder: _hear) : null,
           columnResizing: on ? MzColumnResizing(onResize: _hear) : null,
         );
+        return wrapped ? Center(child: table) : table;
       },
     ),
   );
@@ -134,6 +139,8 @@ class _App {
         });
       case _End.rebuild:
         _set(() {});
+      case _End.tableMoves:
+        _set(() => wrapped = !wrapped);
     }
     await tester.pump();
     if (end != _End.pointerCancel) await gesture.up();
@@ -151,6 +158,8 @@ void main() {
       (_End.tableGone, 'cancelled'),
       (_End.itemGone, 'cancelled'),
       (_End.rebuild, 'end'),
+      // The row's gesture goes with the row's place in the tree.
+      (_End.tableMoves, drag == _Drag.row ? 'cancelled' : 'end'),
     ]) {
       testWidgets('a ${drag.name} drag, ${end.name}: one end ($how)', (
         tester,
@@ -161,6 +170,20 @@ void main() {
         expect(app.log, ['start']);
         await app.end(drag, end, gesture);
         expect(app.log, ['start', how]);
+        if (const [
+          _End.featureOff,
+          _End.tableGone,
+          _End.itemGone,
+        ].contains(end)) {
+          return;
+        }
+        // The next drag, of any kind.
+        for (final next in _Drag.values) {
+          app.log.clear();
+          await (await app.start(next)).up();
+          await tester.pumpAndSettle();
+          expect(app.log, ['start', 'end'], reason: 'then ${next.name}');
+        }
       });
     }
   }
