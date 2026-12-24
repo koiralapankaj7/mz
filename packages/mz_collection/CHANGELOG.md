@@ -61,8 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the values.
 - **Breaking**: `fillSeries<T>` continues the values of any type and returns the
   same type: numbers step in decimals (`[0.1, 0.2]` -> `[0.3]`), dates keep their
-  time of day and UTC and step across daylight saving changes. Texts continue as
-  before.
+  time of day and UTC and step across daylight saving changes. A date of a class of
+  your own is continued with its own `add`, and repeats where that gives another
+  class. Texts continue as before.
 - **Breaking**: a `Filter` whose values are not text, numbers, booleans or dates
   needs the new `valueFromJson` to restore them from a saved snapshot. Such
   values, for example enums, used to disappear silently after an app restart;
@@ -70,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the snapshot is restored.
 - **Breaking**: removed `rowsPerSlice` from `ExportGrid.toXlsxAsync`. It works in
   slices of a few milliseconds and no longer blocks at the end.
+- `CollectionOverlay.removed` is called once a removal went through, and not at all
+  when a callback of the app stops it, so the values laid over the items stay.
 - Added `CollectionController.afterBatch`, which calls back once no batch is in
   progress and the listeners know the rows.
 - Adding, inserting, removing, moving and updating items change the structure in

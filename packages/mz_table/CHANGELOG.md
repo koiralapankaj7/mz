@@ -149,7 +149,25 @@
   `indexOfRowKey`.
 - `MzTableEditing.validateRow` gets the values of all columns of the row, with the
   open changes laid over them.
-- Long option lists build only the options in view.
+- Long option lists build only the options in view. An option is as high as its
+  text, the list opens at the current one in a window of any height, and a screen
+  reader hears how many there are. The arrow keys go on from the focused option
+  however far the list was scrolled, and stop at the first and the last one.
+- What the user picks in a `DropdownMenu`, a `MenuAnchor` or an `Autocomplete` in a
+  cell editor of your own is saved; the press ended the edit before. Around an
+  `OverlayEntry` of your own put a `TapRegion` with the `groupId` of one around the
+  editor.
+- A press on something that covers the table, or beside its visible part, ends the
+  open edit. So does a press that opens a dialog as the pointer goes down.
+- Picking an option, a date or a checkbox state is a change when it differs from the
+  value the cell holds by then, not from the one the edit began with. A date picker
+  opens on the day the editor shows.
+- An app may sort its list in `onEdit`: Tab, Enter and a press go on to the row they
+  were aimed at.
+- A date of a class of your own, such as one with a time zone, stays in its class
+  and zone in the date editor and when a timeline bar is moved.
+- A column of weeks, months, quarters or years shows the period of the day it was
+  given in any time zone.
 - The text of the table follows the bold text and text spacing settings of the
   system, and these win over the styles of the theme, a column, a row and a cell.
 - The alignment and padding in the `cellStyle` of a header or band theme apply.
@@ -158,10 +176,19 @@
 - Flex columns that are pinned share the space left as the others do, also when
   one reaches its smallest or largest width. A `fit` column has the width of its
   sample, wherever the table starts to scroll, and measures again when fonts load.
-- Column edges can be moved with Alt+Left and Alt+Right without `navigation`. An
-  edge that is covered by a pinned column takes no press.
+- Column edges can be moved with Alt+Left and Alt+Right without `navigation`. The
+  keys resize the column whose header was pressed, also after it moved, and the
+  first column that can be resized while that one cannot. An edge that is covered by
+  a pinned column takes no press.
+- Added `MzTableNavigation.nextFocusableRow`, for an app that knows the next row the
+  focus may enter. The arrow keys, Tab and Ctrl/Cmd+End cross any number of rows it
+  may not enter.
 - Filter boxes can be reached with the Up arrow when no row matches. A text that
   was typed but not reported yet is dropped when the filter row is hidden.
+- **Breaking:** a drag of a row, a column or a column edge always reports its end.
+  When its row, column, feature or table goes away, `onReorder` and `onResize` get
+  one cancelled end after that frame; they used to hear nothing. The page can be
+  gone by then: check `mounted` before `setState`.
 - New data during a drag of a row ends the drag with
   `MzRowReorderEnd(cancelled: true)`.
 - The actions to move a column are on the same semantics node as its header.
@@ -176,6 +203,11 @@
 - Right-aligned text ends at one edge in all rows.
 - The first sideways scroll of a table with pinned columns makes one gradient, not
   one per row.
+- Tables that share an `MzTableController` no longer end or move the cursor, the open
+  edit or the ranges of each other: these belong to the table the user is in.
+- A range set in code keeps a column that moves in the same build.
+- Ticking a row reads the rows on screen only, however many rows are ticked. The
+  header checkbox reads all of them only when every one is ticked.
 * **Opt-in Timeline & Gantt Column (`package:mz_table/timeline.dart` & `package:mz_table/timeline_material.dart`)**:
   - Added pure-widgets `package:mz_table/timeline.dart` barrel exporting `MzTimeline`, `MzTimelineController`, `MzTimelineHeader`, `MzTimelineWheelZoom`, `MzTimelineBar`, `MzTimelineSpan`, `MzTimelineLane`, `MzTimeScale`, `MzTimeUnit`, `MzTimeZoom`, `MzTimelineEditing`, `MzTimelineBarChange`, `MzTimelineLinkChange`, `MzTimelineHoverCardBuilder`, `MzTimelineTouchDrag`, `MzTimelineLinks`, `MzTimelineLink`, `MzTimelineLinkType`, `MzTimelineRowOf`, `MzTimelineLinkCallback`, `MzTimelineTheme`, `MzTimelineThemeData`, `MzTimelineLocalizations`, `DefaultMzTimelineLocalizations`, `MzTimelineSemantics`, `MzTimelineSemanticsResolver`, `MzTimelineSemanticTarget` (10 concrete targets), `MzSemanticsResolver`, and whole-day helpers (`mzDayOf`, `mzDateOfDay`, `mzWeekdayOf`, `mzIsoWeekOf`).
   - Added opt-in Material adapter barrel `package:mz_table/timeline_material.dart` exporting `MzMaterialTimelineTheme` and `MzTimelineThemeExtension`.
