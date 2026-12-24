@@ -6,13 +6,30 @@ This document outlines all steps required before releasing a new version of any 
 
 | Package | Tag Format | Publish Command |
 | ------- | ---------- | --------------- |
-| mz_core | `mz_core-vX.X.X` | `flutter pub publish` |
+| mz_core | `mz_core-vX.X.X` | `dart pub publish` |
 | mz_collection | `mz_collection-vX.X.X` | `dart pub publish` |
 | mz_lints | `mz_lints-vX.X.X` | `dart pub publish` |
 | mz_slivers | `mz_slivers-vX.X.X` | `dart pub publish` |
 | mz_table | `mz_table-vX.X.X` | `dart pub publish` |
+| mz_hierarchy | `mz_hierarchy-vX.X.X` | `dart pub publish` |
 
 > **Note:** CI (`ci.yml`), PR checks (`pr-checks.yml`), and automated pub.dev publishing (`release.yml`) dynamically discover every package under `packages/*/`. Adding a new package requires no workflow edits. For a brand-new package's very first `0.1.0` release, publish once manually (`dart pub publish --directory packages/<pkg>`), then enable GitHub Actions publishing in its pub.dev Admin tab (`<pkg>-v{{version}}`) so subsequent releases publish automatically on tag push.
+
+## Publishing Order
+
+pub.dev accepts a package once the versions it asks for are there. When several
+packages get a new version together, publish them in this order and wait until
+each step shows on pub.dev:
+
+1. `mz_core`, `mz_collection`, `mz_slivers` and `mz_lints`, which ask for no other
+   package of this repository.
+2. `mz_table` and `mz_hierarchy`, which ask for `mz_slivers`.
+3. `collection_view`, from its own repository, which asks for `mz_core`,
+   `mz_collection`, `mz_slivers` and `mz_table`.
+
+Before steps 2 and 3, resolve the package without its `pubspec_overrides.yaml`,
+so that it is checked against the published versions, and run
+`dart pub publish --dry-run` there.
 
 ## Pre-Release Checklist
 
