@@ -54,8 +54,14 @@ mixin MzPinChains on RenderMzSliverBase {
   double get activeLeadingExtent => _activeLeadingExtent;
   double get activeTrailingExtent => _activeTrailingExtent;
 
-  /// Fills `activeHeaderByDepth` / `activeFooterByDepth` for the given scroll
-  /// position.
+  /// What the chains [computeActiveChains] found cover at the start of the view
+  /// ([SliverConstraints.overlap] included) and at its end.
+  double chainLeading = 0;
+  double chainTrailing = 0;
+
+  /// Fills `activeHeaderByDepth` / `activeFooterByDepth`, [chainLeading] and
+  /// [chainTrailing] for the given scroll position, at which the list has
+  /// [remaining] of the view (what it has now by default).
   ///
   /// Pure typed-array ops.
   ///
@@ -63,8 +69,10 @@ mixin MzPinChains on RenderMzSliverBase {
   /// membership sets to the pinning phases: an item it found active before
   /// the measurements may scroll with the rows after them, and must paint
   /// with them.
-  void computeActiveChains(double scrollOffset) {
+  void computeActiveChains(double scrollOffset, {double? remaining}) {
     final maxDepth = compiledIndex.maxPinDepth;
+    chainLeading = constraints.overlap;
+    chainTrailing = 0;
     if (maxDepth < 0) return;
 
     activeHeaderByDepth.fillRange(0, maxDepth + 1, -1);
@@ -74,7 +82,6 @@ mixin MzPinChains on RenderMzSliverBase {
     // stackedTop is active at depth D. Stacks from `constraints.overlap`
     // so the chain switches at the right scroll position when other pinned
     // slivers (a SliverAppBar) precede us.
-    var leadingFloor = constraints.overlap;
     final span = _pinSpan();
     if (compiledIndex.hasHeaders) {
       final headers = compiledIndex.headerIndices;
@@ -154,13 +161,14 @@ mixin MzPinChains on RenderMzSliverBase {
         coveredBottom = math.max(coveredBottom, bottom);
         stackedTop += h;
       }
-      leadingFloor = coveredBottom;
+      chainLeading = coveredBottom;
     }
 
-    if (compiledIndex.hasFooters && constraints.remainingPaintExtent > kEps) {
-      // The list's own visible end: content before it in the viewport
-      // (a box, another list) leaves it less than the viewport.
-      final viewportBottom = scrollOffset + constraints.remainingPaintExtent;
+    // The list's own visible end: content before it in the viewport
+    // (a box, another list) leaves it less than the viewport.
+    final visible = remaining ?? constraints.remainingPaintExtent;
+    if (compiledIndex.hasFooters && visible > kEps) {
+      final viewportBottom = scrollOffset + visible;
       final byDepth = compiledIndex.footersByDepth!;
       // Footers outside any section have no anchor: the list's start.
       final anchorMap = compiledIndex.anchorOfFooter;
@@ -191,7 +199,7 @@ mixin MzPinChains on RenderMzSliverBase {
         }
         if (candidate == -1) continue;
         final footerHeight = items.extentAt(candidate);
-        final taken = leadingFloor - constraints.overlap + stackedBottom;
+        final taken = chainLeading - constraints.overlap + stackedBottom;
         if (!_pinFits(candidate, taken, span)) break;
         final a = anchorMap?[candidate];
         final anchorBottom = a == null
@@ -204,6 +212,10 @@ mixin MzPinChains on RenderMzSliverBase {
           anchorBottom,
         );
       }
+      chainTrailing = math.min(
+        stackedBottom,
+        math.max(0, visible - chainLeading),
+      );
     }
   }
 

@@ -719,56 +719,17 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   /// pass or two; the viewport's own cycle limit bounds the rest.
   double revealCorrection() {
     final p = _pendingReveal!;
-    final rawMove = _revealMove(p);
-    var move = rawMove;
+    final move = _revealMove(p);
     final measured = items.measuredItemCount;
     final extent = items.totalExtent;
-    final leading = activeLeadingExtent;
-    final trailing = activeTrailingExtent;
-    final layoutMoved =
+    final progressed =
         measured != p.measuredAtLastPass || extent != p.extentAtLastPass;
-    final pinsMoved =
-        !layoutMoved &&
-        p.pinPasses < 5 &&
-        (leading != p.leadingAtLastPass || trailing != p.trailingAtLastPass);
-    final settleExtrapolated = !layoutMoved && p.extrapolated;
-    final prevMove = p.lastPinMove;
-    final prevStep = p.lastPinStep;
-    var extrapolated = false;
-    if (pinsMoved &&
-        p.pinPasses >= 2 &&
-        rawMove != 0 &&
-        prevMove != null &&
-        prevStep != null) {
-      final df = rawMove - prevMove;
-      if (rawMove * prevMove > 0 && df * prevMove < 0 && df.abs() > 1e-6) {
-        final secant = -rawMove * prevStep / df;
-        final cap = math.max(
-          rawMove.abs() * 8,
-          constraints.viewportMainAxisExtent,
-        );
-        if (secant.isFinite && secant * rawMove > 0 && secant.abs() <= cap) {
-          final clamped = correctionWithinRange(secant);
-          if (clamped.abs() > _kRevealTolerance) {
-            move = clamped;
-            extrapolated = true;
-          }
-        }
-      }
-    }
     p
       ..measuredAtLastPass = measured
-      ..extentAtLastPass = extent
-      ..leadingAtLastPass = leading
-      ..trailingAtLastPass = trailing
-      ..pinPasses = layoutMoved ? 0 : p.pinPasses + (pinsMoved ? 1 : 0)
-      ..extrapolated = extrapolated
-      ..lastPinMove = pinsMoved ? rawMove : null
-      ..lastPinStep = pinsMoved ? move : null;
+      ..extentAtLastPass = extent;
     final correction = _asCorrection(move);
     final waiting = !itemMeasured(p.item) && itemChildren[p.item] != null;
-    if ((layoutMoved || pinsMoved || settleExtrapolated) &&
-        (correction != 0 || waiting)) {
+    if (progressed && (correction != 0 || waiting)) {
       if (!acceptsScrollOffsetCorrection) {
         if (move != 0) _moveRevealAfterFrame(p, move);
         return 0;
@@ -969,20 +930,29 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     final vpExtent = constraints.viewportMainAxisExtent;
     final overlap = constraints.overlap;
     final obstruction = math.max(overlap, obstructionBefore());
-    final leadingExt =
-        (compiledIndex.hasHeaders
-            ? math.max(0, activeLeadingExtent - overlap)
-            : 0) +
-        obstruction;
-    final trailingExt = activeTrailingExtent;
     final reverse = constraints.growthDirection == .reverse;
     final anchor = viewport is RenderViewport ? viewport.anchor : 0.0;
     final itemTop = _frameTop(viewport, naturalY, pixels);
     final itemBottom = itemTop + h;
-    final bandEnd = vpExtent - trailingExt;
+    final scrolled = -_frameTop(viewport, 0, pixels);
+    // What the footers cover at the end of the view once this list moved by
+    // [move], from the items' positions.
+    double trailingAfter(double move) {
+      final start = scrolled + move;
+      computeActiveChains(
+        math.max(0, start),
+        remaining:
+            constraints.remainingPaintExtent +
+            math.min(0, start) -
+            math.min(0, scrolled),
+      );
+      return chainTrailing;
+    }
 
     var toLeading = leadingEdge;
     if (alignment == null && toLeading == null) {
+      final bandEnd = vpExtent - trailingAfter(0);
+      final leadingExt = math.max(0, chainLeading - overlap) + obstruction;
       final topIn = itemTop >= leadingExt - _kRevealTolerance;
       final bottomIn = itemBottom <= bandEnd + _kRevealTolerance;
       if (topIn && bottomIn) return null;
@@ -993,9 +963,8 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
       }
       toLeading = itemTop < leadingExt;
     }
-    var targetLead = leadingExt;
+    var targetLead = obstruction;
     if (compiledIndex.hasHeaders && i < compiledIndex.itemCount) {
-      targetLead = obstruction;
       var cur = compiledIndex.pinParentAt(i);
       if (cur < 0) {
         final k = headerPositionOf(i);
@@ -1010,19 +979,41 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
       }
       targetLead += chainExtentOver(cur);
     }
-    var targetTop = alignment != null
-        ? targetLead +
-              (reverse ? 1 - alignment : alignment) *
-                  math.max(0.0, vpExtent - targetLead - trailingExt - h)
-        : toLeading!
-        ? targetLead
-        : bandEnd - h;
-    if (alignment == null && h <= vpExtent) {
-      targetTop = math.min(targetTop, vpExtent - h);
+    double moveAbove(double trailing) {
+      final top = alignment != null
+          ? targetLead +
+                (reverse ? 1 - alignment : alignment) *
+                    math.max(0.0, vpExtent - targetLead - trailing - h)
+          : toLeading!
+          ? targetLead
+          : vpExtent - trailing - h;
+      return itemTop -
+          (alignment == null && h <= vpExtent
+              ? math.min(top, vpExtent - h)
+              : top);
     }
-    final target = reverse
-        ? pixels + targetTop - itemTop
-        : pixels - (targetTop - itemTop);
+
+    // Which footers cover the end depends on the move: the more they cover,
+    // the further it goes, and the further it goes, the less they grow. So
+    // one move suits the footers it leads to, and halving finds it.
+    var move = moveAbove(0);
+    if (compiledIndex.hasFooters) {
+      var short = move;
+      move = moveAbove(vpExtent);
+      for (
+        var half = (short + move) / 2;
+        move - short > kEps && half > short && half < move;
+        half = (short + move) / 2
+      ) {
+        moveAbove(trailingAfter(half)) > half ? short = half : move = half;
+      }
+      // The footers there tell the move without the rounding of the halves,
+      // unless they let go right there.
+      final exact = moveAbove(trailingAfter(move));
+      if (move - exact <= 2 * kEps) move = exact;
+      computeActiveChains(constraints.scrollOffset);
+    }
+    final target = reverse ? pixels - move : pixels + move;
     if (offset is ScrollPosition && offset.hasContentDimensions) {
       var min = offset.minScrollExtent;
       var max = offset.maxScrollExtent;
@@ -1096,23 +1087,13 @@ class _Reveal {
   /// This list's scroll extent when the viewport last set its scroll range.
   double extent = 0;
 
-  /// This list's measured item count, extent, and active pin extents at the
-  /// reveal's last pass ([MzSliverReveal.revealCorrection]): a pass that
-  /// changed none of them made no progress.
+  /// This list's measured item count and extent at the reveal's last pass
+  /// ([MzSliverReveal.revealCorrection]): a pass that changed neither made no
+  /// progress.
   ///
   /// Null before its first pass.
   int? measuredAtLastPass;
   double? extentAtLastPass;
-  double? leadingAtLastPass;
-  double? trailingAtLastPass;
-
-  /// Consecutive passes that continued only because active pin extents
-  /// changed (bounded so oscillating pins cannot exceed the viewport limit),
-  /// plus the previous residual/step for secant convergence of clamped pins.
-  int pinPasses = 0;
-  bool extrapolated = false;
-  double? lastPinMove;
-  double? lastPinStep;
 
   /// Whether a layout moved the list for this reveal with a scroll offset
   /// correction, which its position did not hear as a scroll.
