@@ -6849,12 +6849,27 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       _event._inlineState = state;
     }
     if (EventManager._isDebug) _event._recordState(state);
-    if (state is EventCancel) {
-      if (_key case final key?) {
-        _owningManager?._operations?._markCancelled(key, this);
+    final isLive = !isTerminated && !isCancelled;
+    if (state is EventStart && isLive) _attemptCount++;
+    // Who hears it can cancel this, so it is told before the action starts.
+    if (_key case final key?) {
+      final manager = _owningManager;
+      switch (state) {
+        case EventStart() when isLive:
+          manager!.operations._markRunning(key, this, attempt: _attemptCount);
+        case EventRetry(:final attempt) when isLive:
+          manager!.operations._markRetrying(
+            key,
+            this,
+            attempt: attempt,
+            error: _lastFailure,
+          );
+        case EventCancel():
+          manager?._operations?._markCancelled(key, this);
+        case _:
       }
-      _run?.ended();
     }
+    if (state is EventCancel) _run?.ended();
   }
 
   @override
@@ -6867,17 +6882,8 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   EventState cancelState({Object? reason, bool retriable = true}) =>
       EventState.cancel(reason: reason, retriable: retriable);
   @override
-  EventState retryState(int attempt, Duration delay) {
-    if (_key case final key?) {
-      _owningManager?._operations?._markRetrying(
-        key,
-        this,
-        attempt: attempt,
-        error: _lastFailure,
-      );
-    }
-    return EventState.retry(attempt: attempt, delay: delay);
-  }
+  EventState retryState(int attempt, Duration delay) =>
+      EventState.retry(attempt: attempt, delay: delay);
 
   void _onStateChange(EventState? state) {
     if (isTerminated) return;
@@ -6942,10 +6948,6 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
 
   @override
   FutureOr<Object?> buildAction(EventManager<T> manager) {
-    _attemptCount++;
-    if (_key case final key?) {
-      manager.operations._markRunning(key, this, attempt: _attemptCount);
-    }
     if (_undoTurn != null && manager.undoManager!.isDisposed) {
       throw StateError('Undo history is disposed');
     }

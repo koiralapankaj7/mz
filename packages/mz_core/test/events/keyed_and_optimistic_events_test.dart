@@ -1292,6 +1292,53 @@ void main() {
       },
     );
 
+    test('an operation that is canceled as it starts does nothing', () async {
+      final manager = EventManager<void>(mode: const Keyed());
+      addTearDown(manager.disposeAsync);
+      final operations = manager.operations;
+      var runs = 0;
+      final event = _SyncEvent((_) => ++runs, key: 'k');
+      operations.addKeyListener('k', () {
+        if (operations.statusOf('k').status == OperationStatus.running) {
+          event.cancel();
+        }
+      });
+      await manager.enqueue(event);
+      expect(runs, 0);
+      expect(event.state, isA<EventCancel>());
+      expect(operations.statusOf('k').status, OperationStatus.idle);
+    });
+
+    test('an operation can be canceled as it waits to try again', () async {
+      final manager = EventManager<void>(mode: const Keyed());
+      addTearDown(manager.disposeAsync);
+      final operations = manager.operations;
+      var runs = 0;
+      final event = _SyncEvent(
+        (_) => throw StateError('Attempt ${++runs}'),
+        key: 'k',
+        eventRetryPolicy: const RetryPolicy(
+          maxAttempts: 2,
+          backoff: RetryBackoff.constant(Duration.zero),
+        ),
+      );
+      final heard = <OperationStatus>[];
+      operations.addKeyListener('k', () {
+        heard.add(operations.statusOf('k').status);
+        if (heard.last == OperationStatus.retrying) event.cancel();
+      });
+      await manager.enqueue(event);
+      await pumpEventQueue();
+      expect(runs, 1);
+      expect(event.state, isA<EventCancel>());
+      expect(heard, [
+        OperationStatus.queued,
+        OperationStatus.running,
+        OperationStatus.retrying,
+        OperationStatus.idle,
+      ]);
+    });
+
     test('manager.dispose cleans up OperationTracker safely', () async {
       final manager = EventManager<void>(mode: const Keyed());
       final ops = manager.operations;

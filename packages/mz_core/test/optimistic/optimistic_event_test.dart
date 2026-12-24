@@ -930,6 +930,19 @@ void main() {
       expect(page.ledger.isEmpty, isTrue);
     }, mode: const Keyed());
 
+    _test('is not sent when it is canceled as it starts', (page) {
+      final operations = page.manager.operations;
+      operations.addKeyListener('a', () {
+        if (operations.statusOf('a').status == OperationStatus.running) {
+          operations.cancelKey('a');
+        }
+      });
+      page.add(_Operation(page, {_title: 't1'}, 'a'));
+      expect(page.calls, isEmpty);
+      expect(page.screen, containsPair(_title, 't0'));
+      expect(operations.statusOf('a').status, OperationStatus.idle);
+    }, mode: const Keyed());
+
     _test('leaves the refused value of a later one', (page) {
       page
         ..add(_Operation(page, {_title: 't1', _hours: 'h1'}, 'a'))
