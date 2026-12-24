@@ -7,6 +7,7 @@ import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/rendering/mz_row_cell.dart';
+import 'package:mz_table/src/rendering/mz_table_node.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/table/mz_table_semantics.dart';
 
@@ -153,345 +154,331 @@ final class MzRowSemantics {
     // viewport's children in its cache area are; one that shows reads as
     // the part that shows (a band cell rising over the rows above reaches
     // up with it).
-    final byColumn = <Object, List<SemanticsNode>>{};
-    for (final child in children) {
-      for (final tag in child.tags ?? const <SemanticsTag>{}) {
-        if (tag is MzCellSemanticsTag) {
-          (byColumn[tag.columnId] ??= []).add(child);
-        }
-      }
-    }
-    final cellRole = row.role == .header || row.role == .band
-        ? SemanticsRole.columnHeader
-        : SemanticsRole.cell;
+    final pass = _CellPass(row, children);
     final solution = row.solution;
     final (nodes, kept) = (<SemanticsNode>[], <Object, SemanticsNode>{});
     final nextChildX = <SemanticsNode, (Matrix4?, double)>{};
-    // The cell that holds the cursor while the table has the focus.
-    final focused = row.role == .data
-        ? row.cursorMarks?.cursorColumnOf(row.index, row.rowKey)
-        : null;
-    // A data or group row cell's hint starts with its place ("Name, row 2
-    // of 3, column 1 of 2"), in the table's words: the shown columns in
-    // their order. A group row's label cell stands for the row, whose
-    // node says the place.
-    final table = row.role == .data || row.role == .group ? row.table : null;
-    final cellPosition = table?.rowWords?.cellPosition;
-    final rawResolver = row.table?.semantics;
-    final resolver =
-        rawResolver != null &&
-            !rawResolver.isDisabled &&
-            row.owner?.semanticsOwner != null
-        ? rawResolver
-        : null;
-    final scopeId = resolver == null ? null : row.table?.semanticsId;
-    // A column is named as its header shows it, never by an id the header
-    // does not show (`MzColumn.labelOr`).
-    final untitled = row.table?.words?.untitledColumn ?? '';
-    final shownLeaves = cellPosition == null && resolver == null
-        ? null
-        : row.plan.displayLeavesAt(row.size.width);
-    final places = shownLeaves == null
-        ? null
-        : {for (final (i, c) in shownLeaves.indexed) c.id: i};
-    // A data row's cells say whether the range holds them and, on a
-    // disabled row, that they are disabled, as `DataCell`s of a disabled
-    // `DataRow` do: the range from the marks, as the row paints it.
-    final rowEnabled = row.isRowEnabled;
-    final leaves = row.markLeaves;
-    final leafIndex = leaves == null ? null : row.leafIndexOf(leaves);
-    final marks = leaves == null ? null : row.cursorMarks;
-    final rects = marks?.resolveRects(
-      leaves!,
-      marks.shownRangesFor(solution),
-      leafIndex!,
-    );
     for (final cell
         in solution == null ? const <MzRowCell>[] : row.windowCells) {
       final id = cell.column.id;
       if (row.role == .band &&
           cell.group == null &&
           cell.child == null &&
-          !byColumn.containsKey(id)) {
+          !pass.childrenOf.containsKey(id)) {
         continue;
       }
       final natural = _naturalSpanOf(solution!, cell);
       if (natural == null || natural.$2 <= natural.$1) continue;
       final shown = _shownPartOf(solution, cell, natural);
-      final (start, end) = shown ?? natural;
-      final top = -cell.rise;
-      final (w, h) = (row.size.width, row.size.height);
-      final rect = row.rtl
-          ? Rect.fromLTRB(w - end, top, w - start, h)
-          : Rect.fromLTRB(start, top, end, h);
-      // Where a move's slide shows the cell.
-      final slide = row.plan.slideOf(id);
-      var inner = byColumn[id] ?? const <SemanticsNode>[];
-      // Flutter 3.47 caches child semantics geometry across paint-only scrolls
-      // when a semantic boundary is also a relayout boundary (this row), so
-      // widget cell nodes keep their pre-scroll transform until rebuilt. Apply
-      // the horizontal delta to any child whose transform Flutter kept as-is.
-      if (row.cellPlaceOf(cell) case (final left, _)
-          when cell.child != null && inner.isNotEmpty) {
-        for (final child in inner) {
-          final current = child.transform;
-          if (_childX[child] case (final prevMatrix, final prevX)
-              when identical(current, prevMatrix) && left != prevX) {
-            final dx = left - prevX;
-            final next = current == null
-                ? Matrix4.translationValues(dx, 0, 0)
-                : (Matrix4.translationValues(dx, 0, 0)..multiply(current));
-            child.transform = next;
-            nextChildX[child] = (next, left);
-          } else {
-            nextChildX[child] = (current, left);
-          }
-        }
-      }
+      final rect = _rectOf(cell, shown ?? natural);
+      var inner = pass.childrenOf[id] ?? const <SemanticsNode>[];
+      _moveChildren(cell, inner, nextChildX);
       final cellConfig = SemanticsConfiguration()
-        ..role = cellRole
+        ..role = pass.cellRole
         ..isHidden = config.isHidden || shown == null;
-      if (focused == id && !row.showsEditor(id) && !inner.any(_nodeFocused)) {
+      if (pass.focused == id &&
+          !row.showsEditor(id) &&
+          !inner.any(_nodeFocused)) {
         cellConfig.isFocused = true;
       }
-      // The app's cell state (`MzTableRow.cells` `cellSemantics`): what it
-      // leaves out is the row's (enabled, not selected), as the 1.x table's.
-      cell.heard = row.cellText?.semanticsOf(cell.column);
-      if (cell.heard case final state?) {
-        cellConfig
-          ..isEnabled = state.enabled ?? true
-          ..isSelected = state.selected ?? false;
-        if (state.focused ?? false) cellConfig.isFocused = true;
-        if (state.actions case final actions? when actions.isNotEmpty) {
-          cellConfig.customSemanticsActions = actions;
-        }
-      }
-      // Its place among the shown columns, as the 1.x table's cells said it.
-      if (cellPosition != null) {
-        if (places?[id] case final at?) cellConfig.indexInParent = at;
-      }
-      final cellEnabled = row.cellEnabled(cell);
-      if (row.role == .data) {
-        if (!rowEnabled || !cellEnabled) cellConfig.isEnabled = false;
-        final at = leafIndex?[id] ?? -1;
-        if (at >= 0 &&
-            rowEnabled &&
-            marks!.isSelectedIn(
-              row.index,
-              at,
-              leaves!,
-              rects!,
-              end: row.lastPlaceOf(cell, at),
-            )) {
-          cellConfig.isSelected = true;
-        }
-      }
+      final enabled = row.cellEnabled(cell);
+      _describeState(cell, cellConfig, pass, enabled: enabled);
       if ((row.role == .data || row.role == .group) &&
           id == row.checkboxColumn) {
-        // The painted box is a checkbox in its cell, as `DataTable`'s
-        // checkbox column holds a `Checkbox`: a checked state and a tap,
-        // named after the row (its first text).
-        final toggles = row.childManager?.onCheckboxTap != null;
-        final box = (_checkboxNode ??= SemanticsNode(
-          showOnScreen: row.showOnScreen,
-        ))..rect = rect;
-        final boxConfig = SemanticsConfiguration()
-          ..label = [
-            cell.column.labelOr(untitled),
-            ?_firstText,
-          ].where((part) => part.isNotEmpty).join(' ')
-          ..textDirection = row.textDirection
-          ..isChecked = row.selected ?? false
-          ..isCheckStateMixed = row.selected == null
-          ..isEnabled = toggles;
-        if (toggles) boxConfig.onTap = _checkboxTapped;
-        if (resolver != null) {
-          resolver.applyTo(
-            boxConfig,
-            MzTableRowCheckboxTarget(
-              scopeId: scopeId,
-              rowIndex: row.index,
-              rowKey: row.rowKey,
-            ),
-            textDirection: row.textDirection,
-          );
-        }
-        MzLazySemanticsMixin.markDirtyIfIdentifierChanged(box, boxConfig);
-        box.updateWith(config: boxConfig);
-        inner = [box];
+        inner = [_checkboxIn(cell, rect, pass)];
       } else if (cell.child == null) {
-        if (row.childManager?.onCellTap case final onTap?
-            when row.role == .data && cellEnabled) {
-          // A tappable cell is a button, as a 1.x cell with a tap was.
-          cellConfig
-            ..isButton = true
-            ..onTap = () => onTap(id);
-        }
-        if (cell.spoken ?? cell.shown case final text?) {
-          // The text the row laid out (or its spoken words, read in the
-          // layout): a semantics update reads no cell.
-          cellConfig
-            ..label = text
-            ..textDirection = row.textDirection;
-          // Screen readers hear which column a footer total is of, as a
-          // `Semantics(hint:)` around a total cell's text did.
-          if (row.role == .footer && cell.column.aggregate != null) {
-            cellConfig.hint = cell.column.labelOr(untitled);
-          }
-        }
+        _describePainted(cell, cellConfig, pass, enabled: enabled);
       }
       if (row.role == .header) {
-        // The cursor's header cell has the screen reader's focus.
-        if (id == row.marksSignature) cellConfig.isFocused = true;
-        if (cell.column.headerTooltip case final tip?) {
-          cellConfig
-            ..tooltip = tip
-            ..textDirection = row.textDirection;
-        }
-        if (row.headerWords?.call(cell.column) case final words?) {
-          cellConfig.textDirection = row.textDirection;
-          if (words.label case final l?
-              when cell.child != null || cellConfig.label.isEmpty) {
-            cellConfig.label = l;
-          }
-          if (words.onFocus case final focus?) {
-            cellConfig
-              ..isFocused = id == row.marksSignature
-              ..onFocus = focus;
-          }
-          if (words.value case final value?) cellConfig.value = value;
-          if (words.onTap case final tap?) {
-            cellConfig.onTap = tap;
-            if (words.tapHint case final hint?) {
-              cellConfig.hintOverrides = .new(onTapHint: hint);
-            }
-          }
-          final actions = <CustomSemanticsAction, VoidCallback>{
-            if ((words.menuLabel, words.onMenu) case (final l?, final open?))
-              CustomSemanticsAction(label: l): open,
-            ...?words.moveActions,
-          };
-          if (actions.isNotEmpty) {
-            cellConfig.customSemanticsActions = actions;
-          }
-        }
+        _describeHeader(cell, cellConfig);
       } else {
-        // Screen readers hear the note, the tooltip, the cell's validation
-        // message and, last, that it edits.
-        final edits = row.role == .data ? row.edits : null;
-        final strings = edits?.localizations;
-        final editable =
-            !row.showsEditor(id) &&
-            (edits?.edits(
-                  id,
-                  row: row.index,
-                  rowKey: row.rowKey,
-                  enabled: rowEnabled,
-                ) ??
-                false);
-        final hint = [
-          if (cellPosition != null)
-            if (places?[id] case final at?
-                when row.role != .group || !row.isLabel(id))
-              cellPosition(
-                header: cell.column.labelOr(untitled),
-                row: row.index + 1,
-                rowCount: table!.rowCount,
-                column: at + 1,
-                columnCount: shownLeaves!.length,
-              ),
-          if (row.tooltips != null) ...[
-            if (cell.note case final note?)
-              (table?.words ?? const DefaultMzTableLocalizations()).cellNote(
-                note,
-              ),
-            if (cell.tip case final tip? when tip.isNotEmpty) tip,
-          ],
-          if (edits?.errors?[id] case final result?)
-            mzValidationText(result, strings!),
-          if (cell.saving)
-            (strings ?? table?.words ?? const DefaultMzTableLocalizations())
-                .savingCell,
-          if (editable) strings!.editableCell,
-        ];
-        if (hint.isNotEmpty) {
-          cellConfig
-            ..hint = hint.join(', ')
-            ..textDirection = row.textDirection;
-        }
-        if (row.childManager case final manager? when editable) {
-          cellConfig.customSemanticsActions = {
-            ...cellConfig.customSemanticsActions,
-            CustomSemanticsAction(label: strings!.editCell): () =>
-                manager.editCell(id),
-          };
-        }
+        _describeHints(cell, cellConfig, pass);
       }
-      if (resolver != null) {
-        final colIndex = places?[id] ?? 0;
-        final cellTarget = switch (row.role) {
-          .header => MzTableHeaderCellTarget(
-            scopeId: scopeId,
-            columnId: id,
-            columnIndex: colIndex,
-          ),
-          .band =>
-            cell.group == null
-                ? null
-                : MzTableHeaderBandTarget(
-                    scopeId: scopeId,
-                    groupId: cell.group!.id,
-                    depth: row.band?.index ?? 0,
-                  ),
-          .filter => null,
-          .footer when row.index < 0 => null,
-          .data ||
-          .group ||
-          .custom ||
-          .placeholder ||
-          .footer => MzTableCellTarget(
-            scopeId: scopeId,
-            rowIndex: row.index,
-            rowKey: row.rowKey,
-            columnId: id,
-            columnIndex: colIndex,
-          ),
-        };
-        if (cellTarget != null) {
-          resolver.applyTo(
-            cellConfig,
-            cellTarget,
-            textDirection: row.textDirection,
-            preserveRole: true,
-          );
-        }
-      }
-      final prev = _cellNodes[id];
-      // Work around Flutter 3.47.x web LabelAndValue cleanup detaching its
-      // sized span without clearing the cached representation, which leaves a
-      // cell's DOM text empty after clearing its label (e.g. inline edit).
-      final recreate =
-          prev != null &&
-          ((prev.label.isEmpty && cellConfig.label.isNotEmpty) ||
-              (prev.hasChildren && inner.isEmpty));
-      final cellNode = kept[id] =
-          (recreate || prev == null
-                ? SemanticsNode(showOnScreen: row.showOnScreen)
-                : prev)
-            ..rect = slide == 0 ? rect : rect.shift(Offset(slide, 0));
-      if (!recreate) {
-        MzLazySemanticsMixin.markDirtyIfIdentifierChanged(cellNode, cellConfig);
-      }
-      cellNode.updateWith(
-        config: cellConfig,
-        childrenInInversePaintOrder: inner,
-      );
-      nodes.add(cellNode);
+      _applyApp(cell, cellConfig, pass);
+      // Where a move's slide shows the cell.
+      final slide = row.plan.slideOf(id);
+      final slid = slide == 0 ? rect : rect.shift(Offset(slide, 0));
+      nodes.add(kept[id] = _nodeOf(id, slid, cellConfig, inner));
     }
     _cellNodes = kept;
     _childX = nextChildX;
     MzLazySemanticsMixin.markDirtyIfIdentifierChanged(node, config);
     node.updateWith(config: config, childrenInInversePaintOrder: nodes);
+  }
+
+  Rect _rectOf(MzRowCell cell, (double, double) span) {
+    final (start, end) = span;
+    final (w, h) = (row.size.width, row.size.height);
+    return row.rtl
+        ? Rect.fromLTRB(w - end, -cell.rise, w - start, h)
+        : Rect.fromLTRB(start, -cell.rise, end, h);
+  }
+
+  // Flutter 3.47 caches child semantics geometry across paint-only scrolls
+  // when a semantic boundary is also a relayout boundary (this row), so
+  // widget cell nodes keep their pre-scroll transform until rebuilt. Apply
+  // the horizontal delta to any child whose transform Flutter kept as-is.
+  void _moveChildren(
+    MzRowCell cell,
+    List<SemanticsNode> children,
+    Map<SemanticsNode, (Matrix4?, double)> nextChildX,
+  ) {
+    if (cell.child == null || children.isEmpty) return;
+    final place = row.cellPlaceOf(cell);
+    if (place == null) return;
+    final left = place.$1;
+    for (final child in children) {
+      final current = child.transform;
+      if (_childX[child] case (final prevMatrix, final prevX)
+          when identical(current, prevMatrix) && left != prevX) {
+        final next = Matrix4.translationValues(left - prevX, 0, 0);
+        if (current != null) next.multiply(current);
+        child.transform = next;
+        nextChildX[child] = (next, left);
+      } else {
+        nextChildX[child] = (current, left);
+      }
+    }
+  }
+
+  // Whether the cell is enabled and selected, its actions, and its place.
+  void _describeState(
+    MzRowCell cell,
+    SemanticsConfiguration config,
+    _CellPass pass, {
+    required bool enabled,
+  }) {
+    // The app's cell state (`MzTableRow.cells` `cellSemantics`): what it
+    // leaves out is the row's (enabled, not selected), as the 1.x table's.
+    cell.heard = row.cellText?.semanticsOf(cell.column);
+    if (cell.heard case final state?) {
+      config
+        ..isEnabled = state.enabled ?? true
+        ..isSelected = state.selected ?? false;
+      if (state.focused ?? false) config.isFocused = true;
+      if (state.actions case final actions? when actions.isNotEmpty) {
+        config.customSemanticsActions = actions;
+      }
+    }
+    // Its place among the shown columns, as the 1.x table's cells said it.
+    if (pass.cellPosition != null) {
+      if (pass.placeOf(cell) case final at?) config.indexInParent = at;
+    }
+    if (row.role != .data) return;
+    if (!pass.rowEnabled || !enabled) config.isEnabled = false;
+    if (pass.rowEnabled && pass.isInRange(cell)) config.isSelected = true;
+  }
+
+  // The painted box is a checkbox in its cell, as `DataTable`'s
+  // checkbox column holds a `Checkbox`: a checked state and a tap,
+  // named after the row (its first text).
+  SemanticsNode _checkboxIn(MzRowCell cell, Rect rect, _CellPass pass) {
+    final toggles = row.childManager?.onCheckboxTap != null;
+    final box = (_checkboxNode ??= SemanticsNode(
+      showOnScreen: row.showOnScreen,
+    ))..rect = rect;
+    final config = SemanticsConfiguration()
+      ..label = [
+        cell.column.labelOr(pass.untitled),
+        ?_firstText,
+      ].where((part) => part.isNotEmpty).join(' ')
+      ..textDirection = row.textDirection
+      ..isChecked = row.selected ?? false
+      ..isCheckStateMixed = row.selected == null
+      ..isEnabled = toggles;
+    if (toggles) config.onTap = _checkboxTapped;
+    pass.resolver?.applyTo(
+      config,
+      MzTableRowCheckboxTarget(
+        scopeId: pass.scopeId,
+        rowIndex: row.index,
+        rowKey: row.rowKey,
+      ),
+      textDirection: row.textDirection,
+    );
+    MzLazySemanticsMixin.markDirtyIfIdentifierChanged(box, config);
+    return box..updateWith(config: config);
+  }
+
+  // What a cell without a widget says.
+  void _describePainted(
+    MzRowCell cell,
+    SemanticsConfiguration config,
+    _CellPass pass, {
+    required bool enabled,
+  }) {
+    final id = cell.column.id;
+    if (row.childManager?.onCellTap case final onTap?
+        when row.role == .data && enabled) {
+      // A tappable cell is a button, as a 1.x cell with a tap was.
+      config
+        ..isButton = true
+        ..onTap = () => onTap(id);
+    }
+    if (cell.spoken ?? cell.shown case final text?) {
+      // The text the row laid out (or its spoken words, read in the
+      // layout): a semantics update reads no cell.
+      config
+        ..label = text
+        ..textDirection = row.textDirection;
+      // Screen readers hear which column a footer total is of, as a
+      // `Semantics(hint:)` around a total cell's text did.
+      if (row.role == .footer && cell.column.aggregate != null) {
+        config.hint = cell.column.labelOr(pass.untitled);
+      }
+    }
+  }
+
+  void _describeHeader(MzRowCell cell, SemanticsConfiguration config) {
+    // The cursor's header cell has the screen reader's focus.
+    final isFocused = cell.column.id == row.marksSignature;
+    if (isFocused) config.isFocused = true;
+    if (cell.column.headerTooltip case final tip?) {
+      config
+        ..tooltip = tip
+        ..textDirection = row.textDirection;
+    }
+    final words = row.headerWords?.call(cell.column);
+    if (words == null) return;
+    config.textDirection = row.textDirection;
+    if (words.label case final label?
+        when cell.child != null || config.label.isEmpty) {
+      config.label = label;
+    }
+    if (words.onFocus case final focus?) {
+      config
+        ..isFocused = isFocused
+        ..onFocus = focus;
+    }
+    if (words.value case final value?) config.value = value;
+    if (words.onTap case final tap?) {
+      config.onTap = tap;
+      if (words.tapHint case final hint?) {
+        config.hintOverrides = .new(onTapHint: hint);
+      }
+    }
+    final actions = <CustomSemanticsAction, VoidCallback>{
+      if ((words.menuLabel, words.onMenu) case (final label?, final open?))
+        CustomSemanticsAction(label: label): open,
+      ...?words.moveActions,
+    };
+    if (actions.isNotEmpty) config.customSemanticsActions = actions;
+  }
+
+  // Screen readers hear the cell's place, the note, the tooltip, the cell's
+  // validation message and, last, that it edits.
+  void _describeHints(
+    MzRowCell cell,
+    SemanticsConfiguration config,
+    _CellPass pass,
+  ) {
+    final id = cell.column.id;
+    final edits = row.role == .data ? row.edits : null;
+    final strings = edits?.localizations;
+    final editable =
+        !row.showsEditor(id) &&
+        (edits?.edits(
+              id,
+              row: row.index,
+              rowKey: row.rowKey,
+              enabled: pass.rowEnabled,
+            ) ??
+            false);
+    final hint = [
+      ?pass.positionOf(cell),
+      if (row.tooltips != null) ...[
+        if (cell.note case final note?) pass.words.cellNote(note),
+        if (cell.tip case final tip? when tip.isNotEmpty) tip,
+      ],
+      if (edits?.errors?[id] case final result?)
+        mzValidationText(result, strings!),
+      if (cell.saving) (strings ?? pass.words).savingCell,
+      if (editable) strings!.editableCell,
+    ];
+    if (hint.isNotEmpty) {
+      config
+        ..hint = hint.join(', ')
+        ..textDirection = row.textDirection;
+    }
+    if (row.childManager case final manager? when editable) {
+      config.customSemanticsActions = {
+        ...config.customSemanticsActions,
+        CustomSemanticsAction(label: strings!.editCell): () =>
+            manager.editCell(id),
+      };
+    }
+  }
+
+  // What the app's resolver says about the cell.
+  void _applyApp(
+    MzRowCell cell,
+    SemanticsConfiguration config,
+    _CellPass pass,
+  ) {
+    final resolver = pass.resolver;
+    if (resolver == null) return;
+    final id = cell.column.id;
+    final columnIndex = pass.placeOf(cell) ?? 0;
+    final target = switch (row.role) {
+      .header => MzTableHeaderCellTarget(
+        scopeId: pass.scopeId,
+        columnId: id,
+        columnIndex: columnIndex,
+      ),
+      .band => switch (cell.group) {
+        null => null,
+        final group => MzTableHeaderBandTarget(
+          scopeId: pass.scopeId,
+          groupId: group.id,
+          depth: row.band?.index ?? 0,
+        ),
+      },
+      .filter => null,
+      .footer when row.index < 0 => null,
+      .data ||
+      .group ||
+      .custom ||
+      .placeholder ||
+      .footer => MzTableCellTarget(
+        scopeId: pass.scopeId,
+        rowIndex: row.index,
+        rowKey: row.rowKey,
+        columnId: id,
+        columnIndex: columnIndex,
+      ),
+    };
+    if (target == null) return;
+    resolver.applyTo(
+      config,
+      target,
+      textDirection: row.textDirection,
+      preserveRole: true,
+    );
+  }
+
+  // The node of the cell of column [id], the last update's where it can be.
+  SemanticsNode _nodeOf(
+    Object id,
+    Rect rect,
+    SemanticsConfiguration config,
+    List<SemanticsNode> children,
+  ) {
+    final prev = _cellNodes[id];
+    // Work around Flutter 3.47.x web LabelAndValue cleanup detaching its
+    // sized span without clearing the cached representation, which leaves a
+    // cell's DOM text empty after clearing its label (e.g. inline edit).
+    final canKeep =
+        prev != null &&
+        !(prev.label.isEmpty && config.label.isNotEmpty) &&
+        !(prev.hasChildren && children.isEmpty);
+    final node =
+        (canKeep ? prev : SemanticsNode(showOnScreen: row.showOnScreen))
+          ..rect = rect;
+    if (canKeep) {
+      MzLazySemanticsMixin.markDirtyIfIdentifierChanged(node, config);
+    }
+    return node
+      ..updateWith(config: config, childrenInInversePaintOrder: children);
   }
 
   // The logical span of [cell] at the current offsets, unclipped by its
@@ -570,5 +557,130 @@ final class MzRowSemantics {
     _cellNodes = const {};
     _childX = const {};
     _checkboxNode = null;
+  }
+}
+
+// What the cells of a row share in one update of their nodes.
+final class _CellPass {
+  _CellPass(this.row, Iterable<SemanticsNode> children)
+    : childrenOf = _byColumn(children);
+
+  final RenderMzTableRow row;
+
+  /// The nodes of the widget cells, by the column they are tagged with.
+  final Map<Object, List<SemanticsNode>> childrenOf;
+
+  static Map<Object, List<SemanticsNode>> _byColumn(
+    Iterable<SemanticsNode> children,
+  ) {
+    final byColumn = <Object, List<SemanticsNode>>{};
+    for (final child in children) {
+      for (final tag in child.tags ?? const <SemanticsTag>{}) {
+        if (tag is MzCellSemanticsTag) {
+          (byColumn[tag.columnId] ??= []).add(child);
+        }
+      }
+    }
+    return byColumn;
+  }
+
+  SemanticsRole get cellRole =>
+      row.role == .header || row.role == .band ? .columnHeader : .cell;
+
+  /// Whether the row is enabled, asked of the app's row style once.
+  late final bool rowEnabled = row.isRowEnabled;
+
+  /// The column of the cell that holds the cursor while the table has the
+  /// focus.
+  late final Object? focused = row.role == .data
+      ? row.cursorMarks?.cursorColumnOf(row.index, row.rowKey)
+      : null;
+
+  /// The app's resolver, while there is one to ask.
+  late final MzTableSemanticsResolver? resolver =
+      switch (row.table?.semantics) {
+        final resolver?
+            when !resolver.isDisabled && row.owner?.semanticsOwner != null =>
+          resolver,
+        _ => null,
+      };
+
+  String? get scopeId => row.table?.semanticsId;
+
+  // The table, for a data or group row, whose cells say their place.
+  late final RenderMzTableNode? _table = row.role == .data || row.role == .group
+      ? row.table
+      : null;
+
+  late final cellPosition = _table?.rowWords?.cellPosition;
+
+  /// The words of the table around a data or group row.
+  MzTableLocalizations get words =>
+      _table?.words ?? const DefaultMzTableLocalizations();
+
+  /// The name of a column whose header shows none. A column is named as its
+  /// header shows it, never by an id the header does not show
+  /// (`MzColumn.labelOr`).
+  String get untitled => row.table?.words?.untitledColumn ?? '';
+
+  // The shown columns in their order, where a cell says or tells its place.
+  late final Map<Object, int>? _places =
+      cellPosition == null && resolver == null
+      ? null
+      : {
+          for (final (i, column)
+              in row.plan.displayLeavesAt(row.size.width).indexed)
+            column.id: i,
+        };
+
+  int? placeOf(MzRowCell cell) => _places?[cell.column.id];
+
+  /// Where [cell] stands ("Name, row 2 of 3, column 1 of 2"), in the table's
+  /// words. A group row's label cell stands for the row, whose node says the
+  /// place.
+  String? positionOf(MzRowCell cell) {
+    final at = placeOf(cell);
+    if (at == null || (row.role == .group && row.isLabel(cell.column.id))) {
+      return null;
+    }
+    return cellPosition?.call(
+      header: cell.column.labelOr(untitled),
+      row: row.index + 1,
+      rowCount: _table!.rowCount,
+      column: at + 1,
+      columnCount: _places!.length,
+    );
+  }
+
+  // The selected ranges of the row, as it paints them.
+  late final _ranges = switch ((row.markLeaves, row.cursorMarks)) {
+    (final leaves?, final marks?) => () {
+      final indexById = row.leafIndexOf(leaves);
+      return (
+        marks: marks,
+        leaves: leaves,
+        indexById: indexById,
+        rects: marks.resolveRects(
+          leaves,
+          marks.shownRangesFor(row.solution),
+          indexById,
+        ),
+      );
+    }(),
+    _ => null,
+  };
+
+  /// Whether a selected range holds [cell].
+  bool isInRange(MzRowCell cell) {
+    final ranges = _ranges;
+    final at = ranges?.indexById[cell.column.id] ?? -1;
+    return at >= 0 &&
+        ranges!.marks.isSelectedIn(
+          row.index,
+          at,
+          ranges.leaves,
+          ranges.rects,
+          end: row.lastPlaceOf(cell, at),
+        );
   }
 }
