@@ -442,13 +442,8 @@ final class MzRowText {
     var blankEllipsis = false;
     if (ellipsis && paragraph.blank && inner > 0 && shown.trim().isNotEmpty) {
       paragraph.discard();
-      // Paint the leading character followed by an ellipsis, start-aligned,
-      // instead of unellipsized right-aligned text so a narrow numeric cell
-      // never silently clips leading digits and misreads as a smaller number.
-      final trimmed = shown.trimLeft();
-      final lead = String.fromCharCode(trimmed.runes.first);
       paragraph = _layOutCached(
-        '$lead\u2026',
+        '${shown.trimLeft().characters.first}\u2026',
         style,
         w: double.infinity,
         lines: 1,
@@ -473,14 +468,15 @@ final class MzRowText {
                 : paragraph.exceeded || paragraph.width > inner + 0.5)
         ..shown = shown;
     }
-    return MzRowCellText(
-      paragraph,
-      blankEllipsis
-          ? padding.left
-          : padding.left + (inner - textWidth) * (align.x + 1) / 2,
-      padding,
-      align.y,
-    );
+    // A text wider than its room shows its start, whatever its alignment: a
+    // number that lost its first digits would read as a smaller one.
+    final free = inner - textWidth;
+    final x = free >= 0
+        ? (align.x + 1) / 2
+        : row.textDirection == .ltr
+        ? 0
+        : 1;
+    return MzRowCellText(paragraph, padding.left + free * x, padding, align.y);
   }
 
   /// The text [cell] paints in [style]: its layout's, or, for a style of

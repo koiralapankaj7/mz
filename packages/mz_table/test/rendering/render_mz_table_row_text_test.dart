@@ -1212,6 +1212,77 @@ void main() {
     );
   });
 
+  group('a text wider than its cell', () {
+    // What a reader takes for one character each.
+    const characters = [
+      'e\u0301', // e and an accent
+      'n\u0303', // n and a tilde
+      '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', // a family
+      '\u{1F1F3}\u{1F1F5}', // a flag
+      '\u0634', // an Arabic letter
+      '7',
+      'W',
+    ];
+    for (final seed in fuzzSeeds(30)) {
+      testWidgets('shows its first character at its start edge (seed $seed)', (
+        tester,
+      ) async {
+        final random = Random(seed);
+        final first = characters[random.nextInt(characters.length)];
+        final text = [
+          first,
+          for (var i = 0; i < 6; i++)
+            characters[random.nextInt(characters.length)],
+        ].join();
+        final direction = TextDirection.values[random.nextInt(2)];
+        final alignment = AlignmentDirectional(random.nextInt(3) - 1.0, 0);
+        // Between the padding and an ellipsis with one character.
+        final width = 17.0 + random.nextInt(12);
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(800, 600)),
+            child: Directionality(
+              textDirection: direction,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: width,
+                  child: MzTable.builder(
+                    rowCount: 1,
+                    header: null,
+                    columns: [
+                      MzColumn(
+                        id: 'a',
+                        width: MzColumnWidth.fixed(width),
+                        cellStyle: MzCellStyle(alignment: alignment),
+                        text: (_) => text,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final row = rowsOf(tester).single;
+        final painted = row.debugParagraphs.single.paragraph;
+        final reason = '$text in $width $direction $alignment';
+        expect(row.isCutAt('a'), isTrue, reason: reason);
+        expect(
+          painted.getGlyphInfoAt(0)?.graphemeClusterCodeUnitRange,
+          TextRange(start: 0, end: first.length),
+          reason: reason,
+        );
+        final at = row.debugTextRects['a']!;
+        expect(
+          direction == TextDirection.ltr ? at.left : at.right,
+          moreOrLessEquals(direction == TextDirection.ltr ? 8 : width - 8),
+          reason: reason,
+        );
+      });
+    }
+  });
+
   group('the labels of a header and a band', () {
     const alignments = <AlignmentGeometry>[
       Alignment.topLeft,
