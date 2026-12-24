@@ -35,6 +35,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slices of a few milliseconds and no longer blocks at the end.
 - Added `CollectionController.afterBatch`, which calls back once no batch is in
   progress and the listeners know the rows.
+- Adding, inserting, removing, moving and updating items change the structure in
+  place in every collection: also several items at once in groups, item trees and
+  filtered trees, and items with several group values. These used to rebuild it
+  and read every item. Up to 16 items that move are reported one by one, first
+  those that leave, then those that come, then the sections that move; more are
+  one `CollectionRebuilt`.
+- An edit changes nothing when a filter, a sort, a group value or a group sort
+  throws on an item. `upsertAll` and `applyDiff` used to keep the first half, and
+  a group sort that threw left the collection damaged.
+- After a query or a setting that throws on an item, the next edit builds the
+  structure anew. The item can be removed, and the query then holds.
+- An aggregate that throws on an item throws when it is read. It used to keep the
+  listeners of a `CollectionProjection` from hearing of the edit, and its totals
+  stayed wrong.
+- Fixed the order of groups after an item moved or named its groups in another
+  order.
+- Fixed `sectionOf`, `sectionIdOf` and `sectionIndexOf`, which could name a
+  section under grouping by several values. They name none there.
 - Fixed a filter with a nullable type that restored unknown text as `null`.
 - Fixed `FilterCriteria.fromQueryParams`, which threw for a value with both a
   comma or percent sign and a non-ASCII letter, such as `Café, Inc.`.

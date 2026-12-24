@@ -1,5 +1,19 @@
 ## Unreleased
 
+* **Breaking:** `MzHierarchyController.updateLayout` takes the `vsync` of its
+  view, and `applyLayoutAnchorShift` is removed: the controller keeps the camera
+  in place by itself.
+* The chart follows callbacks for bosses, sizes, colors and expanded people that
+  answer differently than before. `MzHierarchyLayoutEngine.compute` takes the
+  `previous` layout and returns it when every answer is the same.
+* What you look at stays in place whenever the layout changes: after a toggle by
+  a button of the app, with new data and during a camera animation. When people
+  in view leave, the nearest one who stays holds the camera.
+* When zoomed out, a tap finds everybody in view, and so does a screen reader, not
+  only the first 200 people. Right clicks, pinches and drags no longer open
+  somebody.
+* Listeners hear once of the end of every camera movement. A wheel pan followed
+  by a wheel zoom, and an animation cut short by a zoom at the limit, never ended.
 * **CLH-23:** Anchor expand/collapse transitions to the toggled node's viewport
   coordinate so wide charts never teleport off-screen on toggle.
 * **CLH-24 & CLH-25:** Mount cards progressively during live pan drags, raise

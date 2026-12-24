@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `dispose_notifier`, `remove_listener` and `duplicate_listener` follow an object
+  through local variables, helper methods, parameters and collections instead of
+  comparing how it is spelled. They report leaks that they missed, and no longer
+  report objects that are disposed or listeners that are removed under another
+  name.
+
 ### Fixed
 
 - **CLH-35 (`dispose_notifier`, `remove_listener`):** Detect `AnimationController` (which extends `Animation<double>` rather than `ChangeNotifier`) and `mz_*`/`collection_view` controllers (`Controller`, `CollectionController`, `MzTableController`, `MzHierarchyController`, `CVController`); detect `late final`/nullable fields initialized in `initState()` or `??=` lazy getters, conditional `?:` creations, list literals of controllers, fields referenced in other field initializers, inline closure listeners, and `addListener` calls inside `build()`; prevent wrong-receiver spoofing (`other.c.dispose()`, `other.c.removeListener()`) by matching exact receivers instead of suffix segments.
