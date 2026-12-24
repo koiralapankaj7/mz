@@ -2333,8 +2333,9 @@ class RenderMzSliver extends RenderMzSliverBase
   //    data change; the list's end, for a pass laid out from it; else
   //    every move the rows measured in this pass made (above the view,
   //    filled in, re-estimated, pinned rows recovered);
-  //  * before reporting: a reveal's last move; the end of the scroll
-  //    range moving up.
+  //  * before reporting: a reveal's last move.
+  //
+  // Each stops at the end of the scroll range ([correctionWithinRange]).
   void _layOut() {
     final scrollOffset = constraints.scrollOffset;
 
@@ -2387,11 +2388,11 @@ class RenderMzSliver extends RenderMzSliverBase
       ..addAll(pinnedHeaders)
       ..addAll(pinnedFooters);
 
-    // Phase 6: the last correction, else the geometry. Rows measured in
-    // this pass moved the end up past a position this frame's corrections
-    // moved, which the physics no longer clamp.
-    final last = revealing ? revealCorrection() : 0.0;
-    if (_correct(last != 0 ? last : rangeEndCorrection())) return;
+    // Phase 6: the reveal's correction, else the geometry.
+    if (revealing) {
+      final last = revealCorrection();
+      if (_correct(last != 0 ? last : _correctionFor(0))) return;
+    }
     _reportGeometry(paintExtent);
   }
 
@@ -2417,11 +2418,12 @@ class RenderMzSliver extends RenderMzSliverBase
     MzExtentEasingState? easing,
   ) {
     // An anchor held across a data change counts the shift in.
-    final anchored = (_anchor?.resolve() ?? 0) + _heldRowMove();
-    var correction = correctionWithinRange(
-      anchorHeld != null ? anchored : anchored + _remeasureShift,
-    );
+    var correction = (_anchor?.resolve() ?? 0) + _heldRowMove();
+    if (anchorHeld == null) correction += _remeasureShift;
     _remeasureShift = 0;
+    // A position past the end goes there once the rows there are measured
+    // (`pinEnd`).
+    if (correction != 0) correction = correctionWithinRange(correction);
     if (correction.abs() <= kEps) {
       correction = revealFirstMove();
     }
@@ -2567,8 +2569,9 @@ class RenderMzSliver extends RenderMzSliverBase
   int _debugCorrections = 0;
 
   // The scroll correction a pass that moved the row it holds by [moved] asks
-  // for; 0 when the row stays where that put it: at the end of the scroll
-  // range, under a parent that takes no correction, or for rounding noise.
+  // for, to the end of the scroll range at most ([correctionWithinRange]); 0
+  // when the row stays where that put it: under a parent that takes no
+  // correction, or for rounding noise.
   double _correctionFor(double moved) {
     final bounded = correctionWithinRange(moved);
     return bounded.abs() > kEps && acceptsScrollOffsetCorrection ? bounded : 0;

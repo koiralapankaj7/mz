@@ -1,5 +1,6 @@
 // ignore_for_file: cascade_invocations
 
+/// @docImport 'package:mz_slivers/src/widgets/extent_easing.dart';
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
 
@@ -32,38 +33,39 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
   double lastPrecedingExtent = 0;
 
   /// Whether a layout since the last one that reported its geometry asked
-  /// for a scroll correction: the scroll physics then leave the position
-  /// out of range, and [rangeEndCorrection] brings it back.
+  /// for a scroll correction ([pastRangeEnd]).
   bool correctedSinceReport = false;
 
-  /// The correction that brings a position past the end of the range back
-  /// to it, after this frame's corrections moved it ([correctionWithinRange])
-  /// and this layout's rows, measured shorter, then moved the end up.
-  double rangeEndCorrection() {
-    final last = lastReportedExtent;
-    if (!correctedSinceReport ||
-        last == null ||
-        items.totalExtent >= last - kEps) {
-      return 0;
-    }
-    final correction = _boundedCorrection(0);
-    return correction < -kEps ? correction : 0;
-  }
+  /// [move], how far the scroll position's pixels go, as this list's scroll
+  /// offset correction, and the other way round: the viewport applies the
+  /// correction of a sliver before its center against the scroll direction.
+  double asCorrection(double move) =>
+      constraints.growthDirection == .reverse ? -move : move;
 
   /// [correction] limited so the corrected scroll position does not pass
-  /// the end of the scroll range this layout's extent gives.
+  /// the end of the scroll range this layout's extent gives: with 0, what
+  /// brings back a position that is past it already.
   ///
-  /// A correction moves the position's pixels, and the scroll physics keep
-  /// a position whose pixels moved where it is, out of range or not
-  /// ([RangeMaintainingScrollPhysics]): when the list's end comes up past
-  /// the viewport's end (fewer rows, rows measured shorter near the end),
-  /// a correction that keeps the rows above in place would leave the view
-  /// past the end, blank, for the frames the position springs back. The
-  /// range's end moves with this list's extent and the content before it;
-  /// the content after the list is taken as unchanged, so the bound is
-  /// never below the true end.
-  double correctionWithinRange(double correction) =>
-      correction == 0 ? 0 : _boundedCorrection(correction);
+  /// The scroll physics keep a position whose pixels moved since the last
+  /// layout where it is, out of range or not
+  /// ([RangeMaintainingScrollPhysics]), and a jump, a drag, a fling and a
+  /// correction all move them. When the list's end comes up past the
+  /// viewport's end in that layout (fewer rows, rows measured shorter), the
+  /// view would stay past the end, blank, for the frames the position springs
+  /// back. The range's end moves with this list's extent and the content
+  /// before it; the content after the list is taken as unchanged, so the
+  /// bound is never below the true end.
+  ///
+  /// An eased extent pins the end itself ([MzExtentEasing]), and an
+  /// overscroll the user made stays the physics' to settle.
+  double correctionWithinRange(double correction) {
+    final range = _range();
+    if (range == null) return correction;
+    final (:pixels, :start, :end) = range;
+    if (pixels + correction > end) return end - pixels;
+    if (pixels >= start && pixels + correction < start) return start - pixels;
+    return correction;
+  }
 
   /// Returns whether the scroll position is past the end of the scroll range
   /// this layout's extent gives, as [correctionWithinRange] bounds it: the rows
@@ -75,58 +77,45 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
   /// False for an overscroll the user made, and with extent easing (it pins the
   /// end itself).
   bool pastRangeEnd() {
-    final end = _rangeEnd();
-    if (end == null) return false;
-    final past = scrollPosition!.pixels - end;
+    final range = _range();
+    if (range == null) return false;
+    final past = range.pixels - range.end;
     return past > kEps || (correctedSinceReport && past >= -kEps);
   }
 
   /// How far the scroll position is from the end of the scroll range this
   /// layout's extent gives ([pastRangeEnd]); 0 when unknown.
-  double rangeEndShift() => switch (_rangeEnd()) {
-    final end? => end - scrollPosition!.pixels,
+  double rangeEndShift() => switch (_range()) {
+    final range? => range.end - range.pixels,
     null => 0,
   };
 
-  // The end of the scroll range this layout's extent gives, the content
-  // after the list taken as unchanged; null when unknown, past an
-  // overscroll the user made, or with extent easing.
-  double? _rangeEnd() {
+  // The scroll position and the scroll range this layout's extent gives, as
+  // this list's corrections count ([asCorrection]), the content after the list
+  // taken as unchanged; null when unknown, past an overscroll the user made,
+  // or with extent easing.
+  ({double pixels, double start, double end})? _range() {
     final last = lastReportedExtent;
+    final position = scrollPosition;
     if (last == null ||
         extentEasingState != null ||
-        constraints.growthDirection != .forward) {
-      return null;
-    }
-    final position = scrollPosition;
-    if (position == null ||
+        position == null ||
         !position.hasPixels ||
         !position.hasContentDimensions) {
       return null;
     }
-    final max = position.maxScrollExtent;
-    if (position.pixels > max + kEps) return null;
-    return math.max(
-      position.minScrollExtent,
-      max +
-          constraints.precedingScrollExtent -
-          lastPrecedingExtent +
-          items.totalExtent -
-          last,
-    );
-  }
-
-  double _boundedCorrection(double correction) {
-    // An eased extent pins the end itself ([MzExtentEasing]), and an
-    // overscroll the user made stays the physics' to settle.
-    final end = _rangeEnd();
-    if (end == null) return correction;
-    final position = scrollPosition!;
-    final pixels = position.pixels;
-    final min = position.minScrollExtent;
-    if (pixels + correction > end) return end - pixels;
-    if (pixels >= min && pixels + correction < min) return min - pixels;
-    return correction;
+    final pixels = asCorrection(position.pixels);
+    var start = position.minScrollExtent;
+    var end = position.maxScrollExtent;
+    if (constraints.growthDirection == .reverse) (start, end) = (-end, -start);
+    if (pixels > end + kEps) return null;
+    end +=
+        constraints.precedingScrollExtent -
+        lastPrecedingExtent +
+        items.totalExtent -
+        last;
+    // The range reaches the viewport's center, whatever the list's extent.
+    return (pixels: pixels, start: start, end: math.max(0, end));
   }
 
   // The scroll position's pixels and the viewport extent at the last

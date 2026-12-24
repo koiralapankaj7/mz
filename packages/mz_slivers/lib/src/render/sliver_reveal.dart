@@ -132,7 +132,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     if (move == 0) return 0;
     if (pending.duration == .zero && acceptsScrollOffsetCorrection) {
       pending.correctedInLayout = true;
-      return _asCorrection(move);
+      return asCorrection(move);
     }
     _moveRevealAfterFrame(pending, move);
     return 0;
@@ -674,7 +674,9 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     // An item near the end is revealed no further than the range's end
     // this pass measured, as the scroll physics would clamp it.
     if (result == null) return 0;
-    final delta = correctionWithinRange(result.target - pixels);
+    final delta = asCorrection(
+      correctionWithinRange(asCorrection(result.target - pixels)),
+    );
     return delta.abs() <= result.tolerance ? 0 : delta;
   }
 
@@ -691,14 +693,8 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     final pending = _pendingReveal;
     return pending == null || !acceptsScrollOffsetCorrection
         ? 0
-        : _asCorrection(_revealMove(pending));
+        : asCorrection(_revealMove(pending));
   }
-
-  // [move] as this sliver's scroll offset correction: the viewport applies
-  // the correction of a sliver before its center against the scroll
-  // direction.
-  double _asCorrection(double move) =>
-      constraints.growthDirection == .reverse ? -move : move;
 
   /// The scroll offset correction that brings the pending reveal's item
   /// where it asked, from this pass's positions and pins; zero once it
@@ -727,7 +723,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     p
       ..measuredAtLastPass = measured
       ..extentAtLastPass = extent;
-    final correction = _asCorrection(move);
+    final correction = asCorrection(move);
     final waiting = !itemMeasured(p.item) && itemChildren[p.item] != null;
     if (progressed && (correction != 0 || waiting)) {
       if (!acceptsScrollOffsetCorrection) {
