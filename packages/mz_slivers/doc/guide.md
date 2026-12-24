@@ -418,13 +418,12 @@ MzSliver(
 **Tree / tree-table:** one item per visible node; indent from the node depth
 in the builder; expand and collapse by a new `dataVersion`; reparent with
 `onReorder` (`drop.intoIndex`, with `allowDropInto`); keep expansion state in your data and handle arrow keys
-(Left collapse, Right expand) in the row widget. For tree-tables, build each
-row as an `MzCellRow` from `package:mz_table`.
+(Left collapse, Right expand) in the row widget. For a tree-table, give
+`MzTable` of `package:mz_table` an `MzTableTree`.
 
-**Table:** a header row holding the column-header `MzCellRow`, item rows as
-`MzCellRow`s sharing one `MzCellRowSync` and `MzColumnLayout`;
-footer rows for totals. For wide rows use `columnCacheExtent` and
-`cellPainter` (see `mz_table`).
+**Table:** `MzTable`, or `MzSliverTable` among other slivers, of
+`package:mz_table`: columns, header and footer rows, and the cells that are
+wide of the view left out. Both are one `MzSliver` inside.
 
 **Chat / live feed:** `CustomScrollView(reverse: true)` for bottom-anchored
 lists, or `scrollAnchoring: true` when inserting above the viewport.
