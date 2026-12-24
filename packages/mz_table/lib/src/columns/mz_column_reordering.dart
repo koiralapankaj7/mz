@@ -445,36 +445,11 @@ Object _visibleGroupAnchorId(
   return after ? visible.last : visible.first;
 }
 
-/// Computes the `(order, pin)` drop destination for [dragged] after moving
-/// [travel] logical pixels along the header row, or `null` if it stays in
-/// place.
+/// Computes where [dragged] drops after moving [travel] logical pixels along
+/// the header row: the order and pin it gets, the column it lands beside and
+/// whether after that one. Returns `null` if it stays in place.
 @internal
-(List<Object>, MzColumnPin)? mzDropAt(
-  MzColumnPlan plan,
-  MzColumnSolution solution,
-  List<MzColumn> shown,
-  MzColumn dragged,
-  double travel,
-  MzColumnReorderBehavior behavior, {
-  double scroll = 0,
-  double leadingScrollAreaScroll = 0,
-  double trailingScrollAreaScroll = 0,
-}) => switch (_computeDrop(
-  plan,
-  solution,
-  shown,
-  dragged,
-  travel,
-  behavior,
-  scroll: scroll,
-  leadingScrollAreaScroll: leadingScrollAreaScroll,
-  trailingScrollAreaScroll: trailingScrollAreaScroll,
-)) {
-  final d? => (d.$1, d.$2),
-  null => null,
-};
-
-(List<Object>, MzColumnPin, Object, bool)? _computeDrop(
+(List<Object>, MzColumnPin, Object, bool)? mzDropAt(
   MzColumnPlan plan,
   MzColumnSolution solution,
   List<MzColumn> shown,
@@ -1032,7 +1007,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
       _ => 0.0,
     };
     final travel = (position.dx - origin.dx) * (rtl ? -1 : 1) + scrolled;
-    final drop = _computeDrop(
+    final drop = mzDropAt(
       plan,
       solution,
       plan.displayLeavesAt(width),
