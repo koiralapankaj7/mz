@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- Added `CollectionController.reevaluate()`: filters, sorts and groups all items
+  again and reads the parents of a tree again, for a query whose closures answer
+  differently now. Filter values, the selection and what is expanded stay.
+- The settings of a `CollectionController` can change while it lives.
+  `defaultPageSize`, `dataLoader`, `sliceThreshold`, `sliceBudget`, `yieldSlice`
+  and `revisionOf` can be set, and `setTree` nests the items or lets them lie
+  flat. Running loads, undo steps and changes that are being saved go on.
+- Added `CollectionController.onReplacing`, called before a list, a page, a
+  refresh or a snapshot replaces all items, so that its owner can change how they
+  are read.
+- `CollectionItemInserted.entry` and `CollectionItemUpdated.replacement` are
+  public: the item a change is about, also when later changes moved it.
+- **Breaking**: `Filter.test`, `valueFromJson` and `onChanged` are getters, no
+  longer fields. `Filter.adoptClosuresOf` takes those of another filter and keeps
+  the values.
 - **Breaking**: `fillSeries<T>` continues the values of any type and returns the
   same type: numbers step in decimals (`[0.1, 0.2]` -> `[0.3]`), dates keep their
   time of day and UTC and step across daylight saving changes. Texts continue as

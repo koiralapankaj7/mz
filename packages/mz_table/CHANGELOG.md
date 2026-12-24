@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Breaking:** `material.dart` and `timeline_material.dart` are built on
+  `package:flutter/material.dart` instead of `package:material_ui`, which is no
+  dependency any more. `ThemeData`, `ColorScheme`, `TextTheme` and
+  `InputDecoration` in their API are Flutter's. An app on `package:material_ui`
+  puts that package's `MaterialUiCompatibilityBridge` above
+  `MzMaterialTableTheme` or `MzMaterialTimelineTheme`, for example in
+  `MaterialApp.builder`, and a `Material` of `package:flutter/material.dart` around
+  the tables.
+- The progress of a timeline bar has a contrast of at least 3:1 on the bar under
+  `MzMaterialTimelineTheme`.
 - **Breaking:** `groupEndOf` is removed from `MzTableDelegate` and
   `MzTableBuilderDelegate`. Hand the rows of groups over as `rowRuns`, for example
   `MzTableRowRuns.build((add) { add(1, kind: const MzTableRowKind.group(level: 0));
