@@ -9,12 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking**: removed `Paginator.ignoreError`. A failed page is in the state of
   its edge (`EdgeState`), and `PageError.onRetry` loads it again.
-- **Breaking**: `setAll`, `addAll`, `removeAll` and `replaceAll` of a `Filter` take
-  an `Iterable<Object?>`, so that a filter of a type that is not known at compile
-  time can be written to. A class that overrides one changes its parameter; a value
-  of the wrong type throws a `TypeError`, as before.
 - **Breaking**: `label` of a `SortOption`, `SortValue`, `GroupOption` and `Filter`
-  is never null. It is the `id` when none was given.
+  is never null. It is the `id` when none was given, also after
+  `copyWith(label: null)`.
 - Added `CollectionController.reevaluate()`: filters, sorts and groups all items
   again and reads the parents of a tree again, for a query whose closures answer
   differently now. Filter values, the selection and what is expanded stay.
@@ -193,7 +190,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   values while no groups show.
 - Fixed an outer group that stayed in its old place when its first item left it
   under a sort of the items.
-- **Consistent non-nullable `label` on query options (`SortOption`, `SortValue`, `GroupOption`, `Filter`)**: `SortOption.label`, `SortValue.label`, `GroupOption.label`, and `Filter.label` are all non-nullable `String` fields defaulting to `id` when `label` is omitted or `null` (constructors and factories keep optional `String? label` for backward compatibility; `copyWith(label: null)` resets `label` to `id`).
 - **JSON / map export on `ExportGrid`**: added `ExportGrid.toMaps({bool useDisplayText = false})` and `ExportGrid.toJson({bool pretty = false, String indent = '  ', bool useDisplayText = false})` with duplicate/missing header disambiguation, ISO-8601 `DateTime` serialization, JSON-safe primitive handling, and non-primitive fallback to display text.
 - **Nullable-clearing `copyWith`**: `PageError`, `SortOption` (and its subclasses, including `ComparatorSortOption.secondaryComparator`), `Filter`, `CollectionSnapshot`, `NodeLink` and `Node` now clear a nullable field when passed an explicit `null` (`copyWith(label: null)`), keep it when omitted, and throw a `TypeError` for a value of the wrong type. `PageRequest` and `EdgeState` keep their explicit `clear*` flags.
 
