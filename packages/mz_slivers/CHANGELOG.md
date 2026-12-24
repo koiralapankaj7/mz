@@ -37,19 +37,37 @@
 - Fixed a masonry that turned blank, or lost most of its scroll extent, when its
   data changed after a long scroll, for example through a filter.
 
-- **QA audit hardening (SLV-1..SLV-10, LEAD-2, LEAD-10, TIN-23, TEN-14, OLD-v, PERF-5, PERF-8)**:
-  - **Deferred scroll-end relayout (`SLV-1`)**: `MzScrollAnchoring._scrollEnded` now defers `markNeedsLayout()` to a coalesced post-frame callback when `isScrollingNotifier` flips during an active layout pass (`RenderViewport.performLayout`), eliminating `"A RenderMzSliver was mutated in RenderViewport.performLayout"` errors.
-  - **Overscroll bounce-back placement (`SLV-2`)**: `_fillUncovered` now reports whether any child was built, restored, or shifted (including re-measured retained items), ensuring `_placeChildren` repositions all mounted rows without overlaps or blanks.
-  - **Same-index stability on `dataVersion` changes (`SLV-3`)**: when `scrollAnchoring` is off and a new `dataVersion` discards unmounted self-measured heights under the same layout and axis, visible rows that remain at the same index hold their screen position instead of jumping due to re-estimation.
-  - **Masonry monotonicity, zero-gap columns & O(visible) lazy layout (`LEAD-2`, `LEAD-10`, `SLV-7`, `PERF-5`, `PERF-8`)**: restored monotonic search invariants with `P1-3` and model-based tests, made `MzMasonryLayout.computeLayout` defer placement via `_MasonryPlacement` with geometric buffer growth in `MzItemExtents` (eliminating O(N) mount, append, and re-estimate spikes at 1M tiles), and bounded far masonry reorder previews (`SLV-10`).
-  - **Zero-extent runs (`SLV-4`)**: pruned excess zero-height probe children during `_fillUncovered` so positive rows following 64–300+ zero-extent rows display cleanly while all-zero lists remain bounded.
-  - **Custom `SliverGridDelegate` tall tiles (`SLV-5`)**: `MzGridLayout.offsetsMonotonic` now returns `false` for custom `SliverGridDelegate` implementations, preventing tall tiles from disappearing while still intersecting the viewport.
-  - **Stale pre-jump scroll anchor guard (`SLV-6`)**: `MzScrollAnchor` records `scrollOffset` at `record()` time and discards stale anchors when a same-frame jump moves the viewport away.
-  - **Dual-skeleton guard (`SLV-8`)**: added a build-time exclusivity assertion in `MzSliverState.build` alongside `RenderMzSliver.updateFrom` while preserving `const MzSliver(...)` construction.
-  - **Reduced-motion tree-guide glow (`SLV-9`)**: `MzSliverTreeGuidesController` respects `AccessibilityFeatures.disableAnimations`, stopping repeating glow tickers and rendering a static highlight under reduced motion.
-  - **Lazy pin depth initialization (`TIN-23`)**: `RenderMzSliver._adoptCompiledIndex` now fills newly allocated `activeHeaderByDepth` / `activeFooterByDepth` buffers with `-1` instead of `0`, preventing false aliasing of slot 0 when deeper pins are discovered lazily.
-  - **Estimates (`TEN-14`, `OLD-v`)**: estimates of measured items follow their running mean; declared extents are all read with new data, or come as runs.
-  - **Code quality**: deduplicated `_unset` / `_opt` into internal `lib/src/sentinel.dart` (`mzUnset` / `mzOpt`) across 6 files and updated stale `MzSliver.pinning` doc comments in `render_mz_sliver.dart`.
+- **Breaking**: the default constructor of `MzSliver` is no longer `const`. It
+  refuses a skeleton given twice as soon as the widget is created, as the other
+  constructors do. Remove `const` in front of `MzSliver(...)`.
+- Nothing in the package animates while the platform or
+  `MediaQuery.disableAnimations` asks for no animations: the glow of tree guides,
+  layout transitions, rows that make room, drops and reveals. A change of the
+  setting counts at once.
+- A row whose kind or extent callback throws, or gives an extent that is not
+  finite, no longer leaves the list broken. The error is reported once per pass,
+  with the first row and the number of rows, and the rest of the list shows.
+- A jump far past the measured rows ends in one frame, whatever the difference
+  between the estimate and the rows. It used to stop with "exceeded its maximum
+  number of layout cycles", or with an empty view.
+- Rows on screen hold their place when a pinned header returns in a large scroll
+  step, and move far less by themselves in a parent that takes no scroll
+  correction (`SliverCrossAxisGroup`, `SliverConstrainedCrossAxis`).
+- A revealed item ends right beside the footers that are pinned there at the end,
+  also where the footer of the next section takes the place of the last one.
+- Items that a scroll brings in during a drag make room as the others do.
+- A pinned footer no longer flickers in small views with nested sections, and a
+  header or footer that got smaller out of view pins again.
+- A change of the data while a scroll ends no longer throws "mutated in
+  performLayout", and rows no longer overlap as an overscroll springs back.
+- Rows keep their place when new data arrives while `scrollAnchoring` is off, and
+  a jump made in the same frame as a change holds.
+- A row behind hundreds of rows without a height shows. So does a tall tile of a
+  grid with its own `SliverGridDelegate`.
+- A masonry of a million tiles places only the tiles near the view, as it mounts
+  and as tiles are added.
+- Fixed a pinned header that could be taken for the first item while deeper levels
+  of headers were found on the way.
 - **Flutter Web incrementable semantics preservation across action-blocking transitions**: `MzLazySemanticsMixin` now defers `identifier` and slider value properties while `SemanticsConfiguration.isBlockingUserActions` is active on web (such as during an ancestor `TabBarView` / `Scrollable` transition), ensuring Flutter Web's `GenericRole` -> `SemanticIncrementable` replacement dirties and copies `flt-semantics-identifier`, `aria-valuetext`, and slider bounds onto the new `<flt-semantics>` / `<input role="slider">` DOM node when actions return.
 - **Sticky-header / sticky-footer semantics occlusion polish**: `RenderMzSliver.visitChildrenForSemantics` now excludes non-pinned children whose visible sliver slice is completely occluded behind active held pinned headers (or preceding pinned sliver overlap) or active held pinned footers, preventing native screen readers (TalkBack / VoiceOver) from focusing invisible rows behind sticky headers while preserving partially visible emerging rows and offscreen `cacheExtent` rows for scroll-into-view.
 - **Unified single-owner lazy `SemanticsProperties` engine (`MzSemanticsResolver<T>`) & `MzSliverSemantics`**:
@@ -57,7 +75,8 @@
   - Kept `MzSliverSemanticsResolver` as `typedef MzSliverSemanticsResolver = MzSemanticsResolver<MzSliverSemanticTarget>` alongside `MzSliverSemantics` (`InheritedTheme` with `.merge`, `.of`, `.maybeOf`, `.scopeIdOf`, and `wrap`) and `MzSliverSemanticTarget` (`MzSliverViewTarget`, `MzSliverDragHandleTarget`) with zero breaking changes.
   - Wired optional `semantics` and `semanticsId` onto `MzSliver` (`MzSliver.new`, `MzSliver.builder`, `MzSliver.list`) and `RenderMzSliver`, and optional `semantics` and `semanticsIdentifier` onto `MzDragHandle` and `MzOverlayDragHandle`.
   - Evaluates resolvers strictly inside `RenderObject.describeSemanticsConfiguration` when `owner.semanticsOwner != null` (zero resolver calls while semantics are disabled), with live activation if semantics turn on after mount and live drag-handle index updates without rebuilding `const` handle widgets.
-- **Enterprise QA hardening**: hardened data/render lifecycle, pickup-throw null-session handling, pixel-less reveal completion, focus, and tree-guide edge cases.
+- An error while a drag picks up an item ends the drag cleanly, and
+  `revealIndex` also completes while its scroll view has no offset yet.
 - **Disposal hardening (`RenderMzSliver.dispose`)**: drops direct children (`dropChild`) and clears child lists on dispose so an externally retained descendant `RenderObject` (such as Flutter 3.47+'s `TextInput._lastConnection` retaining a disposed `EditableTextState.renderEditable`) cannot walk `parent` back to retain `RenderMzSliver` or sibling rows.
 - **Nullable-clearing `copyWith`** on `MzReorderConfig`, `MzTreeItemInfo`, `MzTreeGuideHighlight`, `MzTreeGuides`, `MzSliverFocus`, `MzMountPacing`, `MzSliverItemReuse` and `MzSectionDecoration`: an explicit `null` clears, an omitted argument keeps, a wrong type throws a `TypeError`.
 - macOS goldens `masonry_layout` and `section_decoration_pinned_card` re-baselined for Flutter 3.47.2 Skia antialiasing (fractional-x and rounded-corner edges only).

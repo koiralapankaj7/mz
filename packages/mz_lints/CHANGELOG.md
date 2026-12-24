@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking**: works with analyzer 13.1 and 14, and needs Dart 3.11.5.
 - `dispose_notifier`, `remove_listener` and `duplicate_listener` follow an object
   through local variables, helper methods, parameters and collections instead of
   comparing how it is spelled. They report leaks that they missed, and no longer
@@ -17,15 +18,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **CLH-35 (`dispose_notifier`, `remove_listener`):** Detect `AnimationController` (which extends `Animation<double>` rather than `ChangeNotifier`) and `mz_*`/`collection_view` controllers (`Controller`, `CollectionController`, `MzTableController`, `MzHierarchyController`, `CVController`); detect `late final`/nullable fields initialized in `initState()` or `??=` lazy getters, conditional `?:` creations, list literals of controllers, fields referenced in other field initializers, inline closure listeners, and `addListener` calls inside `build()`; prevent wrong-receiver spoofing (`other.c.dispose()`, `other.c.removeListener()`) by matching exact receivers instead of suffix segments.
-- **CLH-36 (false positives):** Stop flagging static lookups (`PrimaryScrollController.of`, `DefaultTabController.of`, `ScaffoldMessenger.of`, `*.of`/`*.maybeOf`) and base-class ownership wrappers (`own(...)`) as unowned allocations; recognize `for`/`forEach` disposal loops and tear-off cleanup lists; skip `remove_listener` on owned notifiers disposed by the same `State`; unwrap `!` null-assertions in `getTargetName`; resolve local variable aliases and parameterized helper calls; read `didUpdateWidget`'s actual parameter name; isolate independent public entry-point methods on non-`State` classes in `duplicate_listener`.
-- **CLH-37 (quick fixes):** Guard `AddRemoveListenerCall` against out-of-scope local/parameter targets and closures; only offer `UseAutoDisposeListener` when `addAutoDisposeListener` resolves in scope; rewrite `widget.` only inside `didUpdateWidget` using its actual parameter name in `AddRemoveBeforeAdd`; emit null-aware `?.dispose()` / `?.removeListener()` for nullable fields and loop disposal for controller lists; support arrow-body `void dispose() => super.dispose();`; removed `// coverage:ignore-file` and added automated quick-fix compilation tests.
-- **API-15 / CLH-38 (`controller_listen_in_callback`):** Target current static `*.of` / `*.maybeOf` lookups declaring a `bool listen` parameter (such as `ControllerProvider.of`, `CVController.of`, `CollectionView.of`, `CVDefaultController.of`, `CVScope.of`, and `CVTheme.of`) alongside `Controller.ofType`/`maybeOfType`, and stop flagging listening lookups in `didChangeDependencies`, getters, non-`void` build helpers, static `of` helpers, and synchronous `.map(...)` calls inside `build()`.
-- Hardened `duplicate_listener` to isolate nested closures, `try`/`catch` blocks, loops, and collection elements, and hardened `IgnoreInfo` directive parsing against edge-case comments and `mz_lints/`-prefixed rule names.
+- `dispose_notifier` and `remove_listener` know `AnimationController` and the
+  controllers of the `mz_*` packages and of `collection_view`, fields that are
+  created in `initState` or with `??=`, lists and maps of controllers, listeners
+  written in place, and an `addListener` inside `build`. A `dispose` or
+  `removeListener` of another object no longer counts.
+- They no longer report what a static `of` or `maybeOf` returns, objects handed to
+  the base class to own, loops that dispose a list, a listener on a notifier that
+  the same `State` disposes, and what `deactivate` cleans up. Listeners in
+  collections that a class inherits are found too.
+- `duplicate_listener` reports a listener that is added again when only one of the
+  two is removed. It looks at closures, `try` blocks and loops on their own.
+- The quick fixes write code that compiles: with `?.` for a nullable field, with a
+  loop for a list, before a final `return` or `throw`, and in a `dispose()` written
+  with an arrow. They keep the code around them, also when it is on one line, and
+  are offered only where the object can be reached.
+- `controller_listen_in_callback` checks every static `of` and `maybeOf` with a
+  `listen` parameter, and no longer reports lookups in `didChangeDependencies`,
+  getters, methods that build widgets, and `map` calls inside `build`.
+- `// ignore` comments work with the prefix `mz_lints/` as well.
+- Methods that call each other many times no longer make the analysis hang.
 
 ### Documentation
 
-- README: updated rule descriptions and examples for `ControllerProvider.of` (replacing obsolete `Controller.ofType`), `AnimationController` / `initState` / `??=` disposal detection, owned-and-disposed listener handling, and requirements/compatibility (`analyzer >=9.0.0 <11.0.0` through `analysis_server_plugin ^0.3.4`, `analyzer_plugin >=0.13.11 <0.15.0`).
+- The README describes what each rule reports now, and the versions it needs.
 
 ## [0.1.0] - 2026-01-14
 

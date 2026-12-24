@@ -14,27 +14,29 @@
   somebody.
 * Listeners hear once of the end of every camera movement. A wheel pan followed
   by a wheel zoom, and an animation cut short by a zoom at the limit, never ended.
-* **CLH-23:** Anchor expand/collapse transitions to the toggled node's viewport
-  coordinate so wide charts never teleport off-screen on toggle.
-* **CLH-24 & CLH-25:** Mount cards progressively during live pan drags, raise
-  snapshot resolution caps to preserve DPR sharpness, and keep dynamic card
-  state repainting live.
-* **CLH-29 / PERF-4:** Clip and dash secondary/matrix edges strictly within
-  `visibleWorldRect` with zoom-adaptive dash density instead of pre-extracting
-  global paths.
-* **CLH-30:** Support spatial tap hit-testing and fallback node semantics
-  below `lodThreshold`.
-* **CLH-26:** Yield keyboard shortcuts (`0`, `-`, `=`, arrows, `Space`, `Enter`)
-  when an `EditableText` inside a node card holds primary focus.
-* **CLH-27 & CLH-28:** Sync layout immediately on controller swap and reset
-  gesture state on `detach()`, `attach()`, or disabling pan/zoom mid-drag.
-* **CLH-31, CLH-32, CLH-33, API-13, CLH-34:** Allow `fitToScreen` to fit wide
-  charts cleanly, track collapsed keys as a deny-list in expand-all mode, avoid
-  unnecessary full O(N) relayouts on inline callback rebuilds, validate
-  positive `nodeSize` in `MzHierarchyView.indexed`, and preserve remaining view
-  attachment when closing one of two views sharing a controller.
-* Refactored `MzHierarchyLayoutEngine.compute` into focused internal phases
-  (`API-18`) and updated `mz_slivers` constraint to `^0.3.0`.
+* **Breaking:** the package needs Dart 3.13 and Flutter 3.47, as `mz_slivers`
+  does. Run `flutter pub get` after the update.
+* **Breaking:** `updateViewportMetrics` takes the `vsync` of its view, as
+  `updateLayout` does.
+* **Breaking:** `nodeSize` and `cacheExtent` must be finite, and `nodeSize` more
+  than zero. The error names the value.
+* Two charts can share a controller: each keeps its own size, cards and camera
+  movements, and goes on when the other one leaves.
+* Cards show at once while you drag, pinch or turn the wheel, also when the
+  gesture rests, and they are as sharp as the screen. A card whose content changes
+  is painted anew.
+* Extra lines between people are drawn only where they are in view. Dashes too
+  fine to see are drawn as the line they look like, and no longer hang the app
+  when zoomed far out.
+* When a text field inside a card has the focus, `0`, `-`, `=`, the arrows, Space
+  and Enter go to the field.
+* Opening or closing a branch in a wide chart no longer moves it out of view.
+* `fitToScreen` also fits charts that are much wider than the view. In
+  "expand all" people who arrive later are open too.
+* Another controller, and pan or zoom switched off in the middle of a drag, count
+  at once.
+* The widget inspector shows the settings and the state of a chart.
+* Requires `mz_slivers` 0.3.
 
 ## 0.1.0
 

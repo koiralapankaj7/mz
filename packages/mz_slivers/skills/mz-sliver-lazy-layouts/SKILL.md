@@ -16,7 +16,7 @@ description: >-
 
 Import `package:mz_slivers/mz_slivers.dart`. `MzSliver` is a single virtualized
 sliver that drops into any `CustomScrollView` (or `NestedScrollView`) with zero
-external dependencies beyond Flutter (`>=3.41.7` / Dart `>=3.11.5`).
+external dependencies beyond Flutter (`>=3.47.0` / Dart `>=3.13.0`).
 
 ## Quick Decision Guide
 

@@ -126,11 +126,44 @@
   rebuild.
 - The number editor can hold NaN and infinity.
 
-* **QA Audit 2026-12-22 hardening across editing, selection, clipboard, rendering, layout, timeline, and accessibility (40 findings + PERF-7/PERF-11)**:
-  - **Editing (`TIN-1`–`TIN-6`, `TIN-22`, `TIN-25`)**: Tabbing through unchanged date, duplicate-label choice, out-of-option choice, nullable boolean, or `NaN`/`Infinity` numeric cells preserves the original value without silent corruption or trapping; refused edits no longer hijack focus from outside text fields on unrelated rebuilds; clicking into a typed date or pressing F2 keeps `MzCellTextEditor` mounted; `validateRow` now receives all row column values merged with pending/edited values; large choice lists virtualize with `ListView.builder` in both plain and Material pickers.
-  - **Selection & Clipboard (`TIN-7`–`TIN-17`)**: Whole-column selection (header tap or Ctrl+Space) clears stale cell ranges and focuses the table for immediate Ctrl+C/Delete; ticking row checkboxes prioritizes rows over earlier clicked cells; Copy/Cut/Delete operate on all Ctrl-selected ranges; individual `selectCell` grids format as 2D TSV; >100k-cell paste tiling uses lazy O(1)-memory grids instead of silently falling back to 1 cell; `MzCellPaste.targetRows` maps pasted lines onto enabled data rows (skipping disabled/group rows) and expands selection accurately; column reordering splits affected ranges instead of expanding across never-selected columns; header select-all above 1,000 rows samples real rows in O(1) instead of trusting stale key counts; Shift+click range selection falls back to bounded row scan when `indexOfRowKey` is omitted; exported `mzParseTsv` / `mzToTsv` and updated `README.md`.
-  - **Layout, Rendering & Timeline (`TEN-1`–`TEN-14`, `OLD-h`, `PERF-7`)**: Propagated `MediaQuery.boldTextOf` and WCAG text-spacing overrides; fixed iterative redistribution for pinned flex columns; cached per-row `startsOf` in `MzCellGeometry.mergesUp`; wired `bandTheme` and `filterRowTheme` styles; fixed unpinned header, pinned footer, and `rowPin` data-row slot extents; stabilized `fit` column widths with `initialScrollOffset` and invalidated cached fit samples on `fontsChange`; guarded `WidgetSpan` in `MzColumn.richText`; aligned painted text using exact `longestLine` width and ellipsized narrow end-aligned numbers with leading-character ellipsis; fixed negative-bucket sentinel collision in `MzTimelineLinks` and same-frame remount assertion in `MzTimelineHeader`; shared a single table-level `MzPinEdgePainter` on `MzTextCache` to eliminate cold horizontal-scroll shader allocation spikes (`PERF-7`).
-  - **Keyboard, Drag, Filter & Accessibility (`TIN-18`–`TIN-21`, `TIN-23`–`TIN-24`, `OLD-u`, `OLD-v`)**: Cleared unreported debounced filter drafts when hiding the filter row; emitted `MzRowReorderEnd(cancelled: true)` when data mutations cancel an active row drag; made filter boxes reachable via Up arrow when 0 rows match; merged column-move custom semantics actions onto the single `columnHeader` node; bounded/cached keyboard boundary-move scans; enabled `Alt+Left`/`Alt+Right` keyboard column resizing even without `navigation`; updated `example/` `IndexTableData` selection notifications, `FEATURES.md`, `frame_gate.dart` unique-text jump workload (`PERF-11`), and bundled `skills/`.
+- Added `mzParseTsv` and `mzToTsv`, the text of copied cells and back.
+- Pasting one value or a small block into a very large selection fills all of it.
+  Above 100,000 cells only one cell was written.
+- A cell range no longer takes in a row that a sort put between its end rows. A
+  range that the sort tears apart goes back to its anchor cell.
+- Moving a column splits a range that would otherwise take in a column that was
+  not selected. A range whose columns are all taken away ends.
+- Shift+click also selects a range of rows where the delegate has no
+  `indexOfRowKey`.
+- `MzTableEditing.validateRow` gets the values of all columns of the row, with the
+  open changes laid over them.
+- Long option lists build only the options in view.
+- The text of the table follows the bold text and text spacing settings of the
+  system, and these win over the styles of the theme, a column, a row and a cell.
+- The alignment and padding in the `cellStyle` of a header or band theme apply.
+- Right-aligned numbers that do not fit are cut at their start edge, with an
+  ellipsis, and the first character of a cut text shows.
+- Flex columns that are pinned share the space left as the others do, also when
+  one reaches its smallest or largest width. A `fit` column has the width of its
+  sample, wherever the table starts to scroll, and measures again when fonts load.
+- Column edges can be moved with Alt+Left and Alt+Right without `navigation`. An
+  edge that is covered by a pinned column takes no press.
+- Filter boxes can be reached with the Up arrow when no row matches. A text that
+  was typed but not reported yet is dropped when the filter row is hidden.
+- New data during a drag of a row ends the drag with
+  `MzRowReorderEnd(cancelled: true)`.
+- The actions to move a column are on the same semantics node as its header.
+- Editors and widget cells of a row that moves are kept, not built again.
+- The focus stays where the user moved it when a group opens in the same moment.
+- Without row keys an open edit belongs to the index of its row, and ends only
+  when the number of rows changes. The debug report says so.
+- Timeline links to rows above the view show, also when those rows are lower than
+  the usual row. A table with a timeline can move to another place in the widget
+  tree within a frame.
+- `MzColumn.richText` with a `WidgetSpan` says what to use instead.
+- Right-aligned text ends at one edge in all rows.
+- The first sideways scroll of a table with pinned columns makes one gradient, not
+  one per row.
 * **Opt-in Timeline & Gantt Column (`package:mz_table/timeline.dart` & `package:mz_table/timeline_material.dart`)**:
   - Added pure-widgets `package:mz_table/timeline.dart` barrel exporting `MzTimeline`, `MzTimelineController`, `MzTimelineHeader`, `MzTimelineWheelZoom`, `MzTimelineBar`, `MzTimelineSpan`, `MzTimelineLane`, `MzTimeScale`, `MzTimeUnit`, `MzTimeZoom`, `MzTimelineEditing`, `MzTimelineBarChange`, `MzTimelineLinkChange`, `MzTimelineHoverCardBuilder`, `MzTimelineTouchDrag`, `MzTimelineLinks`, `MzTimelineLink`, `MzTimelineLinkType`, `MzTimelineRowOf`, `MzTimelineLinkCallback`, `MzTimelineTheme`, `MzTimelineThemeData`, `MzTimelineLocalizations`, `DefaultMzTimelineLocalizations`, `MzTimelineSemantics`, `MzTimelineSemanticsResolver`, `MzTimelineSemanticTarget` (10 concrete targets), `MzSemanticsResolver`, and whole-day helpers (`mzDayOf`, `mzDateOfDay`, `mzWeekdayOf`, `mzIsoWeekOf`).
   - Added opt-in Material adapter barrel `package:mz_table/timeline_material.dart` exporting `MzMaterialTimelineTheme` and `MzTimelineThemeExtension`.
@@ -148,7 +181,13 @@
   - Editor cells no longer deflate by `cellStyle.padding` in `RenderMzTableRow` before applying `MzCellEditorStyle` (eliminating double/triple padding on plain and outlined editors and aligning active editors with `editableCellStyle` bounds).
   - Added yielding vertical content padding in `MzCellEditorStyle.box`, `MzCellTextEditor`, and `mzMaterialEditorBox` so tall / CJK / large-scale single-line text stays vertically centered inside compact outlined and Material boxes without colliding with the bottom border.
   - Added a clipped fallback in `MzRowText` / `MzCachedParagraph.blank` when single-line ellipsizing collapses a narrow cell at high text scales (e.g. `2.0x`) to a zero-width blank line.
-* **Enterprise QA hardening**: hardened interactive tooltip deferred exit & viewport clipping, IME composing replacement bounds, reorder/resize mutual exclusion & mid-drag removal, span/note-marker painting, NaN-safe Material set filters, and overshoot `lerp` clamping.
+* A tooltip with controls inside stays open while the pointer moves to it, and
+  stays within the view.
+* A text that an input method is still composing is replaced as a whole.
+* A drag of a column and a change of its width no longer run at the same time, and
+  both end when the column goes.
+* The set filter of the Material dialog finds `NaN`, and theme animations that
+  overshoot stay within valid colors and sizes.
 * **`MzTableController.isDisposed`** is public.
 * **Accessibility**: with sorting plus column resizing or reordering on, the header cell's sort tap and the column label are now on the same semantics node (`labeledTapTargetGuideline`); the label under the drag and resize semantics is no longer a second node.
 * **Nullable-clearing `copyWith`** across the immutable theme, style and configuration classes (`MzTableThemeData`, `MzTableCellThemeData`, `MzTableHeaderCellThemeData`, `MzTableRowThemeData`, `MzTableBorder`, `MzCellStyle`, `MzRowStyle`, `MzTableScrollbars`, `MzTablePinning` and others): an explicit `null` clears, an omitted argument keeps, a wrong type throws a `TypeError`. `MzTableSemanticsLabels.merge` keeps its fallbacks. `MzColumn.copyWith` is unchanged.

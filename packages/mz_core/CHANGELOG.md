@@ -96,25 +96,47 @@
   | `isOptimisticApplied`, `isSuperseded` | the records of the `ledger` |
   | `copyOptimisticStateTo(clone)` in `cloneForRetry` | nothing: a clone goes on with the write by itself |
 
-- **QA audit fixes (CLH-1..22, API-4)**:
-  - **Undo/Redo & Event lifecycle (`CLH-4`, `CLH-7`, `CLH-8`, `CLH-10`, `CLH-11`, `CLH-12`, `CLH-19`, `CLH-22`)**:
-    - Guard `UndoableEvent.captureState` to run only on attempt 1 (preventing retry overwrite) and avoid overwriting the prior snapshot if the same `UndoableEvent` instance is re-enqueued while already on the undo stack.
-    - Documented failure-to-`null` resolution and `Sequential` re-entrant `await enqueue` deadlock semantics.
-    - Updated `BatchEvent` to honor child `retryPolicy`, `timeout`, `UndoableEvent`, and `BaseEvent.listen` transitions, and forward `token`/`debugKey` in `BatchError.onRetry`.
-    - Isolated throwing `UndoHistoryStore.onChanged` callbacks so completed `undo()`/`redo()` calls still resolve with their moved count.
-  - **Scaling & Rate limiting (`CLH-9`, `CLH-13`)**:
-    - Replaced O(n^2) plain listener deduplication in `Controller` with an O(1) indexed slot above 8 listeners, and replaced O(n^2) priority insertion in `EventQueuePump` with O(log k) priority-bucketed queues.
-    - Upgraded `RateLimited` from fixed tumbling windows to a true monotonic sliding window.
-  - **Logging & Sanitization (`CLH-5`, `CLH-6`, `CLH-14`, `CLH-15`, `CLH-16`, `CLH-17`, `CLH-18`, `CLH-21`)**:
-    - Made `JsonOutput` resilient to non-JSON metadata (`BaseError`, `DateTime`, `Duration`, `Uri`, `Enum`, non-finite doubles, cycles, custom objects), added `BaseError.toJson()`, and defaulted `JsonOutput.colorize` to `false` so default output is valid JSON.
-    - Included `entry.name`, `entry.id`, and `entry.metadata` in `LogFormatter.formatEntry`.
-    - Guarded `MZLogger` `filter`, `observer`, and group buffer limits via `onError` / `handleLoggingError` instead of throwing into caller code, exposed `onError` on `EventLogger`, and emitted late entries for expired groups ungrouped instead of discarding them.
-    - Added configurable `flushInterval` timer, immediate `fatal` flush, and transient failure exponential backoff recovery to `QueuedLogOutput`.
-    - Added recursive parent directory creation, immediate `fatal` flush, and periodic `flushInterval` timer to `RotatingFileOutput`.
-  - **Memoization & API ergonomics (`CLH-20`, `API-4`)**:
-    - Restored prior non-expired completed values when `MemoizationCache.run(..., forceRefresh: true)` fails with `cacheErrors: false`.
-    - Replaced bare `Listenable`/`ValueListenable` re-exports in `lib/mz_core.dart` with `MzListenable` / `MzValueListenable` typedefs to prevent `flutter/widgets.dart` import collisions, and removed references to nonexistent `mz_core_flutter` in docs.
-- **Enterprise QA hardening**: hardened `DisposalScope`, `EventManager` (reentrancy, retry, supersede/cancel, and keyed execution edge cases), `UndoHistoryStore`, `Debouncer`, `Throttler`, `MemoizationCache`, and `MZLogger` / `LogSanitizer` with adversarial stateful fuzz coverage.
+- **Breaking**: a `RateLimited` manager counts the events of the last `window`
+  at any moment. It used to count from fixed starting points, so twice as many
+  could run around one of them.
+- **Breaking**: `JsonOutput` writes no colors unless you pass `colorize: true`,
+  so that its default output is valid JSON.
+- `mz_core.dart` exports `MzListenable` and `MzValueListenable`, no longer
+  `Listenable` and `ValueListenable`, which collided with the classes of Flutter.
+  The README shows how a Flutter widget listens to a controller.
+- The key of an event (`concurrencyKey`) is read once, as the event is accepted.
+- An event of a batch that never started counts as failed when the batch fails.
+  A batch inside a batch goes on where it stopped when the outer one runs again,
+  and a save that was stored after its timeout is not sent once more.
+- An undoable event that is added again while it is on the undo stack keeps the
+  state it captured first.
+- `undo()` and `redo()` complete with their count also when
+  `UndoHistoryStore.onChanged` throws.
+- The operation of a retry that a full queue drops stays failed, so that it can
+  be tried again.
+- `QueuedLogOutput` and the file outputs write an entry as soon as their
+  destination is free, and a `fatal` one at once; what arrives meanwhile is the
+  next batch. Pass `flushInterval` to wait for larger batches. A destination that
+  fails for a while is tried again, with growing pauses.
+- `RotatingFileOutput` creates the folders of its file.
+- An entry is written whatever its values are: errors, dates, enums, infinite
+  numbers, objects that contain themselves, and values whose `toString` or
+  `toJson` throws. Such a value also no longer fails the event that logs it.
+  Added `BaseError.toJson()`.
+- Text output holds the name, the id and the metadata of an entry.
+- An error in a `filter`, an `observer` or an output of a logger goes to its
+  `onError`, not to the code that logs. `EventLogger` takes `onError` too.
+- An `EventLogger` with `AsyncLogProcessing` writes each event with all its
+  entries, also a delayed one, and `close()` completes when all that was accepted
+  is written. An entry that arrives after its group has expired is written
+  without the group. `MZLogger` has two new methods for subclasses:
+  `hasOpenLogGroup` and `endLogGroup`, which ends the group of an event in place
+  of `completeGroup`.
+- `LogSanitizer` also masks what stands below a YAML comment, tag or anchor.
+- `MemoizationCache` and `Memoizer` keep the last good value when a refresh fails,
+  also when several of them overlap.
+- Thousands of listeners on a controller, queued events with a priority and keyed
+  events are added and removed without a walk through all others.
 
 ## 2.1.0
 

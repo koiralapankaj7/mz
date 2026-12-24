@@ -144,20 +144,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `setExpanded` throws an `ArgumentError` for an id that cannot name anything in the collection.
   - `CollapseSnapshot.hasExpandedIds` is removed. A captured snapshot has a version and records decisions, not a list of closed nodes.
   - Added `CollectionController.collapseToLevel`, `setBranchExpanded` and `isBranchExpanded` (an item of a grouped tree, whatever its key looks like), and `initialExpandDepth`: how many levels of tree branches start open, which can change later without a new collection.
-- **QA Audit 2026-12-22 fixes & 120 FPS performance improvements**:
-  - **Stream snapshot order (`COL-1`)**: `CollectionController.bindStream` (`diff: true`) now preserves exact snapshot order on pure reorders and non-tail insertions while keeping zero-notification no-ops and incremental diffing when order matches.
-  - **Unbounded `CollectionEdits.revert` (`COL-2`)**: `revert()` now restores all dirty fields, added rows, removed rows, and replaced rows from accepted baselines even after more than `maxEntries` undo steps (while preserving concurrent deferred edits).
-  - **Deferred & grouped-tree collapse restoration (`COL-3`, `COL-14`)**: `CollectionController.restoreState` retains pending collapse/expansion snapshots until items arrive, and `CollapseSnapshot` preserves explicitly expanded branches for `initiallyExpanded: false` item trees and grouped trees (`treeInGroups: true`).
-  - **Incremental batch patching & O(1) live diffs (`COL-4`, `PERF-1`)**: `_applyDiffInPlace` skips the O(N) scan when `removals` is empty and looks up removed keys via `_itemIndex` in O(|removals|); enabled in-place batch patching (`applyDiff`, `upsertAll`, `move`) for ungrouped trees, multi-value groups, and grouped trees.
-  - **Fast `collapseAll` / `expandAll` (`PERF-2`)**: `CollectionProjection` preserves aggregate tallies across expansion-only rebuilds, short-circuits collapsed-section lookups in O(1), skips `keyOf` loops on leaf-only tree nodes, and avoids empty-child allocations; `setAllExpanded` uses an iterative stack instead of a BFS generator.
-  - **O(1) `Node.findNode` index (`COL-6`)**: lazily maintained ID-to-node index on root `Node` makes `findNode`, `isExpanded`, `mayHaveChildren`, `setExpanded`, and `treeSelectionStateOf` O(1).
-  - **Screen-order traversal (`COL-7`)**: `CollectionController.visibleItems`, `CollectionController.items`, and `CellSearch.collection` now follow on-screen pre-order (child sections before ungrouped own items; tree parents immediately followed by descendants).
-  - **Aggregate & highlight correctness (`COL-5`, `COL-8`, `COL-16`, `COL-24`)**: preserved multi-value section tallies across expansion/paging changes, invalidated order-sensitive tallies (`first`/`last`) on `CollectionSectionMoved`, short-circuited identical-column `aboveAverage`/`belowAverage` highlights with floating-point tolerance, and added Neumaier compensated summation with catastrophic-cancellation recovery in `_SumAccumulator` and `_AverageAccumulator`.
-  - **Exception safety & listener isolation (`COL-9`, `COL-10`, `COL-20`)**: validated sort comparisons before mutating storage in `_patchInsert`/`_patchPrepend`/`_patchAppend`/`_patchTreeInsert`, isolated listener exceptions in `ChangeListenable.notifyChanged` via `Zone.current.handleUncaughtError`, and materialized live iterables in `SelectionManager.selectAll`.
-  - **Query, sort, search, export, and ID collision fixes (`API-8`, `COL-11`, `COL-12`, `COL-13`, `COL-15`, `COL-17`, `COL-18`, `COL-19`, `COL-21`, `COL-22`, `COL-23`, `COL-25`, `COL-26`, `COL-27`, `COL-28`, `LEAD-1`, `LEAD-4`)**: lossless `FilterCriteria.toQueryParams`/`fromQueryParams` escaping, dynamic-safe & live-`valuesView`-safe `Filter` bulk methods, `DateTime`/`Enum` `FilterSnapshot` JSON round-trip, `SortManager.setCurrentById` reactivation from `SortOrder.none`, transitive `compareSortValueLists`, escaped `/` section IDs with unescaped `GroupInfo.label`, `_droppedSections` tracking in `flushUpdates`/`_detach`, namespaced edge vs node pagination adapters, `ExportGrid` formula escaping (`\n`, `\uFF1D`), CSV trailing blank-row preservation, pre-1900 XLSX date text fallback, sliced `ExportGrid.toXlsxAsync`, `CellSearch` nested-quantifier ReDoS guard and incremental updates under truncation/multi-value sections, leading-zero preservation in `fillSeries`, documented `CollectionProjection` selection contract and `CollectionController.root` read-only view, and fixed `example/` and `skills/` after `Paginator.ignoreError` removal.
+- `CollectionController.bindStream` with `diff: true` follows the order of each
+  snapshot, also when only the order changed.
+- `CollectionController.restoreState` holds what it restores of open and closed
+  groups and branches until their items arrive.
+- `CollectionController.items`, `visibleItems` and `CellSearch.collection` follow
+  the order on screen: child sections before the items of a section itself, and a
+  parent of a tree right before its descendants.
+- `Node.findNode`, `isExpanded`, `mayHaveChildren`, `setExpanded` and
+  `treeSelectionStateOf` find a node without a walk through the tree. Closing or
+  opening all groups keeps the totals instead of adding them up again.
+- Sums and averages add up without the rounding errors of large and small values
+  side by side, `first` and `last` follow a section that moves, and the
+  highlights "above average" and "below average" mark nothing in a column whose
+  values are all the same.
+- A listener that throws no longer keeps the others from hearing of a change. Its
+  error goes to the zone.
+- `FilterCriteria.toQueryParams` and `fromQueryParams` keep every character of a
+  value, and a `FilterSnapshot` keeps dates through JSON.
+- `SortManager.setCurrentById` sorts again after `SortOrder.none`. Values of
+  different types always sort in the same order.
+- A group value with a `/` no longer makes the id of another group. The label of
+  its header shows the value as it is.
+- A page adapter of a tree no longer mixes up a node and an edge of the same name.
+- `ExportGrid` writes texts that a spreadsheet would read as a formula as text,
+  also after a line break and with a full-width `=`; keeps empty rows at the end
+  of a CSV file; and writes dates before 1900 as text in an XLSX file.
+- `fillSeries` keeps leading zeros.
+- A `CellSearch` that reached its limit stays right as items change.
+- Added `CollectionSnapshot.withChanges(from:, to:)`: a snapshot with what changed
+  between two others. So a stored state that arrives late does not undo what the
+  user did meanwhile.
+- A grouped tree lays out only the sections that a change touches, and items are
+  added to a tree or between two others without reading the rest. The numbers of
+  `sourceRankOf` tell the order only; they are no longer consecutive.
+- Fixed `indexOfSlotId`, which did not find an item of a grouping by several
+  values while no groups show.
+- Fixed an outer group that stayed in its old place when its first item left it
+  under a sort of the items.
 - **Consistent non-nullable `label` on query options (`SortOption`, `SortValue`, `GroupOption`, `Filter`)**: `SortOption.label`, `SortValue.label`, `GroupOption.label`, and `Filter.label` are all non-nullable `String` fields defaulting to `id` when `label` is omitted or `null` (constructors and factories keep optional `String? label` for backward compatibility; `copyWith(label: null)` resets `label` to `id`).
 - **JSON / map export on `ExportGrid`**: added `ExportGrid.toMaps({bool useDisplayText = false})` and `ExportGrid.toJson({bool pretty = false, String indent = '  ', bool useDisplayText = false})` with duplicate/missing header disambiguation, ISO-8601 `DateTime` serialization, JSON-safe primitive handling, and non-primitive fallback to display text.
-- **Enterprise QA hardening**: hardened `SlicedWork` reentrancy/retry, `CollectionController` in-place patch double-commit prevention, `Paginator` error retirement, deep `Set` equality, `FilterManager` batch flush, and tree/projection/edits/export edge cases.
 - **Nullable-clearing `copyWith`**: `PageError`, `SortOption` (and its subclasses, including `ComparatorSortOption.secondaryComparator`), `Filter`, `CollectionSnapshot`, `NodeLink` and `Node` now clear a nullable field when passed an explicit `null` (`copyWith(label: null)`), keep it when omitted, and throw a `TypeError` for a value of the wrong type. `PageRequest` and `EdgeState` keep their explicit `clear*` flags.
 
 ## 0.1.1

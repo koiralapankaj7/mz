@@ -26,7 +26,7 @@
 
 ---
 
-> **`MzSliver`** drops into any `CustomScrollView` and replaces separate list, grid, masonry, sticky-header, and reorderable slivers with one virtualized engine. Built on pure `package:flutter/widgets.dart` (no Material or Cupertino imports) for **Flutter 3.41.7+ / Dart 3.11.5+**.
+> **`MzSliver`** drops into any `CustomScrollView` and replaces separate list, grid, masonry, sticky-header, and reorderable slivers with one virtualized engine. Built on pure `package:flutter/widgets.dart` (no Material or Cupertino imports) for **Flutter 3.47+ / Dart 3.13+**.
 
 ## Platform Support
 
