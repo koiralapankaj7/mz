@@ -160,6 +160,7 @@ export 'src/widgets/sliver_semantics.dart'
         MzSliverSemantics,
         MzSliverSemanticsResolver,
         MzSliverViewTarget;
+export 'src/widgets/tree_guide_row_painter.dart' show MzTreeGuideRowPainter;
 export 'src/widgets/tree_guides.dart'
     show
         MzTreeGlowDirection,

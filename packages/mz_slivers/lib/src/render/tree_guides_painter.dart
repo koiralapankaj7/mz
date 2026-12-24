@@ -10,7 +10,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/render/render_parent_data.dart';
-import 'package:mz_slivers/src/widgets/tree_guide_pen.dart';
+import 'package:mz_slivers/src/widgets/tree_guide_row_painter.dart';
 import 'package:mz_slivers/src/widgets/tree_guides.dart';
 
 /// Paint-only state, interaction controller, and zero-allocation renderer for
@@ -32,19 +32,10 @@ final class MzSliverTreeGuidesController {
   late final _GuideHoverTarget _bodyTarget;
   late final _GuideRailTarget _railTarget;
 
-  final Paint _linePaint = Paint();
-  final Paint _glowPaint = Paint();
-  final Path _scratchPath = Path();
-  final MzMutableTreeGuideInput _rowInput = MzMutableTreeGuideInput();
-
-  List<int> _hoverBits = <int>[];
-  List<int> _activeBits = <int>[];
-  final List<int> _pinnedHoverBits = List<int>.filled(1, 0);
-  final List<int> _pinnedActiveBits = List<int>.filled(1, 0);
-
-  Shader? _cachedRestingShader;
-  Gradient? _cachedRestingGradient;
-  Rect? _cachedRestingRect;
+  MzTreeGuideRowPainter? _rows;
+  final _BranchLight _activeLight = _BranchLight();
+  final _BranchLight _hoverLight = _BranchLight();
+  final _BranchLight _alwaysLight = _BranchLight();
 
   AnimationController? _glowController;
   _GuideTapGestureRecognizer? _tapRecognizer;
@@ -70,7 +61,7 @@ final class MzSliverTreeGuidesController {
   MzTreeGuides get guides => _guides;
 
   @visibleForTesting
-  Shader? get debugCachedRestingShader => _cachedRestingShader;
+  Shader? get debugCachedRestingShader => _rows?.debugRestingShader;
 
   @visibleForTesting
   bool get debugIsGlowAnimating => _glowController?.isAnimating ?? false;
@@ -86,13 +77,6 @@ final class MzSliverTreeGuidesController {
     if (identical(old, next)) return;
     final visualChanged = _visualsChanged(old, next);
     _guides = next;
-    if (old.highlight?.blurRadius != next.highlight?.blurRadius) {
-      _glowPaint.maskFilter = null;
-    }
-    if (old.gradient != next.gradient || next.painter != null) {
-      _disposeRestingShader();
-    }
-
     if (!identical(old.repaint, next.repaint)) {
       _syncRepaintListener();
     }
@@ -154,9 +138,8 @@ final class MzSliverTreeGuidesController {
     _glowController?.stop();
     _isRepeating = false;
     _disposeTapRecognizer();
-    _linePaint.shader = null;
-    _glowPaint.shader = null;
-    _disposeRestingShader();
+    _rows?.dispose();
+    _rows = null;
     _cellHoverTarget = null;
     _clearHoverDeferred(_guides.onGuideHover);
   }
@@ -215,9 +198,8 @@ final class MzSliverTreeGuidesController {
     _glowController = null;
     _isRepeating = false;
     _disposeTapRecognizer();
-    _linePaint.shader = null;
-    _glowPaint.shader = null;
-    _disposeRestingShader();
+    _rows?.dispose();
+    _rows = null;
     _cellHoverTarget = null;
     _hoveredIndex = null;
     _hoveredLevel = null;
@@ -229,36 +211,6 @@ final class MzSliverTreeGuidesController {
     _primaryTapPointer = null;
     _tapCandidateIndex = null;
     _tapCandidateLevel = null;
-  }
-
-  Shader? _resolveRestingShader(Rect rect) {
-    final grad = _guides.gradient;
-    if (grad == null || rect.isEmpty) {
-      _disposeRestingShader();
-      return null;
-    }
-    if (_cachedRestingShader != null &&
-        _cachedRestingGradient == grad &&
-        _cachedRestingRect == rect) {
-      return _cachedRestingShader;
-    }
-    _disposeRestingShader();
-    final shader = grad.createShader(rect);
-    _cachedRestingShader = shader;
-    _cachedRestingGradient = grad;
-    _cachedRestingRect = rect;
-    return shader;
-  }
-
-  void _disposeRestingShader() {
-    if (_cachedRestingShader case final old?) {
-      if (identical(_linePaint.shader, old)) _linePaint.shader = null;
-      if (identical(_glowPaint.shader, old)) _glowPaint.shader = null;
-      old.dispose();
-      _cachedRestingShader = null;
-      _cachedRestingGradient = null;
-      _cachedRestingRect = null;
-    }
   }
 
   void _syncRepaintListener() {
@@ -495,21 +447,7 @@ final class MzSliverTreeGuidesController {
     final pd = pdOf(child);
     final info = treeInfoAt(pd.itemIndex);
     if (info == null) return null;
-    final size = child.size;
-    final childExt = isVertical ? size.height : size.width;
-    final origin =
-        paintOrigin(
-          axis,
-          ext,
-          pd.mainAxisOffset - scroll,
-          childExt,
-          pd.crossAxisOffset,
-        ) +
-        (_sliver.transitionActive
-            ? _sliver.transitionOffset(child)
-            : Offset.zero) +
-        Offset(pd.paintedDisplacementDx, pd.paintedDisplacementDy);
-    final rect = origin & size;
+    final rect = _childRect(child);
     if (!rect.contains(Offset(x, y))) return null;
     final level = _guides.hitTestLevel(
       localPosition: Offset(x, y),
@@ -610,212 +548,160 @@ final class MzSliverTreeGuidesController {
     }
   }
 
+  // The place of a laid-out [child], moved with the sliver to [offset].
+  Rect _childRect(RenderBox child, [Offset offset = Offset.zero]) {
+    final pd = pdOf(child);
+    final size = child.size;
+    final origin = paintOrigin(
+      _sliver.paintAxisDirection,
+      _sliver.geometry!.paintExtent,
+      pd.mainAxisOffset - _sliver.constraints.scrollOffset,
+      _mainOf(size),
+      pd.crossAxisOffset,
+      offset,
+    );
+    final moved = _sliver.transitionActive
+        ? _sliver.transitionOffset(child)
+        : Offset.zero;
+    return origin +
+            moved +
+            Offset(pd.paintedDisplacementDx, pd.paintedDisplacementDy) &
+        size;
+  }
+
+  // The place the layout gives [extent] from [start] on, [cross] wide.
+  Rect _placeRect(
+    double start,
+    double extent,
+    double crossOffset,
+    double cross,
+    Offset offset,
+  ) {
+    final origin = paintOrigin(
+      _sliver.paintAxisDirection,
+      _sliver.geometry!.paintExtent,
+      start,
+      extent,
+      crossOffset,
+      offset,
+    );
+    return origin & (_isVertical ? Size(cross, extent) : Size(extent, cross));
+  }
+
+  bool get _isVertical => _sliver.constraints.axis == Axis.vertical;
+
+  double _mainOf(Size size) => _isVertical ? size.height : size.width;
+
+  // The painted part of the sliver, over which a resting gradient runs.
+  Rect _viewportRect(Offset offset) {
+    final extent = _sliver.geometry!.paintExtent;
+    final cross = _sliver.constraints.crossAxisExtent;
+    return offset & (_isVertical ? Size(cross, extent) : Size(extent, cross));
+  }
+
+  MzTreeGuideRowPainter _startRows(int first, int last) {
+    final axis = _sliver.paintAxisDirection;
+    return (_rows ??= MzTreeGuideRowPainter())..start(
+      _guides,
+      first: first,
+      last: last,
+      itemCount: _sliver.itemCount,
+      treeInfoAt: _sliver.data.treeInfoOf,
+      hoveredIndex: _hoveredIndex,
+      hoveredLevel: _hoveredLevel,
+      glowProgress: _glowProgress,
+      textDirection: _sliver.textDirection,
+      axis: _sliver.constraints.axis,
+      isReversed: axis == AxisDirection.up || axis == AxisDirection.left,
+    );
+  }
+
+  int _focusedLevelOf(int index) =>
+      (_hoveredIndex == index ? _hoveredLevel : null) ??
+      (_guides.activeIndex == index ? _guides.activeLevel : null) ??
+      -1;
+
+  // Makes the shaders of a branch in [bounds], in the active or hover colors.
+  void _shine(
+    _BranchLight light,
+    Rect bounds, {
+    required bool isActive,
+    required bool glows,
+    double anchorRatio = 0.5,
+  }) {
+    final rows = _rows!;
+    final color = isActive ? _guides.activeColor : _guides.hoverColor;
+    final shaders = MzTreeGuides.buildBranchShaders(
+      branchBounds: bounds,
+      highlight: glows ? _guides.highlight : null,
+      glowProgress: rows.glowProgress,
+      anchorRatio: anchorRatio,
+      axis: rows.axis,
+      isReversed: rows.isReversed,
+      baseColor: color ?? _guides.color,
+      activeGradient: isActive ? _guides.activeGradient : _guides.hoverGradient,
+    );
+    light
+      ..line = shaders.activeShader
+      ..glow = shaders.glowShader;
+  }
+
+  void _clearLights() {
+    _activeLight.clear();
+    _hoverLight.clear();
+    _alwaysLight.clear();
+  }
+
   /// Paints guides for a single item (used for pinned headers/footers inside
   /// their pinned clip/corner clip).
   void paintPinnedChild(Canvas canvas, Offset offset, RenderBox child) {
-    final pd = pdOf(child);
-    final index = pd.itemIndex;
+    final index = pdOf(child).itemIndex;
     final info = _sliver.data.treeInfoOf(index);
     if (info == null) return;
 
-    final itemCount = _sliver.itemCount;
-    final axis = _sliver.paintAxisDirection;
-    final isReversed = axis == AxisDirection.up || axis == AxisDirection.left;
-    final constraintsAxis = _sliver.constraints.axis;
-    final isVertical = constraintsAxis == Axis.vertical;
-    final size = child.size;
-    final ext = isVertical ? size.height : size.width;
-    final origin =
-        paintOrigin(
-          axis,
-          _sliver.geometry!.paintExtent,
-          pd.mainAxisOffset - _sliver.constraints.scrollOffset,
-          ext,
-          pd.crossAxisOffset,
-          offset,
-        ) +
-        (_sliver.transitionActive
-            ? _sliver.transitionOffset(child)
-            : Offset.zero) +
-        Offset(pd.paintedDisplacementDx, pd.paintedDisplacementDy);
-    final itemRect = origin & size;
-
-    final prevInfo = index > 0 ? _sliver.data.treeInfoOf(index - 1) : null;
-    final nextInfo = index + 1 < itemCount
-        ? _sliver.data.treeInfoOf(index + 1)
-        : null;
-
-    var bits = 0;
-    final hl = _guides.highlight;
-    final useHover =
-        hl == null ||
-        hl.traceOnHover ||
-        _guides.hoverColor != null ||
-        _guides.hoverGradient != null ||
-        _guides.hoverStrokeWidth != null;
-    final useActive =
-        hl == null ||
-        hl.traceOnActive ||
-        _guides.activeColor != null ||
-        _guides.activeGradient != null ||
-        _guides.activeStrokeWidth != null;
-    _pinnedHoverBits[0] = 0;
-    _pinnedActiveBits[0] = 0;
-    if (useHover && _hoveredIndex != null) {
-      MzTreeGuides.computeBranchBits(
-        itemCount: itemCount,
-        rangeStart: index,
-        rangeEnd: index,
-        treeInfoAt: _sliver.data.treeInfoOf,
-        targetIndex: _hoveredIndex,
-        targetLevel: _hoveredLevel,
-        style: _guides.style,
-        outBits: _pinnedHoverBits,
-      );
-      bits |= _pinnedHoverBits[0];
-    }
-    if (useActive && _guides.activeIndex != null) {
-      MzTreeGuides.computeBranchBits(
-        itemCount: itemCount,
-        rangeStart: index,
-        rangeEnd: index,
-        treeInfoAt: _sliver.data.treeInfoOf,
-        targetIndex: _guides.activeIndex,
-        targetLevel: _guides.activeLevel,
-        style: _guides.style,
-        outBits: _pinnedActiveBits,
-      );
-      bits |= _pinnedActiveBits[0];
-    }
-    final condGlow = hl?.alwaysGlowWhen?.call(index, info) ?? false;
-    if (condGlow) {
-      bits |= _selfLevelBits(info, _guides.style);
-    }
-
-    final paintExt = _sliver.geometry?.paintExtent ?? 0.0;
-    final crossExtent = _sliver.constraints.crossAxisExtent;
-    final gradRect = paintExt > 0
-        ? (isVertical
-              ? Rect.fromLTWH(offset.dx, offset.dy, crossExtent, paintExt)
-              : Rect.fromLTWH(offset.dx, offset.dy, paintExt, crossExtent))
+    final rows = _startRows(index, index)..moveTo(index, info);
+    final itemRect = _childRect(child, offset);
+    final gradientRect = _sliver.geometry!.paintExtent > 0
+        ? _viewportRect(offset)
         : itemRect;
-
-    final isBranchActive =
-        _pinnedActiveBits[0] != 0 || _guides.activeIndex == index || condGlow;
-    final isBranchHovered = _pinnedHoverBits[0] != 0 || _hoveredIndex == index;
-    final glowProgress = _glowProgress;
-    final indent = _guides.effectiveIndent();
+    final isActive = rows.isBranchActive;
+    final light = isActive ? _activeLight : _hoverLight;
+    final hl = _guides.highlight;
 
     _inPaint = true;
     try {
-      if (_guides.painter case final custom?) {
-        final focusedLevel =
-            (_hoveredIndex == index ? _hoveredLevel : null) ??
-            (_guides.activeIndex == index ? _guides.activeLevel : null) ??
-            -1;
-        final details = MzTreeGuideDetails(
-          index: index,
-          info: info,
-          itemRect: itemRect,
-          gutterRect: itemRect,
-          guides: _guides,
-          level: focusedLevel,
-          previousInfo: prevInfo,
-          nextInfo: nextInfo,
-          hoveredIndex: _hoveredIndex,
-          hoveredLevel: _hoveredLevel,
-          activeIndex: _guides.activeIndex,
-          activeLevel: _guides.activeLevel,
-          glowProgress: glowProgress,
-          glowDirection: hl?.direction,
-          isHovered: _hoveredIndex == index,
-          isActive: _guides.activeIndex == index,
-          isBranchHovered: isBranchHovered,
-          isBranchActive: isBranchActive,
-          textDirection: _sliver.textDirection,
-          axis: constraintsAxis,
-          isReversed: isReversed,
-          indent: indent,
-          startIndent: _guides.startIndent,
-          anchorX: _guides.anchorX,
-          anchorY: _guides.anchorY,
-          anchorGap: _guides.anchorGap,
-          branchRect: itemRect,
-          gradientRect: gradRect,
-          highlightedLevelBits: bits,
-          isPinned: true,
-        );
-        custom(canvas, itemRect, details);
-      } else {
-        final restingShader = _resolveRestingShader(gradRect);
-        final isActiveHot =
-            _pinnedActiveBits[0] != 0 ||
-            _guides.activeIndex == index ||
-            condGlow;
-        final isHoverHot =
-            !isActiveHot &&
-            (_pinnedHoverBits[0] != 0 || _hoveredIndex == index);
-        final shaders = (isActiveHot || isHoverHot)
-            ? MzTreeGuides.buildBranchShaders(
-                branchBounds: itemRect,
-                highlight: isActiveHot
-                    ? (condGlow || (hl != null && hl.traceOnActive) ? hl : null)
-                    : (hl != null && hl.traceOnHover ? hl : null),
-                glowProgress: glowProgress,
-                anchorRatio: 0.5,
-                axis: constraintsAxis,
-                isReversed: isReversed,
-                baseColor: isActiveHot
-                    ? (_guides.activeColor ?? _guides.color)
-                    : (_guides.hoverColor ?? _guides.color),
-                activeGradient: isActiveHot
-                    ? _guides.activeGradient
-                    : _guides.hoverGradient,
-              )
-            : (activeShader: null, glowShader: null);
-        _populateRowInput(
-          index: index,
-          info: info,
-          itemRect: itemRect,
-          nextGap: 0,
-          nextInfo: nextInfo,
-          glowProgress: glowProgress,
-          glowAnchorRatio: 0.5,
-          isBranchHovered: isBranchHovered,
-          isBranchActive: isBranchActive,
-          textDirection: _sliver.textDirection,
-          axis: constraintsAxis,
-          isReversed: isReversed,
-          indent: indent,
-          branchRect: itemRect,
-          highlightedLevelBits: bits,
-        );
-        try {
-          MzTreeGuidePen(
-            canvas,
-            _guides,
-            _rowInput,
-            line: _linePaint,
-            glow: _glowPaint,
-            path: _scratchPath,
-            restingShader: restingShader,
-            activeShader: shaders.activeShader,
-            glowShader: shaders.glowShader,
-          ).paint();
-        } finally {
-          _linePaint.shader = null;
-          _glowPaint.shader = null;
-          shaders.activeShader?.dispose();
-          shaders.glowShader?.dispose();
+      Shader? restingShader;
+      if (_guides.painter == null) {
+        restingShader = rows.restingShaderFor(gradientRect);
+        if (isActive || rows.isBranchHovered) {
+          _shine(
+            light,
+            itemRect,
+            isActive: isActive,
+            glows:
+                rows.alwaysGlows ||
+                ((isActive ? hl?.traceOnActive : hl?.traceOnHover) ?? false),
+          );
         }
       }
-      if (_pausedOffscreen || (condGlow && !_sawConditionalGlow)) {
+      rows.paint(
+        canvas,
+        itemRect,
+        gradientRect: gradientRect,
+        level: _focusedLevelOf(index),
+        isPinned: true,
+        restingShader: restingShader,
+        activeShader: light.line,
+        glowShader: light.glow,
+      );
+      if (_pausedOffscreen || (rows.alwaysGlows && !_sawConditionalGlow)) {
         _pausedOffscreen = false;
-        if (condGlow) _sawConditionalGlow = true;
+        if (rows.alwaysGlows) _sawConditionalGlow = true;
         syncGlow();
       }
     } finally {
       _inPaint = false;
+      _clearLights();
     }
   }
 
@@ -832,19 +718,10 @@ final class MzSliverTreeGuidesController {
       return;
     }
 
-    final axis = _sliver.paintAxisDirection;
-    final isReversed = axis == AxisDirection.up || axis == AxisDirection.left;
-    final constraintsAxis = _sliver.constraints.axis;
-    final isVertical = constraintsAxis == Axis.vertical;
-    final scroll = _sliver.constraints.scrollOffset;
-    final ext = _sliver.geometry!.paintExtent;
-    final textDirection = _sliver.textDirection;
-    final treeInfoAt = _sliver.data.treeInfoOf;
-    final indent = _guides.effectiveIndent();
-
     // Determine visible index range (including one preceding item in case its
     // trailing spacing gap overlaps clipStart, e.g. just below a pinned
     // header).
+    final scroll = _sliver.constraints.scrollOffset;
     final first = math.max(
       0,
       _sliver.firstItemIntersecting(scroll + clipStart) - 1,
@@ -857,349 +734,25 @@ final class MzSliverTreeGuidesController {
       if (_sliver.pinnedCount == 0) pauseForOffscreen();
       return;
     }
-
     _lastVisibleFirst = first;
     _lastVisibleLast = last;
 
-    final spanCount = last - first + 1;
-    if (_hoverBits.length < spanCount) {
-      _hoverBits = List<int>.filled(spanCount, 0);
-    }
-    if (_activeBits.length < spanCount) {
-      _activeBits = List<int>.filled(spanCount, 0);
-    }
-    _hoverBits.fillRange(0, spanCount, 0);
-    _activeBits.fillRange(0, spanCount, 0);
-
-    final hl = _guides.highlight;
-    final useHover =
-        hl == null ||
-        hl.traceOnHover ||
-        _guides.hoverColor != null ||
-        _guides.hoverGradient != null ||
-        _guides.hoverStrokeWidth != null;
-    final useActive =
-        hl == null ||
-        hl.traceOnActive ||
-        _guides.activeColor != null ||
-        _guides.activeGradient != null ||
-        _guides.activeStrokeWidth != null;
-
-    final hoverSpan = useHover && _hoveredIndex != null
-        ? MzTreeGuides.computeBranchBits(
-            itemCount: itemCount,
-            rangeStart: first,
-            rangeEnd: last,
-            treeInfoAt: treeInfoAt,
-            targetIndex: _hoveredIndex,
-            targetLevel: _hoveredLevel,
-            style: _guides.style,
-            outBits: _hoverBits,
-          )
-        : null;
-
-    final activeSpan = useActive && _guides.activeIndex != null
-        ? MzTreeGuides.computeBranchBits(
-            itemCount: itemCount,
-            rangeStart: first,
-            rangeEnd: last,
-            treeInfoAt: treeInfoAt,
-            targetIndex: _guides.activeIndex,
-            targetLevel: _guides.activeLevel,
-            style: _guides.style,
-            outBits: _activeBits,
-          )
-        : null;
-
-    Rect? branchBoundsForSpan((int, int)? span) {
-      if (span == null) return null;
-      final (s, e) = span;
-      final topMain = _sliver.items.offsetAt(s) - scroll;
-      final spanMain = math.max<double>(
-        0,
-        _sliver.items.offsetAt(e) +
-            _sliver.items.extentAt(e) -
-            scroll -
-            topMain,
-      );
-      final originStart = paintOrigin(
-        axis,
-        ext,
-        topMain,
-        spanMain,
-        _sliver.items.crossOffsetOf(s),
-        offset,
-      );
-      final cross = _sliver.constraints.crossAxisExtent;
-      return isVertical
-          ? Rect.fromLTWH(originStart.dx, originStart.dy, cross, spanMain)
-          : Rect.fromLTWH(originStart.dx, originStart.dy, spanMain, cross);
-    }
-
-    final hoverBounds = branchBoundsForSpan(hoverSpan);
-    final activeBounds = branchBoundsForSpan(activeSpan);
-    final activeAnchorRatio = _anchorRatioFor(
-      _guides.activeIndex,
-      activeSpan,
-      axis,
-      ext,
-      scroll,
-      activeBounds,
-      offset,
-      isVertical,
-    );
-    final hoverAnchorRatio = _anchorRatioFor(
-      _hoveredIndex,
-      hoverSpan,
-      axis,
-      ext,
-      scroll,
-      hoverBounds,
-      offset,
-      isVertical,
-    );
-
-    final transition = _sliver.transitionActive;
-    final hasCustom = _guides.painter != null;
-    final isThread = _guides.style == MzTreeGuideStyle.thread;
-    final crossExtent = _sliver.constraints.crossAxisExtent;
-    final viewportRect = isVertical
-        ? Rect.fromLTWH(offset.dx, offset.dy, crossExtent, ext)
-        : Rect.fromLTWH(offset.dx, offset.dy, ext, crossExtent);
-    final glowProgress = _glowProgress;
-
-    Shader? activeBranchShader;
-    Shader? activeGlowShader;
-    Shader? hoverBranchShader;
-    Shader? hoverGlowShader;
-    Shader? condBranchShader;
-    Shader? condGlowShader;
-    var condShadersBuilt = false;
-    var sawConditionalGlow = false;
-
+    final rows = _startRows(first, last);
     _inPaint = true;
     try {
-      if (!hasCustom && activeBounds != null) {
-        final res = MzTreeGuides.buildBranchShaders(
-          branchBounds: activeBounds,
-          highlight: hl != null && hl.traceOnActive ? hl : null,
-          glowProgress: glowProgress,
-          anchorRatio: activeAnchorRatio,
-          axis: constraintsAxis,
-          isReversed: isReversed,
-          baseColor: _guides.activeColor ?? _guides.color,
-          activeGradient: _guides.activeGradient,
-        );
-        activeBranchShader = res.activeShader;
-        activeGlowShader = res.glowShader;
-      }
-
-      if (!hasCustom && hoverBounds != null) {
-        final res = MzTreeGuides.buildBranchShaders(
-          branchBounds: hoverBounds,
-          highlight: hl != null && hl.traceOnHover ? hl : null,
-          glowProgress: glowProgress,
-          anchorRatio: hoverAnchorRatio,
-          axis: constraintsAxis,
-          isReversed: isReversed,
-          baseColor: _guides.hoverColor ?? _guides.color,
-          activeGradient: _guides.hoverGradient,
-        );
-        hoverBranchShader = res.activeShader;
-        hoverGlowShader = res.glowShader;
-      }
-
-      final restingShader = hasCustom
-          ? null
-          : _resolveRestingShader(viewportRect);
-      final condPredicate = hl?.alwaysGlowWhen;
-
-      void ensureCondShaders() {
-        if (condShadersBuilt || hasCustom || hl == null) return;
-        condShadersBuilt = true;
-        final res = MzTreeGuides.buildBranchShaders(
-          branchBounds: viewportRect,
-          highlight: hl,
-          glowProgress: glowProgress,
-          anchorRatio: 0.5,
-          axis: constraintsAxis,
-          isReversed: isReversed,
-          baseColor: _guides.activeColor ?? _guides.color,
-          activeGradient: _guides.activeGradient,
-        );
-        condBranchShader = res.activeShader;
-        condGlowShader = res.glowShader;
-      }
-
-      for (var i = first; i <= last; i++) {
-        if (_sliver.skipEmpty(i) case final next when next > i) {
-          i = next - 1;
-          continue;
-        }
-        final info = treeInfoAt(i);
-        if (info == null) continue;
-        if (!hasCustom &&
-            !isThread &&
-            info.depth <= 0 &&
-            !info.connectsToNext) {
-          continue;
-        }
-        final isCondGlow = condPredicate != null && condPredicate(i, info);
-        if (isCondGlow) {
-          sawConditionalGlow = true;
-          ensureCondShaders();
-        }
-        final child = _sliver.itemChildren[i];
-        if (child != null && pdOf(child).isPinned) {
-          if (i + 1 < itemCount) {
-            final nextNaturalTop = _sliver.items.offsetAt(i + 1) - scroll;
-            final naturalBottom =
-                _sliver.items.offsetAt(i) + _sliver.items.extentAt(i) - scroll;
-            final naturalGap = math.max<double>(
-              0,
-              nextNaturalTop - naturalBottom,
-            );
-            if (naturalGap > 0 &&
-                nextNaturalTop > clipStart &&
-                naturalBottom < clipEnd) {
-              final gapOrigin = paintOrigin(
-                axis,
-                ext,
-                naturalBottom - _sliver.items.extentAt(i),
-                _sliver.items.extentAt(i),
-                _sliver.items.crossOffsetOf(i),
-                offset,
-              );
-              final gapCross = _sliver.items.crossExtentOf(i);
-              final synthRect = isVertical
-                  ? Rect.fromLTWH(
-                      gapOrigin.dx,
-                      gapOrigin.dy,
-                      gapCross,
-                      _sliver.items.extentAt(i),
-                    )
-                  : Rect.fromLTWH(
-                      gapOrigin.dx,
-                      gapOrigin.dy,
-                      _sliver.items.extentAt(i),
-                      gapCross,
-                    );
-              _paintItem(
-                canvas: canvas,
-                index: i,
-                itemRect: synthRect,
-                nextGap: naturalGap,
-                first: first,
-                itemCount: itemCount,
-                info: info,
-                indent: indent,
-                treeInfoAt: treeInfoAt,
-                constraintsAxis: constraintsAxis,
-                isReversed: isReversed,
-                textDirection: textDirection,
-                hl: hl,
-                glowProgress: glowProgress,
-                activeBounds: activeBounds,
-                hoverBounds: hoverBounds,
-                activeBranchShader: activeBranchShader,
-                activeGlowShader: activeGlowShader,
-                hoverBranchShader: hoverBranchShader,
-                hoverGlowShader: hoverGlowShader,
-                restingShader: restingShader,
-                viewportRect: viewportRect,
-                activeAnchorRatio: activeAnchorRatio,
-                hoverAnchorRatio: hoverAnchorRatio,
-                isCondGlow: isCondGlow,
-                condBranchShader: condBranchShader,
-                condGlowShader: condGlowShader,
-              );
-            }
-          }
-          continue;
-        }
-
-        Rect itemRect;
-        double mainStart;
-        double itemExt;
-        if (child != null && _sliver.isLaidOut(child)) {
-          final pd = pdOf(child);
-          final size = child.size;
-          itemExt = isVertical ? size.height : size.width;
-          mainStart = pd.mainAxisOffset - scroll;
-          final origin =
-              paintOrigin(
-                axis,
-                ext,
-                mainStart,
-                itemExt,
-                pd.crossAxisOffset,
-                offset,
-              ) +
-              (transition ? _sliver.transitionOffset(child) : Offset.zero) +
-              Offset(pd.paintedDisplacementDx, pd.paintedDisplacementDy);
-          itemRect = origin & size;
-        } else {
-          itemExt = _sliver.items.extentAt(i);
-          mainStart = _sliver.items.offsetAt(i) - scroll;
-          final origin = paintOrigin(
-            axis,
-            ext,
-            mainStart,
-            itemExt,
-            _sliver.items.crossOffsetOf(i),
-            offset,
-          );
-          final cross = _sliver.items.crossExtentOf(i);
-          itemRect = isVertical
-              ? Rect.fromLTWH(origin.dx, origin.dy, cross, itemExt)
-              : Rect.fromLTWH(origin.dx, origin.dy, itemExt, cross);
-        }
-
-        var nextGap = 0.0;
-        if (i + 1 < itemCount) {
-          final nextOffset = _sliver.items.offsetAt(i + 1) - scroll;
-          nextGap = math.max<double>(0, nextOffset - (mainStart + itemExt));
-        }
-
-        if (mainStart + itemExt + nextGap <= clipStart ||
-            mainStart >= clipEnd) {
-          continue;
-        }
-
-        _paintItem(
-          canvas: canvas,
-          index: i,
-          itemRect: itemRect,
-          nextGap: nextGap,
-          first: first,
-          itemCount: itemCount,
-          info: info,
-          indent: indent,
-          treeInfoAt: treeInfoAt,
-          constraintsAxis: constraintsAxis,
-          isReversed: isReversed,
-          textDirection: textDirection,
-          hl: hl,
-          glowProgress: glowProgress,
-          activeBounds: activeBounds,
-          hoverBounds: hoverBounds,
-          activeBranchShader: activeBranchShader,
-          activeGlowShader: activeGlowShader,
-          hoverBranchShader: hoverBranchShader,
-          hoverGlowShader: hoverGlowShader,
-          restingShader: restingShader,
-          viewportRect: viewportRect,
-          activeAnchorRatio: activeAnchorRatio,
-          hoverAnchorRatio: hoverAnchorRatio,
-          isCondGlow: isCondGlow,
-          condBranchShader: condBranchShader,
-          condGlowShader: condGlowShader,
-        );
-      }
-
+      _lightBranches(rows, offset);
+      final sawConditionalGlow = _paintRows(
+        canvas,
+        offset,
+        rows,
+        first: first,
+        last: last,
+        clipStart: clipStart,
+        clipEnd: clipEnd,
+      );
       if (sawConditionalGlow != _sawConditionalGlow ||
           _pausedOffscreen ||
-          (condPredicate != null &&
+          (_guides.highlight?.alwaysGlowWhen != null &&
               !sawConditionalGlow &&
               (_glowController?.isAnimating ?? false) &&
               !_hasActiveGlowTarget)) {
@@ -1209,233 +762,162 @@ final class MzSliverTreeGuidesController {
       }
     } finally {
       _inPaint = false;
-      _linePaint.shader = null;
-      _glowPaint.shader = null;
-      activeBranchShader?.dispose();
-      activeGlowShader?.dispose();
-      hoverBranchShader?.dispose();
-      hoverGlowShader?.dispose();
-      condBranchShader?.dispose();
-      condGlowShader?.dispose();
+      _clearLights();
     }
   }
 
-  double _anchorRatioFor(
-    int? targetIndex,
-    (int, int)? span,
-    AxisDirection axis,
-    double ext,
-    double scroll,
-    Rect? bounds,
-    Offset offset,
-    bool isVertical,
-  ) {
-    if (targetIndex == null || span == null || bounds == null) return 0.5;
-    final itemExt = _sliver.items.extentAt(targetIndex);
-    final top = _sliver.items.offsetAt(targetIndex) - scroll;
-    final itemOrigin = paintOrigin(axis, ext, top, itemExt, 0, offset);
-    final itemStart = isVertical ? itemOrigin.dy : itemOrigin.dx;
-    final itemMid = itemStart + (_guides.anchorY ?? itemExt * 0.5);
-    final bTop = isVertical ? bounds.top : bounds.left;
-    final bLen = isVertical ? bounds.height : bounds.width;
-    if (bLen <= 0) return 0.5;
-    return ((itemMid - bTop) / bLen).clamp(0.0, 1.0);
-  }
-
-  void _populateRowInput({
-    required int index,
-    required MzTreeItemInfo info,
-    required Rect itemRect,
-    required double nextGap,
-    required MzTreeItemInfo? nextInfo,
-    required double glowProgress,
-    required double glowAnchorRatio,
-    required bool isBranchHovered,
-    required bool isBranchActive,
-    required TextDirection textDirection,
-    required Axis axis,
-    required bool isReversed,
-    required double indent,
-    required Rect? branchRect,
-    required int highlightedLevelBits,
-  }) {
-    _rowInput
-      ..index = index
-      ..info = info
-      ..itemRect = itemRect
-      ..gutterRect = itemRect
-      ..guides = _guides
-      ..nextGap = nextGap
-      ..nextInfo = nextInfo
-      ..hoveredIndex = _hoveredIndex
-      ..hoveredLevel = _hoveredLevel
-      ..activeIndex = _guides.activeIndex
-      ..activeLevel = _guides.activeLevel
-      ..glowProgress = glowProgress
-      ..glowAnchorRatio = glowAnchorRatio
-      ..isBranchHovered = isBranchHovered
-      ..isBranchActive = isBranchActive
-      ..textDirection = textDirection
-      ..axis = axis
-      ..isReversed = isReversed
-      ..indent = indent
-      ..startIndent = _guides.startIndent
-      ..anchorX = _guides.anchorX
-      ..anchorY = _guides.anchorY
-      ..anchorGap = _guides.anchorGap
-      ..branchRect = branchRect
-      ..highlightedLevelBits = highlightedLevelBits;
-  }
-
-  static int _selfLevelBits(MzTreeItemInfo info, MzTreeGuideStyle style) {
-    if (style == MzTreeGuideStyle.thread) {
-      return info.depth < 30 ? (1 << info.depth) : 0;
-    }
-    if (info.depth <= 0) {
-      return info.connectsToNext ? 1 : 0;
-    }
-    if (style == MzTreeGuideStyle.rail) {
-      var bits = 0;
-      final limit = math.min(info.depth, 30);
-      for (var l = 0; l < limit; l++) {
-        bits |= 1 << l;
+  // Finds where the active and the hovered branch lie, and makes their
+  // shaders once for all rows.
+  void _lightBranches(MzTreeGuideRowPainter rows, Offset offset) {
+    final hl = _guides.highlight;
+    if (rows.activeSpan case final span?) {
+      _locate(_activeLight, span, _guides.activeIndex!, offset);
+      if (_guides.painter == null) {
+        _shine(
+          _activeLight,
+          _activeLight.bounds!,
+          isActive: true,
+          glows: hl?.traceOnActive ?? false,
+          anchorRatio: _activeLight.anchorRatio,
+        );
       }
-      return bits;
     }
-    final branchLevel = info.depth - 1;
-    return branchLevel < 30 ? (1 << branchLevel) : 0;
+    if (rows.hoveredSpan case final span?) {
+      _locate(_hoverLight, span, _hoveredIndex!, offset);
+      if (_guides.painter == null) {
+        _shine(
+          _hoverLight,
+          _hoverLight.bounds!,
+          isActive: false,
+          glows: hl?.traceOnHover ?? false,
+          anchorRatio: _hoverLight.anchorRatio,
+        );
+      }
+    }
   }
 
-  void _paintItem({
-    required Canvas canvas,
-    required int index,
-    required Rect itemRect,
-    required double nextGap,
-    required int first,
-    required int itemCount,
-    required MzTreeItemInfo info,
-    required double indent,
-    required MzTreeItemInfo? Function(int) treeInfoAt,
-    required Axis constraintsAxis,
-    required bool isReversed,
-    required TextDirection textDirection,
-    required MzTreeGuideHighlight? hl,
-    required double glowProgress,
-    required Rect? activeBounds,
-    required Rect? hoverBounds,
-    required Shader? activeBranchShader,
-    required Shader? activeGlowShader,
-    required Shader? hoverBranchShader,
-    required Shader? hoverGlowShader,
-    required Shader? restingShader,
-    required Rect viewportRect,
-    required double activeAnchorRatio,
-    required double hoverAnchorRatio,
-    required bool isCondGlow,
-    required Shader? condBranchShader,
-    required Shader? condGlowShader,
-  }) {
-    final slot = index - first;
-    final hBits = _hoverBits[slot];
-    final aBits = _activeBits[slot];
-    final cBits = isCondGlow ? _selfLevelBits(info, _guides.style) : 0;
-    final bits = hBits | aBits | cBits;
-
-    final isItemActive = aBits != 0 || _guides.activeIndex == index;
-    final isItemHovered = hBits != 0 || _hoveredIndex == index;
-    final branchBounds = isItemActive && (hl?.traceOnActive ?? false)
-        ? (activeBounds ?? itemRect)
-        : (isItemHovered ? (hoverBounds ?? itemRect) : itemRect);
-    final glowAnchor = isItemActive && (hl?.traceOnActive ?? false)
-        ? activeAnchorRatio
-        : (isItemHovered ? hoverAnchorRatio : 0.5);
-    final hasCustom = _guides.painter != null;
-    final isThread = _guides.style == MzTreeGuideStyle.thread;
-    final needNext = hasCustom || isThread || nextGap > 0;
-    final nextInfo = needNext && index + 1 < itemCount
-        ? treeInfoAt(index + 1)
-        : null;
-
-    if (_guides.painter case final custom?) {
-      final focusedLevel =
-          (_hoveredIndex == index ? _hoveredLevel : null) ??
-          (_guides.activeIndex == index ? _guides.activeLevel : null) ??
-          -1;
-      final details = MzTreeGuideDetails(
-        index: index,
-        info: info,
-        itemRect: itemRect,
-        gutterRect: itemRect,
-        guides: _guides,
-        level: focusedLevel,
-        nextGap: nextGap,
-        previousInfo: index > 0 ? treeInfoAt(index - 1) : null,
-        nextInfo: nextInfo,
-        hoveredIndex: _hoveredIndex,
-        hoveredLevel: _hoveredLevel,
-        activeIndex: _guides.activeIndex,
-        activeLevel: _guides.activeLevel,
-        glowProgress: glowProgress,
-        glowDirection: hl?.direction,
-        glowAnchorRatio: glowAnchor,
-        isHovered: _hoveredIndex == index,
-        isActive: _guides.activeIndex == index,
-        isBranchHovered: isItemHovered,
-        isBranchActive: isItemActive || isCondGlow,
-        textDirection: textDirection,
-        axis: constraintsAxis,
-        isReversed: isReversed,
-        indent: indent,
-        startIndent: _guides.startIndent,
-        anchorX: _guides.anchorX,
-        anchorY: _guides.anchorY,
-        anchorGap: _guides.anchorGap,
-        branchRect: branchBounds,
-        gradientRect: viewportRect,
-        highlightedLevelBits: bits,
-      );
-      custom(canvas, itemRect, details);
-      return;
-    }
-
-    _populateRowInput(
-      index: index,
-      info: info,
-      itemRect: itemRect,
-      nextGap: nextGap,
-      nextInfo: nextInfo,
-      glowProgress: glowProgress,
-      glowAnchorRatio: glowAnchor,
-      isBranchHovered: isItemHovered,
-      isBranchActive: isItemActive || isCondGlow,
-      textDirection: textDirection,
-      axis: constraintsAxis,
-      isReversed: isReversed,
-      indent: indent,
-      branchRect: branchBounds,
-      highlightedLevelBits: bits,
+  // Sets the bounds of the branch of items [span], and how far down them the
+  // anchor of its item [target] is.
+  void _locate(_BranchLight light, (int, int) span, int target, Offset offset) {
+    final items = _sliver.items;
+    final scroll = _sliver.constraints.scrollOffset;
+    final (first, last) = span;
+    final start = items.offsetAt(first) - scroll;
+    final bounds = _placeRect(
+      start,
+      math.max(0, items.offsetAt(last) + items.extentAt(last) - scroll - start),
+      items.crossOffsetOf(first),
+      _sliver.constraints.crossAxisExtent,
+      offset,
     );
+    light.bounds = bounds;
+    final length = _mainOf(bounds.size);
+    if (length <= 0) return;
+    final extent = items.extentAt(target);
+    final item = _placeRect(
+      items.offsetAt(target) - scroll,
+      extent,
+      0,
+      0,
+      offset,
+    );
+    final before = _isVertical
+        ? item.top + (_guides.anchorY ?? extent * 0.5) - bounds.top
+        : item.left + (_guides.anchorY ?? extent * 0.5) - bounds.left;
+    light.anchorRatio = (before / length).clamp(0.0, 1.0);
+  }
 
-    final useActive = aBits != 0;
-    final useHover = !useActive && hBits != 0;
-    final activeShader = useActive
-        ? activeBranchShader
-        : (useHover ? hoverBranchShader : condBranchShader);
-    final glowShader = useActive
-        ? activeGlowShader
-        : (useHover ? hoverGlowShader : condGlowShader);
+  // Paints the rows and the gaps after them, and tells whether one of them
+  // always glows.
+  bool _paintRows(
+    Canvas canvas,
+    Offset offset,
+    MzTreeGuideRowPainter rows, {
+    required int first,
+    required int last,
+    required double clipStart,
+    required double clipEnd,
+  }) {
+    final items = _sliver.items;
+    final scroll = _sliver.constraints.scrollOffset;
+    final isBuiltIn = _guides.painter == null;
+    final viewport = _viewportRect(offset);
+    final restingShader = isBuiltIn ? rows.restingShaderFor(viewport) : null;
+    var sawConditionalGlow = false;
+    for (var i = first; i <= last; i++) {
+      if (_sliver.skipEmpty(i) case final next when next > i) {
+        i = next - 1;
+        continue;
+      }
+      final info = _sliver.data.treeInfoOf(i);
+      if (info == null || !_canPaintRow(info)) continue;
+      rows.moveTo(i, info);
+      if (rows.alwaysGlows && !sawConditionalGlow) {
+        sawConditionalGlow = true;
+        if (isBuiltIn) {
+          _shine(_alwaysLight, viewport, isActive: true, glows: true);
+        }
+      }
 
-    MzTreeGuidePen(
-      canvas,
-      _guides,
-      _rowInput,
-      line: _linePaint,
-      glow: _glowPaint,
-      path: _scratchPath,
-      restingShader: restingShader,
-      activeShader: activeShader,
-      glowShader: glowShader,
-    ).paint();
+      final child = _sliver.itemChildren[i];
+      final isPinned = child != null && pdOf(child).isPinned;
+      final isPlaced = child == null || isPinned || !_sliver.isLaidOut(child);
+      final start =
+          (isPlaced ? items.offsetAt(i) : pdOf(child).mainAxisOffset) - scroll;
+      final extent = isPlaced ? items.extentAt(i) : _mainOf(child.size);
+      final end = start + extent;
+      final gap = i + 1 < _sliver.itemCount
+          ? math.max<double>(0, items.offsetAt(i + 1) - scroll - end)
+          : 0.0;
+      // A pinned row paints itself; only the gap where it would be is left.
+      if (isPinned ? gap <= 0 || end >= clipEnd : start >= clipEnd) continue;
+      if (end + gap <= clipStart) continue;
+
+      final branch = rows.followsActiveBranch
+          ? _activeLight
+          : (rows.isBranchHovered ? _hoverLight : null);
+      final light = rows.hasActiveGuide
+          ? _activeLight
+          : (rows.hasHoveredGuide ? _hoverLight : _alwaysLight);
+      rows.paint(
+        canvas,
+        isPlaced
+            ? _placeRect(
+                start,
+                extent,
+                items.crossOffsetOf(i),
+                items.crossExtentOf(i),
+                offset,
+              )
+            : _childRect(child, offset),
+        nextGap: gap,
+        branchRect: branch?.bounds,
+        glowAnchorRatio: branch?.anchorRatio ?? 0.5,
+        gradientRect: viewport,
+        level: _focusedLevelOf(i),
+        restingShader: restingShader,
+        activeShader: light.line,
+        glowShader: light.glow,
+      );
+    }
+    return sawConditionalGlow;
+  }
+}
+
+/// Where a highlighted branch lies in this paint, and the shaders of its
+/// lines and glow.
+final class _BranchLight {
+  Rect? bounds;
+  double anchorRatio = 0.5;
+  Shader? line;
+  Shader? glow;
+
+  void clear() {
+    line?.dispose();
+    glow?.dispose();
+    line = glow = null;
+    bounds = null;
+    anchorRatio = 0.5;
   }
 }
 

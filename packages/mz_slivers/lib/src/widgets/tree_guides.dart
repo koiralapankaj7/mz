@@ -628,8 +628,8 @@ class MzTreeGuideHighlight with Diagnosticable {
 }
 
 /// Internal read-only view over per-row guide geometry and highlight state,
-/// implemented by both immutable [MzTreeGuideDetails] and the reusable
-/// zero-allocation [MzMutableTreeGuideInput] scratch object.
+/// implemented by both the immutable [MzTreeGuideDetails] and the reusable
+/// `MzTreeGuideRowPainter`.
 @internal
 abstract mixin class MzTreeGuideRowInput {
   int get index;
@@ -707,63 +707,6 @@ abstract mixin class MzTreeGuideRowInput {
     final local = anchorY ?? itemRect.height * 0.5;
     return (itemRect.top + local).clamp(itemRect.top, itemRect.bottom);
   }
-}
-
-/// Reusable mutable scratch input used by `MzSliverTreeGuidesController` when
-/// painting built-in styles (`MzTreeGuides.painter == null`) with zero
-/// per-row [MzTreeGuideDetails] allocations.
-@internal
-final class MzMutableTreeGuideInput with MzTreeGuideRowInput {
-  @override
-  int index = 0;
-  @override
-  MzTreeItemInfo info = const MzTreeItemInfo();
-  @override
-  Rect itemRect = Rect.zero;
-  @override
-  Rect gutterRect = Rect.zero;
-  @override
-  MzTreeGuides guides = const MzTreeGuides();
-  @override
-  double nextGap = 0;
-  @override
-  MzTreeItemInfo? nextInfo;
-  @override
-  int? hoveredIndex;
-  @override
-  int? hoveredLevel;
-  @override
-  int? activeIndex;
-  @override
-  int? activeLevel;
-  @override
-  double glowProgress = 0;
-  @override
-  double glowAnchorRatio = 0.5;
-  @override
-  bool isBranchHovered = false;
-  @override
-  bool isBranchActive = false;
-  @override
-  TextDirection textDirection = TextDirection.ltr;
-  @override
-  Axis axis = Axis.vertical;
-  @override
-  bool isReversed = false;
-  @override
-  double indent = 24;
-  @override
-  double startIndent = 0;
-  @override
-  double? anchorX;
-  @override
-  double? anchorY;
-  @override
-  double anchorGap = 0;
-  @override
-  Rect? branchRect;
-  @override
-  int highlightedLevelBits = 0;
 }
 
 /// Geometry and interactive state passed to [MzTreeGuidePainter] and
