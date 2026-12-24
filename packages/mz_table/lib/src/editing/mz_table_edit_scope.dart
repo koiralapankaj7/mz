@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
+import 'package:mz_table/src/columns/mz_column_type.dart';
 import 'package:mz_table/src/editing/mz_cell_editors.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
@@ -198,24 +199,22 @@ class MzTableEditScope extends InheritedModel<Object> {
     final entry = typed && column.editValue != null
         ? (Object? value) => _editText(column, value)
         : write;
+    final midnight = mzCalendarDay(held);
     // Of three times of a day, 8 hours apart, two are on one day in any zone.
     final showsDay = entry == null
         ? !mzHasTime(mzDateIn(text, column.parse) ?? held)
         : {
                 for (final hour in const [0, 8, 16])
-                  entry(held.copyWith(hour: hour)),
+                  entry(mzOnClock(held, midnight.add(Duration(hours: hour)))),
               }.length <
               3;
     if (!isDay && !showsDay) return given;
     final day = mzCalendarDay(given);
     final shown = shownDayOf(column, row, pending)!;
     if (day == shown) return held;
-    DateTime at(int days, int hours) => held.copyWith(
-      year: given.year,
-      month: given.month,
-      day: given.day + days,
-      hour: held.hour + hours,
-    );
+    final time = held.copyWith(isUtc: true).difference(midnight);
+    DateTime at(int days, int hours) =>
+        mzOnClock(held, day.add(time + Duration(days: days, hours: hours)));
     return [
       for (final hours in const [0, -1, 1])
         for (final days in const [0, -1, 1]) at(days, hours),

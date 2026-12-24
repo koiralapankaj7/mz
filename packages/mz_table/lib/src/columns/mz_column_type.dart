@@ -636,3 +636,22 @@ class MzColumnType {
     return date.month == month && date.day == day;
   }
 }
+
+/// [date] moved to the calendar and clock of [clock], a date in UTC, in its own
+/// zone.
+///
+/// A subclass of [DateTime], as one with a time zone is, stays one when its
+/// [DateTime.add] makes another. A time that the clocks of the zone skip is the
+/// one as far behind it, as [DateTime.new] has it.
+@internal
+DateTime mzOnClock(DateTime date, DateTime clock) {
+  final plain = clock.copyWith(isUtc: date.isUtc);
+  if (date.runtimeType == DateTime) return plain;
+  DateTime from(DateTime date) =>
+      date.add(clock.difference(date.copyWith(isUtc: true)));
+  // It is as far away again when the clocks changed in between.
+  final (once, twice) = (from(date), from(from(date)));
+  if (twice.runtimeType != date.runtimeType) return plain;
+  final isThere = twice.copyWith(isUtc: true) == clock;
+  return isThere || twice.isAfter(once) ? twice : once;
+}

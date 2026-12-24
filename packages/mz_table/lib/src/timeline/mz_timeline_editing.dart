@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/extension.dart';
 import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/src/columns/mz_column_type.dart';
 import 'package:mz_table/src/timeline/mz_time_scale.dart';
 import 'package:mz_table/src/timeline/mz_timeline_bar.dart';
 import 'package:mz_table/src/timeline/mz_timeline_controller.dart';
@@ -310,16 +311,7 @@ class MzTimelineEdits {
   /// [date] [days] days later, at its time of day, in its zone.
   static DateTime onDay(DateTime date, int days) => days == 0
       ? date
-      : (date.isUtc ? DateTime.utc : DateTime.new)(
-          date.year,
-          date.month,
-          date.day + days,
-          date.hour,
-          date.minute,
-          date.second,
-          date.millisecond,
-          date.microsecond,
-        );
+      : mzOnClock(date, date.copyWith(day: date.day + days, isUtc: true));
 
   /// Moves [cell]'s bar's start by [startDays] and its end by [endDays];
   /// an end before the start is refused.

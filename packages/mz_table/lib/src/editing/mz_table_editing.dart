@@ -17,6 +17,7 @@ import 'package:flutter/widgets.dart'
     show Canvas, Color, FocusNode, Rect, TextDirection, TextEditingController;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
+import 'package:mz_table/src/columns/mz_column_type.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_table_navigation.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
@@ -919,10 +920,7 @@ bool mzSameValue(Object? a, Object? b) =>
 
 /// Returns whether [date] says a time of day other than midnight.
 @internal
-bool mzHasTime(DateTime date) {
-  final make = date.isUtc ? DateTime.utc : DateTime.new;
-  return make(date.year, date.month, date.day) != date;
-}
+bool mzHasTime(DateTime date) => mzOnClock(date, mzCalendarDay(date)) != date;
 
 /// The calendar day of [date], as midnight in UTC: the same for a date of any
 /// zone, and always 24 hours from the next.
@@ -969,7 +967,8 @@ bool mzShowsDay(
   }
   // At this time of a day in UTC it is that day from Hawaii to New Zealand.
   if (format(day.add(const Duration(hours: 10))) == text) return true;
-  final there = date.copyWith(year: day.year, month: day.month, day: day.day);
+  final time = date.copyWith(isUtc: true).difference(mzCalendarDay(date));
+  final there = mzOnClock(date, day.add(time));
   final read = mzDateIn(text, parse);
   return read != null &&
       mzCalendarDay(read) == day &&
