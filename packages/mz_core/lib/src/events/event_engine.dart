@@ -2883,12 +2883,29 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
         _ => KeyConflictPolicy.queue,
       };
 
+  /// The failed write to make good, or `null` when there is none.
+  OptimisticWrite<K, V>? get _failedWrite => switch (_write) {
+    final write? when write.status == OptimisticWriteStatus.failed => write,
+    _ => null,
+  };
+
+  /// What to save now.
+  Map<K, V> get _toSave => switch (_failedWrite) {
+    final failed? => valuesForRetry(ledger.failedValuesOf(failed)),
+    null => values,
+  };
+
   /// Whether [KeyConflictPolicy.drop] keeps this event out of [manager].
   bool _isRefusedBy(EventManager<T> manager) {
     if (_policyIn(manager) != KeyConflictPolicy.drop) return false;
     final key = concurrencyKey;
-    return key != null && manager._pump.hasKey(key) ||
-        values.keys.any((key) => ledger[key]?.isPending ?? false);
+    if (key != null && manager._pump.hasKey(key)) return true;
+    try {
+      return _toSave.keys.any((key) => ledger[key]?.isPending ?? false);
+    } on Object {
+      // It is accepted, and fails with this when it begins.
+      return false;
+    }
   }
 
   @override
@@ -2975,14 +2992,8 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
 
   /// Records what to save and shows it. Returns whether there is anything.
   bool _show() {
-    if (_event._write case final write?
-        when write.status == OptimisticWriteStatus.failed) {
-      _failed = write;
-    }
-    final values = switch (_failed) {
-      final failed? => _event.valuesForRetry(_ledger.failedValuesOf(failed)),
-      null => _event.values,
-    };
+    _failed = _event._failedWrite;
+    final values = _event._toSave;
     if (values.isEmpty) return false;
     final write = _write = _event._write = _ledger.begin(
       values,

@@ -115,6 +115,15 @@ class _Operation extends _Save {
       _Operation(page, values, concurrencyKey! as String);
 }
 
+/// A save that cannot say what its values are.
+class _Unreadable extends _Save {
+  _Unreadable(_Page page, KeyConflictPolicy policy)
+    : super(page, const {}, conflictPolicy: policy);
+
+  @override
+  Map<_Cell, String> get values => throw const FormatException('No values');
+}
+
 /// A batch that runs again by itself, a second after it failed.
 class _RetriedBatch extends BatchEvent<void, _Save> {
   _RetriedBatch(super.events);
@@ -775,6 +784,31 @@ void main() {
       expect(page.calls, hasLength(1));
       expect(page.screen, {_title: 't1', _hours: 'h0', _other: 'o0'});
     });
+
+    _test('drop looks at what a retry still has to save', (page) {
+      page
+        ..add(
+          _Save(
+            page,
+            {_title: 't1', _hours: 'h1'},
+            conflictPolicy: KeyConflictPolicy.drop,
+            keepsFailure: true,
+          ),
+        )
+        ..refuse(0)
+        ..add(_Save(page, {_title: 't2'}))
+        ..retry()
+        ..store(1);
+      expect(page.sent.last, {_hours: 'h1'});
+    });
+
+    for (final policy in KeyConflictPolicy.values) {
+      _test('${policy.name} reports values that cannot be read', (page) {
+        page.add(_Unreadable(page, policy));
+        expect(page.errors.single.error, isFormatException);
+        expect(page.calls, isEmpty);
+      });
+    }
   });
 
   group('in a batch', () {
