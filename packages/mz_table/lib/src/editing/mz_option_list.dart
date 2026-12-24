@@ -1,13 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 /// The options of a long choice list, built as they come into view.
 ///
 /// Each option has the height its label needs, so the list cannot know how far
-/// down the current one is. It is the [CustomScrollView.center] instead: what
-/// is before it grows upwards from there, and what is after it downwards.
+/// down the current one is. It is the [Viewport.center] instead: what is before
+/// it grows upwards from there, and what is after it downwards.
 @internal
 class MzOptionList extends StatefulWidget {
   /// Creates an [MzOptionList] of [count] options, more than [few], that opens
@@ -44,19 +45,14 @@ class MzOptionList extends StatefulWidget {
 }
 
 class _MzOptionListState extends State<MzOptionList> {
-  static const double _height = 320;
-  static const _down = SingleActivator(.arrowDown);
-  static const _up = SingleActivator(.arrowUp);
-  static const _tab = SingleActivator(.tab);
-  static const _shiftTab = SingleActivator(.tab, shift: true);
   final Key _center = UniqueKey();
+  final _scroll = ScrollController();
 
   // The current option opens as far down the view as it is down the list: the
   // first at the top, the last at the bottom. So there are always options
-  // enough on both sides of it to fill the view.
-  late final double _place = widget.current / (widget.count - 1);
-  late final int _before = _place > 0.5 ? widget.current + 1 : widget.current;
-  late final _scroll = ScrollController(initialScrollOffset: -_place * _height);
+  // enough on both sides of it to fill the view, whatever its height.
+  late final int _before = widget.current + widget.current * 2 ~/ widget.count;
+  late final double _place = _before / widget.count;
 
   @override
   void dispose() {
@@ -93,37 +89,64 @@ class _MzOptionListState extends State<MzOptionList> {
   @override
   Widget build(BuildContext context) {
     final padding = widget.padding.resolve(Directionality.of(context));
-    // The app may take options away while the list is open.
+    // The app may take options away while the list is open: those left fill the
+    // view.
     final before = math.min(_before, widget.count);
     return CallbackShortcuts(
       bindings: {
-        for (final key in const [_down, _tab]) key: () => _walk(down: true),
-        for (final key in const [_up, _shiftTab]) key: () => _walk(down: false),
+        const SingleActivator(.arrowDown): () => _walk(down: true),
+        const SingleActivator(.tab): () => _walk(down: true),
+        const SingleActivator(.arrowUp): () => _walk(down: false),
+        const SingleActivator(.tab, shift: true): () => _walk(down: false),
       },
       child: FocusTraversalGroup(
         policy: OrderedTraversalPolicy(),
         child: SizedBox(
           width: widget.width,
-          height: _height,
-          child: CustomScrollView(
-            primary: false,
+          height: 320,
+          child: Scrollable(
             controller: _scroll,
-            center: _center,
-            slivers: [
-              if (before > 0)
+            viewportBuilder: (_, offset) => _Viewport(
+              anchor: math.max(_place, before / widget.count),
+              offset: offset,
+              center: _center,
+              slivers: [
+                if (before > 0)
+                  SliverPadding(
+                    padding: padding.copyWith(bottom: 0),
+                    sliver: _options(before, (i) => before - 1 - i),
+                  ),
                 SliverPadding(
-                  padding: padding.copyWith(bottom: 0),
-                  sliver: _options(before, (i) => before - 1 - i),
+                  key: _center,
+                  padding: before > 0 ? padding.copyWith(top: 0) : padding,
+                  sliver: _options(widget.count - before, (i) => before + i),
                 ),
-              SliverPadding(
-                key: _center,
-                padding: before > 0 ? padding.copyWith(top: 0) : padding,
-                sliver: _options(widget.count - before, (i) => before + i),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+class _Viewport extends Viewport {
+  _Viewport({required super.offset, super.anchor, super.center, super.slivers});
+
+  @override
+  RenderViewport createRenderObject(BuildContext context) {
+    final view = _RenderViewport(crossAxisDirection: .right, offset: offset);
+    updateRenderObject(context, view);
+    return view;
+  }
+}
+
+class _RenderViewport extends RenderViewport {
+  _RenderViewport({required super.crossAxisDirection, required super.offset});
+
+  // Flutter's viewport shows a child as if the centre were at its top.
+  @override
+  double scrollOffsetOf(RenderSliver child, double scrollOffsetWithinChild) =>
+      super.scrollOffsetOf(child, scrollOffsetWithinChild) +
+      size.height * anchor;
 }

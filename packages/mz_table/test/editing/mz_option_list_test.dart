@@ -1,9 +1,10 @@
 // A long choice list: every option has the height its label needs, whatever
-// the text scale; the list opens with the current option in view and builds
-// the options in view only.
+// the text scale; the list opens with the current option in view, is full of
+// options wherever it is scrolled, and builds the options in view only.
 
 import 'dart:math';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -27,6 +28,7 @@ Future<void> _show(
   required int current,
   required bool material,
   double textScale = 1,
+  Size size = const Size(800, 600),
   MzTableController? controller,
   List<Object?>? picked,
 }) {
@@ -56,12 +58,12 @@ Future<void> _show(
     tester,
     MediaQuery(
       data: MediaQueryData(
-        size: const Size(800, 600),
+        size: size,
         textScaler: TextScaler.linear(textScale),
       ),
       child: material ? MzMaterialTableTheme(child: table) : table,
     ),
-    size: const Size(800, 600),
+    size: size,
   );
 }
 
@@ -72,6 +74,7 @@ Future<List<Object?>> _open(
   required int current,
   required bool material,
   double textScale = 1,
+  Size size = const Size(800, 600),
 }) async {
   final controller = MzTableController();
   addTearDown(controller.dispose);
@@ -82,6 +85,7 @@ Future<List<Object?>> _open(
     current: current,
     material: material,
     textScale: textScale,
+    size: size,
     controller: controller,
     picked: picked,
   );
@@ -145,6 +149,37 @@ void _expectWhole(WidgetTester tester, List<String> labels, String reason) {
   expect(above, isNotNull, reason: reason);
 }
 
+/// Expects the options to fill the view of the open list.
+void _expectFull(WidgetTester tester, String reason) {
+  final view = _view(tester);
+  final shown = [
+    for (final text
+        in find
+            .descendant(
+              of: find.byType(MzOptionList),
+              matching: find.byType(Text),
+            )
+            .evaluate())
+      if (tester.getRect(find.byWidget(text.widget)) case final rect
+          when rect.overlaps(view))
+        rect,
+  ];
+  expect(
+    shown.map((r) => r.top).reduce(min),
+    lessThan(view.top + 40),
+    reason: reason,
+  );
+  expect(
+    shown.map((r) => r.bottom).reduce(max),
+    greaterThan(view.bottom - 40),
+    reason: reason,
+  );
+}
+
+List<String> _options(int count) => [
+  for (var i = 0; i < count; i++) 'Option $i',
+];
+
 void main() {
   for (final material in [false, true]) {
     final look = material ? 'material' : 'plain';
@@ -182,7 +217,7 @@ void main() {
     testWidgets('$look: builds the options in view only, wherever it opens', (
       tester,
     ) async {
-      final labels = [for (var i = 0; i < 100000; i++) 'Option $i'];
+      final labels = _options(100000);
       for (final current in [0, 50000, 99999]) {
         await _open(tester, labels, current: current, material: material);
         expect(_built.length, lessThan(60), reason: 'opens at $current');
@@ -192,21 +227,71 @@ void main() {
     });
 
     testWidgets('$look: options may go while it is open', (tester) async {
-      List<String> options(int count) => [
-        for (var i = 0; i < count; i++) 'Option $i',
-      ];
-      await _open(tester, options(60), current: 59, material: material);
-      _expectWhole(tester, options(60), 'of 60');
-      await _show(
-        tester,
-        options(30),
-        current: 29,
-        material: material,
-        controller: tester.widget<MzTable>(find.byType(MzTable)).controller,
-      );
-      await tester.pumpAndSettle();
-      _expectWhole(tester, options(30), 'of 30');
+      for (final current in [59, 40, 0]) {
+        await _open(tester, _options(60), current: current, material: material);
+        _expectWhole(tester, _options(60), '$current of 60');
+        await _show(
+          tester,
+          _options(30),
+          current: min(current, 29),
+          material: material,
+          controller: tester.widget<MzTable>(find.byType(MzTable)).controller,
+        );
+        await tester.pumpAndSettle();
+        _expectWhole(tester, _options(30), '$current of 60, then of 30');
+        _expectFull(tester, '$current of 60, then of 30');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
     });
+
+    for (final (count, current) in [
+      (25, 0),
+      (25, 12),
+      (25, 20),
+      (25, 24),
+      (30, 26),
+      (100, 60),
+      (100, 98),
+      (100, 99),
+    ]) {
+      for (final height in [600.0, 200.0]) {
+        testWidgets('$look: opens at option $current of $count in a window '
+            '$height high, and is full at both ends', (tester) async {
+          await _open(
+            tester,
+            _options(count),
+            current: current,
+            material: material,
+            size: Size(800, height),
+          );
+          final view = _view(tester);
+          final option = tester.getRect(_option('Option $current'));
+          expect(option.top, greaterThanOrEqualTo(view.top));
+          expect(option.bottom, lessThanOrEqualTo(view.bottom));
+          _expectFull(tester, 'as it opens');
+          for (final (end, by) in [(count - 1, -400.0), (0, 400.0)]) {
+            final label = 'Option $end';
+            for (var i = 0; i < 20; i++) {
+              await tester.drag(find.byType(MzOptionList), Offset(0, by));
+              await tester.pumpAndSettle();
+            }
+            expect(tester.getRect(_option(label)).overlaps(view), isTrue);
+            _expectFull(tester, 'at $label');
+            for (var i = 0; i < 3; i++) {
+              await tester.sendEventToBinding(
+                PointerScrollEvent(
+                  position: view.center,
+                  scrollDelta: Offset(0, -by),
+                ),
+              );
+              await tester.pumpAndSettle();
+            }
+            _expectFull(tester, 'at $label, by the wheel');
+          }
+        });
+      }
+    }
 
     testWidgets('$look: random labels, text scales and values', (tester) async {
       for (final seed in fuzzSeeds(12)) {
