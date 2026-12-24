@@ -216,7 +216,7 @@ final class OperationTracker<T> implements Listenable {
     bool isLeftIdle() =>
         !_disposed && !_owners.containsKey(key) && !_snapshots.containsKey(key);
     try {
-      final result = _manager.enqueue(cloned);
+      final result = _manager._addAgain(cloned);
       if (!watch.notified && isLeftIdle()) {
         // It was not accepted.
         _restoreFailure(key);
@@ -500,7 +500,7 @@ final class OperationTracker<T> implements Listenable {
 
   void _markCancelled(Object key, _QueuedEvent<T, BaseEvent<T>> owner) {
     if (_disposed) return;
-    if (owner.hasTimedOut) {
+    if (owner.failure case final failure?) {
       _addEarlierFailure(
         key,
         _Failure<T>(
@@ -509,7 +509,7 @@ final class OperationTracker<T> implements Listenable {
             key: key,
             status: OperationStatus.failed,
             attempt: owner._attemptCount,
-            error: owner.failure,
+            error: failure,
             event: owner._event,
           ),
         ),

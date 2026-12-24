@@ -1308,7 +1308,7 @@ abstract class BaseEvent<T> with PropertyStore {
     if (error is BaseError) return error;
     return BaseError(
       asyncError: AsyncError(error, stackTrace),
-      onRetry: () => manager.enqueue(_forRetry()),
+      onRetry: () => manager._addAgain(_forRetry()),
     );
   }
 
@@ -1471,14 +1471,7 @@ abstract class BaseEvent<T> with PropertyStore {
   BaseEvent<T> cloneForRetry() => this; // ignore: avoid_returning_this
 
   /// The event to add for a retry, which knows what this one has written.
-  BaseEvent<T> _forRetry() {
-    final next = cloneForRetry();
-    if (identical(next, this)) _runsAgain();
-    return next;
-  }
-
-  /// This same event is added again because it failed.
-  void _runsAgain() {}
+  BaseEvent<T> _forRetry() => cloneForRetry();
 
   /// Reports progress during event execution.
   ///
@@ -2080,7 +2073,7 @@ final class RateLimited extends ExecutionMode {
 /// `null`. They end with the batch: a batch that is canceled or times out
 /// cancels them, and a batch that fails cancels the ones it never started. When
 /// its own [BaseEvent.retryPolicy] runs it again, it leaves out the events that
-/// have succeeded.
+/// have succeeded, also those of a batch in it, and waits for what still runs.
 ///
 /// What its [UndoableEvent]s have done is one step for the [UndoRedoManager].
 ///
@@ -2149,11 +2142,21 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
   @override
   bool get _needsAdmission => true;
 
+  /// Whether [events] have failed in another batch, and are added again.
+  bool _hasFailedEvents = false;
+
+  _BatchRun<T, E>? _lastRun;
+
   @override
   _BatchRun<T, E> _accept(
     _QueuedEvent<T, BaseEvent<T>> admission,
     EventManager<T> manager,
-  ) => _BatchRun<T, E>(this, admission, manager);
+  ) => _lastRun = _BatchRun<T, E>(
+    this,
+    admission,
+    manager,
+    admission.isAgain ? _lastRun : null,
+  );
 
   @override
   FutureOr<List<Object?>> buildAction(EventManager<T> manager) {
@@ -2184,20 +2187,15 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
         ]);
         return BatchError<T, E>(
           pendingEvents: pending,
-          onRetry: () {
-            for (final (:event, error: _) in pending) {
-              event._runsAgain();
-            }
-            return manager.addEventToQueue(
-              BatchEvent<T, E>(
-                pending.map((item) => item.event),
-                eagerError: eagerError,
-                concurrent: concurrent,
-                token: token,
-                debugKey: debugKey,
-              ),
-            );
-          },
+          onRetry: () => manager.addEventToQueue(
+            BatchEvent<T, E>(
+              pending.map((item) => item.event),
+              eagerError: eagerError,
+              concurrent: concurrent,
+              token: token,
+              debugKey: debugKey,
+            ).._hasFailedEvents = true,
+          ),
         );
       },
     );
@@ -2238,11 +2236,23 @@ abstract interface class _EventRun<T> {
 /// They are accepted with the batch and run as part of it, each with its own
 /// retries, timeout and listeners.
 class _BatchRun<T, E extends BaseEvent<T>> implements _EventRun<T> {
-  _BatchRun(BatchEvent<T, E> batch, this._admission, this._manager)
-    : _isEager = batch.eagerError {
+  /// Goes on where [earlier] has failed, if there is one.
+  _BatchRun(
+    BatchEvent<T, E> batch,
+    this._admission,
+    this._manager,
+    _BatchRun<T, E>? earlier,
+  ) : _isEager = batch.eagerError {
     children = [
-      for (final (index, event) in batch.events.indexed)
-        _BatchChild(this, event, index),
+      if (earlier == null)
+        for (final (index, event) in batch.events.indexed)
+          _BatchChild(this, event, index, isAgain: batch._hasFailedEvents)
+      else
+        for (final child in earlier.children)
+          if (child.isDone)
+            child
+          else
+            _BatchChild(this, child.event, child.index, isAgain: true),
     ];
   }
 
@@ -2268,7 +2278,7 @@ class _BatchRun<T, E extends BaseEvent<T>> implements _EventRun<T> {
   @override
   void begin() {
     for (final child in children) {
-      child.accept(_manager);
+      if (!child.isDone) child.accept(_manager);
     }
   }
 
@@ -2321,17 +2331,21 @@ class _BatchRun<T, E extends BaseEvent<T>> implements _EventRun<T> {
 
 /// An event of a [_BatchRun], across the attempts of the batch.
 class _BatchChild<T, E extends BaseEvent<T>> {
-  _BatchChild(this._batch, this.event, this.index);
+  _BatchChild(this._batch, this.event, this.index, {required this.isAgain});
 
   final _BatchRun<T, E> _batch;
   final E event;
   final int index;
+
+  /// Whether [event] is added again because it failed.
+  bool isAgain;
   _QueuedEvent<T, BaseEvent<T>>? _admission;
   _RunElsewhere<T>? _elsewhere;
   bool _isStarted = false;
 
-  /// Completes when the last action of [event] has ended.
-  Future<Object?>? physicalEnd;
+  /// Completes when the action of [event] has ended, while it runs or waits for
+  /// its turn.
+  Future<void>? physicalEnd;
 
   Future<void>? get turn => _admission?._run?.turn;
 
@@ -2344,9 +2358,15 @@ class _BatchChild<T, E extends BaseEvent<T>> {
   bool get isDue =>
       !_isStarted && (failure != null || !(_admission?.isTerminated ?? false));
 
+  /// Whether a batch that goes on where it failed has nothing to do for it.
+  bool get isDone =>
+      failure == null &&
+      (_admission?.isTerminated ?? _elsewhere?._outcome.isCompleted ?? false);
+
   /// Readies [event] or, when it is under way elsewhere, joins that run.
   void accept(EventManager<T> manager) {
     _isStarted = false;
+    physicalEnd = null;
     _admission = null;
     _elsewhere = null;
     if (event._currentAdmissionOwner case final owner?) {
@@ -2357,6 +2377,7 @@ class _BatchChild<T, E extends BaseEvent<T>> {
       event: event,
       batch: _batch,
       order: index,
+      isAgain: isAgain,
       onError: _ignore,
     )..enqueue(manager);
   }
@@ -2364,11 +2385,11 @@ class _BatchChild<T, E extends BaseEvent<T>> {
   // The batch reports it.
   static void _ignore(BaseError error) {}
 
-  /// Runs [event], unless an earlier attempt of the batch has done so or it
-  /// was under way already.
+  /// Runs [event], unless an earlier attempt of the batch has done so or still
+  /// does, or it was under way already.
   FutureOr<Object?> run(EventManager<T> manager) {
     if (_isStarted && failure != null) {
-      event._runsAgain();
+      isAgain = true;
       accept(manager);
     }
     if (_elsewhere case final run?) {
@@ -2376,7 +2397,7 @@ class _BatchChild<T, E extends BaseEvent<T>> {
       return run.outcome;
     }
     final admission = _admission!;
-    if (!admission.isTerminated) {
+    if (!admission.isTerminated && physicalEnd == null) {
       FutureOr<Object?> start() {
         _isStarted = true;
         return admission.execute();
@@ -2386,9 +2407,14 @@ class _BatchChild<T, E extends BaseEvent<T>> {
         final run? => run.inTurn(start),
         null => start(),
       };
-      physicalEnd = action is Future<Object?>
-          ? action.then<void>((_) {}, onError: admission.handleAsyncError)
-          : null;
+      if (action is Future<Object?>) {
+        late final Future<void> end;
+        end = physicalEnd = action
+            .then<void>((_) {}, onError: admission.handleAsyncError)
+            .whenComplete(() {
+              if (identical(physicalEnd, end)) physicalEnd = null;
+            });
+      }
     }
     Object? outcome(Object? data) => switch (admission.failure) {
       final failure? => throw failure,
@@ -2411,6 +2437,15 @@ class _BatchChild<T, E extends BaseEvent<T>> {
   ) {
     final admission = _admission;
     if (admission == null || admission.isTerminated) return;
+    if (!_isStarted && batch.failure != null) {
+      admission._failure = BaseError(
+        asyncError: AsyncError(
+          StateError('Event batch failed'),
+          StackTrace.current,
+        ),
+        debugKey: event.debugKey,
+      );
+    }
     switch (state ?? batch._event.state) {
       case EventCancel() when batch.hasTimedOut && _isStarted:
         admission.timeOut(manager);
@@ -2643,14 +2678,9 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
   bool get _isUndoable => true;
 
   bool _hasCaptured = false;
-  bool _keepsCaptured = false;
 
-  @override
-  void _runsAgain() => _keepsCaptured = _hasCaptured;
-
-  void _capture(EventManager<T> manager) {
-    if (!_keepsCaptured) captureState(manager);
-    _keepsCaptured = false;
+  void _capture(EventManager<T> manager, {required bool isAgain}) {
+    if (!isAgain || !_hasCaptured) captureState(manager);
     _hasCaptured = true;
   }
 
@@ -4046,6 +4076,18 @@ class EventManager<T> {
   final _deferredRetries =
       LinkedHashSet<_QueuedEvent<T, BaseEvent<T>>>.identity();
   OperationTracker<T>? _operations;
+  BaseEvent<T>? _addedAgain;
+
+  /// Adds [event] because it, or the event it was cloned from, has failed.
+  FutureOr<Object?> _addAgain(BaseEvent<T> event) {
+    final outer = _addedAgain;
+    _addedAgain = event;
+    try {
+      return enqueue(event);
+    } finally {
+      _addedAgain = outer;
+    }
+  }
 
   /// Lazily initialized reactive per-key tracker for keyed operations.
   ///
@@ -4445,7 +4487,7 @@ class EventManager<T> {
     FutureOr<Object?> action;
     try {
       if (event case final UndoableEvent<T> undoable) {
-        undoable._capture(this);
+        undoable._capture(this, isAgain: identical(_addedAgain, event));
       }
       action = event.buildAction(this);
     } on Object catch (error, stackTrace) {
@@ -4628,7 +4670,7 @@ class EventManager<T> {
     FutureOr<Object?> action;
     try {
       if (event case final UndoableEvent<T> undoable) {
-        undoable._capture(this);
+        undoable._capture(this, isAgain: identical(_addedAgain, event));
       }
       action = event.buildAction(this);
     } on Object catch (error, stackTrace) {
@@ -5890,7 +5932,7 @@ class EventManager<T> {
     FutureOr<Object?> action;
     try {
       if (event case final UndoableEvent<T> undoable) {
-        undoable._capture(this);
+        undoable._capture(this, isAgain: identical(_addedAgain, event));
       }
       action = event.buildAction(this);
     } on Object catch (error, stackTrace) {
@@ -6508,6 +6550,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     this.onDone,
     this.onError,
     this.batch,
+    this.isAgain = false,
     int? order,
   }) : _event = event,
        order = order ?? _accepted++,
@@ -6542,6 +6585,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     required bool alreadyTerminated,
   }) : _event = event,
        batch = null,
+       isAgain = false,
        order = _accepted++,
        _attemptCount = 1,
        super(initiallyTerminated: alreadyTerminated) {
@@ -6584,6 +6628,9 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
 
   /// The batch it runs in, beside the queue.
   final _BatchRun<T, BaseEvent<T>>? batch;
+
+  /// Whether the event was added again because it failed.
+  bool isAgain;
 
   /// The admission of the batch around all batches, or this one.
   _QueuedEvent<T, BaseEvent<T>> get outermost =>
@@ -6687,6 +6734,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
         _undoTurn = history._newest..add(this);
       }
     }
+    if (identical(manager._addedAgain, _event)) isAgain = true;
     (_run = _event._accept(this, manager))?.begin();
   }
 
@@ -6849,7 +6897,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     if (_event case final UndoableEvent<T> undoableEvent
         when _attemptCount == 1 &&
             !(manager.undoManager?._containsInUndo(undoableEvent) ?? false)) {
-      undoableEvent._capture(manager);
+      undoableEvent._capture(manager, isAgain: isAgain);
     }
     return _event.buildAction(manager);
   }

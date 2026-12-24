@@ -322,6 +322,124 @@ void main() {
       });
     });
 
+    for (final byHand in [false, true]) {
+      final by = byHand ? 'by hand' : 'by its policy';
+      test('is tried again $by, only what did not succeed in the batches in it '
+          'runs', () {
+        inTime((clock) {
+          final done = _Work(() => 'done');
+          final canceled = _Work(() => 'canceled');
+          late final _Work fails;
+          fails = _Work(() => fails.runs == 1 ? throw StateError('no') : 'ok');
+          final never = _Work(() => 'never');
+          final inner = _Batch([
+            _Batch([done]),
+            canceled,
+            _Batch([fails, never]),
+          ]);
+          final results = add(
+            byHand ? _Batch([inner]) : _RetriedBatch([inner]),
+          );
+          canceled.cancel();
+          clock.flushMicrotasks();
+          expect((done.runs, fails.runs, never.runs), (1, 1, 0));
+          if (byHand) {
+            unawaited(Future<void>.value(errors.single.onRetry?.call()));
+          }
+          clock.elapse(const Duration(seconds: 5));
+          expect((done.runs, fails.runs, never.runs), (1, 2, 1));
+          expect(canceled.runs, 0);
+          expect(inner.state, isA<EventComplete>());
+          if (!byHand) {
+            expect(results, [
+              [
+                ['done'],
+                null,
+                ['ok', 'never'],
+              ],
+            ]);
+          }
+        });
+      });
+    }
+
+    for (final concurrent in [false, true]) {
+      for (final byHand in [false, true]) {
+        final by = byHand ? 'by hand' : 'by its policy';
+        test('is tried again $by, the batches in it that never started run, '
+            'concurrent: $concurrent', () {
+          inTime((clock) {
+            late final _Work fails;
+            fails = _Work(
+              () => fails.runs == 1 ? throw StateError('no') : 'ok',
+            );
+            final never = _Work(() => 'never');
+            final deeper = _Work(() => 'deeper');
+            final events = [
+              fails,
+              _Batch([
+                never,
+                _Batch([deeper]),
+              ]),
+            ];
+            add(
+              byHand
+                  ? _Batch(events, concurrent: concurrent)
+                  : _RetriedBatch(events, concurrent: concurrent),
+            );
+            clock.flushMicrotasks();
+            if (byHand) {
+              unawaited(Future<void>.value(errors.single.onRetry?.call()));
+            }
+            clock.elapse(const Duration(seconds: 5));
+            expect((fails.runs, never.runs, deeper.runs), (2, 1, 1));
+          });
+        });
+      }
+    }
+
+    test('in it is added on its own after a retry that found no room, all its '
+        'events run', () {
+      inTime((clock) {
+        manager.dispose();
+        manager = EventManager<void>(
+          maxQueueSize: 1,
+          turnScheduler: _timerTurn,
+        );
+        final done = _Work(() => 'done');
+        late final _Work fails;
+        fails = _Work(() => fails.runs == 1 ? throw StateError('no') : 'ok');
+        final inner = _Batch([done, fails]);
+        add(_Batch([inner]));
+        clock.flushMicrotasks();
+        manager.pauseEvents();
+        add(_Batch([_Work(() => 'other')]));
+        unawaited(Future<void>.value(errors.single.onRetry?.call()));
+        manager.resumeEvents();
+        clock.elapse(const Duration(seconds: 1));
+        expect((done.runs, fails.runs), (1, 1));
+        expect(add(inner), isEmpty);
+        clock.elapse(const Duration(seconds: 1));
+        expect((done.runs, fails.runs), (2, 2));
+      });
+    });
+
+    test('is retried by its policy, what still runs is not started again', () {
+      inTime((clock) {
+        final slow = _Work(
+          () => Future.delayed(const Duration(seconds: 4), () => 'slow'),
+        );
+        late final _Work fails;
+        fails = _Work(() => fails.runs == 1 ? throw StateError('no') : 'ok');
+        final results = add(_RetriedBatch([slow, fails], concurrent: true));
+        clock.elapse(const Duration(seconds: 3));
+        expect((slow.runs, fails.runs), (1, 2));
+        clock.elapse(const Duration(seconds: 1));
+        expect(results, ['slow', 'ok']);
+        expect(errors, isEmpty);
+      });
+    });
+
     test('is canceled, its events are, started or not', () {
       inTime((clock) {
         final slow = _Work(
@@ -487,7 +605,7 @@ void main() {
 }
 
 class _RetriedBatch extends BatchEvent<void, BaseEvent<void>> {
-  _RetriedBatch(super.events, {this.timeout});
+  _RetriedBatch(super.events, {this.timeout, super.concurrent});
 
   @override
   final Duration? timeout;
@@ -500,3 +618,7 @@ class _RetriedBatch extends BatchEvent<void, BaseEvent<void>> {
           backoff: RetryBackoff.constant(Duration(seconds: 1)),
         );
 }
+
+/// A turn on the fake clock: in a browser the default one is no timer.
+void Function() _timerTurn(void Function() callback) =>
+    Timer(Duration.zero, callback).cancel;
