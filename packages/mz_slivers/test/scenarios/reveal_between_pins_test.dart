@@ -197,8 +197,12 @@ void main() {
         if (random.nextBool()) kinds.add(const .footer(level: 0));
       }
       if (random.nextBool()) kinds.add(const .footer(level: 0));
+      final lastSection = kinds.lastIndexOf(const .header(level: 0));
+      // Rows lower than a footer can lie whole behind one.
+      final tallest = random.nextBool() ? 120 : 10;
       final extents = [
-        for (final kind in kinds) 10.0 + random.nextInt(kind.isItem ? 120 : 30),
+        for (final kind in kinds)
+          10.0 + random.nextInt(kind.isItem ? tallest : 30),
       ];
       final key = GlobalKey<MzSliverState>();
       final controller = ScrollController();
@@ -221,8 +225,14 @@ void main() {
       );
       final render = t.renderObject<RenderMzSliver>(find.byType(MzSliver));
       for (var step = 0; step < 4; step++) {
-        final item = random.nextInt(kinds.length);
-        final alignment = const [null, null, 0.0, 1.0][random.nextInt(4)];
+        // Right above the last section its footer takes the total's place.
+        final isAbove = random.nextInt(4) == 0;
+        final item = isAbove
+            ? lastSection - 1 - random.nextInt(3)
+            : random.nextInt(kinds.length);
+        final alignment = isAbove
+            ? 1.0
+            : const [null, null, 0.0, 1.0][random.nextInt(4)];
         final where = 'seed $seed step $step item $item at $alignment';
         key.currentState!.revealIndex(item, alignment: alignment).ignore();
         await t.pump();
