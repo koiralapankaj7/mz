@@ -219,6 +219,7 @@ sample row count.
 
 ### mz_slivers
 
+- [ ] `MzDismissIntent`: no page
 - [x] `MzDragSourceMode`: basics/playground_page, columns/column_reorder_page
 - [x] `MzDropIndicator`: showcase/showcase_widgets
 - [x] `MzHighlightDropIndicator`: basics/playground_page, columns/column_reorder_page, rows/group_drag_page
