@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
 
@@ -560,11 +561,8 @@ class CollectionEdits<T> with ChangeListenable {
     for (final _StepChange(:key, :field, :turn) in changes) {
       if (turn.edit == null) continue;
       final unsettled = (_unsettled[key] ??= {})[field.id] ??= _Unsettled(key);
-      unsettled.turns.add(
-        turn
-          ..isOf = unsettled
-          ..begin(),
-      );
+      unsettled.add(turn);
+      turn.begin();
     }
   }
 
@@ -648,9 +646,7 @@ class CollectionEdits<T> with ChangeListenable {
   void _letGo((String, Object) cell) {
     final (key, field) = cell;
     final fields = _unsettled[key];
-    final unsettled = fields?[field];
-    if (unsettled == null) return;
-    if (unsettled.turns.isNotEmpty || unsettled.takenBack.isNotEmpty) return;
+    if (!(fields?[field]?.isDone ?? false)) return;
     fields!.remove(field);
     if (fields.isEmpty) _unsettled.remove(key);
   }
@@ -1574,11 +1570,14 @@ final class _Turn<T> {
   /// Whether it can still be stored, as far as is known.
   bool _isOpen = false;
 
-  /// The turns that it is or was one of.
+  /// The turns that it is or was one of, and its number there.
   _Unsettled<T>? isOf;
+  int _number = 0;
 
-  /// Whether it was taken back, and no later one was stored since.
-  bool get isTakenBack => isOf?.takenBack.contains(this) ?? false;
+  /// Whether it was taken back, and no later one was stored since. Then it
+  /// counts when it is stored after all.
+  bool get isTakenBack => _wasTakenBack && _number > isOf!._stored;
+  bool _wasTakenBack = false;
 
   /// It was sent.
   void begin() {
@@ -1607,9 +1606,15 @@ final class _Unsettled<T> {
   String key;
   final turns = <_Turn<T>>[];
 
-  /// Those before them that were taken back, the oldest one first. They can
-  /// still be stored, which counts until a later one was.
-  final takenBack = <_Turn<T>>[];
+  // The numbers of the last one there was, of the last one that was taken back
+  // and of the last one that was stored. Who saves a turn can hold it for long
+  // after it was taken back, but it is not held here.
+  int _last = 0;
+  int _takenBack = 0;
+  int _stored = 0;
+
+  /// Whether none of them counts any more, whatever becomes of it.
+  bool get isDone => turns.isEmpty && _takenBack <= _stored;
 
   /// What the row held when some were taken back, or since one of those was
   /// stored after all.
@@ -1622,23 +1627,31 @@ final class _Unsettled<T> {
   /// Whether one of them was refused or given up.
   bool hasLost = false;
 
+  void add(_Turn<T> turn) {
+    turn
+      ..isOf = this
+      .._number = ++_last;
+    turns.add(turn);
+  }
+
   /// Takes back the last ones that are over, and returns them, the last one
   /// first.
   List<_Turn<T>> takeBack() {
     final last = turns.lastIndexWhere((turn) => !turn.isOver) + 1;
     final over = turns.sublist(last);
     turns.length = last;
-    takenBack.addAll(over);
+    for (final turn in over) {
+      turn._wasTakenBack = true;
+      _takenBack = math.max(_takenBack, turn._number);
+    }
     return [...over.reversed];
   }
 
   /// [turn] was stored, so nothing before it counts any more.
   void passTo(_Turn<T> turn) {
-    final at = takenBack.indexOf(turn);
-    if (at >= 0) return takenBack.removeRange(0, at + 1);
-    takenBack.clear();
-    late.clear();
-    turns.removeRange(0, turns.indexOf(turn) + 1);
+    _stored = math.max(_stored, turn._number);
+    turns.removeWhere((other) => other._number <= turn._number);
+    late.removeWhere((other) => other.turn._number < turn._number);
   }
 }
 

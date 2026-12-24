@@ -794,6 +794,75 @@ void main() {
     expect(saves.edits.isDirty, isFalse);
   });
 
+  test('an edit that was refused is a step again when it is stored after the '
+      'older one', () async {
+    final saves = _Saves();
+    final edits = saves.edits;
+    saves
+      ..set('0', _a, 1)
+      ..set('0', _a, 2);
+    final [older, newer] = [...saves.underWay];
+    saves
+      ..refuse([newer])
+      ..accept([older])
+      ..answerGivenUp(newer, isStored: true);
+    expect(saves.rows['0']!.a, 2);
+    await edits.undo();
+    expect(saves.rows['0']!.a, 1);
+    await edits.undo();
+    expect(saves.rows['0']!.a, 0);
+    expect(edits.canUndo, isFalse);
+  });
+
+  for (final isOpen in [false, true]) {
+    test('values that were ${isOpen ? 'given up and ' : ''}refused are not '
+        'held', () async {
+      final values = ItemField<({String id, Object value})>(
+        id: 'value',
+        read: (row) => row.value,
+        write: (row, value) => (id: row.id, value: value!),
+      );
+      final rows = CollectionController<({String id, Object value})>(
+        keyOf: (row) => row.id,
+      )..add((id: '0', value: 0));
+      late FieldChange<({String id, Object value})> sent;
+      final edits = CollectionEdits(
+        rows,
+        write: (changes) {
+          sent = changes.single;
+          rows.update('0', (row) => values.write(row, sent.value));
+        },
+      );
+      addTearDown(() {
+        edits.dispose();
+        rows.dispose();
+      });
+      final entered = <WeakReference<Object>>[];
+      void enter() {
+        for (var i = 0; i < 100; i++) {
+          final value = List.filled(1000, i);
+          entered.add(WeakReference(value));
+          edits.setFields([FieldChange('0', values, value)]);
+          final change = sent;
+          if (isOpen) edits.settle([change], isStored: false, isOpen: true);
+          edits.forget(
+            [change],
+            restore: () => rows.update('0', (row) => values.write(row, 0)),
+          );
+        }
+      }
+
+      enter();
+      bool isHeld(WeakReference<Object> it) => it.target != null;
+      for (var i = 0; i < 500 && entered.where(isHeld).length > 2; i++) {
+        List.filled(200000, i);
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(entered.where(isHeld).length, lessThanOrEqualTo(2));
+      expect(edits.canUndo, isFalse);
+    });
+  }
+
   test('with several saves on their way, each undo and each redo changes what '
       'is shown, and together they lead there and back', () async {
     for (final seed in fuzzSeeds(3000)) {
