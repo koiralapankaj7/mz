@@ -83,11 +83,7 @@ void main() {
         );
         continue;
       }
-      final safe = SafePattern.compile(
-        source,
-        caseSensitive: caseSensitive,
-        plainLength: -1,
-      );
+      final safe = SafePattern.compile(source, caseSensitive: caseSensitive);
       for (var i = 0; i < 6; i++) {
         final value = text(random);
         final reason = 'seed $seed: /$source/ in "$value"';
@@ -204,41 +200,8 @@ void main() {
       ('a([^]*?b^|)', 'a', [(0, 1)]),
       (r'([ab]|a)(\B([^]*?{^\d|))*', '\n\na_', [(2, 3)]),
     ]) {
-      final safe = SafePattern.compile(source, plainLength: -1);
+      final safe = SafePattern.compile(source);
       expect(_actual(safe, text), expected, reason: source);
-    }
-  });
-
-  test('leaves a text to RegExp where that has few ways to try', () {
-    int longest(String source) => SafePattern.compile(source).plainLength;
-    for (final source in [
-      'zzz',
-      r'^\d{4}-[ab]$',
-      'open|closed',
-      'e.{0,100}zq',
-      'a.{0,2000}zq',
-      '[a-z ]{10,80}!',
-    ]) {
-      expect(longest(source), greaterThan(1000000), reason: source);
-    }
-    for (final (source, text) in [
-      ('tor.*ice', 'a' * 100),
-      (r'\w+ \w+ \w+', 'a' * 20),
-      (r'\w+\w+ \w+', 'a' * 10),
-      ('(a+)+', 'a' * 10),
-      ('(a|aa)*', 'a' * 10),
-      (r'(?=(a+)+$)a', 'a' * 10),
-      ('(?<=number: (a+ ?)+);', 'a' * 20),
-      ('(?i:a)', ''),
-      (r'(\w?){30}!', 'warehouse'),
-      (r'(\d?){20}x', '1234567890'),
-      ('(a?){30}b', 'aa'),
-      ('.{0,300}.{0,300}!', 'a' * 100),
-      ('.{0,200}.{500}!', 'a' * 100),
-      ('[a-z ]{1,60}[a-z ]{1,60}!', 'a' * 100),
-      (r'[\w.]{1,30}[\w.-]{1,30}@', 'a' * 100),
-    ]) {
-      expect(longest(source), lessThan(text.length), reason: source);
     }
   });
 
@@ -247,17 +210,31 @@ void main() {
     String nested(int depth) => '${'(' * depth}a${')+' * depth}';
     expect(SafePattern.compile(nested(9)).hasMatch('xa'), isTrue);
     expect(() => SafePattern.compile(nested(60)), throwsFormatException);
-    final counted = SafePattern.compile('((a{4294967296}){4294967296})');
-    expect(counted.hasMatch('aaa'), isFalse);
-    expect(
-      () => SafePattern.compile(
-        r'^(?m:^(?<=z*[^y]+?\s{15,30})a$){2,}a{2,}z{15,30}(;?)\2;x',
-      ),
-      throwsFormatException,
-    );
-    final huge = SafePattern.compile(r'^a{20000,99999999999999999999999}$');
-    expect(huge.hasMatch('a' * 20001), isTrue);
-    expect(huge.hasMatch('a' * 19999), isFalse);
+    for (final source in [
+      '((a{4294967296}){4294967296})',
+      r'^a{20000,99999999999999999999999}$',
+      '(a{0,999}){999}',
+      r'(\b){4000000000}x',
+    ]) {
+      expect(
+        () => SafePattern.compile(source),
+        throwsA(
+          isFormatException.having(
+            (error) => error.message,
+            'message',
+            contains('use lower counts'),
+          ),
+        ),
+        reason: source,
+      );
+    }
+    final counted = SafePattern.compile(r'^a{5000}$');
+    expect(counted.hasMatch('a' * 5000), isTrue);
+    expect(counted.hasMatch('a' * 4999), isFalse);
+    expect(_actual(SafePattern.compile('(){999999999}'), 'a'), [
+      (0, 0),
+      (1, 1),
+    ]);
     expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
   });
 
@@ -267,7 +244,7 @@ void main() {
       for (var i = 0; i < 16; i++)
         '(?=.{$i}[${'abcdefgh'[i % 8]}x]).{${i + 1}}',
     ].join('|');
-    final pattern = SafePattern.compile(source, plainLength: -1);
+    final pattern = SafePattern.compile(source);
     String text() => [
       for (var i = 0; i < 2000; i++) 'abcdefghx'[random.nextInt(9)],
     ].join();
@@ -291,64 +268,37 @@ void main() {
     expect(found, alone);
   });
 
-  test('refuses what only RegExp can match in too many ways', () {
-    for (final source in [
-      r'(\w+)+\1',
-      r'(\w+ ?){8}\1!',
-      r'(a?){30}(b)\2',
-      r'(a|aa){60}(c)\2',
-      r'\w{1,1500}\w{1,1500}!',
-      '.{0,9000}.{1500}!',
-      r'^(\w?){24}-(\d)\2$',
-      r'(\b){4000000000}x',
-      r'(\w)(\1+)+!',
-      r'(\w)?(\1+)+!',
-      r'(?:(a)|b)(\1+)+!',
-      r'(?<n>.)(\k<n>+ ?)+$',
-      r'(a)(\1|\1)*!',
-      r'(\w)\1*\1*\1*\1*\1*\1*\1*\1*!',
-      r'(?<=(\w+ ?)+)(x)\2',
-      r'(?m:^(\w+ ?)+$)(x)\2',
-      r'^Delivery address: (\w+ ?)+(;)\2$',
-      r'(.{5,}[ ,]?)+(;)\2',
-      r'^Delivery address: (.{1,9}){1,9}(;?)\2$',
-      r'.+.{2,}.{2,}(;?)\1',
-      r'(.+я )+(;?)\2$',
-      r'^(?:(?i:\xb5)|μ)+(;?)\1x',
-      r'^(.{20,}[ ,]?)+(;)\2$',
-      r'^(.{15,30})+(;)\2$',
-      r'^(\w+,){9999999}\1',
-      r'(\w+)(\w+)(\w+)(\w+)\1',
-      '${'x' * 500}(a|aa)+(b)\\2',
+  test('refuses a pattern that refers back to a group and says where', () {
+    for (final (source, reference, at) in [
+      (r'(\w+)\s+\1', r'\1', 8),
+      (r'(?<n>a|b)\k<n>', r'\k<n>', 9),
+      (r'(?=(\w+))\1!', r'\1', 9),
     ]) {
-      expect(() => SafePattern.compile(source), throwsFormatException);
+      expect(
+        () => SafePattern.compile(source),
+        throwsA(
+          isFormatException
+              .having(
+                (error) => error.message,
+                'message',
+                startsWith('$reference refers back to the text of a group'),
+              )
+              .having((error) => error.offset, 'offset', at),
+        ),
+      );
     }
-    for (final (source, text) in [
-      (r'(a|b)+c\1', 'abaca'),
-      (r'(foo|bar)+ (\w)\2', 'foobar xx'),
-      ('(?i:a|b)+c', 'aBc'),
-      (r'(\w+)\s+(\w+)\s+\1\s+\2', 'a b a b'),
-      (r'^.{0,9000}$', 'hello'),
-      (r'(red|green|blue)+\1', 'redblueblue'),
-      (r'(\w)\1{2,}', 'zaaa'),
-      (r'(?=(\w+))\1!', 'ab!'),
-      ('(?:${'(?:' * 40}a${'){2147483647}' * 40}){0}(;?)\\1', ''),
-      (r'([а-я]+) \1', 'да да'),
-      (r'^\s*(\S+)\s+(\S+)\s+\1\s*$', 'a b a'),
-      (r'([а-яё]+)\s+([а-яё]+)\s+\1', 'да нет да'),
-      (r'^(\w+) (\w+) (\w+) (\w+) (\w+) (\w+) \1', 'a b c d e f a'),
-      (r'<(\w+)[^>]*>.*?</\1>', '<b class="x">bold</b>'),
-      (
-        r'^(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+) \1$',
-        '2026-12-23T10:41:07 2026',
-      ),
-      (r'(\w+)[ ,]+(\w+)[ ,]+(\w+)[ ,]+\1', 'a, b, c, a'),
-      ('(?i:(ab|cd|ef)+)x', 'abCDx'),
-      (r'(?i:[a-z0-9._-]+@[a-z0-9-]+(\.[a-z]{2,})+)', 'A.b@c-d.co.uk'),
-      (r'^(\d+)-(\d+)T(\d+):(\d+):(\d+) \1$', '2026-12T10:41:07 2026'),
-      (r'(?i:error)( \w+)( \w+)( \w+)( \w+)( \w+)\5', 'ERROR a b c d e e'),
-    ]) {
-      expect(SafePattern.compile(source).hasMatch(text), isTrue);
+  });
+
+  test('forgets what it has learned before that takes much memory', () {
+    // Each place of an x in the last 60 characters is a state of its own.
+    final pattern = SafePattern.compile('x.{60}y');
+    final plain = RegExp('x.{60}y');
+    final random = Random(5);
+    for (var i = 0; i < 40; i++) {
+      final text = [
+        for (var i = 0; i < 2000; i++) 'abxy'[random.nextInt(4)],
+      ].join();
+      expect(_actual(pattern, text), _expected(plain, text));
     }
   });
 
@@ -361,35 +311,8 @@ void main() {
     expect(found(r'(?=(?<= )ab(?!\s))\w+'), [(9000, 9003)]);
   });
 
-  test('a pattern that only RegExp can match still finds its matches', () {
-    for (final (source, text, expected) in [
-      (r'(\w+) \1', 'say it it', [(4, 9)]),
-      (r'(?<n>a|b)\k<n>', 'abb', [(1, 3)]),
-      ('(?i:a)b', 'Ab aB', [(0, 2)]),
-      (r'^.{0,9000}$', 'hello', [(0, 5)]),
-      (r'(\w+)\s+(\w+)\s+\1\s+\2', 'a b a b', [(0, 7)]),
-      ('((a{99}){99}){99}', 'aaa', const <(int, int)>[]),
-      ('(){999999999}', 'a', [(0, 0), (1, 1)]),
-    ]) {
-      expect(_actual(SafePattern.compile(source), text), expected);
-      final long = text.padRight(300, '#');
-      expect(
-        _actual(SafePattern.compile(source), long),
-        _expected(RegExp(source), long),
-        reason: source,
-      );
-    }
-  });
-
-  test('refuses a pattern that only RegExp can match and that could take '
-      'long', () {
-    for (final source in ['(a{0,999}){999}', r'(a+)+\1', r'(\w*)*\1$']) {
-      expect(() => SafePattern.compile(source), throwsFormatException);
-    }
-  });
-
   test('reads a control letter that is none as a backslash', () {
-    final safe = SafePattern.compile(r'\c!', plainLength: -1);
+    final safe = SafePattern.compile(r'\c!');
     expect(_actual(safe, r'\c!'), _expected(RegExp(r'\c!'), r'\c!'));
     expect(safe.hasMatch(r'\c!'), isTrue);
   });

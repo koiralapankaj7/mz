@@ -57,13 +57,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `CollectionController.overlay`: a `CollectionOverlay` changes the items
   that a page, a stream, a refresh or the application brings before they are
   stored, so that they do not take an edit off the screen that is not saved yet.
-- `CellSearch` accepts patterns with nested repeats again, such as
-  `(\d{1,3}\.){3}\d{1,3}`, and `^(a|aa)+$` no longer freezes the app: patterns
-  that `RegExp` could take very long for are matched without backtracking, with
-  the same results. A group with flags, `(?i:a)`, is matched that way too, also
-  where Dart's `RegExp` misses it. Patterns with a back reference still need
-  `RegExp`, and are refused where it could try too many ways; the docs of
-  `search` say which.
+- **Breaking: `CellSearch` matches every pattern without backtracking.** It finds
+  what Dart's `RegExp` finds, and no pattern freezes the app any more: nested
+  repeats such as `(\d{1,3}\.){3}\d{1,3}` work again, and `^(a|aa)+$` is done at
+  once. A group with flags, `(?i:a)`, also finds what `RegExp` misses. Named
+  groups, `(?=a)`, `(?!a)`, `(?<=a)` and `(?<!a)` work as before. Two kinds of
+  patterns are refused now, with a `patternError` that says what to change:
+  - those that refer back to the text of a group: `(\w+) \1`, `(?<n>a)\k<n>`;
+  - those whose counted repeats have more than 10,485 steps when they are written
+    out, such as `\w{1,5000}`. Use a lower count, or none: `\w+`.
 
 - **One lasting record of open and closed groups** (breaking): `CollectionController` keeps what was opened and closed for groups and tree branches that are shown, hidden by a filter or not loaded yet, so the order of loading, sorting, filtering and rebuilding no longer matters.
   - Group ids name their grouping option: `status:open/priority:high` instead of `open/high`. Build them with `CollectionController.groupIdFor(['open', 'high'])` and read their keys with `CollectionController.groupKeysOf(id)`. Saved states with the old ids are still read. A loader of one group's items gets the same ids: send `groupKeysOf(id)` to a server, not the id.

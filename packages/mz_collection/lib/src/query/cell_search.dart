@@ -260,22 +260,13 @@ class CellSearch<T> with ChangeListenable {
   /// matching nothing). Always resets [current] to `null`. [limit] defaults to
   /// `10000`.
   ///
-  /// A pattern that [RegExp] could take very long for, such as `^(a|aa)+$`,
-  /// is matched another way, with the same results. The time this takes grows
-  /// with the length of a cell; only where many matches could go on to the end
-  /// of a cell, as with `(a.*b)?`, does it grow with its square.
-  ///
-  /// That way does not know patterns that refer back to a group (`\1`), nor
-  /// counted repeats that unfold to more than 10,000 steps. [RegExp] matches
-  /// these, however long it takes: with several open repeats, as in
-  /// `(\w+)(\w+)\1`, seconds for one cell of a few hundred characters.
-  /// Those where it could take more than 10 million steps for a cell of 30
-  /// characters more than the shortest match, or 2 billion for one of 400 more,
-  /// are a [patternError], as
-  /// `(\w+)+\1` is, and so are repeats of more than 10,000 steps where it could
-  /// take more than 100,000 in a cell of 10,000. The count is a rough one, so a
-  /// few harmless patterns are refused too: write `\b(\w+)\s+\1\b` for a
-  /// doubled word, not `\b(\w+)(\s+\1)+\b`.
+  /// A pattern finds what a [RegExp] finds, but never takes very long for it,
+  /// as [RegExp] can for `^(a|aa)+$`: the time grows with the length of a cell,
+  /// and only where many matches could go on to the end of a cell, as with
+  /// `(a.*b)?`, with its square. For that, two kinds of patterns are a
+  /// [patternError]: those that refer back to the text of a group (`(\w+) \1`,
+  /// `\k<name>`), and those whose counted repeats have more than about 10,000
+  /// steps when they are written out, as `\w{1,5000}` has.
   void search(
     String query, {
     required Iterable<Object> fields,
