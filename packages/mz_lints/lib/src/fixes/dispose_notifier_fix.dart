@@ -6,14 +6,14 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:analyzer/dart/element/type.dart';
-import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
 import 'package:mz_lints/src/utils/class_walk.dart';
+import 'package:mz_lints/src/utils/statement_edits.dart';
 
-/// Builds the disposal code lines for [variable] with the given [indent].
-List<String> _buildDisposeLines(VariableDeclaration variable, String indent) {
+/// The lines that dispose what [variable] holds.
+List<String> _disposeLines(VariableDeclaration variable) {
   final fieldName = variable.name.lexeme;
   final type = _resolveFieldType(variable);
   final isNullable = _isNullableField(variable, type);
@@ -22,9 +22,9 @@ List<String> _buildDisposeLines(VariableDeclaration variable, String indent) {
     if (type.isDartCoreIterable || type.isDartCoreList || type.isDartCoreSet) {
       final iterable = isNullable ? '$fieldName ?? const []' : fieldName;
       return [
-        '${indent}for (final item in $iterable) {',
-        '$indent  item.dispose();',
-        '$indent}',
+        'for (final item in $iterable) {',
+        '  item.dispose();',
+        '}',
       ];
     }
     if (type.isDartCoreMap) {
@@ -32,15 +32,15 @@ List<String> _buildDisposeLines(VariableDeclaration variable, String indent) {
           ? '$fieldName?.values ?? const []'
           : '$fieldName.values';
       return [
-        '${indent}for (final item in $values) {',
-        '$indent  item.dispose();',
-        '$indent}',
+        'for (final item in $values) {',
+        '  item.dispose();',
+        '}',
       ];
     }
   }
 
   final access = isNullable ? '?.' : '.';
-  return ['$indent$fieldName${access}dispose();'];
+  return ['$fieldName${access}dispose();'];
 }
 
 /// Whether [variable] can hold what somebody else gave the class and may still
@@ -130,26 +130,10 @@ class AddDisposeMethod extends ResolvedCorrectionProducer {
         node.thisOrAncestorOfType<MixinDeclaration>()?.body;
     if (classBody is! BlockClassBody || _canBeGiven(node, classBody)) return;
 
-    final hasDispose = classBody.members.any(
-      (m) => m is MethodDeclaration && m.name.lexeme == 'dispose',
-    );
-    if (hasDispose) return; // Use AddDisposeCall instead
-
-    final lastMember = classBody.members.lastOrNull;
-    if (lastMember == null) return;
-
-    final disposeLines = _buildDisposeLines(node, '    ');
+    if (disposeOf(classBody) != null) return; // Use AddDisposeCall instead
 
     await builder.addDartFileEdit(file, (builder) {
-      builder.addInsertion(lastMember.end, (builder) {
-        builder.writeln();
-        builder.writeln();
-        builder.writeln('  @override');
-        builder.writeln('  void dispose() {');
-        disposeLines.forEach(builder.writeln);
-        builder.writeln('    super.dispose();');
-        builder.write('  }');
-      });
+      builder.addDispose(classBody, _disposeLines(node));
     });
   }
 }
@@ -229,143 +213,11 @@ class AddDisposeCall extends ResolvedCorrectionProducer {
         node.thisOrAncestorOfType<MixinDeclaration>()?.body;
     if (classBody is! BlockClassBody || _canBeGiven(node, classBody)) return;
 
-    MethodDeclaration? disposeMethod;
-    for (final member in classBody.members) {
-      if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
-        disposeMethod = member;
-        break;
-      }
-    }
-    if (disposeMethod == null) return; // Use AddDisposeMethod instead
-
-    final body = disposeMethod.body;
-    final disposeOffset = disposeMethod.offset;
-
-    if (body is ExpressionFunctionBody) {
-      final methodIndent = _getLineIndent(disposeOffset);
-      final stmtIndent = '$methodIndent  ';
-      final disposeLines = _buildDisposeLines(node, stmtIndent);
-      final expr = body.expression;
-      final isSuperDispose =
-          expr is MethodInvocation &&
-          expr.methodName.name == 'dispose' &&
-          expr.target is SuperExpression;
-
-      final buffer = StringBuffer('{\n');
-      if (isSuperDispose) {
-        disposeLines.forEach(buffer.writeln);
-        buffer.writeln('${stmtIndent}super.dispose();');
-      } else {
-        buffer.writeln('$stmtIndent${expr.toSource()};');
-        disposeLines.forEach(buffer.writeln);
-      }
-      buffer.write('$methodIndent}');
-
-      await builder.addDartFileEdit(file, (builder) {
-        builder.addSimpleReplacement(
-          SourceRange(body.offset, body.length),
-          buffer.toString(),
-        );
-      });
-      return;
-    }
-
-    if (body is! BlockFunctionBody) return;
-
-    final block = body.block;
-
-    // Find super.dispose() call to insert before it.
-    ExpressionStatement? superDisposeStatement;
-    for (final statement in block.statements) {
-      if (statement is ExpressionStatement) {
-        final expr = statement.expression;
-        if (expr is MethodInvocation &&
-            expr.methodName.name == 'dispose' &&
-            expr.target is SuperExpression) {
-          superDisposeStatement = statement;
-          break;
-        }
-      }
-    }
+    final dispose = disposeOf(classBody);
+    if (dispose == null) return; // Use AddDisposeMethod instead
 
     await builder.addDartFileEdit(file, (builder) {
-      if (superDisposeStatement != null) {
-        final lineStart = _getLineStart(superDisposeStatement.offset);
-        final indent = unitResult.content.substring(
-          lineStart,
-          superDisposeStatement.offset,
-        );
-        final disposeLines = _buildDisposeLines(node, indent);
-        builder.addInsertion(superDisposeStatement.offset, (builder) {
-          for (var i = 0; i < disposeLines.length; i++) {
-            if (i == 0) {
-              builder.write(disposeLines[i].substring(indent.length));
-            } else {
-              builder.write(disposeLines[i]);
-            }
-            builder.writeln();
-          }
-          builder.write(indent);
-        });
-      } else if (block.statements.isNotEmpty) {
-        final lastStatement = block.statements.last;
-        final lineStart = _getLineStart(lastStatement.offset);
-        final indent = unitResult.content.substring(
-          lineStart,
-          lastStatement.offset,
-        );
-        final disposeLines = _buildDisposeLines(node, indent);
-        builder.addInsertion(lastStatement.end, (builder) {
-          for (final line in disposeLines) {
-            builder.writeln();
-            builder.write(line);
-          }
-        });
-      } else {
-        final methodIndent = _getLineIndent(disposeOffset);
-        final stmtIndent = '$methodIndent  ';
-        final disposeLines = _buildDisposeLines(node, stmtIndent);
-        final joined = disposeLines.join('\n');
-        final content = unitResult.content;
-        final between = content.substring(
-          block.leftBracket.end,
-          block.rightBracket.offset,
-        );
-        if (!between.contains('\n')) {
-          builder.addSimpleReplacement(
-            SourceRange(
-              block.leftBracket.end,
-              block.rightBracket.offset - block.leftBracket.end,
-            ),
-            '\n$joined\n$methodIndent',
-          );
-        } else {
-          final closeLineStart = _getLineStart(block.rightBracket.offset);
-          builder.addInsertion(closeLineStart, (builder) {
-            builder.writeln(joined);
-          });
-        }
-      }
+      builder.addToDispose(dispose, _disposeLines(node), unitResult.content);
     });
-  }
-
-  String _getLineIndent(int offset) {
-    final content = unitResult.content;
-    final lineStart = _getLineStart(offset);
-    var end = lineStart;
-    while (end < content.length &&
-        (content[end] == ' ' || content[end] == '\t')) {
-      end++;
-    }
-    return content.substring(lineStart, end);
-  }
-
-  int _getLineStart(int offset) {
-    final content = unitResult.content;
-    var lineStart = offset;
-    while (lineStart > 0 && content[lineStart - 1] != '\n') {
-      lineStart--;
-    }
-    return lineStart;
   }
 }

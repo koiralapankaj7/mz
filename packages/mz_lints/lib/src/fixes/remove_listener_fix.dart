@@ -9,6 +9,7 @@ import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
+import 'package:mz_lints/src/utils/statement_edits.dart';
 import 'package:mz_lints/src/utils/target_name.dart';
 
 bool _isAccessibleInDispose(Expression? expr) {
@@ -153,141 +154,14 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
         node.thisOrAncestorOfType<MixinDeclaration>()?.body;
     if (classBody is! BlockClassBody) return;
 
-    MethodDeclaration? disposeMethod;
-    for (final member in classBody.members) {
-      if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
-        disposeMethod = member;
-        break;
+    final dispose = disposeOf(classBody);
+    await builder.addDartFileEdit(file, (builder) {
+      if (dispose == null) {
+        builder.addDispose(classBody, [removeStmt]);
+      } else {
+        builder.addToDispose(dispose, [removeStmt], unitResult.content);
       }
-    }
-
-    if (disposeMethod == null) {
-      final lastMember = classBody.members.lastOrNull;
-      if (lastMember == null) return;
-
-      await builder.addDartFileEdit(file, (builder) {
-        builder.addInsertion(lastMember.end, (builder) {
-          builder.writeln();
-          builder.writeln();
-          builder.writeln('  @override');
-          builder.writeln('  void dispose() {');
-          builder.writeln('    $removeStmt');
-          builder.writeln('    super.dispose();');
-          builder.write('  }');
-        });
-      });
-    } else {
-      final body = disposeMethod.body;
-      final disposeOffset = disposeMethod.offset;
-
-      if (body is ExpressionFunctionBody) {
-        final methodIndent = _getLineIndent(disposeOffset);
-        final stmtIndent = '$methodIndent  ';
-        final expr = body.expression;
-        final isSuperDispose =
-            expr is MethodInvocation &&
-            expr.methodName.name == 'dispose' &&
-            expr.target is SuperExpression;
-
-        final replacement = isSuperDispose
-            ? '{\n$stmtIndent$removeStmt\n${stmtIndent}super.dispose();\n$methodIndent}'
-            : '{\n$stmtIndent${expr.toSource()};\n$stmtIndent$removeStmt\n$methodIndent}';
-
-        await builder.addDartFileEdit(file, (builder) {
-          builder.addSimpleReplacement(
-            SourceRange(body.offset, body.length),
-            replacement,
-          );
-        });
-        return;
-      }
-
-      if (body is! BlockFunctionBody) return;
-
-      final block = body.block;
-
-      ExpressionStatement? superDisposeStatement;
-      for (final statement in block.statements) {
-        if (statement is ExpressionStatement) {
-          final expr = statement.expression;
-          if (expr is MethodInvocation &&
-              expr.methodName.name == 'dispose' &&
-              expr.target is SuperExpression) {
-            superDisposeStatement = statement;
-            break;
-          }
-        }
-      }
-
-      await builder.addDartFileEdit(file, (builder) {
-        if (superDisposeStatement != null) {
-          final lineStart = _getLineStart(superDisposeStatement.offset);
-          final indent = unitResult.content.substring(
-            lineStart,
-            superDisposeStatement.offset,
-          );
-          builder.addInsertion(superDisposeStatement.offset, (builder) {
-            builder.write(removeStmt);
-            builder.writeln();
-            builder.write(indent);
-          });
-        } else if (block.statements.isNotEmpty) {
-          final lastStatement = block.statements.last;
-          final lineStart = _getLineStart(lastStatement.offset);
-          final indent = unitResult.content.substring(
-            lineStart,
-            lastStatement.offset,
-          );
-          builder.addInsertion(lastStatement.end, (builder) {
-            builder.writeln();
-            builder.write('$indent$removeStmt');
-          });
-        } else {
-          final methodIndent = _getLineIndent(disposeOffset);
-          final stmtIndent = '$methodIndent  ';
-          final content = unitResult.content;
-          final between = content.substring(
-            block.leftBracket.end,
-            block.rightBracket.offset,
-          );
-          if (!between.contains('\n')) {
-            builder.addSimpleReplacement(
-              SourceRange(
-                block.leftBracket.end,
-                block.rightBracket.offset - block.leftBracket.end,
-              ),
-              '\n$stmtIndent$removeStmt\n$methodIndent',
-            );
-          } else {
-            final closeLineStart = _getLineStart(block.rightBracket.offset);
-            builder.addInsertion(closeLineStart, (builder) {
-              builder.write('$stmtIndent$removeStmt');
-              builder.writeln();
-            });
-          }
-        }
-      });
-    }
-  }
-
-  String _getLineIndent(int offset) {
-    final content = unitResult.content;
-    final lineStart = _getLineStart(offset);
-    var end = lineStart;
-    while (end < content.length &&
-        (content[end] == ' ' || content[end] == '\t')) {
-      end++;
-    }
-    return content.substring(lineStart, end);
-  }
-
-  int _getLineStart(int offset) {
-    final content = unitResult.content;
-    var lineStart = offset;
-    while (lineStart > 0 && content[lineStart - 1] != '\n') {
-      lineStart--;
-    }
-    return lineStart;
+    });
   }
 }
 
@@ -368,7 +242,7 @@ class UseAutoDisposeListener extends ResolvedCorrectionProducer {
     if (targetStr == null) return;
 
     final callbackSource = callback.toSource();
-    final statement = node.thisOrAncestorOfType<ExpressionStatement>();
+    final statement = statementOf(node);
     if (statement == null) return;
 
     await builder.addDartFileEdit(file, (builder) {

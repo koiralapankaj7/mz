@@ -8,6 +8,7 @@ import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
+import 'package:mz_lints/src/utils/statement_edits.dart';
 import 'package:mz_lints/src/utils/target_name.dart';
 
 /// A quick fix producer that removes a duplicate `addListener` or
@@ -77,17 +78,26 @@ class RemoveDuplicateListener extends ResolvedCorrectionProducer {
       return;
     }
 
-    // Handle cascade section inside a multi-section cascade without deleting
-    // the entire statement.
-    final AstNode targetNode;
-    if (node.isCascaded &&
-        node.parent is CascadeExpression &&
-        (node.parent! as CascadeExpression).cascadeSections.length > 1) {
-      targetNode = node;
-    } else {
-      final statement = node.thisOrAncestorOfType<ExpressionStatement>();
-      if (statement == null) return;
-      targetNode = statement;
+    final statement = statementOf(node);
+    if (statement == null) return;
+
+    // What else the statement does stays, such as the rest of a cascade.
+    final expression = statement.expression;
+    final isAlone =
+        expression == node ||
+        expression is CascadeExpression &&
+            expression.cascadeSections.length == 1 &&
+            expression.cascadeSections.single == node;
+    if (!isAlone && !node.isCascaded) return;
+    final targetNode = isAlone ? statement : node;
+
+    if (isAlone &&
+        statement.parent is! Block &&
+        statement.parent is! SwitchMember) {
+      await builder.addDartFileEdit(file, (builder) {
+        builder.addSimpleReplacement(statement.sourceRange, '{}');
+      });
+      return;
     }
 
     // Delete only this single line (preserving the newline separating adjacent
@@ -236,27 +246,13 @@ class AddRemoveBeforeAdd extends ResolvedCorrectionProducer {
         ? 'removeStatusListener'
         : 'removeListener';
 
-    final statement = node.thisOrAncestorOfType<ExpressionStatement>();
+    final statement = statementOf(node);
     if (statement == null) return;
 
-    final lineStart = _getLineStart(statement.offset);
-    final indent = unitResult.content.substring(lineStart, statement.offset);
-
     await builder.addDartFileEdit(file, (builder) {
-      builder.addInsertion(statement.offset, (builder) {
-        builder.write('$removeTargetStr$access$removeMethod($callbackName);');
-        builder.writeln();
-        builder.write(indent);
-      });
+      builder.addBefore(statement, [
+        '$removeTargetStr$access$removeMethod($callbackName);',
+      ], unitResult.content);
     });
-  }
-
-  int _getLineStart(int offset) {
-    final content = unitResult.content;
-    var lineStart = offset;
-    while (lineStart > 0 && content[lineStart - 1] != '\n') {
-      lineStart--;
-    }
-    return lineStart;
   }
 }
