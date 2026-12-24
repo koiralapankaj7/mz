@@ -208,12 +208,20 @@ final RegExp _afterQuoted = RegExp(
 /// What says for certain that a quoted argument is over.
 final RegExp _afterArgument = RegExp(r'[\s,;}\])]|$');
 
-/// The sign for a block of lines in YAML, and the way to the next line that is
-/// not empty, with its blanks and the dash of a list.
-final RegExp _blockSign = RegExp(r'[^\S\r\n]*(?:[|>][\d+-]*[^\S\r\n]*)?');
-final RegExp _nextLine = RegExp(
-  r'(?:[^\S\r\n]*[\r\n])+([^\S\r\n]*)(?=\S)(-(?=\s|$))?[^\r\n]*',
+/// What can stand between a name and its lines in YAML: tags, an anchor and the
+/// sign for a block.
+final RegExp _blockSign = RegExp(
+  r'[^\S\r\n]*(?:[!&]\S*(?:[^\S\r\n]+|$|(?=[\r\n])))*'
+  r'(?:[|>][\d+-]*[^\S\r\n]*)?',
 );
+
+/// The way to the next line that is not empty, with its blanks and the dash of
+/// a list or the sign of a comment, and the way behind the comments.
+final RegExp _nextLine = RegExp(
+  r'(?:[^\S\r\n]*[\r\n])+([^\S\r\n]*)(?=\S)(-(?=\s|$))?(#)?'
+  r'[^\r\n]*',
+);
+final RegExp _afterComments = RegExp(r'[\r\n](?=[^\S\r\n]*[^\s#])');
 
 /// The blanks before a line, and the way to the name in it behind the dashes of
 /// a list.
@@ -341,8 +349,8 @@ bool _isInWord(int char) => char > _blank && !_isDelimiter(char);
 ///  * with its word behind an option or `Bearer`, or at the next comma in a
 ///    printed list of arguments;
 ///  * with the last line that is indented deeper than its name, or the last
-///    item of its list, when it begins below its name or with the sign or a
-///    comment of a YAML block;
+///    item of its list, when it begins below its name or with the sign, a tag
+///    or a comment of a YAML block;
 ///  * with its line in all other cases: hiding too much is a nuisance, hiding
 ///    too little is a leak. A line that ends with a colon, as in
 ///    `token at 10:41:07:`, names what stands below it as well.
@@ -393,10 +401,15 @@ final class _SecretMasker {
   // is behind it can be long.
   final _lasts = <(int, RegExp, RegExp?), ({int last, bool isOver})>{};
 
-  // The end of the last block of indented lines and of the last container. What
-  // begins in one ends with it or before.
-  int _blockStop = 0;
+  // The end of the last container. What begins in it ends with it or before.
   int _containerStop = 0;
+
+  // The end of the last block of indented lines and of the last sign or comment
+  // that such a block can begin with, and each line that was looked at, by the
+  // end of the one before it. Many names can ask for the same one.
+  int _blockStop = 0;
+  int _signStop = 0;
+  final _lines = <int, Match?>{};
 
   // The end of the last line that was asked whether it names what is below.
   int _titleStop = 0;
@@ -821,31 +834,45 @@ final class _SecretMasker {
   }
 
   /// The end of a value that begins at [start], below its name at [index] or
-  /// with the sign or the comment of a YAML block.
+  /// with the sign, a tag or the comment of a YAML block.
   ///
   /// All its lines are deeper than the line of the name. A name behind the dash
   /// of a list can be deeper than its line; then they are deeper than the name
-  /// as well, unless already the first one is not.
+  /// as well, unless already the first one is not. A comment belongs to them
+  /// when it is deeper or between them. A name in one that is not deeper can
+  /// have further lines.
   int? _blockEnd(int index, int start) {
-    if (start < _blockStop) return _blockStop;
+    if (start < _signStop) return _blockStop;
     final sign = _blockSign.matchAsPrefix(text, index)!.end;
-    final below = text.startsWith('#', sign) ? _endOf(_lineEnd, sign) : sign;
-    // What else begins in the comment ends with it.
-    _blockStop = below;
-    var line = _nextLine.matchAsPrefix(text, below);
-    if (line == null) return null;
+    final below = _signStop = text.startsWith('#', sign)
+        ? _endOf(_lineEnd, sign)
+        : sign;
+    final isInBlock = start < _blockStop;
+    if (!isInBlock) _blockStop = below;
+    var line = _lineBehind(below);
+    if (line == null) return isInBlock ? _blockStop : null;
     final nameLine = text.lastIndexOf(_lineEnd, index - 1) + 1;
     final name = _indent.matchAsPrefix(text, nameLine)!;
+    Match? behindComments(Match? line) =>
+        line?[3] == null || line![1]!.length > name[1]!.length
+        ? line
+        : _lineBehind(_endOf(_afterComments, line.end));
+
+    line = behindComments(isInBlock ? _lineBehind(_blockStop) : line);
+    if (line == null) return isInBlock ? _blockStop : null;
     final depth = max(
       _depth(name),
       2 * min(name[0]!.length, line[1]!.length - 1),
     );
     while (line != null && _depth(line) > depth) {
       _blockStop = line.end;
-      line = _nextLine.matchAsPrefix(text, _blockStop);
+      line = behindComments(_lineBehind(_blockStop));
     }
     return _blockStop == below ? null : _blockStop;
   }
+
+  Match? _lineBehind(int end) =>
+      _lines[end] ??= _nextLine.matchAsPrefix(text, end);
 
   /// Writes the mask, between a [quote] on each side, instead of the text from
   /// [start] to [stop]. What begins in the last mask only makes it longer.

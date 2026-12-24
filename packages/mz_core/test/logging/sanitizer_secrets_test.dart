@@ -268,6 +268,28 @@ const _texts = {
   'password: |  # for: bob\n  a\n  SECRET\nuser: bob':
       'password: $_mask\nuser: bob',
   'password: # none\nuser: bob': 'password: $_mask\nuser: bob',
+  'passwords:\n# both\n- a\n\n# last\n- SECRET\n# user\nuser: bob':
+      'passwords:\n$_mask\n# user\nuser: bob',
+  'password:\n#SECRET\nuser: bob': 'password:\n$_mask\nuser: bob',
+  'password: |\n  #SECRET\nuser: bob': 'password: $_mask\nuser: bob',
+  '- password: |\n    a\n    # SECRET\n  user: bob':
+      '- password: $_mask\n  user: bob',
+  'passwords: !!seq\n- a\n- SECRET\nuser: bob': 'passwords: $_mask\nuser: bob',
+  'password: !vault |\n  a\n  SECRET\nuser: bob': 'password: $_mask\nuser: bob',
+  'password: &a !b # c\n  SECRET\nuser: bob': 'password: $_mask\nuser: bob',
+  // A name in a comment between the lines can have more of them.
+  'password: # c\n# token:\n    a\n- SECRET\nuser: bob':
+      'password: $_mask\nuser: bob',
+  '  passwords:\n# token:\n    - a\n  SECRET\nuser: bob':
+      '  passwords:\n$_mask\nuser: bob',
+  // What only looks like the start of a heredoc or a stack trace.
+  'secrets:\n  - cat <<EOF\n    a\n    EOF\n  - SECRET\nuser: bob':
+      'secrets:\n  $_mask\nuser: bob',
+  'password:\n  at SECRET app.js:1:1\nuser: bob':
+      'password:\n  $_mask\nuser: bob',
+  'token: <<YOUR_TOKEN>>\nuser: bob': 'token: $_mask\nuser: bob',
+  'key: 1 << shift\nuser: bob': 'key: $_mask\nuser: bob',
+  'password: """a\nSECRET': 'password: "$_mask"',
   '- token: |2\n     a\n    SECRET\n  user: bob':
       '- token: $_mask\n  user: bob',
   '- password:\n  - a\n  SECRET\n- user: bob':
@@ -571,12 +593,20 @@ void main() {
       '--key;', '(,key)={', '(,key)=-----BEGIN ------', '"=?', '(key)=', '(=',
       '"(key)":', "key='(", r'key=\"', 'key:\n ', 'key:|\n  a\n', '[::1]',
       'http://[::1]', '.dart:1:2', 'package:a.', 'Bearer key ', 'key%3D', //
-      'key a:\n', r'\n', r'\npin: ', r'--key\n', //
+      'key a:\n', r'\n', r'\npin: ', r'--key\n', 'key:\n#a\n', '# key:\n',
+      '#key=\n', 'key: !a\n', 'key: &a ', '!a ', ' # key:\n', 'key:!',
+      'key:\n # a\n# b\n', ' key:\n# key:\n  a\n', //
     ]) {
-      test(
-        jsonEncode(part),
-        () => expectLinearText((length) => textOf(part, length), length),
-      );
+      test(jsonEncode(part), () {
+        expectLinearText((length) => textOf(part, length), length);
+        // Each of them can ask for the same long line behind them.
+        for (final run in ['a', ' ']) {
+          expectLinearText(
+            (length) => '${textOf(part, length)}${run * length}a',
+            length ~/ 2,
+          );
+        }
+      });
     }
 
     for (final (name, textOf, length) in <(String, String Function(int), int)>[
@@ -633,6 +663,7 @@ void main() {
       'key: |\n  a\nb',
       'key: # a\n- b\n- c\nd',
       '- key:\n- a\n  b',
+      'key: !a &b\n- a\n# c\n- d\ne',
       'key 10:41:07:\n  a\nb',
       r'"a\nkey: b\n--key c d',
       'key="""a""" b',
@@ -754,7 +785,9 @@ void main() {
         '["--$option" , ${jsonEncode(word)} , "-v"]',
         // Values of several lines.
         for (final list in ['\n- ', '\n  - ', '\n\n  '])
-          '\n$key:${pick([' ', '', ' # a: b', ' >- # a'])}$list$word$list$raw',
+          '\n$key:${pick([
+            ' ', '', ' # a: b', ' >- # a', '\n# a: b', ' !a', ' &a !b |', //
+          ])}$list$word${pick(['', '\n# a: b', '\n    # $word'])}$list$raw',
         for (final time in ['10:41:07', '10:41', '2026-01-01T10:41:07.123Z'])
           '$key ${pick(['', 'at ', '('])}$time${pick([':', ' :', '):'])}\n$raw',
         for (final blank in [r'\n', r'\r\n', r'\t', r'\\n']) ...[
