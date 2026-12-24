@@ -59,13 +59,14 @@ Future<void> _show(
 }
 
 // The size of the text the row paints in [column], its height in whole pixels
-// as a `Text` takes it.
+// as a `Text` takes it. A rect holds its height as the difference of two edges,
+// which can be off by the last digits.
 Size _painted(WidgetTester tester, Object column) {
   final size = rowsOf(
     tester,
     role: MzTableRowRole.data,
   ).single.debugTextRects[column]!.size;
-  return Size(size.width, size.height.ceilToDouble());
+  return Size(size.width, (size.height - 0.001).ceilToDouble());
 }
 
 Size _sizeOf(WidgetTester tester, Finder text) {
