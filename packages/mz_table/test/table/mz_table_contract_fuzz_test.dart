@@ -2668,6 +2668,12 @@ class _Run {
         }
         a.draft = _Draft(rec.id, column, text, index);
       }
+    } else if ((cell, a.draft) case (final cell?, final d?)
+        when cell.rowKey == null &&
+            cell.row == d.row &&
+            cell.column == d.column) {
+      // Its editor is scrolled out: without keys the draft is its place's.
+      d.id = a.recAt(d.row)?.id ?? d.id;
     }
     if (cell != null && a.draft != null && cursor != null && cursor.active) {
       final d = a.draft!;
