@@ -2487,7 +2487,7 @@ class RenderMzSliver extends RenderMzSliverBase
         cacheStart,
         cacheEnd,
         measuredBefore: measuredItems,
-        keepFilling: revealing || pinEnd,
+        revealing: revealing,
         // Without easing the view moves to the end in any case.
         endShift: endCorrection == null
             ? null
@@ -2861,22 +2861,22 @@ class RenderMzSliver extends RenderMzSliverBase
 
   // Phase 3b: the rows of the cache range `[cacheStart, cacheEnd)` were chosen
   // from estimates, and measuring them moved the items. Makes the other moves
-  // that follow from it (a new estimate, the headers and footers that pin now)
+  // that follow from it (the headers and footers that pin now, a new estimate)
   // and builds the rows each move brings into the range, until none is left
   // out, as [RenderSliverList] adds children until its range is covered. A
   // layout with columns needs this after every move: the row held in place
   // tells nothing about the other columns.
   //
-  // Returns how far the row held moved, [pending] included. Once that makes a
-  // scroll correction, the corrected pass builds the rows, unless told to
-  // [keepFilling]. A pass laid out from the end moves the range by
-  // [endCorrection], the correction that pass makes.
+  // Returns how far the row held moved, [pending] included. The range moves by
+  // the correction this pass will ask for (to the end by [endShift], to the
+  // item while [revealing]), so the corrected pass finds its rows measured,
+  // however far the estimates were off: the viewport allows few passes.
   double _settleRange(
     double pending,
     double cacheStart,
     double cacheEnd, {
     required int measuredBefore,
-    required bool keepFilling,
+    required bool revealing,
     required double Function()? endShift,
   }) {
     final scrollOffset = constraints.scrollOffset;
@@ -2887,11 +2887,9 @@ class RenderMzSliver extends RenderMzSliverBase
     var builtFrom = 0;
     var builtTo = 0;
 
-    double? fill() {
+    double? fill(double shift) {
       _scratchBuilds.clear();
       _scratchRest.clear();
-      final shift =
-          endShift?.call() ?? (keepFilling ? revealRangeShift() : 0.0);
       final first = firstItemIntersecting(cacheStart + shift);
       final last = lastItemIntersecting(cacheEnd + shift);
       for (var i = first; i <= last; i++) {
@@ -2913,19 +2911,26 @@ class RenderMzSliver extends RenderMzSliverBase
       final joined = first <= builtTo && last + 1 >= builtFrom;
       builtFrom = joined ? math.min(first, builtFrom) : first;
       builtTo = joined ? math.max(last + 1, builtTo) : last + 1;
-      return _buildAndMeasure(_scratchBuilds, _scratchRest, line: scrollOffset);
+      return _buildAndMeasure(
+        _scratchBuilds,
+        _scratchRest,
+        line: scrollOffset + correction,
+      );
     }
 
     while (true) {
-      final double? moved;
-      if (items.measuredCount != estimatedFrom && _estimatesDrifted) {
+      final shift =
+          endShift?.call() ??
+          (revealing ? revealRangeShift() : _correctionFor(correction));
+      // A reveal places the pins of this pass before it moves.
+      computeActiveChains(revealing ? scrollOffset : scrollOffset + shift);
+      var moved = _recoverActivePins(scrollOffset + correction) ?? fill(shift);
+      // Once the range is full, so by all its rows and once for them.
+      if (moved == null &&
+          items.measuredCount != estimatedFrom &&
+          _estimatesDrifted) {
         estimatedFrom = items.measuredCount;
         moved = _reestimate(scrollOffset + correction);
-      } else if (keepFilling || _correctionFor(correction) == 0) {
-        computeActiveChains(scrollOffset);
-        moved = _recoverActivePins(scrollOffset + correction) ?? fill();
-      } else {
-        moved = null;
       }
       if (moved == null) return correction;
       correction = heldCorrection(held) ?? correction + moved;
