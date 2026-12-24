@@ -116,6 +116,10 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
   /// When it last began to save each cell.
   final begun = <_Cell, int>{};
 
+  /// The part of [begun] that it saves now and that came on screen.
+  final shown = <_Cell, int>{};
+  bool _isBeginning = false;
+
   bool get hasEnded => state?.isTerminal ?? true;
 
   /// What it was told last.
@@ -141,6 +145,8 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
   int read(_Cell key) {
     walk.checkIsNewest(this, key);
     begun[key] = ++walk.time;
+    if (!_isBeginning) shown.clear();
+    _isBeginning = true;
     return walk.screen[key]!;
   }
 
@@ -150,7 +156,14 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
       isBroken = breaks > 0;
       if (isBroken) {
         breaks--;
+        _isBeginning = false;
         throw const FormatException('Not to be shown');
+      }
+    }
+    if (_isBeginning) {
+      _isBeginning = false;
+      for (final cell in values.keys) {
+        shown[cell] = begun[cell]!;
       }
     }
     walk.screen.addAll(values);
@@ -184,6 +197,7 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
   @override
   void onFailed(EventManager<void> manager, BaseError error) {
     isStored = false;
+    if (walk.batchPlaces[this] case final place?) walk.places[this] = place;
     wasToldLate = false;
   }
 }
@@ -245,6 +259,10 @@ class _Walk {
   /// The place of each save among all that were added.
   final places = <_Save, int>{};
 
+  /// The place it has as part of a batch, which it goes back to when it fails
+  /// after it was added on its own.
+  final batchPlaces = <_Save, int>{};
+
   String get name => 'seed $seed, $mode';
 
   _Save save() {
@@ -293,9 +311,11 @@ class _Walk {
   }
 
   /// [event] takes its place behind all others, but for what is under way.
-  void place(BaseEvent<void> event) {
+  void place(BaseEvent<void> event, {bool isInBatch = false}) {
     for (final save in _savesOf(event)) {
-      if (save.hasEnded) places[save] = ++time;
+      if (!save.hasEnded) continue;
+      places[save] = ++time;
+      if (isInBatch || event is _Batch) batchPlaces[save] = time;
     }
   }
 
@@ -339,8 +359,7 @@ class _Walk {
     final later = saves.where(
       (other) =>
           !identical(other, save) &&
-          !other.isBroken &&
-          (other.begun[cell] ?? 0) > last &&
+          (other.shown[cell] ?? 0) > last &&
           !other.hasEnded,
     );
     if (later.isNotEmpty || (server.storedAt[cell] ?? 0) > last) {
@@ -373,7 +392,7 @@ class _Walk {
           :final pendingEvents,
         )) {
           for (final pending in pendingEvents) {
-            place(pending.event);
+            place(pending.event, isInBatch: true);
           }
         } else {
           place(event);
@@ -451,11 +470,16 @@ class _Walk {
     for (var i = 0; i < 40; i++) {
       step(clock);
     }
-    // A retry waits for two seconds, with nothing under way, and what cannot be
-    // shown fails again without a call.
-    for (var i = 0, idle = 0; idle < 12; i++) {
+    clock.flushMicrotasks();
+    // A retry waits on a timer, with nothing under way.
+    for (
+      var i = 0;
+      server.open.isNotEmpty ||
+          manager.hasEvents ||
+          clock.pendingTimers.isNotEmpty;
+      i++
+    ) {
       if (i > 500) fail('Something waits forever, $name');
-      idle = server.open.isEmpty && !manager.hasEvents ? idle + 1 : 0;
       if (server.open.isNotEmpty) server.answer(server.open.first);
       clock.elapse(const Duration(seconds: 1));
       check();
