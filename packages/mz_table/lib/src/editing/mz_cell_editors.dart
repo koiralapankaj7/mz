@@ -277,7 +277,8 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
             inputFormatters: widget.inputFormatters,
             onChanged: _changed,
             onEditingComplete: () => _commitAway(.enter),
-            onTapOutside: _watchOutsideTap,
+            // [_framed] watches the presses, also on another text field.
+            onTapOutside: (_) {},
           ),
         ),
       ),
@@ -333,13 +334,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
             ),
       );
     }
-    return _MzErrorFrame(
-      draft: draft,
-      cell: widget.cell,
-      showBorder: look?.errorBorder == null,
-      liveLabel: true,
-      child: boxed,
-    );
+    return _framed(look, boxed, liveLabel: true);
   }
 }
 
@@ -533,39 +528,30 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
       checked: checked,
       mixed: value == null ? true : null,
       onTap: toggle,
-      child: TapRegion(
-        onTapOutside: _watchOutsideTap,
-        child: _MzErrorFrame(
-          draft: draft,
-          cell: cell,
-          showBorder: look?.errorBorder == null,
-          child: Shortcuts(
-            includeSemantics: false,
-            shortcuts: rowMode ? _rowCheckboxKeys : _sidewaysKeys,
-            child: FocusableActionDetector(
-              focusNode: _focus,
-              mouseCursor: SystemMouseCursors.click,
-              actions: {
-                ActivateIntent: CallbackAction<ActivateIntent>(
-                  onInvoke: (_) => toggle(),
+      child: _framed(
+        look,
+        Shortcuts(
+          includeSemantics: false,
+          shortcuts: rowMode ? _rowCheckboxKeys : _sidewaysKeys,
+          child: FocusableActionDetector(
+            focusNode: _focus,
+            mouseCursor: SystemMouseCursors.click,
+            actions: {
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (_) => toggle(),
+              ),
+              if (rowMode)
+                _MzSubmitRowIntent: CallbackAction<_MzSubmitRowIntent>(
+                  onInvoke: (_) => _commitAway(.enter),
                 ),
-                if (rowMode)
-                  _MzSubmitRowIntent: CallbackAction<_MzSubmitRowIntent>(
-                    onInvoke: (_) => _commitAway(.enter),
-                  ),
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: toggle,
-                child: _styled(
-                  _check(
-                    value: value,
-                    theme: theme,
-                    onChanged: (_) => toggle(),
-                  ),
-                  look,
-                  error: draft.error != null,
-                ),
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: toggle,
+              child: _styled(
+                _check(value: value, theme: theme, onChanged: (_) => toggle()),
+                look,
+                error: draft.error != null,
               ),
             ),
           ),
@@ -1201,25 +1187,52 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   // text field).
   bool _shows(_MzPressed press) {
     final cell = _cellAround(context);
+    final around = {
+      for (var up = cell.renderObject?.parent; up != null; up = up.parent)
+        if (up is RenderTapRegion) up,
+    };
+    // All text fields are in one group: another one there is not the cell's.
     final ids = {
       for (final e in press)
-        if (e is RenderTapRegion) ?e.groupId,
+        if (e is RenderTapRegion &&
+            (e.groupId != EditableText || around.contains(e) || !_hasField(e)))
+          ?e.groupId,
     };
-    // A tap region around the cell has more in it.
-    for (var up = cell.renderObject?.parent; up != null; up = up.parent) {
-      if (up is RenderTapRegion) ids.remove(up.groupId);
+    // Any other tap region around the cell has more in it.
+    for (final up in around) {
+      if (up.groupId != EditableText) ids.remove(up.groupId);
     }
     var found = false;
     void visit(Element element) {
       final it = element is RenderObjectElement ? element.renderObject : null;
-      found |= press.contains(it);
-      found |= it is RenderTapRegion && ids.contains(it.groupId);
+      found |=
+          press.contains(it) ||
+          it is RenderTapRegion && ids.contains(it.groupId);
       if (!found) element.visitChildren(visit);
     }
 
     visit(cell);
     return found;
   }
+
+  static bool _hasField(RenderObject it) {
+    var found = it is RenderEditable;
+    it.visitChildren((child) => found = found || _hasField(child));
+    return found;
+  }
+
+  // Watches the presses beside the editor [child], and shows its error.
+  Widget _framed(
+    MzCellEditorStyle? look,
+    Widget child, {
+    bool liveLabel = false,
+  }) => _MzErrorFrame(
+    draft: _draft,
+    cell: _cell,
+    showBorder: look?.errorBorder == null,
+    liveLabel: liveLabel,
+    child: TapRegion(onTapOutside: _watchOutsideTap, child: child),
+  );
 
   // Commits as the pointer goes up, so that a button outside (Cancel, Discard)
   // handles its tap before.
@@ -1313,43 +1326,38 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   }) {
     final rowMode =
         MzTableEditScope.maybeOf(context)?.editing?.mode == MzEditMode.row;
-    return TapRegion(
-      onTapOutside: _watchOutsideTap,
-      child: _MzErrorFrame(
-        draft: _draft,
-        cell: _cell,
-        showBorder: look?.errorBorder == null,
-        child: Shortcuts(
-          includeSemantics: false,
-          shortcuts: rowMode ? _rowPickerFieldKeys : mzPickerFieldKeys,
-          child: Actions(
-            actions: {
-              ActivateIntent: CallbackAction(onInvoke: (_) => _open()),
-              if (rowMode)
-                _MzSubmitRowIntent: CallbackAction<_MzSubmitRowIntent>(
-                  onInvoke: (_) => _commitAway(.enter),
-                ),
-            },
-            child: Focus(
-              focusNode: _focus,
-              child: Semantics(
-                button: true,
-                label: _editorName(
-                  context,
-                  MzTableScope.cellColumnOf(context, _cell.column),
-                  _cell.column,
-                ),
-                value: label,
+    return _framed(
+      look,
+      Shortcuts(
+        includeSemantics: false,
+        shortcuts: rowMode ? _rowPickerFieldKeys : mzPickerFieldKeys,
+        child: Actions(
+          actions: {
+            ActivateIntent: CallbackAction(onInvoke: (_) => _open()),
+            if (rowMode)
+              _MzSubmitRowIntent: CallbackAction<_MzSubmitRowIntent>(
+                onInvoke: (_) => _commitAway(.enter),
+              ),
+          },
+          child: Focus(
+            focusNode: _focus,
+            child: Semantics(
+              button: true,
+              label: _editorName(
+                context,
+                MzTableScope.cellColumnOf(context, _cell.column),
+                _cell.column,
+              ),
+              value: label,
+              onTap: _open,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: _open,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _open,
-                  child: _pickerLabel(
-                    label,
-                    look,
-                    error: _draft.error != null,
-                    empty: empty,
-                  ),
+                child: _pickerLabel(
+                  label,
+                  look,
+                  error: _draft.error != null,
+                  empty: empty,
                 ),
               ),
             ),
@@ -2138,17 +2146,8 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
         child: child,
       );
     }
-    if (widget.showErrorPopover) {
-      child = _MzErrorFrame(
-        draft: _draft,
-        cell: widget.cell,
-        showBorder: look?.errorBorder == null,
-        child: child,
-      );
-    }
-    if (owns) {
-      child = TapRegion(onTapOutside: _watchOutsideTap, child: child);
-    }
-    return child;
+    return widget.showErrorPopover
+        ? _framed(look, child)
+        : TapRegion(onTapOutside: _watchOutsideTap, child: child);
   }
 }

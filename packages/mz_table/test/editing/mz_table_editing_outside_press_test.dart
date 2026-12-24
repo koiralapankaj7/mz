@@ -27,13 +27,27 @@ final _editors = <String, EditColumn>{
     text: (r) => '${read(r)}',
     editor: textEditor,
   ),
+  'a hosted text field': (read) => MzColumn(
+    id: 'x',
+    title: 'X',
+    width: const MzColumnWidth.fixed(150),
+    text: (r) => '${read(r)}',
+    editor: (context, cell, draft) => MzCellEditorHost(
+      cell: cell,
+      draft: draft,
+      builder: (context, editor) => TextField(
+        focusNode: editor.focusNode,
+        controller: editor.textController,
+      ),
+    ),
+  ),
 };
 
 const _groups = {'a tap region': 'group', 'a text field': EditableText};
 
-/// Two tables side by side, under a bar with a text field, two buttons (one
-/// opens a dialog), and a member of each of the [_groups], and over one with
-/// another button.
+/// Two tables side by side, under a bar with two text fields (one takes no
+/// focus), two buttons (one opens a dialog), and a member of each of the
+/// [_groups], and over one with another button.
 class _Page {
   _Page(
     this.tester, {
@@ -165,6 +179,13 @@ class _Page {
                 ),
                 for (final MapEntry(key: name, value: group) in _groups.entries)
                   TapRegion(groupId: group, child: Text(name)),
+                const SizedBox(
+                  width: 150,
+                  child: TextField(
+                    canRequestFocus: false,
+                    decoration: InputDecoration(prefixText: 'Total'),
+                  ),
+                ),
               ],
             ),
           ),
@@ -298,9 +319,19 @@ Widget _clipped(Widget table) => Column(
 
 final _outside = <String, _Place>{
   'a text field': (
-    at: (page) => page.tester.getCenter(find.byType(TextField)),
+    at: (page) => page.tester.getCenter(find.byType(TextField).first),
     hears: ({required row}) => _ends('focusLeft', row: row),
     done: (page) => page.field.hasPrimaryFocus,
+  ),
+  'a text field that takes no focus': (
+    at: (page) => page.tester.getCenter(find.byType(TextField).at(1)),
+    hears: ({required row}) => _ends('focusLeft', row: row),
+    done: (page) => !page.focusNode.hasFocus,
+  ),
+  'the decoration of a text field that takes no focus': (
+    at: (page) => page.tester.getCenter(find.text('Total')),
+    hears: ({required row}) => _ends('focusLeft', row: row),
+    done: (page) => !page.focusNode.hasFocus,
   ),
   'a button': (
     at: (page) => page.tester.getCenter(find.text('Go')),
@@ -338,7 +369,7 @@ final _outside = <String, _Place>{
     done: (page) => !page.focusNode.hasFocus,
   ),
   'the page': (
-    at: (_) => const Offset(700, 20),
+    at: (_) => const Offset(890, 20),
     hears: ({required row}) => _ends('focusLeft', row: row),
     done: (page) => !page.focusNode.hasFocus,
   ),
@@ -511,7 +542,11 @@ void main() {
               page.log,
               unorderedEquals(place.hears(row: mode == MzEditMode.row)),
             );
-            expect(place.done(page), isTrue);
+            // Flutter's text field drops its focus as a mouse goes down, and a
+            // header leaves it there.
+            if (editor != 'a hosted text field' || name != 'a header') {
+              expect(place.done(page), isTrue);
+            }
             expect(page.listOpen, page.isOpen && editor == 'an option list');
           });
         }
@@ -553,7 +588,7 @@ void main() {
           await page.open();
           await page.pressText(name);
           // Any text field takes a press on its group for its own.
-          final stays = editor == 'a text editor' && group == EditableText;
+          final stays = editor != 'an option list' && group == EditableText;
           expect(
             page.log,
             stays ? isEmpty : _ends('focusLeft', row: mode == MzEditMode.row),
