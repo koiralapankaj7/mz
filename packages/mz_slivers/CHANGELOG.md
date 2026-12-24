@@ -124,6 +124,8 @@
 
 - Items on screen moved when extents above them changed, and when rows were
   replaced in the same frame as a scroll past them.
+- Measured rows inserted next to the top of the view moved those after them by
+  an estimate. They move them by their extents now, as in `SliverList`.
 - The view moved when a list lost rows, or its rows measured lower, while the
   list after it grew in the same frame.
 - Rows in view were not built for a frame or longer, such as a masonry column
