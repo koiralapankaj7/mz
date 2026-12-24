@@ -1467,14 +1467,27 @@ class RenderMzSliver extends RenderMzSliverBase
         drifted(items.averageMeasuredFooter, 2, _pinnedEstimate(header: false));
   }
 
-  // Whether a row above [line] lies at an estimate: a new one then moves the
-  // rows on screen, which only a scroll correction makes up for.
-  bool _estimatedAbove(double line) {
+  // Whether the rows not measured may take new estimates in this pass
+  // ([again] if they did once).
+  //
+  // Those above [line] move the rows on screen, which only a scroll correction
+  // makes up for. Under a parent that drops it, the rows on screen keep their
+  // estimates. A pass that shows none of the rows on screen before has none to
+  // hold: it takes the new ones, once, so that the rows the user scrolls to
+  // from there lie at estimates of rows like them. But not ones that end the
+  // list above the view.
+  bool _mayReestimate(double line, {required bool again}) {
+    if (acceptsScrollOffsetCorrection) return true;
     final first = line <= 0 ? 0 : firstItemIntersecting(line);
-    for (var i = 0; i < first; i++) {
-      if (items.estimatedAt(i)) return true;
+    var above = 0;
+    while (above < first && !items.estimatedAt(above)) {
+      above++;
     }
-    return false;
+    return above == first ||
+        !again &&
+            items.keptRows.isEmpty &&
+            items.totalExtent * _itemEstimateNow / items.estimates[0] >
+                line + constraints.remainingPaintExtent;
   }
 
   // Applies the measured [deltas] and returns how far they moved the row
@@ -2937,7 +2950,10 @@ class RenderMzSliver extends RenderMzSliverBase
       if (moved == null &&
           items.measuredCount != estimatedFrom &&
           _estimatesDrifted &&
-          (acceptsScrollOffsetCorrection || !_estimatedAbove(scrollOffset))) {
+          _mayReestimate(
+            scrollOffset,
+            again: estimatedFrom != measuredBefore,
+          )) {
         estimatedFrom = items.measuredCount;
         moved = _reestimate(scrollOffset + correction);
       }

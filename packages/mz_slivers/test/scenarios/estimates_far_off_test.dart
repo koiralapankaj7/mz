@@ -1,6 +1,7 @@
 // Rows whose first screen says nothing about the rest: a jump lands on a view
 // full of rows in one frame, with one scroll correction and one estimate, and
-// under a parent that takes no correction no estimate moves the rows shown.
+// under a parent that takes no correction no estimate moves the rows shown:
+// only a view of other rows than before takes a new one.
 @TestOn('vm')
 library;
 
@@ -49,6 +50,80 @@ void main() {
       expect(t.takeException(), isNull);
       expect(_missing(list), isEmpty);
       expect(list.debugMostCorrections, 1);
+    });
+  }
+
+  final parents = <String, Widget Function(Widget)>{
+    'SliverConstrainedCrossAxis': (list) =>
+        SliverConstrainedCrossAxis(maxExtent: 500, sliver: list),
+    'SliverCrossAxisGroup': (list) => SliverCrossAxisGroup(slivers: [list]),
+  };
+  for (final MapEntry(key: parent, value: within) in parents.entries) {
+    group('in a $parent', () {
+      Future<(ScrollController, RenderMzSliver)> pump(
+        WidgetTester t,
+        double near,
+        double far,
+      ) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        await t.pumpWidget(
+          testHost(controller: controller, [
+            within(
+              MzSliver.builder(
+                itemCount: 3000,
+                itemBuilder: (_, i) =>
+                    SizedBox(key: ValueKey(i), height: i < 30 ? near : far),
+              ),
+            ),
+          ]),
+        );
+        return (controller, _renderOf(t));
+      }
+
+      /// The rows on screen with their tops.
+      Map<int, double> shown(WidgetTester t, RenderMzSliver list) => {
+        for (final i in list.itemChildren.keys)
+          if (t.getRect(find.byKey(ValueKey(i))) case final row
+              when row.bottom > 0 && row.top < 600)
+            i: row.top,
+      };
+
+      testWidgets('rows scrolled to after a jump lie at estimates like them', (
+        t,
+      ) async {
+        final (controller, list) = await pump(t, 40, 300);
+        controller.jumpTo(controller.position.maxScrollExtent / 2);
+        await t.pump();
+        final estimate = list.items.estimates.first;
+        expect(estimate, greaterThan(100));
+
+        var moved = 0.0;
+        for (var step = 0; step < 120; step++) {
+          final before = shown(t, list);
+          controller.jumpTo(controller.offset - 50);
+          await t.pump();
+          final now = shown(t, list);
+          final row = now.keys.firstWhere(before.containsKey);
+          moved += (now[row]! - before[row]! - 50).abs();
+          expect(list.items.estimates.first, estimate);
+        }
+        // The user moves the rows more than they move by themselves.
+        expect(moved, lessThan(120 * 50));
+      });
+
+      testWidgets('a jump past where lower rows would end shows rows', (
+        t,
+      ) async {
+        final (controller, list) = await pump(t, 300, 40);
+        final half = controller.position.maxScrollExtent / 2;
+        controller.jumpTo(half);
+        await t.pump();
+        expect(controller.offset, half);
+        expect(_missing(list), isEmpty);
+        // The rows in the 250 px of cache before it measured 40 px too.
+        expect(shown(t, list).keys.first, closeTo(1500, 250 / 40 + 1));
+      });
     });
   }
 
