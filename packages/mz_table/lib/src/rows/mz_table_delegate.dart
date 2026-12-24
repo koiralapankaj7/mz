@@ -1,6 +1,8 @@
 /// @docImport 'package:mz_table/src/columns/mz_column.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column_width.dart';
+/// @docImport 'package:mz_table/src/rows/mz_row_style.dart';
 /// @docImport 'package:mz_table/src/rows/mz_table_placeholder.dart';
+/// @docImport 'package:mz_table/src/selection/mz_table_selection.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
@@ -328,6 +330,31 @@ abstract class MzTableDelegate {
   /// skip interactive actions.
   bool isRowEnabled(int index) => true;
 
+  /// Returns the keys ([rowKey]) of the enabled data rows that the closed
+  /// groups and tree branches among the rows from [start] up to [end] hide, in
+  /// any order.
+  ///
+  /// The box of a closed group ([MzTableGroup.collapsed]) and a "select all"
+  /// ([MzSelectAllScope.loaded]) then speak for these rows too: the table names
+  /// their keys in the [MzRowSelectionChange], and the header checkbox counts
+  /// them. Rows a filter hides are not among them. Defaults to none, so only
+  /// the rows shown are selected.
+  ///
+  /// Leave out the rows that [isRowEnabled] would refuse if they were shown:
+  /// the table cannot ask about a row without an index, and neither can its
+  /// style ([MzRowStyle.enabled]). Read when the user selects, and once per
+  /// change of the rows or the selection where the header shows a checkbox.
+  ///
+  /// ```dart
+  /// @override
+  /// Iterable<Object> hiddenRowKeys(int start, int end) => [
+  ///   for (var i = start; i < end; i++)
+  ///     if (groupAt(i) case final group? when group.collapsed)
+  ///       for (final order in ordersOf(group)) order.id,
+  /// ];
+  /// ```
+  Iterable<Object> hiddenRowKeys(int start, int end) => const [];
+
   /// Returns the zero-based position of the data row at [index] among data
   /// rows only, for [MzColumn.rowNumber].
   ///
@@ -360,9 +387,10 @@ abstract class MzTableDelegate {
   /// samples, and of the rows the header select-all checkbox speaks for. When
   /// non-null, a new delegate with an equal [dataVersion] and the same
   /// [rowCount] skips that scan; therefore, [dataVersion] must change whenever
-  /// row order, kinds, heights, or [isRowEnabled] change (for the last, another
-  /// `MzTableSelection.selected` object does too). Visible rows are always
-  /// re-read on every build regardless of [dataVersion].
+  /// row order, kinds, heights, [isRowEnabled] or [hiddenRowKeys] change (for
+  /// the last two, another `MzTableSelection.selected` object does too).
+  /// Visible rows are always re-read on every build regardless of
+  /// [dataVersion].
   ///
   /// The scan asks an `itemExtentBuilder` and, without [rowRuns], [rowKindAt]
   /// and [groupRowOf] of a grouped table for every row. Leave closures out of
@@ -411,6 +439,7 @@ class MzTableBuilderDelegate extends MzTableDelegate {
     this._fitRows,
     this._specialRowBuilder,
     this._isRowEnabled,
+    this._hiddenRowKeys,
     this.itemRowCount,
     this._itemIndexOf,
     this.dataVersion,
@@ -446,8 +475,14 @@ class MzTableBuilderDelegate extends MzTableDelegate {
   final MzTableSpecialRowBuilder? _specialRowBuilder;
   final bool Function(int index)? _isRowEnabled;
 
+  final Iterable<Object> Function(int start, int end)? _hiddenRowKeys;
+
   @override
   bool isRowEnabled(int index) => _isRowEnabled?.call(index) ?? true;
+
+  @override
+  Iterable<Object> hiddenRowKeys(int start, int end) =>
+      _hiddenRowKeys?.call(start, end) ?? super.hiddenRowKeys(start, end);
 
   @override
   MzTableRowKind rowKindAt(int index) =>

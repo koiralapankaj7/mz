@@ -68,7 +68,8 @@ enum MzSelectionMode {
 ///  * [MzRowSelectionChange.applyTo], which resolves a select-all change into
 ///    an [MzSelectedRows] value.
 enum MzSelectAllScope {
-  /// Targets the rows the table shows.
+  /// Targets the rows the table shows, and those in its closed groups and tree
+  /// branches where the delegate names them ([MzTableDelegate.hiddenRowKeys]).
   ///
   /// The change lists the keys of the enabled ones in
   /// [MzRowSelectionChange.selected]: rows that arrive later are not selected,
@@ -136,8 +137,10 @@ class MzRowSelectionChange {
   /// The row keys requested to be selected.
   ///
   /// Defaults to an empty list. For a group checkbox ([group]) and a select-all
-  /// ([scope]) this iterable reads the keys of the enabled rows from the table
-  /// as the caller iterates it; copy it to keep it.
+  /// ([scope]) this iterable reads the keys of the enabled rows from the table,
+  /// those of closed groups and branches included
+  /// ([MzTableDelegate.hiddenRowKeys]), as the caller iterates it; copy it to
+  /// keep it. A key may come twice.
   final Iterable<Object> selected;
 
   /// The row keys requested to be deselected.
@@ -345,7 +348,7 @@ class MzTableSelection with Diagnosticable {
   ///
   /// With it, the header select-all checkbox speaks for that many rows. When
   /// `null`, and in [MzSelectAllScope.loaded], it speaks for the enabled rows
-  /// the table shows.
+  /// the table shows and those its closed groups and branches hide.
   final int? selectableRowCount;
 
   /// Whether pointer drags and Shift+arrow gestures create rectangular cell
@@ -418,13 +421,14 @@ class MzTableSelection with Diagnosticable {
 }
 
 /// The rows of a table as [MzRowSelect] reads them: an enabled data row is
-/// selectable.
+/// selectable, shown or hidden ([MzTableDelegate.hiddenRowKeys]).
 @internal
 typedef MzSelectionRows = ({
   int rowCount,
   bool Function(int index) selectable,
   Object Function(int index) keyAt,
   Iterable<int> Function(Iterable<Object> keys) placesOf,
+  Iterable<Object> Function(int start, int end) hidden,
   int? itemRowCount,
 });
 
@@ -538,6 +542,21 @@ abstract final class MzRowSelect {
     }
   }
 
+  /// Returns the keys of the selectable rows from [start] up to [end], and of
+  /// those that closed groups and branches among them hide.
+  static Iterable<Object> keysUnder(
+    MzSelectionRows rows,
+    int start,
+    int end,
+  ) sync* {
+    yield* _keysOf(rows, first: start, last: end - 1);
+    yield* rows.hidden(start, end);
+  }
+
+  // The rows "select all" speaks for in the scope loaded.
+  static Iterable<Object> _everyKey(MzSelectionRows rows) =>
+      keysUnder(rows, 0, rows.rowCount);
+
   /// Returns the selection change produced by tapping the data row at [index],
   /// or `null` when the tap has no effect.
   static MzRowSelectionChange? tap(
@@ -590,8 +609,8 @@ abstract final class MzRowSelect {
               anchor != null &&
               s.selectOnTap == MzRowClickSelect.desktop));
 
-  /// Returns the tri-state header checkbox value over the selectable rows the
-  /// table shows, or over the [MzTableSelection.selectableRowCount] rows of the
+  /// Returns the tri-state header checkbox value over the rows "select all"
+  /// selects, or over the [MzTableSelection.selectableRowCount] rows of the
   /// source: `false` for none selected, `true` for all, or `null` for partial
   /// selection.
   static bool? selectAllState(MzTableSelection s, MzSelectionRows rows) {
@@ -603,39 +622,42 @@ abstract final class MzRowSelect {
       if (listed == 0) return all;
       return listed < total ? null : !all;
     }
-    final selectable = _keysOf(rows);
-    // A row the selection lists is looked for on the shorter side.
-    final listed = keys.length < rows.rowCount
-        ? rows.placesOf(keys).any(rows.selectable)
-        : selectable.any(keys.contains);
-    if (!listed) return all && selectable.isNotEmpty;
-    return selectable.every(keys.contains) ? !all : null;
+    // A row shown that the selection lists is looked for on the shorter side.
+    final listed =
+        keys.isNotEmpty &&
+        ((keys.length < rows.rowCount
+                ? rows.placesOf(keys).any(rows.selectable)
+                : _keysOf(rows).any(keys.contains)) ||
+            rows.hidden(0, rows.rowCount).any(keys.contains));
+    if (!listed) return all && _everyKey(rows).isNotEmpty;
+    return _everyKey(rows).every(keys.contains) ? !all : null;
   }
 
   /// Returns whether select-all has a row to select in [s] and [rows].
   static bool canSelectAll(MzTableSelection s, MzSelectionRows rows) =>
       s.mode == .multi &&
       switch (s.selectAll) {
-        .loaded => _keysOf(rows).isNotEmpty,
+        .loaded => _everyKey(rows).isNotEmpty,
         .all => s.selectableRowCount != 0,
       };
 
   /// Returns how many rows select-all selects in [s] and [rows].
   static int selectAllCount(MzTableSelection s, MzSelectionRows rows) =>
       switch (s.selectAll) {
-        .loaded => _keysOf(rows).length,
+        // A row shown in several groups counts once.
+        .loaded => _everyKey(rows).toSet().length,
         .all => s.selectableRowCount ?? rows.itemRowCount ?? rows.rowCount,
       };
 
-  // Every row of s's scope: the shown ones by their keys, read as the app
-  // applies the change.
+  // Every row of s's scope: in loaded by their keys, read as the app applies
+  // the change.
   static MzRowSelectionChange _all(
     MzTableSelection s,
     MzSelectionRows rows,
     SelectionChangedCause cause,
   ) => switch (s.selectAll) {
     .loaded => MzRowSelectionChange(
-      selected: _keysOf(rows),
+      selected: _everyKey(rows),
       scope: .loaded,
       cause: cause,
     ),
@@ -671,7 +693,7 @@ abstract final class MzRowSelect {
       ? _all(s, rows, _tap)
       : switch (s.selectAll) {
           .loaded => MzRowSelectionChange(
-            deselected: _keysOf(rows),
+            deselected: _everyKey(rows),
             scope: .loaded,
             cause: _tap,
           ),
@@ -779,20 +801,19 @@ class MzRowSelectionInput {
   }
 
   /// Dispatches a lazy group selection change when the group header checkbox
-  /// at [index] is tapped.
+  /// at [index] is tapped: for its rows, shown or not.
   void selectGroup(MzSliverTable table, int index) {
     final rows = table.delegate;
     final group = rows.groupAt(index);
     if (group == null) return;
     Iterable<Object> keys() sync* {
       final level = rows.rowKindAt(index).level;
-      for (var i = index + 1; i < rows.rowCount; i++) {
-        final kind = rows.rowKindAt(i);
+      var end = index + 1;
+      for (; end < rows.rowCount; end++) {
+        final kind = rows.rowKindAt(end);
         if ((kind.isGroup || kind.isGroupFooter) && kind.level <= level) break;
-        if (takesRowAt(rows, table.style, i)) {
-          yield rows.rowKey(i) ?? i;
-        }
       }
+      yield* MzRowSelect.keysUnder(rowsOf(rows, table.style), index, end);
     }
 
     final select = !(group.selected ?? false);
@@ -816,6 +837,7 @@ class MzRowSelectionInput {
     placesOf: (keys) => mzRowsOfKeys(delegate, [
       for (final key in keys) (key, key is int ? key : -1),
     ]).map((at) => at.value),
+    hidden: delegate.hiddenRowKeys,
     itemRowCount: delegate.itemRowCount,
   );
 

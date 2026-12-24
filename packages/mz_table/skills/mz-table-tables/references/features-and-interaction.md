@@ -111,8 +111,9 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   - Requires `rowKey` on the delegate/builder.
   - `mode:` (`MzSelectionMode.multiple`, `.single`, `.none`), `selectOnTap:`
     (`MzRowClickSelect.desktop`, `.replace`, `.toggle`, or `null` for checkbox
-    only), `selectAll:` (`MzSelectAllScope.loaded` adds the keys of the shown
-    enabled rows, `.all` asks for every row of the source).
+    only), `selectAll:` (`MzSelectAllScope.loaded` adds the keys of the enabled
+    rows, those of closed groups and branches included where the delegate names
+    them in `hiddenRowKeys`; `.all` asks for every row of the source).
   - `checkboxColumn: MzCheckboxColumn(id: 'select', width:, pin:, index: 0, title:, style: MzCheckboxStyle(...), selectAll: true)`
     prepends a pinned selection checkbox column.
 - **Cell & column selection**: `MzTableSelection.cells(range: true, columns: false, mode:, onRangeChanged:)`
@@ -351,7 +352,9 @@ class _EditableTasksTableState extends State<EditableTasksTable> {
   - Delegate supplies `rowRuns` (`MzTableRowRuns.build((add) => ...)`: runs of
     `MzTableRowKind.group(level:)`, `.row`, `.groupFooter(level:)`) and
     `groupAt` (`MzTableGroup`: `key`, `columnId`, `value`, `depth`, `count`,
-    `collapsed`, `aggregates`, `selected`).
+    `collapsed`, `aggregates`, `selected`). With row selection also
+    `hiddenRowKeys(start, end)`: the keys of the enabled rows its closed groups
+    hide, for the group boxes and "select all".
   - `MzTableGrouping` configures `pinned: true`, `pinFooters: false`,
     `pinning: MzSliverPinning(release: MzPinRelease.atEnd, clipRows: true)`,
     `groupRowBuilder` (`MzTableGroupRowBuilder`), `footerBuilder`

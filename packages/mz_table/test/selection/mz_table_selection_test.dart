@@ -84,12 +84,18 @@ Widget _applying({bool keys = false}) {
   );
 }
 
-/// A data row of [count] keyed by index, [disabled] off.
-MzSelectionRows _rows(int count, {Set<int> disabled = const {}}) => (
+/// A data row of [count] keyed by index, [disabled] off; those that a closed
+/// group hides have the keys [hidden].
+MzSelectionRows _rows(
+  int count, {
+  Set<int> disabled = const {},
+  List<Object> hidden = const [],
+}) => (
   rowCount: count,
   selectable: (i) => !disabled.contains(i),
   keyAt: (i) => i,
   placesOf: (keys) => keys.whereType<int>().where((key) => key < count),
+  hidden: (start, end) => hidden,
   itemRowCount: count,
 );
 
@@ -673,6 +679,41 @@ void main() {
           ),
           isNull,
         );
+      });
+
+      test('rows hidden in a closed group count as the ones shown', () {
+        final rows = _rows(2, disabled: {1}, hidden: ['x', 'y', 'x']);
+        final state = {
+          for (final selected in const [
+            MzSelectedRows.none,
+            MzSelectedRows({0}),
+            MzSelectedRows({'y'}),
+            MzSelectedRows({1, 5, 6, 7}),
+            MzSelectedRows({0, 'x', 'y'}),
+            MzSelectedRows.allExcept(),
+            MzSelectedRows.allExcept({'x'}),
+            MzSelectedRows.allExcept({0, 'x', 'y'}),
+          ])
+            selected: MzRowSelect.selectAllState(_selection(selected), rows),
+        };
+        expect(state.values, [
+          false,
+          null,
+          null,
+          false,
+          true,
+          true,
+          null,
+          false,
+        ]);
+        final none = _selection(MzSelectedRows.none);
+        expect(
+          MzRowSelect.selectAllCount(none, rows),
+          3,
+          reason: 'a row in two groups is one row',
+        );
+        expect(MzRowSelect.canSelectAll(none, _rows(0, hidden: ['x'])), isTrue);
+        expect(MzRowSelect.keysBetween(rows, 0, 1), [0]);
       });
 
       test('the all scope speaks for the rows of the source the app '

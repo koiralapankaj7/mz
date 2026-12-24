@@ -184,6 +184,7 @@ class MzSliverTable extends StatefulWidget {
     Iterable<int>? Function(Object columnId)? fitRows,
     MzTreeNode? Function(int index)? treeAt,
     bool Function(int index)? isRowEnabled,
+    Iterable<Object> Function(int start, int end)? hiddenRowKeys,
     Object? dataVersion,
     super.key,
     this.horizontalDetails,
@@ -241,6 +242,7 @@ class MzSliverTable extends StatefulWidget {
          fitRows: fitRows,
          treeAt: treeAt,
          isRowEnabled: isRowEnabled,
+         hiddenRowKeys: hiddenRowKeys,
          dataVersion: dataVersion,
        );
 

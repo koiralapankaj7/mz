@@ -98,6 +98,8 @@ class MzCheckboxColumn with Diagnosticable {
 
   /// Whether the header cell displays a tri-state select-all checkbox.
   ///
+  /// It speaks for the rows of [MzTableSelection.selectAll].
+  ///
   /// Defaults to `true`.
   final bool selectAll;
 
