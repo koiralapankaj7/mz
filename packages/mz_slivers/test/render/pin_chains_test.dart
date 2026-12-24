@@ -941,6 +941,50 @@ void _enteringTests() {
     });
   }
 
+  testWidgets('the footers of the next section show once its header has', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    const height = 200.0;
+    await tester.pumpWidget(
+      view(
+        controller: controller,
+        height: height,
+        before: const [SliverToBoxAdapter(child: SizedBox(height: 300))],
+        kinds: [
+          for (var section = 0; section < 2; section++) ...const [
+            .header(level: 0),
+            .header(level: 1),
+            MzSliverItemKind.item,
+            MzSliverItemKind.item,
+            .footer(level: 1),
+            .footer(level: 0),
+          ],
+        ],
+        extentOf: (_) => 30,
+      ),
+    );
+    double top(int i) {
+      final item = find.byKey(ValueKey(i), skipOffstage: false);
+      return tester.any(item) ? tester.getTopLeft(item).dy : height;
+    }
+
+    final end = controller.position.maxScrollExtent;
+    for (var offset = 0.0; offset <= end; offset += 5) {
+      controller.jumpTo(offset);
+      await tester.pump();
+      for (final (header, footer) in [(0, 5), (1, 4), (6, 11), (7, 10)]) {
+        if (top(header) + 30 <= height) continue;
+        expect(
+          top(footer),
+          greaterThanOrEqualTo(height),
+          reason: 'footer $footer before header $header at $offset',
+        );
+      }
+    }
+  });
+
   testWidgets('pinned footers never cover a pinned header, nor jump '
       'while the list comes into view', (tester) async {
     for (final seed in fuzzSeeds(40)) {
@@ -1000,16 +1044,19 @@ void _enteringTests() {
         }
 
         // Where each footer shows: one out of the view, or behind the pinned
-        // footer around it, may be anywhere there.
-        final outer = [
-          height,
-          for (final f in renderer.pinnedFooters)
-            if (kinds[f].level == 0) at(f).top,
-        ].reduce(math.min);
+        // footer of the section around its own, may be anywhere there.
+        double shownTop(int footer) {
+          final outer = kinds.indexWhere((kind) => kind.level == 0, footer + 1);
+          return [
+            height,
+            at(footer).top,
+            if (renderer.pinnedFooters.contains(outer)) at(outer).top,
+          ].reduce(math.min);
+        }
+
         final tops = {
           for (final i in renderer.itemChildren.keys)
-            if (kinds[i].isFooter)
-              i: math.min(at(i).top, kinds[i].level == 0 ? height : outer),
+            if (kinds[i].isFooter) i: shownTop(i),
         };
         for (final MapEntry(key: footer, value: top) in tops.entries) {
           final pinned = renderer.pinnedFooters.contains(footer);
