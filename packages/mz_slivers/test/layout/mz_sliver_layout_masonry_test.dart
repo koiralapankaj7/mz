@@ -275,11 +275,71 @@ void main() {
     }
   });
 
+  group('an item measured above kept rows', () {
+    // Three columns of items at an estimate of 80; the rows from 9 on kept.
+    List<double> offsetsAfter(int item, double extent) {
+      final layout = MzMasonryLayout.count(
+        crossAxisCount: 3,
+        estimatedItemExtent: 80,
+      );
+      final measured = <int, double>{};
+      final items = FakeItems(extents: measured, defaultExtent: 80);
+      final sink = MzItemExtents();
+      sink
+        ..totalExtent = layout.computeLayout(
+          constraints: sliverConstraints(),
+          textDirection: TextDirection.ltr,
+          itemCount: 30,
+          items: items,
+          sink: sink,
+        )
+        ..resetRows(30);
+      for (var i = 9; i < 15; i++) {
+        sink
+          ..record(i, 80)
+          ..keptRows.add(i);
+      }
+      measured[item] = extent;
+      sink.record(item, extent);
+      layout.applyExtentChanges(
+        extents: measured,
+        constraints: sliverConstraints(),
+        textDirection: TextDirection.ltr,
+        itemCount: 30,
+        items: items,
+        sink: sink,
+      );
+      return [for (var i = 0; i < 15; i++) sink.offsetAt(i)];
+    }
+
+    test('grows up in its column, above the item before it', () {
+      expect(offsetsAfter(8, 100), [
+        for (final row in [0, 80]) ...[row, row, row],
+        // The estimate above it gives the 20 px.
+        ...[160, 160, 140],
+        for (final row in [240, 320]) ...[row, row, row],
+      ]);
+    });
+
+    test('moves the items after it where its run starts', () {
+      expect(offsetsAfter(2, 100), [
+        for (final row in [0, 80, 160, 240, 320]) ...[
+          row,
+          row,
+          if (row == 0) 0 else row + 20,
+        ],
+      ]);
+    });
+  });
+
   // What the renderer measures as the view moves: rows above the rows the
   // previous layout laid out ([MzItemExtents.keptRows]) and rows below
   // them. Every item measured before keeps its column, the kept rows their
   // places, the rows above them keep their ends (the estimates above take
-  // the change), and each column's items follow one another.
+  // the change), and each column's items follow one another. That is within a
+  // run: after a measured item with no kept row in its column of the run, or
+  // too few estimates above it there to take the change, the items flow anew
+  // (the renderer corrects by the first kept row).
   group('measured items keep their columns, kept rows their places', () {
     for (final seed in fuzzSeeds(60)) {
       test('seed $seed', () {
@@ -287,11 +347,7 @@ void main() {
         final count = 200 + random.nextInt(200);
         final kindOf = <int, TestRowKind>{
           for (var i = 0; i < count; i++)
-            // No section starts by the view: a measured item at the top of
-            // a run, with no estimate above it in its column, moves the
-            // items after it (the renderer corrects by the first kept row).
-            if (random.nextInt(60) == 0 && (i < 90 || i >= 180))
-              i: TestRowKind.section,
+            if (random.nextInt(60) == 0) i: TestRowKind.section,
         };
         final layout = MzMasonryLayout(
           gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
@@ -341,14 +397,41 @@ void main() {
           items: items,
           sink: sink,
         );
-        final now = snapshotOf(sink);
-        for (var i = first; i < last; i++) {
-          expect(now[i], old[i], reason: 'offset of kept row $i');
+        // Whether the item measured at [j] has a kept row below it in its
+        // column of the run, and the estimates above it there can take what it
+        // and the measured ones above it grew by: each gives all but a pixel.
+        bool takenAbove(int j) {
+          bool inColumn(int i) => old[2 * count + i] == old[2 * count + j];
+          var below = j + 1;
+          while (below < last &&
+              !kindOf.containsKey(below) &&
+              (below < first || !inColumn(below))) {
+            below++;
+          }
+          if (below == last || kindOf.containsKey(below)) return false;
+          var growth = 0.0;
+          var estimates = 0;
+          for (var i = j; i >= 0 && !kindOf.containsKey(i); i--) {
+            if (!inColumn(i)) continue;
+            if (changes[i] case final extent?) {
+              growth += math.max(0, extent - 80);
+            } else {
+              estimates++;
+            }
+          }
+          return estimates > 0 && growth <= estimates * 79;
         }
-        for (var i = 0; i < count; i++) {
-          // Rows measured as they come into view are placed anew.
-          if (!sink.estimatedAt(i) && !changes.containsKey(i)) {
-            expect(now[2 * count + i], old[2 * count + i], reason: 'column');
+
+        final now = snapshotOf(sink);
+        if (changes.keys.where((j) => j < first).every(takenAbove)) {
+          for (var i = first; i < last; i++) {
+            expect(now[i], old[i], reason: 'offset of kept row $i');
+          }
+          for (var i = 0; i < count; i++) {
+            // Rows measured as they come into view are placed anew.
+            if (!sink.estimatedAt(i) && !changes.containsKey(i)) {
+              expect(now[2 * count + i], old[2 * count + i], reason: 'column');
+            }
           }
         }
         for (final MapEntry(key: j, value: extent) in changes.entries) {
