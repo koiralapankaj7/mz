@@ -224,7 +224,8 @@ class UseAutoDisposeListener extends ResolvedCorrectionProducer {
     if (methodName != 'addListener') return;
 
     // Only offer when `addAutoDisposeListener` resolves in scope.
-    if (!_hasAddAutoDisposeListener(node)) return;
+    final helper = _autoDisposeListenerOf(node);
+    if (helper == null) return;
 
     // Skip multi-section cascades so we don't replace unrelated chained calls.
     if (node.isCascaded &&
@@ -238,8 +239,14 @@ class UseAutoDisposeListener extends ResolvedCorrectionProducer {
     if (args.isEmpty) return;
 
     final callback = args.first.argumentExpression;
-    final targetStr = getTargetName(target);
-    if (targetStr == null) return;
+    final name = getTargetName(target);
+    if (name == null) return;
+    final mustExist =
+        _isNullableTarget(target) &&
+        helper.formalParameters.firstOrNull?.type.nullabilitySuffix !=
+            NullabilitySuffix.question;
+    if (mustExist && node.isNullAware) return;
+    final targetStr = mustExist ? '$name!' : name;
 
     final callbackSource = callback.toSource();
     final statement = statementOf(node);
@@ -254,7 +261,8 @@ class UseAutoDisposeListener extends ResolvedCorrectionProducer {
     });
   }
 
-  bool _hasAddAutoDisposeListener(AstNode node) {
+  ExecutableElement? _autoDisposeListenerOf(AstNode node) {
+    const name = 'addAutoDisposeListener';
     final library = unitResult.libraryElement;
     final enclosingElement =
         node
@@ -266,33 +274,18 @@ class UseAutoDisposeListener extends ResolvedCorrectionProducer {
             ?.declaredFragment
             ?.element;
 
-    if (enclosingElement != null) {
-      if (enclosingElement.lookUpMethod(
-            name: 'addAutoDisposeListener',
-            library: library,
-          ) !=
-          null) {
-        return true;
-      }
-    }
-
-    if (library.topLevelFunctions.any(
-      (f) => f.name == 'addAutoDisposeListener',
-    )) {
-      return true;
-    }
+    final declared =
+        enclosingElement?.lookUpMethod(name: name, library: library) ??
+        library.topLevelFunctions.where((f) => f.name == name).firstOrNull;
+    if (declared != null) return declared;
 
     for (final fragment in library.fragments) {
       for (final imp in fragment.libraryImports) {
-        final importedLib = imp.importedLibrary;
-        if (importedLib != null &&
-            importedLib.exportNamespace.get2('addAutoDisposeListener') !=
-                null) {
-          return true;
-        }
+        final imported = imp.importedLibrary?.exportNamespace.get2(name);
+        if (imported is ExecutableElement) return imported;
       }
     }
 
-    return false;
+    return null;
   }
 }

@@ -1,4 +1,5 @@
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_dart.dart';
 
@@ -35,7 +36,7 @@ extension StatementEdits on DartFileEditBuilder {
     );
   }
 
-  /// Writes [lines] into [dispose], before it calls `super`.
+  /// Writes [lines] into [dispose], before it calls `super` or returns.
   void addToDispose(
     MethodDeclaration dispose,
     List<String> lines,
@@ -48,10 +49,12 @@ extension StatementEdits on DartFileEditBuilder {
     final body = dispose.body;
     if (body is ExpressionFunctionBody) {
       final expression = body.expression;
-      final last = '${expression.toSource()};';
-      final all = _isSuperDispose(expression)
-          ? [...lines, last]
-          : [last, ...lines];
+      final source = '${expression.toSource()};';
+      final all = dispose.declaredFragment?.element.returnType is! VoidType
+          ? [...lines, 'return $source']
+          : _isSuperDispose(expression)
+          ? [...lines, source]
+          : [source, ...lines];
       final start = body.functionDefinition.offset;
       addSimpleReplacement(
         SourceRange(start, body.end - start),
@@ -63,8 +66,13 @@ extension StatementEdits on DartFileEditBuilder {
 
     final block = body.block;
     for (final statement in block.statements) {
-      if (statement is ExpressionStatement &&
-          _isSuperDispose(statement.expression)) {
+      final isEnd = switch (statement) {
+        ReturnStatement() => true,
+        ExpressionStatement(:final expression) =>
+          expression is ThrowExpression || _isSuperDispose(expression),
+        _ => false,
+      };
+      if (isEnd) {
         addBefore(statement, lines, content);
         return;
       }

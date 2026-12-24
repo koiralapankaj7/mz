@@ -242,6 +242,113 @@ $members
   }''',
   );
 
+  Future<void> test_removes_before_the_return_that_ends_a_dispose() =>
+      _expectFixed(
+        AddRemoveListenerCall.new,
+        '''
+  final _c = ScrollController();
+  void go() => [!_c.addListener(_f)!];
+  void dispose() {
+    _f();
+    return;
+  }''',
+        '''
+  final _c = ScrollController();
+  void go() => _c.addListener(_f);
+  void dispose() {
+    _f();
+    _c.removeListener(_f);
+    return;
+  }''',
+      );
+
+  Future<void> test_removes_before_the_throw_that_ends_a_dispose() =>
+      _expectFixed(
+        AddRemoveListenerCall.new,
+        '''
+  final _c = ScrollController();
+  void go() => [!_c.addListener(_f)!];
+  void dispose() { _f(); throw ''; }''',
+        '''
+  final _c = ScrollController();
+  void go() => _c.addListener(_f);
+  void dispose() { _f(); _c.removeListener(_f); throw ''; }''',
+      );
+
+  Future<void> test_a_dispose_with_an_arrow_still_returns_its_value() =>
+      _expectFixed(
+        AddRemoveListenerCall.new,
+        '''
+  final _c = ScrollController();
+  void go() => [!_c.addListener(_f)!];
+  Future<void> dispose() => Future.value();''',
+        '''
+  final _c = ScrollController();
+  void go() => _c.addListener(_f);
+  Future<void> dispose() {
+    _c.removeListener(_f);
+    return Future.value();
+  }''',
+      );
+
+  Future<void> test_a_dispose_with_an_arrow_async_still_waits() => _expectFixed(
+    AddRemoveListenerCall.new,
+    '''
+  final _c = ScrollController();
+  void go() => [!_c.addListener(_f)!];
+  Future<void> dispose() async => Future.value();''',
+    '''
+  final _c = ScrollController();
+  void go() => _c.addListener(_f);
+  Future<void> dispose() async {
+    _c.removeListener(_f);
+    return Future.value();
+  }''',
+  );
+
+  Future<void> test_auto_dispose_leaves_a_target_that_can_be_null() =>
+      _expectFixed(
+        UseAutoDisposeListener.new,
+        '''
+  ScrollController? _c;
+  void go() {
+    [!_c?.addListener(_f)!];
+  }''',
+        null,
+      );
+
+  Future<void> test_auto_dispose_takes_a_target_that_can_be_null() =>
+      _expectFixed(
+        UseAutoDisposeListener.new,
+        '''
+  ScrollController? _c;
+  void addAutoDisposeListener(Listenable? on, [VoidCallback? listener]) {}
+  void go() {
+    [!_c?.addListener(_f)!];
+  }''',
+        '''
+  ScrollController? _c;
+  void addAutoDisposeListener(Listenable? on, [VoidCallback? listener]) {}
+  void go() {
+    addAutoDisposeListener(_c, _f);
+  }''',
+      );
+
+  Future<void> test_auto_dispose_keeps_the_null_assertion_of_a_target() =>
+      _expectFixed(
+        UseAutoDisposeListener.new,
+        '''
+  ScrollController? _c;
+  void go() {
+    [!_c!.addListener(_f)!];
+  }''',
+        '''
+  ScrollController? _c;
+  void go() {
+    addAutoDisposeListener(_c!, _f);
+  }''',
+      );
+
   Future<void> test_disposes_in_a_dispose_on_one_line() => _expectFixed(
     AddDisposeCall.new,
     '''
