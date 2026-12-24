@@ -358,7 +358,7 @@ void main() {
       expect(await b.copy(), 'a0|b0|c0\na1|b1|c1');
     });
 
-    testWidgets('fill nothing; one range fills each run of its columns', (
+    testWidgets('fill nothing; one range fills its columns at once', (
       tester,
     ) async {
       final b = SelectionBench(tester)..locked = {'b'};
@@ -372,10 +372,9 @@ void main() {
       expect(b.fills, isEmpty);
       b.range.setRange(const MzCellRange(0, 'a', 2, 'c'));
       await b.key(LogicalKeyboardKey.keyD, ctrl: true);
-      expect(
-        [for (final f in b.fills) f.target],
-        const [MzCellRange(0, 'a', 2, 'a'), MzCellRange(0, 'c', 2, 'c')],
-      );
+      final fill = b.fills.single;
+      expect(fill.target, const MzCellRange(0, 'a', 2, 'c'));
+      expect(fill.targetColumns, ['a', 'c']);
     });
   });
 

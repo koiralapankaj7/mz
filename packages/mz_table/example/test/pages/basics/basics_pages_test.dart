@@ -134,7 +134,9 @@ void main() {
         source: MzCellRange(3, 'city', 3, 'city'),
         target: MzCellRange(3, 'city', 1, 'city'),
         sourceRows: [3],
+        sourceColumns: ['city'],
         targetRows: [2, 1],
+        targetColumns: ['city'],
       ),
     );
     await tester.pump();
@@ -157,7 +159,9 @@ void main() {
         source: MzCellRange(0, 'bonus', 0, 'bonus'),
         target: MzCellRange(0, 'bonus', 1, 'bonus'),
         sourceRows: [0],
+        sourceColumns: ['bonus'],
         targetRows: [1],
+        targetColumns: ['bonus'],
       ),
     );
     table.clipboard!.onPaste!(
@@ -255,7 +259,9 @@ void main() {
           source: MzCellRange(remoteIdx, 'city', remoteIdx, 'city'),
           target: MzCellRange(remoteIdx, 'city', otherIdx, 'city'),
           sourceRows: [remoteIdx],
+          sourceColumns: const ['city'],
           targetRows: [otherIdx],
+          targetColumns: const ['city'],
         ),
       );
       await tester.pump();

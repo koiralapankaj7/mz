@@ -1146,20 +1146,20 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
       far,
       clamped.focusColumn,
     );
-    // Each run of columns by itself: from the first to the last of a report is
-    // all of it.
-    for (final run in mzRunsOf(cells.blocks.single.columns)) {
-      if (!mounted) return null;
-      onFill(
-        MzCellFill(
-          source: cells.across(run, top, bottom),
-          target: cells.across(run, first, far),
-          sourceRows: sourceRows,
-          targetRows: targetRows,
-          series: series,
-        ),
-      );
-    }
+    final columns = List<Object>.unmodifiable([
+      for (final at in cells.blocks.single.columns) cells.leaves[at].id,
+    ]);
+    onFill(
+      MzCellFill(
+        source: clamped,
+        target: target,
+        sourceRows: sourceRows,
+        sourceColumns: columns,
+        targetRows: targetRows,
+        targetColumns: columns,
+        series: series,
+      ),
+    );
     return mounted ? target : null;
   }
 }

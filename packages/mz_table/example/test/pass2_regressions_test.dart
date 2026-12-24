@@ -191,7 +191,9 @@ void main() {
             source: MzCellRange.cell(srcCityIdx, 'city'),
             target: MzCellRange.cell(dstCityIdx, 'city'),
             sourceRows: [srcCityIdx],
+            sourceColumns: const ['city'],
             targetRows: [dstCityIdx],
+            targetColumns: const ['city'],
           ),
         );
         await tester.pump();
@@ -227,7 +229,9 @@ void main() {
             source: MzCellRange.cell(srcRoleIdx, 'role'),
             target: MzCellRange.cell(dstRoleIdx, 'role'),
             sourceRows: [srcRoleIdx],
+            sourceColumns: const ['role'],
             targetRows: [dstRoleIdx],
+            targetColumns: const ['role'],
           ),
         );
         await tester.pump();

@@ -747,13 +747,17 @@ void main() {
         source: MzCellRange.cell(1, 'a'),
         target: MzCellRange(1, 'a', 4, 'a'),
         sourceRows: [1],
+        sourceColumns: ['a'],
         targetRows: [2, 3, 4],
+        targetColumns: ['a'],
       );
       final b = MzCellFill(
         source: MzCellRange.cell(1, 'a'),
         target: MzCellRange(1, 'a', 4, 'a'),
         sourceRows: [1],
+        sourceColumns: ['a'],
         targetRows: [2, 3, 4],
+        targetColumns: ['a'],
       );
       expect(a, b);
       expect(a.hashCode, b.hashCode);
@@ -761,7 +765,9 @@ void main() {
         source: a.source,
         target: a.target,
         sourceRows: a.sourceRows,
+        sourceColumns: a.sourceColumns,
         targetRows: [2, 4],
+        targetColumns: a.targetColumns,
       );
       expect(a, isNot(skipping));
     });
@@ -2957,13 +2963,17 @@ void main() {
               source: MzCellRange(1, 'a', 2, 'b'),
               target: MzCellRange(1, 'a', 3, 'b'),
               sourceRows: [1, 2],
+              sourceColumns: ['a', 'b'],
               targetRows: [3],
+              targetColumns: ['a', 'b'],
             ),
             MzCellFill(
               source: MzCellRange(1, 'a', 3, 'b'),
               target: MzCellRange(1, 'a', 4, 'b'),
               sourceRows: [1, 2, 3],
+              sourceColumns: ['a', 'b'],
               targetRows: [4],
+              targetColumns: ['a', 'b'],
             ),
           ]);
           expect(
@@ -2978,7 +2988,9 @@ void main() {
               source: MzCellRange(1, 'a', 4, 'b'),
               target: MzCellRange(4, 'a', 0, 'b'),
               sourceRows: [4, 3, 2, 1],
+              sourceColumns: ['a', 'b'],
               targetRows: [0],
+              targetColumns: ['a', 'b'],
             ),
           );
         },
@@ -4071,7 +4083,9 @@ void main() {
         source: MzCellRange(0, 'a', 0, 'a'),
         target: MzCellRange(0, 'a', 2, 'a'),
         sourceRows: [0],
+        sourceColumns: ['a'],
         targetRows: [1, 2],
+        targetColumns: ['a'],
       );
       expect(fill1.hashCode, fill1.hashCode);
       expect(fill1.toString(), contains('MzCellFill('));

@@ -1,5 +1,6 @@
-// The rows a fill reads and writes: MzCellFill.sourceRows and targetRows over
-// disabled and group rows, for each way to fill.
+// The cells a fill reads and writes: the rows and columns of an MzCellFill over
+// disabled and group rows and columns the user may not select, for each way to
+// fill.
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -42,11 +43,15 @@ void main() {
   });
   tearDown(() => controller.dispose());
 
-  Future<void> pump(WidgetTester tester, MzTableDelegate rows) => pumpTable(
+  Future<void> pump(
+    WidgetTester tester,
+    MzTableDelegate rows, {
+    List<MzColumnNode>? columns,
+  }) => pumpTable(
     tester,
     MzTable(
       delegate: rows,
-      columns: editColumns,
+      columns: columns ?? editColumns,
       itemExtent: editRowHeight,
       controller: controller,
       navigation: const MzTableNavigation.cells(),
@@ -86,13 +91,18 @@ void main() {
   );
 
   /// Drags the fill handle of a range ending at row [from] to row [to].
-  Future<void> drag(WidgetTester tester, int from, int to) async {
+  Future<void> drag(
+    WidgetTester tester,
+    int from,
+    int to, {
+    String column = 'a',
+  }) async {
     final mouse = await tester.startGesture(
-      cellRect(tester, dataRow(from), 'a')!.bottomRight - const Offset(1, 1),
+      cellRect(tester, dataRow(from), column)!.bottomRight - const Offset(1, 1),
       kind: PointerDeviceKind.mouse,
     );
     await tester.pump();
-    await mouse.moveTo(cellCenterOf(tester, to, 'a'));
+    await mouse.moveTo(cellCenterOf(tester, to, column));
     await tester.pump();
     await mouse.up();
     await tester.pump();
@@ -214,6 +224,46 @@ void main() {
       ],
     ]);
   }, variant: linux);
+
+  for (final (name, fill, target) in [
+    ('Ctrl+D', fillDown, const MzCellRange(1, 'a', 3, 'c')),
+    (
+      'Alt+Shift+Down',
+      (WidgetTester tester) => fillRow(tester, up: false),
+      const MzCellRange(1, 'a', 4, 'c'),
+    ),
+    (
+      'a drag',
+      (WidgetTester tester) => drag(tester, 3, 6, column: 'c'),
+      const MzCellRange(1, 'a', 6, 'c'),
+    ),
+  ]) {
+    testWidgets('$name over a column that may not be selected is one report '
+        'of the columns beside it', (tester) async {
+      await pump(
+        tester,
+        _Rows([for (var i = 0; i < 8; i++) 'r$i']),
+        columns: [
+          for (final id in ['a', 'b', 'c'])
+            MzColumn(
+              id: id,
+              title: id,
+              width: const MzColumnWidth.fixed(100),
+              text: (row) => '$id$row',
+              actions: id == 'b' ? const {} : MzColumnAction.defaults,
+            ),
+        ],
+      );
+      await tapCell(tester, 1, 'a');
+      controller.range.setRange(const MzCellRange(1, 'a', 3, 'c'));
+      await tester.pump();
+      await fill(tester);
+      expect(fills, hasLength(1));
+      expect(fills.single.sourceColumns, ['a', 'c']);
+      expect(fills.single.targetColumns, ['a', 'c']);
+      expect(fills.single.target, target);
+    }, variant: linux);
+  }
 
   testWidgets('a fill with no enabled row to read or to write reports '
       'nothing', (tester) async {

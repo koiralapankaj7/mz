@@ -410,14 +410,17 @@ class MzRowEditEnd extends MzCellEditEvent {
 /// [MzTableEditing.onFill].
 ///
 /// Triggered by dragging the selection fill handle, pressing Ctrl/Cmd+D (fill
-/// down), or pressing Alt+Shift+Down/Up (fill row). For each column of
-/// [source], the application copies the values of [sourceRows], or continues
-/// them when [series] is `true`, into [targetRows].
+/// down), or pressing Alt+Shift+Down/Up (fill row). For each of
+/// [sourceColumns], the application copies the values of [sourceRows], or
+/// continues them when [series] is `true`, into [targetRows] of the column at
+/// the same place in [targetColumns].
 ///
-/// Each action is reported once. [sourceRows] and [targetRows] skip disabled
-/// and non-data (group, header, footer) rows consistently with copy and paste,
-/// so the first value goes to `targetRows[0]`, the next to `targetRows[1]`, and
-/// so on.
+/// Each action is reported once, however many columns it fills, so write it in
+/// one go: a write can sort or filter the rows, and the indices name them as
+/// they were before it. The rows skip disabled and non-data (group, header,
+/// footer) ones, and the columns those the user may not select, consistently
+/// with copy and paste, so the first value goes to `targetRows[0]`, the next to
+/// `targetRows[1]`, and so on.
 @immutable
 class MzCellFill {
   /// Creates an [MzCellFill] from [source] over [target].
@@ -425,27 +428,43 @@ class MzCellFill {
     required this.source,
     required this.target,
     required this.sourceRows,
+    required this.sourceColumns,
     required this.targetRows,
+    required this.targetColumns,
     this.series = true,
   });
 
   /// The original cell range supplying the fill values.
+  ///
+  /// It spans the rows and columns the fill skips too; [sourceRows] and
+  /// [sourceColumns] are the ones to read.
   final MzCellRange source;
 
   /// The range covered by the fill operation: [source] and the rows it fills,
   /// from the edge of [source] the fill leaves behind
   /// ([MzCellRange.anchorRow]) to the row it reaches.
   ///
-  /// It spans the rows the fill skips too; [targetRows] are the ones to write.
+  /// It spans the rows and columns the fill skips too; [targetRows] and
+  /// [targetColumns] are the ones to write.
   final MzCellRange target;
 
   /// The data row indices of [source] supplying the values, in fill order: from
   /// the top for a fill down, from the bottom for a fill up.
   final List<int> sourceRows;
 
+  /// The identifiers of the columns of [source] supplying the values, in
+  /// display order.
+  final List<Object> sourceColumns;
+
   /// The data row indices to write, in fill order: from the row nearest
   /// [source] outward.
   final List<int> targetRows;
+
+  /// The identifiers of the columns to write, in display order.
+  ///
+  /// The table fills down and up, so each column takes its own values: these
+  /// are the [sourceColumns].
+  final List<Object> targetColumns;
 
   /// Whether the filled cells may continue [source] as a series (1, 2, then
   /// 3).
@@ -460,7 +479,9 @@ class MzCellFill {
       other.source == source &&
       other.target == target &&
       listEquals(other.sourceRows, sourceRows) &&
+      listEquals(other.sourceColumns, sourceColumns) &&
       listEquals(other.targetRows, targetRows) &&
+      listEquals(other.targetColumns, targetColumns) &&
       other.series == series;
 
   @override

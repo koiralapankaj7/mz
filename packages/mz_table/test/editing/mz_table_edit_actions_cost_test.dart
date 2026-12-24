@@ -509,7 +509,9 @@ void main() {
             source: MzCellRange(2, 'a', 2, 'b'),
             target: MzCellRange(2, 'a', 5, 'b'),
             sourceRows: [2],
+            sourceColumns: ['a', 'b'],
             targetRows: [3, 5],
+            targetColumns: ['a', 'b'],
             series: false,
           ),
         ]);
@@ -525,7 +527,9 @@ void main() {
             source: MzCellRange(1, 'a', 2, 'b'),
             target: MzCellRange(1, 'a', 8, 'b'),
             sourceRows: [1, 2],
+            sourceColumns: ['a', 'b'],
             targetRows: [4, 5, 7, 8],
+            targetColumns: ['a', 'b'],
           ),
         ]);
         expect(
@@ -544,7 +548,9 @@ void main() {
             source: MzCellRange(5, 'a', 5, 'b'),
             target: MzCellRange(5, 'a', 1, 'b'),
             sourceRows: [5],
+            sourceColumns: ['a', 'b'],
             targetRows: [4, 2, 1],
+            targetColumns: ['a', 'b'],
           ),
         ]);
       }, variant: _s1Linux);

@@ -143,13 +143,13 @@ class MzSelectionResolution {
   /// The first to the last cell of cells that are one block.
   MzCellRange get outline {
     final (:top, :bottom, :columns) = blocks.single;
-    return across((columns.first, columns.last), top, bottom);
+    return MzCellRange(
+      top,
+      leaves[columns.first].id,
+      bottom,
+      leaves[columns.last].id,
+    );
   }
-
-  /// The cells from row [from] to row [to] in the [leaves] from the first to
-  /// the last of [columns].
-  MzCellRange across((int, int) columns, int from, int to) =>
-      MzCellRange(from, leaves[columns.$1].id, to, leaves[columns.$2].id);
 
   /// The rows of [block] a command takes, from the top down.
   Iterable<int> rowsOf(MzSelectionBlock block) sync* {

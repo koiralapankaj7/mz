@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:mz_collection/mz_collection.dart' show fillSeries;
 import 'package:mz_table/mz_table.dart';
@@ -188,17 +186,12 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
   /// and are written by the rows, all in one batch (one undo step) unless
   /// switched off.
   void _fill(MzCellFill fill) {
-    final MzCellFill(:source, :sourceRows, :targetRows) = fill;
+    final MzCellFill(:source, :sourceRows, :targetRows, :targetColumns) = fill;
     final shown = _data.shown;
-    final leaves = _data.shownColumns;
-    final c0 = leaves.indexWhere((c) => c.id == source.anchorColumn);
-    final c1 = leaves.indexWhere((c) => c.id == source.focusColumn);
-    if (c0 < 0 || c1 < 0) return;
-    final columns = leaves.sublist(math.min(c0, c1), math.max(c0, c1) + 1);
     var written = 0;
     void apply() {
-      for (final column in columns) {
-        final reads = _data.readsOf(column.id);
+      for (final column in targetColumns) {
+        final reads = _data.readsOf(column);
         if (reads?.write == null) continue;
         final read = reads!.value ?? reads.text!;
         // The rows are by row index (the sheet shows no group rows).
@@ -210,7 +203,7 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
                   seeds[k % seeds.length],
               ];
         for (final (k, value) in values.indexed) {
-          _data.write(shown[targetRows[k]], column.id, value);
+          _data.write(shown[targetRows[k]], column, value);
           written++;
         }
       }
@@ -225,7 +218,7 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
     final (top, bottom) = source.rows;
     _log.add(
       'onFill rows ${top + 1}-${bottom + 1} → ${fill.target.focusRow + 1} '
-      '(${columns.length} columns): $written cells'
+      '(${targetColumns.length} columns): $written cells'
       '${_oneStep ? ' in one batch' : ''}',
     );
   }

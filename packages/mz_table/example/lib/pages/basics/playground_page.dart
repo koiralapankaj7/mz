@@ -294,19 +294,12 @@ class _PlaygroundPageState extends State<PlaygroundPage>
   }
 
   void _fill(MzCellFill fill) {
-    final leaves = data.shownColumns;
-    final c0 = leaves.indexWhere((c) => c.id == fill.source.anchorColumn);
-    final c1 = leaves.indexWhere((c) => c.id == fill.source.focusColumn);
-    if (c0 < 0 || c1 < 0) return;
     final sourceItems = [for (final r in fill.sourceRows) ?itemAt(r)];
     final targetItems = [for (final r in fill.targetRows) ?itemAt(r)];
     if (sourceItems.isEmpty) return;
     data.batch(() {
-      for (final column in leaves.sublist(
-        math.min(c0, c1),
-        math.max(c0, c1) + 1,
-      )) {
-        final reads = data.readsOf(column.id);
+      for (final column in fill.targetColumns) {
+        final reads = data.readsOf(column);
         if (reads?.write == null) continue;
         final read = reads!.value ?? reads.text!;
         final seeds = [for (final item in sourceItems) read(item)];
@@ -317,7 +310,7 @@ class _PlaygroundPageState extends State<PlaygroundPage>
                   seeds[k % seeds.length],
               ];
         for (final (k, value) in values.indexed) {
-          data.write(targetItems[k], column.id, value);
+          data.write(targetItems[k], column, value);
         }
       }
     });
