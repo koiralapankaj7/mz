@@ -2073,9 +2073,12 @@ class _UndoHistory<E> {
     ...(redo ? _redo : _undo).toList().reversed.take(count),
   ];
 
-  /// Makes [entry] the next step to undo or, with [redo], to redo.
-  void put(E entry, {required bool redo}) =>
-      (redo ? _redo : _undo).addLast(entry);
+  /// Makes [entry] the next step to undo, or with [redo] to redo. The oldest
+  /// step to undo makes room for it when there is none.
+  void put(E entry, {required bool redo}) {
+    if (!redo && _undo.length >= maxEntries) _undo.removeFirst();
+    (redo ? _redo : _undo).addLast(entry);
+  }
 
   /// Removes [entry] and returns where it was in [steps], or `-1`.
   int remove(E entry) {

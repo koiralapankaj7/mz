@@ -1507,6 +1507,26 @@ void main() {
       expect(saves.edits.canUndo, isFalse);
     });
 
+    test('is a step in the place of the oldest one when there is no room for '
+        'more', () async {
+      final saves = _Saves(maxEntries: 2)
+        ..set('0', _a, 1)
+        ..set('0', _b, 2)
+        ..accept();
+      await saves.edits.revert();
+      final reverted = [...saves.underWay];
+      saves
+        ..set('1', _a, 3)
+        ..set('1', _b, 4)
+        ..refuse(reverted);
+      expect(saves.edits.undoCount, 2);
+      await saves.edits.undo();
+      await saves.edits.undo();
+      expect(saves.rows['0'], (id: '0', a: 0, b: 0));
+      expect(saves.rows['1'], (id: '1', a: 3, b: 4));
+      expect(saves.edits.canUndo, isFalse);
+    });
+
     test('can be undone when the row has another key by then', () async {
       final saves = _Saves()
         ..set('0', _a, 1)
