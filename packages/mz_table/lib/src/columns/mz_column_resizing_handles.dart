@@ -21,14 +21,14 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
 /// The resizable column whose grab zone holds the row-local [x] in a
 /// header row [width] wide at [solution], or null: the zone of each
-/// column in [shown] that [resizes] is [zone] wide inside its trailing
-/// edge where the offsets show it; a body column's is cut to the body
-/// (it never reaches over the pins), and a scroll area column cut by its
-/// region has none.
+/// column of [byId] that [resizes] is [zone] wide inside its trailing
+/// edge where the offsets show it, never where another column paints over
+/// it; a body column's is cut to the body, and a scroll area column cut by
+/// its region has none.
 @internal
 Object? mzResizeZoneAt(
   MzColumnSolution solution,
-  List<MzColumn> shown,
+  Map<Object, MzColumn> byId,
   double x,
   double width, {
   required double zone,
@@ -39,7 +39,6 @@ Object? mzResizeZoneAt(
   double scroll = 0,
   double leadingScrollAreaScroll = 0,
   double trailingScrollAreaScroll = 0,
-  Map<Object, MzColumn>? byId,
 }) {
   final logical = textDirection == .rtl ? width - x : x;
   final bodyStart = solution.leadingPinnedWidth;
@@ -47,17 +46,17 @@ Object? mzResizeZoneAt(
   final (stuckLead, stuckTrail) = solution.stuckWidths(scroll);
   final plainStart = bodyStart + stuckLead;
   final plainEnd = bodyEnd - stuckTrail;
-  Object? check(MzColumn column) {
-    if (!resizes(column) || minimized(column.id)) return null;
+  bool holds(MzColumn column) {
+    if (!resizes(column) || minimized(column.id)) return false;
     final span = solution.shownSpanOf(
       column.id,
       scroll: scroll,
       leadingScrollAreaScroll: leadingScrollAreaScroll,
       trailingScrollAreaScroll: trailingScrollAreaScroll,
     );
-    if (span == null) return null;
+    if (span == null) return false;
     final columnWidth = solution.widthById[column.id] ?? 0;
-    if (span.$2 - span.$1 < columnWidth - kMzEdgeTolerance) return null;
+    if (span.$2 - span.$1 < columnWidth - kMzEdgeTolerance) return false;
     final effectiveZone = (isStrip?.call(column.id) ?? false)
         ? math.min(zone, columnWidth / 3)
         : zone;
@@ -68,27 +67,19 @@ Object? mzResizeZoneAt(
       from = math.max(from, pin == .none ? plainStart : bodyStart);
       to = math.min(to, pin == .none ? plainEnd : bodyEnd);
     }
-    return logical >= from && logical <= to ? column.id : null;
+    return logical >= from && logical <= to;
   }
 
-  final map = byId ?? {for (final c in shown) c.id: c};
-  // Trailing pins paint over leading pins; check in reverse paint order.
-  for (final id in [...solution.trailingIds, ...solution.leadingIds]) {
-    if (map[id] case final c? when check(c) != null) return id;
-  }
-  if (logical >= bodyStart && logical <= bodyEnd) {
-    Object? probe(double at) => solution.shownColumnAt(
-      at,
-      scroll: scroll,
-      leadingScrollAreaScroll: leadingScrollAreaScroll,
-      trailingScrollAreaScroll: trailingScrollAreaScroll,
-    );
-    Object? checkId(Object? id) =>
-        id != null && map[id] != null && check(map[id]!) != null ? id : null;
-    final a = probe(math.max(bodyStart, logical - 1e-6));
-    if (checkId(a) != null) return a;
-    final b = probe(logical);
-    if (b != a && checkId(b) != null) return b;
+  // The column that ends at the point, else the one that shows there.
+  for (final at in [logical - 1e-6, logical]) {
+    final column =
+        byId[solution.shownColumnAt(
+          at,
+          scroll: scroll,
+          leadingScrollAreaScroll: leadingScrollAreaScroll,
+          trailingScrollAreaScroll: trailingScrollAreaScroll,
+        )];
+    if (column != null && holds(column)) return column.id;
   }
   return null;
 }
@@ -422,7 +413,7 @@ class RenderMzResizeHandles extends RenderBox
         plan.isMinimized(id) || solution.budgetMinimizedIds.contains(id);
     return mzResizeZoneAt(
       solution,
-      plan.displayLeavesAt(width),
+      plan.leavesById,
       x,
       width,
       zone: zone,
@@ -434,7 +425,6 @@ class RenderMzResizeHandles extends RenderBox
       scroll: mzPixelsOf(h.body),
       leadingScrollAreaScroll: mzPixelsOf(h.leading),
       trailingScrollAreaScroll: mzPixelsOf(h.trailing),
-      byId: plan.leavesById,
     );
   }
 

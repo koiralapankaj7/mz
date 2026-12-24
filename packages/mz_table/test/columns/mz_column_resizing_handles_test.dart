@@ -1535,47 +1535,58 @@ void main() {
       },
     );
 
-    test('mzResizeZoneAt trailing pin wins over overlapping leading pin', () {
-      final plan = MzColumnPlan(const [
-        MzColumn(
-          id: 'l',
-          width: MzColumnWidth.resizable(250),
-          pin: MzColumnPin.leading,
+    testWidgets('an edge under another pinned column takes no press', (
+      tester,
+    ) async {
+      final resizes = <MzColumnResizeEvent>[];
+      final sorted = <Object>[];
+      // The pins are wider than the table: t covers l from 150 on.
+      await pumpTable(
+        tester,
+        MzTable.builder(
+          rowCount: 4,
+          columns: [
+            for (final (id, pin) in [
+              ('l', MzColumnPin.leading),
+              ('t', MzColumnPin.trailing),
+            ])
+              MzColumn(
+                id: id,
+                title: id,
+                pin: pin,
+                width: const MzColumnWidth.resizable(250),
+                text: (i) => '$id$i',
+              ),
+          ],
+          columnResizing: MzColumnResizing(onResize: resizes.add),
+          sorting: MzTableSorting(
+            sortKeys: const [],
+            onSort: (change) => sorted.add(change.columnId),
+          ),
         ),
-        MzColumn(
-          id: 't',
-          width: MzColumnWidth.resizable(250),
-          pin: MzColumnPin.trailing,
-        ),
-      ]);
-      final sol = plan.solve(400);
-      // At x=398 (t's trailing edge 400), trailing pin t wins.
-      expect(
-        mzResizeZoneAt(
-          sol,
-          plan.leaves,
-          398,
-          400,
-          zone: 12,
-          resizes: (_) => true,
-          minimized: (_) => false,
-        ),
-        't',
+        size: const Size(400, 400),
       );
-      // At x=248 (l's trailing edge 250, overlapped by t at 150..400),
-      // l still sits under t; check l's uncovered edge is outside t.
-      expect(
-        mzResizeZoneAt(
-          sol,
-          plan.leaves,
-          248,
-          400,
-          zone: 12,
-          resizes: (_) => true,
-          minimized: (_) => false,
-        ),
-        'l',
+      await _mouseAt(tester, const Offset(248, 20));
+      expect(_cursor(), isNot(SystemMouseCursors.resizeColumn));
+      await tester.tapAt(const Offset(248, 20));
+      await tester.pump(kDoubleTapTimeout);
+      expect(sorted, ['t']);
+      for (final y in [20.0, 72.0]) {
+        await tester.dragFrom(
+          Offset(248, y),
+          const Offset(-40, 0),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(resizes, isEmpty);
+      await tester.dragFrom(
+        const Offset(398, 20),
+        const Offset(-40, 0),
+        kind: PointerDeviceKind.mouse,
       );
+      await tester.pumpAndSettle();
+      expect({for (final resize in resizes) resize.columnId}, {'t'});
     });
 
     testWidgets('headerless table paints resize hover line across full body', (
@@ -1695,7 +1706,7 @@ void main() {
         expect(
           mzResizeZoneAt(
             sol,
-            plan.displayLeavesAt(300),
+            plan.leavesById,
             15,
             300,
             zone: 24,
@@ -1708,7 +1719,7 @@ void main() {
         expect(
           mzResizeZoneAt(
             sol,
-            plan.displayLeavesAt(300),
+            plan.leavesById,
             25,
             300,
             zone: 24,
