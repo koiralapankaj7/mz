@@ -83,6 +83,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   backslash before it (`%5C%2C`). Addresses of 0.1 are read as before, but for a
   single id with a comma in it (`selected=a%2Cb` names two ids now), two
   backslashes in a row (they are one now) and the text `\0` (it is `null` now).
+- Declared sections stand first on a level without a group sort, in the order
+  they were declared in, whatever they hold. The empty ones stood after the
+  others, so a section moved with its first and last item. Give the group a
+  `sortOption` for another order.
+- `GroupInfo.totalCount` is the declared number of items of a section until its
+  last page has come (`declareSection(values, totalCount: 57)`), and the items
+  that are there from then on. `group.node.flattenedLength` is the number of
+  loaded ones. Nothing changes without a declared number.
 
 **Search**
 
@@ -132,6 +140,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Items that come, go and change**
 
+- `CollectionController.declareSections` declares several sections with one
+  rebuild, also in place of the ones before (`replace: true`).
 - `CollectionController.flatten`, which unpacks items that hold others whichever
   way they come in: a call, a page or a stream. It returns the items with their
   parents (`CollectionFlatItems`), so an item moves when only its parent
