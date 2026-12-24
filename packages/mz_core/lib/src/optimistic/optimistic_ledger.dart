@@ -179,7 +179,8 @@ final class OptimisticRecord<K, V> {
     final by = _isStoredAfter(write)
         ? _confirmedBy
         : _writes.where((other) => other.sequence > write.sequence).firstOrNull;
-    if (by != null) _ledger._onSettled?.call(key, write, by);
+    if (by == null) return;
+    _ledger._onSettled?.call(key, write, by, write.values[key] as V);
   }
 
   /// Drops the failed writes that never count again, because a later one was
@@ -312,11 +313,13 @@ final class OptimisticLedger<K, V> {
   /// compares two values of a key. Without it `==` does, which is not enough
   /// when that compares only a part of a value, such as the id of a row.
   ///
-  /// [onSettled] is told of a value that was stored, without a `by`. It is also
-  /// told of one that is not shown or marked again because of a newer write
-  /// `by` of its key: it was refused or given up while `by` lies on it or after
-  /// `by` was stored, or it was marked until `by` was stored or refused as
-  /// well. The [OptimisticWrite.status] says which. While the write
+  /// [onSettled] is told of a value that was stored, without a `by`. Then the
+  /// `value` is what came back for the key. It is the one of the write when
+  /// nothing did, or when a newer one was stored before. It is also told of one
+  /// that is not shown or marked again because of a newer write `by` of its
+  /// key: it was refused or given up while `by` lies on it or after `by` was
+  /// stored, or it was marked until `by` was stored or refused as well. The
+  /// [OptimisticWrite.status] says which. While the write
   /// [OptimisticWrite.isOpen], as after a timeout or when it was given up, the
   /// value can still be stored or refused, and is told of again then. When it
   /// was refused after it was given up it stays
@@ -326,7 +329,8 @@ final class OptimisticLedger<K, V> {
   ///
   /// [onRebased] is told of a value from elsewhere that takes the place of the
   /// confirmed one under the writes of its key: [rebase] brought it, or the
-  /// scope that came back with a write of other keys.
+  /// scope that came back with a write of other keys. It can be what the server
+  /// has just stored for one of the writes, sent before the reply to that.
   ///
   /// Both are called while the ledger changes, so they must not use the ledger.
   OptimisticLedger({
@@ -336,6 +340,7 @@ final class OptimisticLedger<K, V> {
       K key,
       OptimisticWrite<K, V> write,
       OptimisticWrite<K, V>? by,
+      V value,
     )?
     onSettled,
     void Function(K key, V value)? onRebased,
@@ -350,6 +355,7 @@ final class OptimisticLedger<K, V> {
     K key,
     OptimisticWrite<K, V> write,
     OptimisticWrite<K, V>? by,
+    V value,
   )?
   _onSettled;
   final void Function(K key, V value)? _onRebased;
@@ -530,15 +536,19 @@ final class OptimisticLedger<K, V> {
       for (final record in part.records) {
         for (final other in record.failedWrites) {
           if (other.keepsFailure && other.sequence < write.sequence) {
-            _onSettled?.call(record.key, other, write);
+            final value = other.values[record.key] as V;
+            _onSettled?.call(record.key, other, write, value);
           }
         }
-        _onSettled?.call(record.key, write, null);
-        if (record._isStoredAfter(write)) continue;
+        // What came back is no news of [write] when a newer one was stored.
+        final isOld = record._isStoredAfter(write);
+        final value = (isOld ? write.values[record.key] : stored[record]) as V;
+        _onSettled?.call(record.key, write, null, value);
+        if (isOld) continue;
         record
           .._confirmedBy = write
           .._confirmedAt = ++_clock
-          .._confirmed = stored[record] as V
+          .._confirmed = value
           .._writes.removeWhere((other) => other.sequence <= write.sequence);
         if (record._confirmation.list != null) record._confirmation.unlink();
         scope.confirmations.add(record._confirmation);

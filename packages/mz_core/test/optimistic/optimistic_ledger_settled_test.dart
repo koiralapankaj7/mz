@@ -9,12 +9,14 @@ typedef _Write = OptimisticWrite<String, int>;
 
 class _Page {
   final told = <(String, _Write, OptimisticWriteStatus)>[];
+  final values = <int>[];
   final rebased = <(String, int)>[];
   late final ledger = OptimisticLedger<String, int>(
-    onSettled: (key, write, by) {
+    onSettled: (key, write, by, value) {
       expect(by == null, write.status == OptimisticWriteStatus.confirmed);
       if (by != null) expect(by.sequence, greaterThan(write.sequence));
       told.add((key, write, write.status));
+      values.add(value);
     },
     onRebased: (key, value) => rebased.add((key, value)),
   );
@@ -240,13 +242,46 @@ void main() {
     });
   });
 
+  group('A ledger tells with a value that was stored', () {
+    test('what came back for it', () {
+      final page = _Page();
+      page.ledger.succeed(page.write(1), returned: {'title': (_) => 10});
+      expect(page.values, [10]);
+    });
+
+    test('what was written, when nothing came back', () {
+      final page = _Page();
+      page.ledger.succeed(page.write(1));
+      expect(page.values, [1]);
+    });
+
+    test('what was written, when a later one was stored before it', () {
+      final page = _Page();
+      final (first, second) = (page.write(1), page.write(2));
+      page.ledger
+        ..succeed(second, returned: {'title': (_) => 20})
+        ..succeed(first, returned: {'title': (_) => 10});
+      expect(page.values, [20, 1]);
+      expect(page.told.map((it) => it.$2), [second, first]);
+    });
+  });
+
+  test('A ledger tells with a value that was refused under a newer one what '
+      'was written', () {
+    final page = _Page();
+    final first = page.write(1, keepsFailure: true);
+    page.ledger.fail(first, 'no');
+    page.ledger.succeed(page.write(2), returned: {'title': (_) => 20});
+    expect(page.values, [1, 20]);
+  });
+
   test('What is told last of a value under a stored one is what the server '
       'did, whatever is given up and whenever the replies come', () {
     for (final seed in fuzzSeeds(1000)) {
       final random = Random(seed);
       final isStoredAsTold = <_Write, bool?>{};
       final ledger = OptimisticLedger<String, int>(
-        onSettled: (key, write, by) => isStoredAsTold[write] =
+        onSettled: (key, write, by, _) => isStoredAsTold[write] =
             write.status == OptimisticWriteStatus.confirmed
             ? true
             : write.isOpen
