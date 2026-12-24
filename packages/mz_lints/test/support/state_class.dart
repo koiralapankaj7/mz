@@ -17,7 +17,18 @@ abstract class StateClassTest extends AnalysisRuleTest {
     String mixins = '',
     String others = '',
     String file = 'state',
-  }) => _expectInFile('$testPackageLibPath/$file.dart', '''
+  }) => _expectInFile(
+    '$testPackageLibPath/$file.dart',
+    stateClass(members, mixins: mixins, others: others),
+  );
+
+  /// The library with the `State` class of [members].
+  String stateClass(
+    String members, {
+    String mixins = '',
+    String others = '',
+  }) =>
+      '''
 import 'package:flutter/widgets.dart';
 ${members.contains('LinkManager') ? _importCollection : ''}
 class W extends StatefulWidget {
@@ -33,7 +44,7 @@ class S extends State<W> $mixins {
 $members
   void _f() {}
 }
-''');
+''';
 
   Future<void> _expectInFile(String path, String marked) {
     final code = StringBuffer();

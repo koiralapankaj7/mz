@@ -47,6 +47,15 @@ class ListenerCall {
   /// Whether a lifecycle method leads to this call.
   final bool isInLifecycle;
 
+  /// Whether [other] is this call once more, doing the same.
+  bool isRepeatedBy(ListenerCall other) =>
+      callback == other.callback &&
+      scope == other.scope &&
+      isCertain == other.isCertain &&
+      isInLifecycle == other.isInLifecycle &&
+      _isEqualList(objects, other.objects) &&
+      _isEqualList(callbackOf, other.callbackOf);
+
   /// Whether [other] names the same listener.
   bool isSameListener(ListenerCall other) =>
       callback == other.callback &&
@@ -72,6 +81,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
         for (final variable in member.fields.variables) {
           (member.isStatic ? _statics : fields)[variable.name.lexeme] =
               variable;
+          _calls.addMember(variable.name.lexeme, variable.initializer);
         }
       } else if (member is ConstructorDeclaration) {
         _constructors.add(member);
@@ -80,6 +90,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
         if (body is EmptyFunctionBody || body is NativeFunctionBody) continue;
         (member.isSetter ? _setters : _methods)[member.name.lexeme] = member;
         body.accept(_calls..caller = member.name.lexeme);
+        _calls.addMember(member.name.lexeme, body);
       }
     }
     _live();
@@ -117,15 +128,19 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
   final _unnamed = <String, ({int entry, TrackedObject object})>{};
   final _heldBy = <String, Set<TrackedObject>>{};
   final _handedOver = <TrackedObject>[];
+  final _listenerCalls = <AstNode, List<ListenerCall>>{};
 
-  _State _state = _State({}, []);
+  _State _state = _State({}, {}, []);
   _Frame _frame = _Frame();
   bool _isTerminated = false;
   final _running = <AstNode>{};
+  final _runs = <AstNode, List<_Run>>{};
+  final _unfinished = <_Run>[];
+  int _changes = 0;
   final _cascades = <TrackedObjects>[];
   // What each enclosing condition says about null, null for any other one.
   final _conditions = <_NullCheck?>[];
-  List<({ListenerCall added, _Registration earlier})> _unsettled = [];
+  Set<_Unsettled> _unsettled = {};
 
   int _entry = 0;
   bool _isInLifecycle = false;
@@ -134,13 +149,13 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
   bool _isEnding = false;
 
   /// The listeners added before `dispose()`.
-  final added = <ListenerCall>[];
+  final added = <ListenerCall>{};
 
   /// Every `removeListener` call of the class.
-  final removed = <ListenerCall>[];
+  final removed = <ListenerCall>{};
 
   /// The `removeListener` calls `dispose()` leads to.
-  final removedAtEnd = <ListenerCall>[];
+  final removedAtEnd = <ListenerCall>{};
 
   /// The additions of a listener that can still be registered, by call.
   final repeated = <MethodInvocation, ListenerCall>{};
@@ -180,7 +195,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
 
   void _live() {
     _isInLifecycle = true;
-    _entry++;
+    _begin();
     fields.keys.forEach(_member);
     _isInLifecycle = false;
     _constructors.forEach(_enterApart);
@@ -213,7 +228,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
 
   void _end() {
     _isEnding = true;
-    _entry++;
+    _begin();
     for (final MapEntry(key: name, value: objects) in _heldBy.entries) {
       _state.places[name] = {
         ...objects,
@@ -259,9 +274,14 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     FormalParameterList? parameters,
     TrackedArguments arguments,
   ) {
-    _entry++;
+    _begin();
     _run(body, parameters, arguments);
     _settle();
+  }
+
+  void _begin() {
+    _entry++;
+    _runs.clear();
   }
 
   /// Runs [action] without a trace in what follows it.
@@ -272,7 +292,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
       _unsettled,
     );
     _state = state.copy();
-    _unsettled = [];
+    _unsettled = {};
     _isTerminated = false;
     action();
     _settle();
@@ -291,7 +311,10 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     FormalParameterList? parameters,
     TrackedArguments arguments,
   ) {
-    if (!_running.add(body)) return null;
+    if (!_running.add(body)) {
+      _unfinished.lastOrNull?.addCut(body, arguments);
+      return null;
+    }
     final outer = _frame;
     final depth = _conditions.length;
     _conditions.addAll(outer.earlyReturns);
@@ -320,16 +343,96 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
           : arguments.positional.elementAtOrNull(index++);
       if (element == null) continue;
       if (value == null) {
-        _state.places.remove(element);
+        _state.locals.remove(element);
       } else {
-        _state.places[element] = value;
+        _state.locals[element] = value;
       }
     }
   }
 
+  /// Runs [method] of the class.
+  ///
+  /// A run that starts from what an earlier one started from does the same
+  /// again, so the walk goes on from where that one ended.
   TrackedObjects? _call(MethodDeclaration method, TrackedArguments arguments) {
     _frame.entered.add(method.name.lexeme);
-    return _run(method.body, method.parameters, arguments);
+    final reached = _calls.reachedFrom(method.name.lexeme);
+    final run = _Run(
+      before: _state.copy(),
+      arguments: arguments,
+      conditions: _pathConditions,
+      running: {
+        for (final node in _running)
+          if (reached.contains(_calls.memberOf(node))) node,
+      },
+      start: TrackedObject.count,
+    );
+    final known = _runs[method.body]?.where((r) => _isRepeat(r, run));
+    if (known?.firstOrNull case final earlier?) {
+      _state.become(earlier.after);
+      _unsettled.addAll(earlier.unsettled);
+      _unfinished.lastOrNull?.addCuts(earlier);
+      return earlier.value;
+    }
+
+    final changes = _changes;
+    final unsettled = {..._unsettled};
+    _unfinished.add(run);
+    final value = _run(method.body, method.parameters, arguments);
+    _unfinished.removeLast();
+    run
+      ..value = value
+      ..after = _state.copy()
+      ..unsettled = _unsettled.difference(unsettled)
+      ..isIdle = changes == _changes;
+    _unfinished.lastOrNull?.addCuts(run);
+    if (!run.isStale) (_runs[method.body] ??= []).add(run);
+    return value;
+  }
+
+  bool _isRepeat(_Run earlier, _Run run) =>
+      earlier.isFromSame(run) &&
+      (_isEqualSet(earlier.running, run.running) ||
+          earlier.isIdle && _isIdleStill(earlier, {}));
+
+  /// Whether [run], which changed nothing, had nothing to change either where
+  /// it met a function that was still running then.
+  bool _isIdleStill(_Run run, Set<_Run> seen) =>
+      !seen.add(run) ||
+      run.cuts.every(
+        (cut) =>
+            _running.contains(cut.body) ||
+            (_runs[cut.body] ?? const []).any(
+              (other) =>
+                  other.isIdle &&
+                  _isSameArguments(other.arguments, cut.arguments) &&
+                  _isEqualList(other.conditions, run.conditions) &&
+                  other.before.isSameAs(run.before) &&
+                  _isIdleStill(other, seen),
+            ),
+      );
+
+  /// Notes that [object] is no longer what the runs since it was made have
+  /// seen.
+  void _touch(TrackedObject object) {
+    _changes++;
+    bool isOutdated(_Run run) => run.start >= object.birth;
+    for (final runs in _runs.values) {
+      runs.removeWhere(isOutdated);
+    }
+    for (final run in _unfinished) {
+      run.isStale |= isOutdated(run);
+    }
+  }
+
+  void _put(String member, TrackedObjects value) {
+    final before = _state.places[member];
+    if (before == null || !_isEqualList(before, value)) _changes++;
+    _state.places[member] = value;
+  }
+
+  void _addPart(TrackedObject object, String name, TrackedObjects value) {
+    if (object.addPart(name, value)) _touch(object);
   }
 
   TrackedObjects? _invoke(
@@ -345,11 +448,11 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
   }
 
   TrackedObject _closure(FunctionExpression node) {
-    final captured = _state.places;
+    final captured = _state.locals;
     return TrackedObject(
       invoke: (arguments) {
         for (final MapEntry(:key, :value) in captured.entries) {
-          if (key is Element) _state.places.putIfAbsent(key, () => value);
+          _state.locals.putIfAbsent(key, () => value);
         }
         return _run(node.body, node.parameters, arguments);
       },
@@ -398,7 +501,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
   TrackedObjects? visitFunctionDeclaration(FunctionDeclaration node) {
     final value = visitFunctionExpression(node.functionExpression);
     final element = node.declaredFragment?.element;
-    if (element != null && value != null) _state.places[element] = value;
+    if (element != null && value != null) _state.locals[element] = value;
     return null;
   }
 
@@ -488,9 +591,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
 
   // Nothing is registered on what is null.
   void _forgetAbsent(Set<TrackedObject> absent) {
-    _state.registrations.removeWhere(
-      (r) => r.objects.any(absent.contains),
-    );
+    _unregister((r) => r.objects.any(absent.contains));
   }
 
   _NullCheck? _nullCheck(Expression condition) {
@@ -517,7 +618,11 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     }
     if (expression is SimpleIdentifier) {
       final body = _getter(expression.name)?.body;
-      if (body is ExpressionFunctionBody) return _nullCheck(body.expression);
+      if (body is ExpressionFunctionBody && _running.add(body)) {
+        final check = _nullCheck(body.expression);
+        _running.remove(body);
+        return check;
+      }
     }
     return null;
   }
@@ -689,7 +794,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
       switch (parts) {
         case ForEachPartsWithDeclaration():
           final element = parts.loopVariable.declaredFragment?.element;
-          if (element != null) _state.places[element] = elements;
+          if (element != null) _state.locals[element] = elements;
         case ForEachPartsWithIdentifier():
           _assign(parts.identifier, elements, parts);
         case ForEachPartsWithPattern():
@@ -718,7 +823,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     final initializer = node.initializer;
     final value = initializer == null ? null : _value(initializer);
     final element = node.declaredFragment?.element;
-    if (element != null) _state.places[element] = value ?? const [];
+    if (element != null) _state.locals[element] = value ?? const [];
     return null;
   }
 
@@ -734,7 +839,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     switch (pattern) {
       case DeclaredVariablePattern():
         final element = pattern.declaredFragment?.element;
-        if (element != null) _state.places[element] = value;
+        if (element != null) _state.locals[element] = value;
       case NullCheckPattern(:final pattern):
         _bindPattern(pattern, value);
       case NullAssertPattern(:final pattern):
@@ -802,27 +907,30 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
         _call(setter, (positional: [value], named: const {}));
         return;
       }
+      if (_isPlain(fields[name]?.declaredFragment?.element.type)) return;
       for (final object in value) {
         if (object.isCreated) continue;
+        final known = object.predecessors.length;
         object.predecessors
           ..addAll(_state.places[name] ?? const [])
           ..remove(object);
+        if (object.predecessors.length != known) _touch(object);
       }
-      _state.places[name] = value;
+      _put(name, value);
       _hold(name, value, node);
     } else if (left is SimpleIdentifier) {
       final element = left.element;
-      if (element != null) _state.places[element] = value;
+      if (element != null) _state.locals[element] = value;
     } else if (left is IndexExpression) {
       left.index.accept(this);
       _addElements(_targetOf(left, left.target), value, node);
     } else if (left is PropertyAccess) {
       for (final object in _targetOf(left, left.target)) {
-        object.addPart(left.propertyName.name, value);
+        _addPart(object, left.propertyName.name, value);
       }
     } else if (left is PrefixedIdentifier) {
       for (final object in left.prefix.accept(this) ?? const <Never>[]) {
-        object.addPart(left.identifier.name, value);
+        _addPart(object, left.identifier.name, value);
       }
     }
   }
@@ -839,7 +947,10 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
 
   void _make(String field, TrackedObject object, AstNode node) {
     if (!object.isCreated) return;
-    object.holder ??= field;
+    if (object.holder == null) {
+      object.holder = field;
+      _touch(object);
+    }
     if (object.holder != field) return;
     (madeFor[field] ??= []).add((object: object, node: node));
   }
@@ -850,7 +961,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     AstNode node,
   ) {
     for (final container in containers) {
-      container.addPart(TrackedObject.elementsPart, elements);
+      _addPart(container, TrackedObject.elementsPart, elements);
       final field = container.holder;
       if (field == null) continue;
       for (final element in elements) {
@@ -903,12 +1014,15 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     if (known != null) return known;
     final field = fields[name];
     final initializer = field?.initializer;
-    if (initializer != null && _running.add(field!)) {
-      final value = _value(initializer);
-      _running.remove(field);
-      _state.places[name] = value;
-      _hold(name, value, field);
-      return value;
+    if (initializer != null) {
+      if (_running.add(field!)) {
+        final value = _value(initializer);
+        _running.remove(field);
+        _put(name, value);
+        _hold(name, value, field);
+        return value;
+      }
+      _unfinished.lastOrNull?.addCut(field, _noArguments);
     }
     return [_symbol(name)];
   }
@@ -1038,7 +1152,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     if (element is LocalVariableElement ||
         element is FormalParameterElement ||
         element is LocalFunctionElement) {
-      return _state.places[element!] ?? [_symbol(element)];
+      return _state.locals[element!] ?? [_symbol(element)];
     }
     return null;
   }
@@ -1133,9 +1247,41 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     DartType? type, {
     TrackedObjects sources = const [],
     TrackedObjects elements = const [],
-  }) =>
-      TrackedObject(isCreated: true, createdType: type, sources: sources)
-        ..addPart(TrackedObject.elementsPart, elements);
+  }) {
+    final object = TrackedObject(
+      isCreated: true,
+      createdType: type,
+      sources: sources,
+    )..addPart(TrackedObject.elementsPart, elements);
+    if (_isOneOfItsKind(object)) {
+      _state.lastMade = object;
+      _changes++;
+    }
+    return object;
+  }
+
+  /// Whether it matters that [object] is not the next one made at its place,
+  /// as it can be listened to, ended or filled.
+  bool _isOneOfItsKind(TrackedObject object) {
+    final type = object.createdType;
+    if (type is! InterfaceType || isListenable(type)) return true;
+    if (isCollection(type)) return object.elements.isEmpty;
+    final element = type.element;
+    return _endOfLife.any(
+      (name) =>
+          element.lookUpMethod(name: name, library: element.library) != null,
+    );
+  }
+
+  /// Whether a value of [type] is nothing the walk follows.
+  static bool _isPlain(DartType? type) =>
+      type is InterfaceType &&
+      (type.element is EnumElement ||
+          type.isDartCoreBool ||
+          type.isDartCoreInt ||
+          type.isDartCoreDouble ||
+          type.isDartCoreNum ||
+          type.isDartCoreString);
 
   @override
   TrackedObjects? visitInstanceCreationExpression(
@@ -1247,7 +1393,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     final function = node.methodName.element;
     if (function is LocalFunctionElement) {
       _runLater(arguments.closures);
-      return _invoke(_state.places[function] ?? const [], values);
+      return _invoke(_state.locals[function] ?? const [], values);
     }
     if (target is SuperExpression) {
       _runLater(arguments.closures);
@@ -1358,6 +1504,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     final owners = receiver?.where((o) => o.isOwn) ?? const [];
     for (final owner in owners) {
       owner.handedOver.addAll(functions);
+      _touch(owner);
     }
     if (owners.isNotEmpty) return;
     final isKept = receiver?.any((o) => o.isInherited) ?? false;
@@ -1366,13 +1513,20 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
 
   // Listeners and ends --------------------------------------------------------
 
+  /// The objects that are checked for null on the way here, null when that way
+  /// also depends on something else.
+  List<Set<TrackedObject>>? get _pathConditions {
+    final objects = <Set<TrackedObject>>[];
+    for (final check in [..._conditions, ..._frame.earlyReturns]) {
+      if (check == null || check.isNull) return null;
+      objects.add(check.objects);
+    }
+    return objects;
+  }
+
   bool _isCertain(TrackedObjects objects) =>
-      [..._conditions, ..._frame.earlyReturns].every(
-        (check) =>
-            check != null &&
-            !check.isNull &&
-            objects.any(check.objects.contains),
-      );
+      _pathConditions?.every((checked) => objects.any(checked.contains)) ??
+      false;
 
   void _endAll(TrackedObjects objects) {
     if (_isEnding) {
@@ -1383,16 +1537,22 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
       }
       for (final object in objects) {
         final functions = object.handedOver.toList();
+        if (functions.isEmpty) continue;
         object.handedOver.clear();
+        _touch(object);
         _invoke(functions, _noArguments);
       }
       return;
     }
     _endedEarlier.addAll(objects);
     final over = objects.toSet();
-    _state.registrations.removeWhere(
-      (r) => r.objects.any((o) => o.isEndedBy(over)),
-    );
+    _unregister((r) => r.objects.any((o) => o.isEndedBy(over)));
+  }
+
+  void _unregister(bool Function(_Registration registration) isOver) {
+    final before = _state.registrations.length;
+    _state.registrations.removeWhere(isOver);
+    if (_state.registrations.length != before) _changes++;
   }
 
   void _listen(MethodInvocation node, TrackedObjects objects) {
@@ -1403,29 +1563,41 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     if (callback == null || !isAdded && callback == ListenerCall.closure) {
       return;
     }
-    final call = ListenerCall(
-      node: node,
-      objects: objects,
-      callback: callback,
-      callbackOf: owners,
-      isStatusListener: name.endsWith('StatusListener'),
-      scope: [
-        for (final argument in node.argumentList.arguments)
-          if (argument is NamedExpression &&
-              const {'key', 'predicate'}.contains(argument.name.label.name))
-            argument.toSource(),
-      ].join(),
-      isCertain: _isCertain(objects),
-      isInLifecycle: _isInLifecycle,
+    final call = _known(
+      ListenerCall(
+        node: node,
+        objects: objects,
+        callback: callback,
+        callbackOf: owners,
+        isStatusListener: name.endsWith('StatusListener'),
+        scope: [
+          for (final argument in node.argumentList.arguments)
+            if (argument is NamedExpression &&
+                const {'key', 'predicate'}.contains(argument.name.label.name))
+              argument.toSource(),
+        ].join(),
+        isCertain: _isCertain(objects),
+        isInLifecycle: _isInLifecycle,
+      ),
     );
     if (!isAdded) {
       removed.add(call);
       if (_isEnding) removedAtEnd.add(call);
-      _state.unregister(call);
+      if (_state.unregister(call)) _changes++;
     } else if (!_isEnding) {
       if (!_isRepeated) added.add(call);
       if (callback != ListenerCall.closure) _register(call);
     }
+  }
+
+  /// The call that was the same as [call] before, or [call] itself.
+  ListenerCall _known(ListenerCall call) {
+    final calls = _listenerCalls[call.node] ??= [];
+    for (final known in calls) {
+      if (known.isRepeatedBy(call)) return known;
+    }
+    calls.add(call);
+    return call;
   }
 
   /// The name of [listener] and what it is a method of.
@@ -1436,7 +1608,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
       case SimpleIdentifier(:final name, :final element):
         // A helper can be given the listener.
         final isGiven = element is FormalParameterElement;
-        final given = isGiven ? _state.places[element] : null;
+        final given = isGiven ? _state.locals[element] : null;
         return (given?.singleOrNull?.method ?? name, const []);
       case PrefixedIdentifier(:final prefix, :final identifier):
         return (identifier.name, _value(prefix));
@@ -1460,7 +1632,10 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
           _unsettled.add((added: call, earlier: earlier));
       }
     }
+    // One that is on already stays on once, however often its call runs.
+    if (_state.registrations.any((r) => r.calls.singleOrNull == call)) return;
     _state.registrations.add(_Registration({call}, call.objects.toSet()));
+    _changes++;
   }
 
   // Leaving the old object may come after listening to the new one, so only
@@ -1475,7 +1650,7 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
         _report(added);
       }
     }
-    _unsettled = [];
+    _unsettled = {};
   }
 
   void _report(ListenerCall call) {
@@ -1518,33 +1693,134 @@ class _Frame {
   TrackedObjects? result;
 }
 
+/// One run of a method of the class: what it started from and what it did.
+class _Run {
+  _Run({
+    required this.before,
+    required this.arguments,
+    required this.conditions,
+    required this.running,
+    required this.start,
+  });
+
+  final _State before;
+  final TrackedArguments arguments;
+  final List<Set<TrackedObject>>? conditions;
+
+  /// The functions the method leads to that were running, which the walk does
+  /// not enter again.
+  final Set<AstNode> running;
+
+  /// How many objects there were.
+  final int start;
+
+  /// The calls of [running] functions that were met.
+  final cuts = <({AstNode body, TrackedArguments arguments})>[];
+
+  late final _State after;
+  late final TrackedObjects? value;
+  late final Set<_Unsettled> unsettled;
+
+  /// Whether nothing changed at any time of the run.
+  late final bool isIdle;
+
+  /// Whether an object the run may have read has changed since it began.
+  bool isStale = false;
+
+  bool isFromSame(_Run other) =>
+      _isSameArguments(arguments, other.arguments) &&
+      _isEqualList(conditions, other.conditions) &&
+      before.isSameAs(other.before);
+
+  void addCut(AstNode body, TrackedArguments arguments) {
+    final isKnown = cuts.any(
+      (cut) => cut.body == body && _isSameArguments(cut.arguments, arguments),
+    );
+    if (!isKnown) cuts.add((body: body, arguments: arguments));
+  }
+
+  /// Adds the [cuts] of [inner] that are not of a function it ran itself.
+  void addCuts(_Run inner) {
+    for (final cut in inner.cuts) {
+      if (inner.running.contains(cut.body)) addCut(cut.body, cut.arguments);
+    }
+  }
+}
+
+typedef _Unsettled = ({ListenerCall added, _Registration earlier});
+
+bool _isEqualList(List<Object?>? a, List<Object?>? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null || a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+bool _isEqualSet(Set<Object> a, Set<Object> b) =>
+    identical(a, b) || a.length == b.length && a.containsAll(b);
+
+bool _isSameArguments(TrackedArguments a, TrackedArguments b) =>
+    identical(a, b) ||
+    a.positional.length == b.positional.length &&
+        a.positional.indexed.every(
+          (value) => _isEqualList(value.$2, b.positional[value.$1]),
+        ) &&
+        _isEqualSet(a.named.keys.toSet(), b.named.keys.toSet()) &&
+        a.named.entries.every(
+          (value) => _isEqualList(value.value, b.named[value.key]),
+        );
+
 /// What the places of a class hold and which listeners are registered.
 class _State {
-  _State(this.places, this.registrations);
+  _State(this.places, this.locals, this.registrations, [this.lastMade]);
 
   /// The state after any one of [states].
   factory _State.merged(List<_State> states) {
     if (states.length == 1) return states.single;
-    final places = <Object, TrackedObjects>{};
-    for (final key in {for (final state in states) ...state.places.keys}) {
-      final held = [for (final state in states) state.places[key]];
-      final first = held.first;
-      places[key] = held.every((objects) => identical(objects, first))
-          ? first!
-          : {for (final objects in held) ...?objects}.toList();
-    }
+    final made = {for (final state in states) state.lastMade};
     return _State(
-      places,
+      _mergePlaces([for (final state in states) state.places]),
+      _mergePlaces([for (final state in states) state.locals]),
       states.map((s) => s.registrations).reduce(_mergeRegistrations),
+      made.reduce((a, b) => (a?.birth ?? 0) > (b?.birth ?? 0) ? a : b),
     );
   }
 
-  final Map<Object, TrackedObjects> places;
-  final List<_Registration> registrations;
+  /// What the members of the class hold.
+  Map<String, TrackedObjects> places;
 
-  _State copy() => _State({...places}, [...registrations]);
+  /// What locals and parameters hold.
+  final Map<Element, TrackedObjects> locals;
 
-  void unregister(ListenerCall call) {
+  List<_Registration> registrations;
+
+  /// The object made last, as two of a kind are not the same one.
+  TrackedObject? lastMade;
+
+  _State copy() =>
+      _State({...places}, {...locals}, [...registrations], lastMade);
+
+  /// Takes what a method called from here has left.
+  void become(_State after) {
+    places = {...after.places};
+    registrations = [...after.registrations];
+    lastMade = after.lastMade;
+  }
+
+  /// Whether a method finds the same here as in [other].
+  bool isSameAs(_State other) =>
+      lastMade == other.lastMade &&
+      registrations.length == other.registrations.length &&
+      registrations.every((r) => other.registrations.any(r.isSameAs)) &&
+      places.length == other.places.length &&
+      places.entries.every(
+        (place) => _isEqualList(place.value, other.places[place.key]),
+      );
+
+  /// Takes off the listener [call] removes and returns whether there was one.
+  bool unregister(ListenerCall call) {
     final same = registrations.where((r) => r.isSameListener(call)).toList();
     bool isOn(Set<TrackedObject> objects, _Registration registration) =>
         registration.objects.any(
@@ -1560,7 +1836,21 @@ class _State {
             ),
           );
         }).firstOrNull;
-    registrations.remove(registration);
+    return registrations.remove(registration);
+  }
+
+  static Map<K, TrackedObjects> _mergePlaces<K>(
+    List<Map<K, TrackedObjects>> all,
+  ) {
+    final merged = <K, TrackedObjects>{};
+    for (final key in {for (final places in all) ...places.keys}) {
+      final held = [for (final places in all) places[key]];
+      final first = held.first;
+      merged[key] = held.every((objects) => identical(objects, first))
+          ? first!
+          : {for (final objects in held) ...?objects}.toList();
+    }
+    return merged;
   }
 
   // Of two registrations that exclude each other, one remains: on the object
@@ -1604,6 +1894,10 @@ class _Registration {
     {...objects, ...other.objects},
   );
 
+  bool isSameAs(_Registration other) =>
+      identical(this, other) ||
+      _isEqualSet(calls, other.calls) && _isEqualSet(objects, other.objects);
+
   bool isSameListener(ListenerCall call) =>
       calls.first.isSameListener(call) && calls.first.scope == call.scope;
 
@@ -1623,12 +1917,45 @@ class _Registration {
   }
 }
 
-/// Which methods of a class call which others on `this`.
+/// Which methods of a class call which others on `this`, and what every member
+/// leads to.
 class _OwnCalls extends RecursiveAstVisitor<void> {
   final _callers = <String, Set<String>>{};
+  final _named = <String, _Names>{};
+  final _reached = <String, Set<String>>{};
+  final _members = <AstNode, String?>{};
   String caller = '';
 
   Set<String> callersOf(String method) => _callers[method] ?? const {};
+
+  void addMember(String name, AstNode? body) =>
+      body?.accept(_named[name] ??= _Names());
+
+  /// The members that [member] can lead to, itself included.
+  Set<String> reachedFrom(String member) => _reached[member] ??= () {
+    final reached = <String>{};
+    final pending = [member];
+    while (pending.isNotEmpty) {
+      final name = pending.removeLast();
+      final named = _named[name];
+      if (named != null && reached.add(name)) pending.addAll(named.names);
+    }
+    return reached;
+  }();
+
+  /// The member of the class that [node] is in, null for a constructor.
+  String? memberOf(AstNode node) => _members.putIfAbsent(node, () {
+    final member = node.thisOrAncestorMatching(
+      (n) =>
+          n is MethodDeclaration ||
+          n is VariableDeclaration && n.parent?.parent is FieldDeclaration,
+    );
+    return switch (member) {
+      MethodDeclaration(:final name) => name.lexeme,
+      VariableDeclaration(:final name) => name.lexeme,
+      _ => null,
+    };
+  });
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
@@ -1638,4 +1965,12 @@ class _OwnCalls extends RecursiveAstVisitor<void> {
     }
     super.visitMethodInvocation(node);
   }
+}
+
+/// Every name some code uses.
+class _Names extends RecursiveAstVisitor<void> {
+  final names = <String>{};
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) => names.add(node.name);
 }

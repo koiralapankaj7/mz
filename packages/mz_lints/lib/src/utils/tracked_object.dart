@@ -28,10 +28,20 @@ class TrackedObject {
     this.endsLife = false,
     this.sources = const [],
     this.oneOf = const [],
-  });
+  }) : birth = owner?.birth ?? (isCreated || invoke != null ? ++_count : 0);
+
+  /// How many objects the walks have met that were not there before.
+  static int get count => _count;
+  static int _count = 0;
 
   /// The part name of the elements of a list, set or map.
   static const elementsPart = '[]';
+
+  /// Which one of [count] this is, 0 for one that was always there.
+  ///
+  /// What is read from an object is as old as the object, however late the walk
+  /// comes to it.
+  final int birth;
 
   /// Whether the class makes this object itself.
   final bool isCreated;
@@ -140,13 +150,15 @@ class TrackedObject {
   TrackedObjects elementAt(String index) =>
       _parts['[$index]'] ??= [TrackedObject(owner: this, oneOf: elements)];
 
-  /// Puts [objects] behind [name], beside what is there.
-  void addPart(String name, TrackedObjects objects) {
+  /// Puts [objects] behind [name], beside what is there, and returns whether
+  /// any of them is new there.
+  bool addPart(String name, TrackedObjects objects) {
     final known = _parts[name] ?? (isCreated ? const [] : part(name));
-    _parts[name] = {...known, ...objects}.toList();
+    final parts = _parts[name] = {...known, ...objects}.toList();
     for (final object in objects) {
       object.keepers.add(this);
     }
+    return parts.length != known.length;
   }
 
   /// Whether this object is over once every object in [ended] is.
