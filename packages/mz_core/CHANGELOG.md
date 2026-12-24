@@ -106,8 +106,9 @@
   could run around one of them.
 - **Breaking**: `JsonOutput` writes no colors unless you pass `colorize: true`,
   so that its default output is valid JSON.
-- `mz_core.dart` exports `MzListenable` and `MzValueListenable`, no longer
-  `Listenable` and `ValueListenable`, which collided with the classes of Flutter.
+- **Breaking**: `mz_core.dart` exports `MzListenable` and `MzValueListenable`, no
+  longer `Listenable` and `ValueListenable`, which collided with the classes of
+  Flutter.
   The README shows how a Flutter widget listens to a controller.
 - The key of an event (`concurrencyKey`) is read once, as the event is accepted.
 - An event of a batch that never started counts as failed when the batch fails.
