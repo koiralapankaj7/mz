@@ -1538,9 +1538,10 @@ class RenderMzSliver extends RenderMzSliverBase
     });
   }
 
-  // How far [place] moves the first row this layout keeps, else the row
-  // at [scrollOffset]. At the start of the list nothing lies above it to
-  // correct into, and a negative move never pulls [scrollOffset] below zero.
+  // How far [place] moves the first row on screen that this layout keeps, up to
+  // [_standing], else that one, else the row at [scrollOffset]. At the start of
+  // the list nothing lies above it to correct into, and a negative move never
+  // pulls [scrollOffset] below zero.
   double _anchorMove(double scrollOffset, void Function() place) {
     if (scrollOffset <= 0) {
       place();
@@ -1550,6 +1551,7 @@ class RenderMzSliver extends RenderMzSliverBase
     var anchor = -1;
     var visibleFallback = -1;
     for (final i in kept) {
+      if (_standing >= 0 && i > _standing) break;
       if (items.offsetAt(i) + items.extentAt(i) <= scrollOffset) continue;
       if (visibleFallback < 0) visibleFallback = i;
       if (!childManager.isPlaceholder(i)) {
@@ -1560,6 +1562,8 @@ class RenderMzSliver extends RenderMzSliverBase
     if (anchor < 0) {
       anchor = visibleFallback >= 0
           ? visibleFallback
+          : _standing >= 0 && kept.isNotEmpty
+          ? _standing
           : firstItemIntersecting(scrollOffset);
     }
     final before = items.offsetAt(anchor);
@@ -1574,15 +1578,29 @@ class RenderMzSliver extends RenderMzSliverBase
   // on screen in their places.
   void _keepRows(double start, double end) {
     final kept = items.keptRows..clear();
+    _standing = -1;
+    var above = -1;
+    double? shift;
     for (final child in mountedChildren) {
       final i = _itemOf(child);
       if (!child.hasSize || i >= items.length || pdOf(child).isHeldByPin) {
         continue;
       }
       final top = items.offsetAt(i);
+      final moved = top - pdOf(child).mainAxisOffset;
+      if (_standing < 0 && (moved - (shift ??= moved)).abs() > kEps) {
+        _standing = above;
+      }
+      above = i;
       if (top < end && top + items.extentAt(i) > start) kept.add(i);
     }
   }
+
+  // The last mounted row before the first one that new data moved away from the
+  // rows above it, or -1 when they all moved alike. A row after new ones is not
+  // held in place: it lies where their estimates put it, and was never shown
+  // there.
+  int _standing = -1;
 
   // Before a full layout, builds and measures one item and one header or
   // footer without a declared extent, for each kind none of whose items

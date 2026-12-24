@@ -231,6 +231,58 @@ class _Session {
 }
 
 void main() {
+  testWidgets(
+    'a row that takes the place of one a scroll in its frame took out '
+    'of view moves the rows after it only by its extent',
+    (t) async {
+      for (final seed in fuzzSeeds(60)) {
+        final r = Random(seed);
+        final rows = [for (var id = 0; id < 80; id++) id];
+        // No estimate, in 64ths of a pixel, is as high as a row.
+        final heights = {for (final id in rows) id: 5.1 + r.nextInt(150)};
+        final controller = ScrollController();
+        Widget host() => testHost(controller: controller, height: _view, [
+          MzSliver.builder(
+            key: ValueKey('list $seed'),
+            itemCount: rows.length,
+            findChildIndexCallback: (key) {
+              final i = rows.indexOf((key as ValueKey<int>).value);
+              return i < 0 ? null : i;
+            },
+            itemBuilder: (_, i) => SizedBox(
+              key: ValueKey(rows[i]),
+              height: heights[rows[i]],
+              child: Text('${rows[i]}'),
+            ),
+          ),
+        ]);
+        double topOf(int row) => t.getTopLeft(find.text('${rows[row]}')).dy;
+        await t.pumpWidget(host());
+        controller.jumpTo(1000 + r.nextInt(1000).toDouble());
+        await t.pump();
+        final shown = [
+          for (var i = 0; i < rows.length; i++)
+            if (find.text('${rows[i]}').evaluate().isNotEmpty && topOf(i) >= 0)
+              i,
+        ];
+        final row = shown[1];
+        final top = topOf(row);
+        final scroll = topOf(row + 1) + r.nextInt(4);
+        controller.jumpTo(controller.offset + scroll);
+        rows[row] = heights.length;
+        heights[rows[row]] = 1 + r.nextDouble();
+        await t.pumpWidget(host());
+        expect(
+          topOf(row + 1),
+          closeTo(top + heights[rows[row]]! - scroll, _tolerance),
+          reason: 'seed $seed, row $row, scrolled by $scroll',
+        );
+        await t.pumpWidget(const SizedBox());
+        controller.dispose();
+      }
+    },
+  );
+
   testWidgets('a change leaves the rows above it in place', (t) async {
     for (final seed in fuzzSeeds(120)) {
       await _Session(t, seed).run(seed);
