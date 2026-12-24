@@ -5736,6 +5736,12 @@ class EventManager<T> {
     }
   }
 
+  bool _reservePlace(BaseEvent<T> event) {
+    if (_admissionGate.acquire(event)) return true;
+    _operations?._markDropped(event);
+    return false;
+  }
+
   bool _resolveKeyConflict(BaseEvent<T> event) {
     if (event case final OptimisticEvent<T, dynamic, dynamic> save) {
       return !save._isRefusedBy(this);
@@ -5838,7 +5844,7 @@ class EventManager<T> {
         return null;
       }
       if (!_resolveKeyConflict(event)) return null;
-      if (!_admissionGate.acquire(event)) return null;
+      if (!_reservePlace(event)) return null;
       try {
         queuedEvent = _QueuedEvent<T, BaseEvent<T>>(
           event: event,
@@ -6271,7 +6277,7 @@ class EventManager<T> {
         return null;
       }
       if (!_resolveKeyConflict(event)) return null;
-      if (!_admissionGate.acquire(event)) return null;
+      if (!_reservePlace(event)) return null;
       try {
         queuedEvent = _QueuedEvent<T, E>(
           event: event,

@@ -201,6 +201,7 @@ final class OperationTracker<T> implements Listenable {
   /// [BaseEvent.cloneForRetry].
   ///
   /// Returns `null` if [key] has no failed operation or the manager is closed.
+  /// A retry that the queue has no room for leaves the operation failed.
   FutureOr<Object?> retryKey(Object key) {
     if (_disposed || _manager._closed) return null;
     final failed = _failures[key];
@@ -211,23 +212,29 @@ final class OperationTracker<T> implements Listenable {
     }
     _leaveFailure(key);
     _snapshots.remove(key);
-    final watch = _RetryWatch(key);
+    final watch = _RetryWatch(key, cloned);
     final watches = (_retryWatches ??= <_RetryWatch>[])..add(watch);
     bool isLeftIdle() =>
         !_disposed && !_owners.containsKey(key) && !_snapshots.containsKey(key);
+    void putBack() {
+      if (!isLeftIdle()) return;
+      _earlierFailures[key]?.remove(failed);
+      _setFailure(key, failed);
+      if (watch.notified) _notifyKey(key);
+    }
+
     try {
       final result = _manager._addAgain(cloned);
-      if (!watch.notified && isLeftIdle()) {
+      if (watch.isDropped) {
+        putBack();
+      } else if (!watch.notified && isLeftIdle()) {
         // It was not accepted.
         _restoreFailure(key);
         _notifyKey(key);
       }
       return result;
     } on Object {
-      if (isLeftIdle()) {
-        _earlierFailures[key]?.remove(failed);
-        _setFailure(key, failed);
-      }
+      putBack();
       rethrow;
     } finally {
       watches.remove(watch);
@@ -376,6 +383,13 @@ final class OperationTracker<T> implements Listenable {
     final failures = _earlierFailures[key]
       ?..removeWhere((failure) => !failure.hasRefused);
     if (failures != null && failures.isEmpty) _earlierFailures.remove(key);
+  }
+
+  /// The queue has no room for [event].
+  void _markDropped(BaseEvent<T> event) {
+    for (final watch in _retryWatches ?? const <_RetryWatch>[]) {
+      if (identical(watch.event, event)) watch.isDropped = true;
+    }
   }
 
   void _notifyKey(Object key) {
@@ -563,8 +577,12 @@ final class _Failure<T> {
 }
 
 final class _RetryWatch {
-  _RetryWatch(this.key);
+  _RetryWatch(this.key, this.event);
 
   final Object key;
+  final Object event;
   bool notified = false;
+
+  /// Whether the queue had no room for [event].
+  bool isDropped = false;
 }

@@ -1012,6 +1012,47 @@ void main() {
       },
     );
 
+    for (final policy in [OverflowPolicy.dropNewest, OverflowPolicy.error]) {
+      test('a retry that finds the queue full leaves the failure, '
+          '${policy.name}', () async {
+        final manager = EventManager<void>(
+          mode: const Keyed(),
+          maxQueueSize: 1,
+          overflowPolicy: policy,
+        );
+        addTearDown(manager.disposeAsync);
+        final ops = manager.operations;
+        var isOnline = false;
+        await manager.enqueue(
+          _CloneableFailEvent(
+            'k',
+            () => isOnline ? 'ok' : throw StateError('offline'),
+          ),
+          onError: (_) {},
+        );
+        final failure = ops.statusOf('k');
+        expect(failure.status, OperationStatus.failed);
+        final seen = <OperationStatus>[];
+        ops.addKeyListener('k', () => seen.add(ops.statusOf('k').status));
+
+        manager.pauseEvents();
+        final waiting = manager.enqueue(_SyncEvent((_) => 1, key: 'other'));
+        if (policy == OverflowPolicy.error) {
+          expect(() => ops.retryKey('k'), throwsA(isA<QueueOverflowError>()));
+        } else {
+          expect(ops.retryKey('k'), isNull);
+        }
+        expect(ops.statusOf('k'), failure);
+        expect(seen, isEmpty);
+
+        isOnline = true;
+        manager.resumeEvents();
+        await waiting;
+        await ops.retryAllFailed();
+        expect(ops.statusOf('k').status, OperationStatus.idle);
+      });
+    }
+
     test(
       'tracks retrying -> failed, retryKey, retryAllFailed, and dismissKey',
       () async {
