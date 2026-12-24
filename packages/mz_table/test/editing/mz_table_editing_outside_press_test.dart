@@ -213,6 +213,17 @@ class _Page {
                 onPressed: () => log.add('button'),
                 child: const Text('Save'),
               ),
+              Builder(
+                builder: (context) => Listener(
+                  onPointerDown: (_) => unawaited(
+                    showDialog<void>(
+                      context: context,
+                      builder: (_) => const Dialog(child: Text('Sure?')),
+                    ),
+                  ),
+                  child: const Text('Now'),
+                ),
+              ),
             ],
           ),
         ],
@@ -307,6 +318,12 @@ final _outside = <String, _Place>{
     at: (page) => page.tester.getCenter(find.text('Save')),
     hears: ({required row}) => [..._ends('focusLeft', row: row), 'button'],
     done: (page) => !page.focusNode.hasFocus,
+  ),
+  'a button that opens a dialog as the pointer goes down': (
+    at: (page) => page.tester.getCenter(find.text('Now')),
+    hears: ({required row}) => _ends('focusLeft', row: row),
+    done: (page) =>
+        !page.focusNode.hasFocus && find.text('Sure?').evaluate().isNotEmpty,
   ),
   // Both are where the first table has a row: the one under them, and the one
   // that would be there but for the clip.

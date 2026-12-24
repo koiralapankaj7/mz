@@ -720,7 +720,8 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
   // The list is part of its editor, for the keyboard and for presses. What the
   // app opens over the page from it (a dialog, a menu) is not.
   @override
-  bool get _pickerOpen => _menu.isOpen && _isCovered(context);
+  bool _pickerHas([_MzPressed? press]) =>
+      _menu.isOpen && _isCovered(context, press);
 
   @override
   FocusNode? get _keyboard => _list.hasFocus ? _list : super._keyboard;
@@ -1101,7 +1102,7 @@ class MzCellDateEditor extends StatefulWidget {
 class _MzCellDateEditorState extends State<MzCellDateEditor>
     with _MzDraftEditorMixin<MzCellDateEditor> {
   @override
-  bool get _pickerOpen => _ownsDraft && _draft.picker != null;
+  bool _pickerHas([_MzPressed? press]) => _ownsDraft && _draft.picker != null;
 
   @override
   _MzGiven _given(MzCellDateEditor w) =>
@@ -1125,7 +1126,7 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
   }
 
   Future<void> _pick(MzShowDatePicker show) async {
-    if (_pickerOpen || !_ownsDraft) return;
+    if (_pickerHas() || !_ownsDraft) return;
     final now = DateTime.now();
     var first = widget.firstDate ?? DateTime(now.year - 100);
     var last = widget.lastDate ?? DateTime(now.year + 100);
@@ -1242,8 +1243,9 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   // What takes the keyboard for the editor: its field, or its open list.
   FocusNode? get _keyboard => _focusNode;
 
-  // Whether the edit's picker is open: a press outside the editor is its own.
-  bool get _pickerOpen => false;
+  // Whether the edit's picker is open, and has the focus and [press] outside
+  // the editor for its own.
+  bool _pickerHas([_MzPressed? press]) => false;
 
   // Opens the edit's picker; an editor without one has nothing to open.
   void _open() {}
@@ -1262,7 +1264,8 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   // Commits as the pointer goes up, so that a button outside (Cancel, Discard)
   // handles its tap before.
   void _watchOutsideTap(PointerDownEvent event) {
-    if (_pickerOpen || _hitsDataRow(context, _pressedBy(event))) return;
+    final press = _pressedBy(event);
+    if (_pickerHas(press) || _hitsDataRow(context, press)) return;
     _stopOutsideTap();
     _outsidePointer = event.pointer;
     GestureBinding.instance.pointerRouter.addGlobalRoute(_handleOutsidePointer);
@@ -1278,10 +1281,12 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
 
   void _handleOutsidePointer(PointerEvent event) {
     if (event.pointer != _outsidePointer) return;
-    if (event is! PointerUpEvent && event is! PointerCancelEvent) return;
+    final isUp = event is PointerUpEvent;
+    if (!isUp && event is! PointerCancelEvent) return;
     _stopOutsideTap();
-    if (!mounted || event is PointerCancelEvent) return;
-    final press = _pressedBy(event);
+    // A route that opens as the pointer goes down takes the pointer away.
+    if (!mounted || (!isUp && !_isCovered(context))) return;
+    final press = isUp ? _pressedBy(event) : const <HitTestTarget>{};
     if (_hitsDataRow(context, press)) return;
     final inTable = _inTable(context, press, event.position);
     final refused = _commitsOutside
@@ -1468,7 +1473,7 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     setState(() {});
     if (_focus.hasFocus) {
       if (!_draft.moved) _open();
-    } else if (_commitsOutside && !_hasFocus && !_pickerOpen && _lostFocus) {
+    } else if (_commitsOutside && !_hasFocus && !_pickerHas() && _lostFocus) {
       _commitAway(.focusLeft);
     }
   }
@@ -1582,11 +1587,16 @@ bool _aroundEditor(BuildContext context, FocusNode? node) {
 }
 
 // Whether a route (a dialog, a menu) is over the page of [context], or over the
-// one that page's navigator is in.
-bool _isCovered(BuildContext context) {
-  if (!(ModalRoute.isCurrentOf(context) ?? true)) return true;
-  final outer = context.findAncestorStateOfType<NavigatorState>()?.context;
-  return outer != null && _isCovered(outer);
+// one that page's navigator is in, and has the [press], if any. The press that
+// opens a route is not the route's: its navigator takes no more of it.
+bool _isCovered(BuildContext context, [_MzPressed? press]) {
+  final navigator = context.findAncestorStateOfType<NavigatorState>();
+  if (navigator == null) return false;
+  if (ModalRoute.isCurrentOf(context) ?? true) {
+    return _isCovered(navigator.context, press);
+  }
+  final routes = navigator.overlay?.context.findRenderObject();
+  return press == null || press.contains(routes);
 }
 
 /// The node that has the focus once the changes asked for so far are made.

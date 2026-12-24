@@ -141,7 +141,7 @@ const _gates = <String, (List<String>, int)>{
   // WidgetSpan guard & exactWidth alignment (TEN-9/10), narrow-cell leading
   // ellipsis (TEN-11), cached mergesUp starts (TEN-3), header moveActions
   // merge (TIN-21), shared MzTextCache.pinEdges (PERF-7).
-  'rendering': (['rendering'], 8112),
+  'rendering': (['rendering'], 8101),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -254,7 +254,7 @@ const _gates = <String, (List<String>, int)>{
   // (TIN-1/2/3/5), once-per-open focus & latched typed date editor (TIN-4/6),
   // full-row validateRow values (TIN-22), virtualized choice list (TIN-25).
   // -7: a fill lists the rows it reads and writes in one report.
-  'editing': (['editing'], 4080),
+  'editing': (['editing'], 4079),
   // +6: filter-row ArrowDown focusCell reveal & ArrowLeft/Right showOnScreen;
   // +2: formatter wrap.
   // +16: date range filter text formatting & min/max clearing.
@@ -448,7 +448,7 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-22: QA audit fixes across 40 engine/interaction findings & PERF-7
 // (+1024 code lines).
 // 2026-12-23: one walk of the keys over the rows, one report of a drag (-16).
-const _libCap = 57455;
+const _libCap = 57443;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.
