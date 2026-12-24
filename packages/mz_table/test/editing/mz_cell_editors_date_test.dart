@@ -705,7 +705,8 @@ void main() {
                   find.descendant(
                     of: find.byType(MzCellDateEditor),
                     matching: find.byWidgetPredicate(
-                      (w) => w is Focus && (w.focusNode?.hasFocus ?? false),
+                      (w) =>
+                          w is Focus && (w.focusNode?.hasPrimaryFocus ?? false),
                     ),
                   ),
                 ),

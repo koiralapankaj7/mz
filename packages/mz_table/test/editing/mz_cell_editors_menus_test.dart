@@ -3,8 +3,10 @@
 // is what the cell gets, over the rows and beside them.
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart' as flutter;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 
 import '../support/edit_harness.dart';
@@ -141,6 +143,37 @@ class _OptionList extends StatelessWidget {
   );
 }
 
+/// A menu with a button beside its field, which hands the keyboard to a part of
+/// the menu that the table knows nothing of.
+MzCellEditorBuilder _withArrow({required bool? takesFocus}) => _hosting(
+  (context, editor) => DropdownMenu<String>(
+    width: 200,
+    requestFocusOnTap: takesFocus,
+    focusNode: editor.focusNode,
+    controller: editor.textController,
+    onSelected: editor.commit,
+    dropdownMenuEntries: [
+      for (final option in _options)
+        DropdownMenuEntry(value: option, label: option),
+    ],
+  ),
+);
+
+/// The same of `package:flutter/material.dart`.
+MzCellEditorBuilder _withFlutterArrow({required bool? takesFocus}) => _hosting(
+  (context, editor) => flutter.DropdownMenu<String>(
+    width: 200,
+    requestFocusOnTap: takesFocus,
+    focusNode: editor.focusNode,
+    controller: editor.textController,
+    onSelected: editor.commit,
+    dropdownMenuEntries: [
+      for (final option in _options)
+        flutter.DropdownMenuEntry(value: option, label: option),
+    ],
+  ),
+);
+
 /// Shows the [_options] under its [child], and says nothing of it to the table.
 class _Suggestions extends StatefulWidget {
   const _Suggestions({required this.onPicked, required this.child});
@@ -183,6 +216,7 @@ void main() {
     MzCellEditorBuilder editor, {
     required int rowCount,
     Widget Function(Widget table)? around,
+    Widget Function(Widget table)? app,
   }) async {
     table = MzTableController();
     ends = [];
@@ -211,7 +245,8 @@ void main() {
       ),
     );
     await tester.pumpWidget(
-      MaterialApp(home: Material(child: around?.call(built) ?? built)),
+      app?.call(built) ??
+          MaterialApp(home: Material(child: around?.call(built) ?? built)),
     );
     table.cursor.value = const MzCellPosition(
       row: 1,
@@ -246,6 +281,81 @@ void main() {
       }
     }
   }
+
+  for (final (name, editor, app, button) in [
+    ('the plain table', _withArrow, null, IconButton),
+    (
+      'the Material table',
+      _withFlutterArrow,
+      (Widget table) => flutter.MaterialApp(
+        home: flutter.Material(child: MzMaterialTableTheme(child: table)),
+      ),
+      flutter.IconButton,
+    ),
+  ]) {
+    for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+      for (final takesFocus in [null, true, false]) {
+        testWidgets('the arrow button of a DropdownMenu in $name opens its '
+            'menu (${kind.name}, takes focus: $takesFocus)', (tester) async {
+          await open(
+            tester,
+            editor(takesFocus: takesFocus),
+            rowCount: 40,
+            app: app,
+          );
+          await tester.tap(find.byType(button).hitTestable(), kind: kind);
+          await tester.pumpAndSettle();
+          expect(ends, isEmpty);
+          await tester.tap(find.text('beta').hitTestable().last, kind: kind);
+          await tester.pumpAndSettle();
+          expect(ends, ['enter beta']);
+        });
+      }
+    }
+  }
+
+  testWidgets('an edit goes on while the keyboard is on any part of its cell, '
+      'and ends as it leaves from there', (tester) async {
+    final part = FocusNode();
+    final page = FocusNode();
+    addTearDown(part.dispose);
+    addTearDown(page.dispose);
+    await open(
+      tester,
+      _hosting(
+        (context, editor) => Row(
+          children: [
+            Expanded(
+              child: TextField(
+                focusNode: editor.focusNode,
+                controller: editor.textController,
+              ),
+            ),
+            IconButton(
+              focusNode: part,
+              onPressed: () {},
+              icon: const Icon(Icons.clear),
+            ),
+          ],
+        ),
+      ),
+      rowCount: 40,
+      around: (table) => Column(
+        children: [
+          TextField(focusNode: page),
+          Expanded(child: table),
+        ],
+      ),
+    );
+    part.requestFocus();
+    await tester.pumpAndSettle();
+    expect(ends, isEmpty);
+    expect(part.hasPrimaryFocus, isTrue);
+    page.requestFocus();
+    await tester.pumpAndSettle();
+    expect(ends, ['focusLeft x1']);
+    expect(page.hasPrimaryFocus, isTrue);
+  });
 
   for (final (rowCount, where) in [(40, 'the rows'), (2, 'no row')]) {
     testWidgets('the toolbar of a hosted text field over $where goes on with '

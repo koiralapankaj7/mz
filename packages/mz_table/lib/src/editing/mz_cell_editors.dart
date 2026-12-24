@@ -637,18 +637,14 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
         _MzDraftEditorMixin<MzCellChoiceEditor<V>>,
         _MzScrollWatch<MzCellChoiceEditor<V>> {
   final MenuController _menu = MenuController();
-  late final _list = FocusScopeNode(debugLabel: 'MzTable option list')
-    ..addListener(_focusMoved);
+  final _list = FocusScopeNode(debugLabel: 'MzTable option list');
   bool _picked = false;
 
-  // The list is part of its editor, for the keyboard and for presses. What the
-  // app opens over the page from it (a dialog, a menu) is not.
+  // The list is part of its editor. What the app opens over the page from it (a
+  // dialog, a menu) is not.
   @override
   bool _pickerHas([_MzPressed? press]) =>
       _menu.isOpen && _isCovered(context, press);
-
-  @override
-  FocusNode? get _keyboard => _list.hasFocus ? _list : super._keyboard;
 
   @override
   bool get _overCell => _menu.isOpen;
@@ -708,59 +704,62 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
           if (widget.labelOf(option).toLowerCase().startsWith(typed)) option,
     ];
     final options = matching.isEmpty ? widget.options : matching;
-    return RawMenuAnchor(
-      controller: _menu,
-      childFocusNode: _focus,
-      onOpen: _watchScrolls,
-      onClose: _closed,
-      overlayBuilder: (context, info) {
-        final anchor = info.anchorRect;
-        final current = options.indexWhere((o) => o == draft.value);
-        final slot = MzTableSlots.maybeOf(context)?.choicePickerBuilder;
-        final list = slot != null
-            ? slot(
-                context,
-                MzChoicePickerDetails(
-                  labels: _MzChoiceLabels<V>(options, widget.labelOf),
-                  current: current < 0 ? null : current,
-                  onPicked: (i) => _pick(options[i]),
-                ),
-              )
-            : DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  border: Border.all(color: colors.outline),
-                ),
-                child: _plainList(options, current, anchor.width),
-              );
-        return Positioned.fill(
-          child: CustomSingleChildLayout(
-            delegate: _MzEditorErrorLayout(
-              cell: anchor,
-              direction: Directionality.of(context),
-            ),
-            // A press here is outside of no menu around the table, nor of the
-            // editor when the app opens a part of this menu over the page.
-            child: TapRegion(
-              groupId: info.tapRegionGroupId,
-              // The list's own keys, as a menu's: the arrows walk its options
-              // and Enter or Space picks one, before the table's keys (which
-              // move the cell) hear them.
-              child: Shortcuts(
-                shortcuts: _choiceKeys,
-                // Its own scope, so that the option it opens on takes the focus
-                // from the editor (autofocus), and its own Tab order (the table
-                // is one Tab stop; a list's options are many).
-                child: FocusScope(
-                  node: _list,
-                  child: FocusTraversalGroup(child: list),
+    return _framed(
+      look,
+      RawMenuAnchor(
+        controller: _menu,
+        childFocusNode: _focus,
+        onOpen: _watchScrolls,
+        onClose: _closed,
+        overlayBuilder: (context, info) {
+          final anchor = info.anchorRect;
+          final current = options.indexWhere((o) => o == draft.value);
+          final slot = MzTableSlots.maybeOf(context)?.choicePickerBuilder;
+          final list = slot != null
+              ? slot(
+                  context,
+                  MzChoicePickerDetails(
+                    labels: _MzChoiceLabels<V>(options, widget.labelOf),
+                    current: current < 0 ? null : current,
+                    onPicked: (i) => _pick(options[i]),
+                  ),
+                )
+              : DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    border: Border.all(color: colors.outline),
+                  ),
+                  child: _plainList(options, current, anchor.width),
+                );
+          return Positioned.fill(
+            child: CustomSingleChildLayout(
+              delegate: _MzEditorErrorLayout(
+                cell: anchor,
+                direction: Directionality.of(context),
+              ),
+              // A press here is outside of no menu around the table, nor of the
+              // editor when the app opens a part of this menu over the page.
+              child: TapRegion(
+                groupId: info.tapRegionGroupId,
+                // The list's own keys, as a menu's: the arrows walk its
+                // options and Enter or Space picks one, before the table's keys
+                // (which move the cell) hear them.
+                child: Shortcuts(
+                  shortcuts: _choiceKeys,
+                  // Its own scope, so that the option it opens on takes the
+                  // focus from the editor (autofocus), and its own Tab order
+                  // (the table is one Tab stop; a list's options are many).
+                  child: FocusScope(
+                    node: _list,
+                    child: FocusTraversalGroup(child: list),
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-      },
-      child: _pickerField(label, look),
+          );
+        },
+        child: _pickerField(label, look),
+      ),
     );
   }
 
@@ -1115,7 +1114,7 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
       );
     }
     final label = draft.text?.text ?? '';
-    return _pickerField(label, look, empty: label.isEmpty);
+    return _framed(look, _pickerField(label, look, empty: label.isEmpty));
   }
 }
 
@@ -1157,12 +1156,14 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   int? _outsidePointer;
   FocusNode get _focus => _focusNode ??= FocusNode(
     debugLabel: objectRuntimeType(widget, 'cell editor'),
-  )..addListener(_focusMoved);
-  bool get _hasFocus => _keyboard?.hasFocus ?? false;
-  bool _active = true;
+  )..addListener(_focusCame);
 
-  // What takes the keyboard for the editor: its field, or its open list.
-  FocusNode? get _keyboard => _focusNode;
+  // Around all of the editor: its field, and what that opens or hands the
+  // keyboard to (a list, the button of a field).
+  late final _around = FocusNode(canRequestFocus: false, skipTraversal: true)
+    ..addListener(_focusMoved);
+  bool get _hasFocus => _around.hasFocus;
+  bool _active = true;
 
   // Whether the edit's picker is open, and has the focus and [press] outside
   // the editor for its own.
@@ -1221,18 +1222,28 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
     return found;
   }
 
-  // Watches the presses beside the editor [child], and shows its error.
+  // Watches the keyboard and the presses of the editor [child], and shows its
+  // error.
   Widget _framed(
     MzCellEditorStyle? look,
     Widget child, {
     bool liveLabel = false,
-  }) => _MzErrorFrame(
-    draft: _draft,
-    cell: _cell,
-    showBorder: look?.errorBorder == null,
-    liveLabel: liveLabel,
-    child: TapRegion(onTapOutside: _watchOutsideTap, child: child),
-  );
+    bool showsError = true,
+  }) {
+    final watched = Focus(
+      focusNode: _around,
+      includeSemantics: false,
+      child: TapRegion(onTapOutside: _watchOutsideTap, child: child),
+    );
+    if (!showsError) return watched;
+    return _MzErrorFrame(
+      draft: _draft,
+      cell: _cell,
+      showBorder: look?.errorBorder == null,
+      liveLabel: liveLabel,
+      child: watched,
+    );
+  }
 
   // Commits as the pointer goes up, so that a button outside (Cancel, Discard)
   // handles its tap before.
@@ -1268,7 +1279,7 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
         : null;
     if (refused != null || inTable) return;
     final target = mzFocusTarget();
-    if ([target, ...target.ancestors].contains(_keyboard)) _keyboard!.unfocus();
+    if (target.ancestors.contains(_around)) _around.unfocus();
   }
 
   MzCellEditorKind get _kind;
@@ -1326,39 +1337,36 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   }) {
     final rowMode =
         MzTableEditScope.maybeOf(context)?.editing?.mode == MzEditMode.row;
-    return _framed(
-      look,
-      Shortcuts(
-        includeSemantics: false,
-        shortcuts: rowMode ? _rowPickerFieldKeys : mzPickerFieldKeys,
-        child: Actions(
-          actions: {
-            ActivateIntent: CallbackAction(onInvoke: (_) => _open()),
-            if (rowMode)
-              _MzSubmitRowIntent: CallbackAction<_MzSubmitRowIntent>(
-                onInvoke: (_) => _commitAway(.enter),
-              ),
-          },
-          child: Focus(
-            focusNode: _focus,
-            child: Semantics(
-              button: true,
-              label: _editorName(
-                context,
-                MzTableScope.cellColumnOf(context, _cell.column),
-                _cell.column,
-              ),
-              value: label,
+    return Shortcuts(
+      includeSemantics: false,
+      shortcuts: rowMode ? _rowPickerFieldKeys : mzPickerFieldKeys,
+      child: Actions(
+        actions: {
+          ActivateIntent: CallbackAction(onInvoke: (_) => _open()),
+          if (rowMode)
+            _MzSubmitRowIntent: CallbackAction<_MzSubmitRowIntent>(
+              onInvoke: (_) => _commitAway(.enter),
+            ),
+        },
+        child: Focus(
+          focusNode: _focus,
+          child: Semantics(
+            button: true,
+            label: _editorName(
+              context,
+              MzTableScope.cellColumnOf(context, _cell.column),
+              _cell.column,
+            ),
+            value: label,
+            onTap: _open,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: _open,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _open,
-                child: _pickerLabel(
-                  label,
-                  look,
-                  error: _draft.error != null,
-                  empty: empty,
-                ),
+              child: _pickerLabel(
+                label,
+                look,
+                error: _draft.error != null,
+                empty: empty,
               ),
             ),
           ),
@@ -1409,6 +1417,7 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   void dispose() {
     _leave(_draft);
     _focusNode?.dispose();
+    _around.dispose();
     _preview?.dispose();
     super.dispose();
   }
@@ -1431,15 +1440,18 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
     }
   }
 
-  // The keyboard came to the editor, which opens its picker unless that waits,
-  // or went to another control, which commits the edit (a refused one stays
-  // with its message). A style's box shows it.
+  // The keyboard came to the editor's field, which opens its picker unless that
+  // waits.
+  void _focusCame() {
+    if (mounted && _active && _focus.hasFocus && !_draft.moved) _open();
+  }
+
+  // The keyboard came to the editor, or went to another control, which commits
+  // the edit (a refused one stays with its message). A style's box shows it.
   void _focusMoved() {
     if (!mounted || !_active) return;
     setState(() {});
-    if (_focus.hasFocus) {
-      if (!_draft.moved) _open();
-    } else if (_commitsOutside && !_hasFocus && !_pickerHas() && _lostFocus) {
+    if (_commitsOutside && !_hasFocus && !_pickerHas() && _lostFocus) {
       _commitAway(.focusLeft);
     }
   }
@@ -2146,8 +2158,6 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
         child: child,
       );
     }
-    return widget.showErrorPopover
-        ? _framed(look, child)
-        : TapRegion(onTapOutside: _watchOutsideTap, child: child);
+    return _framed(look, child, showsError: widget.showErrorPopover);
   }
 }
