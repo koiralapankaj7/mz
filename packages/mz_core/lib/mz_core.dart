@@ -56,6 +56,7 @@ export 'src/controllers/value_state.dart';
 export 'src/disposal_scope.dart';
 export 'src/events/event_batch_execution.dart';
 export 'src/events/event_engine.dart';
+export 'src/events/retry_policy.dart';
 export 'src/extensions.dart';
 export 'src/logging/log_models.dart';
 export 'src/logging/logger.dart';
