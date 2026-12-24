@@ -3397,10 +3397,9 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// When [diff] is `true` (default), each emitted snapshot is diffed by
   /// [keyOf] against the current items so only changed, added, or removed
-  /// items are patched — preserving expansion, scroll position, and 120 FPS
-  /// incremental updates (and performing a no-op if nothing changed). An
-  /// optional [equals] callback customizes change detection; by default `==`
-  /// is used.
+  /// items are patched, which keeps expansion and scroll position (and does
+  /// nothing if nothing changed). An optional [equals] callback customizes
+  /// change detection; by default `==` is used.
   ///
   /// When [diff] is `false`, each emission calls [replaceAll] in exact stream
   /// order.

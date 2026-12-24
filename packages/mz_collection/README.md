@@ -2,7 +2,7 @@
 
 # mz_collection
 
-**Blazing-fast, pure-Dart collection state management for lists, grids, trees, and tables — filtering, sorting, multi-level grouping, item trees, selection, pagination, aggregation, search, and spreadsheet export.**
+**Pure-Dart collection state management for lists, grids, trees, and tables — filtering, sorting, multi-level grouping, item trees, selection, pagination, aggregation, search, and spreadsheet export.**
 
 [![pub package](https://img.shields.io/pub/v/mz_collection.svg)](https://pub.dev/packages/mz_collection)
 [![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
@@ -33,8 +33,8 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>⚡ Built for 120 FPS (100k+ Items)</strong><br />
-      In-place single-item &amp; batch patching (~15 µs add/remove at 100k grouped+sorted items), <code>O(1)</code> run-indexed <code>CollectionProjection</code> (47 ns key lookup), and optional <code>sliceThreshold</code> time-sliced rebuilds so large queries never drop frames.
+      <strong>⚡ Changes Cost What Changed</strong><br />
+      Adding, updating, or removing items patches the sorted and grouped result in place, <code>CollectionProjection</code> finds a position by its key in <code>O(1)</code>, and an optional <code>sliceThreshold</code> spreads large rebuilds over several frames.
     </td>
     <td width="50%" valign="top">
       <strong>🔍 Rich Filtering, Fuzzy Search &amp; Grid Find</strong><br />

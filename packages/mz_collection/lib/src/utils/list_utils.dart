@@ -6,7 +6,7 @@ import 'package:meta/meta.dart';
 /// Number of elements shifted by sorted-structure patches since the last reset.
 ///
 /// Counted only while assertions are enabled so tests can assert patch shift
-/// budgets; release builds incur zero overhead.
+/// budgets; release builds do not count.
 @internal
 int debugShiftedElements = 0;
 
@@ -22,7 +22,7 @@ void debugCountShifts(int count) {
 /// Number of elements visited linearly by lookups since the last reset.
 ///
 /// Counted only while assertions are enabled so tests can assert lookup scan
-/// budgets; release builds incur zero overhead.
+/// budgets; release builds do not count.
 @internal
 int debugScannedElements = 0;
 
