@@ -30,7 +30,7 @@
 - Added `MzTableRowRuns`, whose `level` tells rows that belong to a parent group or
   to none. A group row pins and decorates its own rows only.
 - Added `MzTableController.rekeyRows`: the cursor, the cell ranges, an open editor, a
-  menu and a drag stay on a row that gets another key.
+  menu, a drag and the state of the row's widgets stay on a row that gets another key.
 - The rows of a delegate with `rowKindAt` are read once each when they change, not
   up to six times, and a cell range over 1,000,000 rows takes about a fifth of the time.
 - `MzPinShadowPainter`, the type of `MzPinShadow.painter`, is exported.

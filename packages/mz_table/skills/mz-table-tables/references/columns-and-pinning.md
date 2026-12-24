@@ -233,8 +233,8 @@ class _InvoiceColumnsDemoState extends State<InvoiceColumnsDemo> {
     in `MzTableThemeData`.
   - `MzPinShadow` supports `visibility:` (`MzPinShadowVisibility.scrolledUnder`,
     `.scrollable`, `.always`), `width`, `appearDistance`, `leading`, `trailing`,
-    `scrollArea`, `MzPinShadow.none`, and custom `painter:` receiving
-    `MzPinShadowSide`.
+    `scrollArea`, `MzPinShadow.none`, and custom `painter:` (a
+    `MzPinShadowPainter`) receiving `MzPinShadowSide`.
 
 ```dart
 import 'package:flutter/widgets.dart';
