@@ -52,7 +52,7 @@ enum MzTableScopeAspect {
 
 /// What the rows of one table read as their render objects are made and
 /// updated: the values the table's State derives once per change of their
-/// inputs (§1 of the design: the plan, the resolved theme), and the
+/// inputs (the plan, the resolved theme), and the
 /// table's own text cache and sideways offsets.
 ///
 /// An inherited widget, as `Directionality` reaches
@@ -161,8 +161,8 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
   /// Guard preventing redundant `markNeedsPaint` on synchronous `repeat()`.
   final bool Function()? isSuppressingSavingTick;
 
-  /// What the data rows show of the keyboard cursor and the cell range
-  /// (stage 3), or null.
+  /// What the data rows show of the keyboard cursor and the cell range,
+  /// or null.
   final MzCursorRangeMarks? cursorMarks;
 
   /// The table's cell tooltips: rows paint note markers and hint notes
@@ -180,13 +180,13 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
   /// table's own), read as the user acts.
   final MzTableController? controller;
 
-  /// The cell whose tooltip may show (the table's screen state, §2.16).
+  /// The cell whose tooltip may show (the table's screen state).
   final ValueNotifier<MzCellTip?>? tip;
 
   /// The key of the row whose swipe actions are open (screen state).
   final ValueNotifier<MzScreenPointer?>? swipeOpen;
 
-  /// The row selection's input (its anchor, screen state, §2.10).
+  /// The row selection's input (its anchor, screen state).
   final MzRowSelectionInput? rowSelection;
 
   /// The reading direction resolved once for the table; null in standalone

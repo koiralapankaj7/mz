@@ -19,7 +19,7 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 //
 // A typed box (text, number, date) that reports its text after a pause,
 // plus pure-widgets set and boolean filter boxes; the Material looks
-// (stage 7) wrap the typed box and can replace the set and boolean boxes.
+// wrap the typed box and can replace the set and boolean boxes.
 
 /// How long a typed box waits after the last key before it reports.
 const Duration kMzFilterTypingDelay = Duration(milliseconds: 250);

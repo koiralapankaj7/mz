@@ -303,7 +303,7 @@ List<MzHeaderBandRow> _spanned(
 /// out; and `RenderTable` (rendering/table.dart), which works out its
 /// cells' places from its columns and the heights of the rows above. The
 /// band tops are a render property of each row ([RenderMzTableRow.band],
-/// [RenderMzTableRow.bandTops], FL-37 of the design), set before it lays
+/// [RenderMzTableRow.bandTops]), set before it lays
 /// out.
 @internal
 class MzHeaderBands extends MultiChildRenderObjectWidget {

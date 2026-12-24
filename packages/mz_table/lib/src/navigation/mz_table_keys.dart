@@ -1011,7 +1011,7 @@ class MzTableKeysState extends State<MzTableKeys>
         )
       : (row >= 0 && row < widget.delegate.rowCount ? row : null);
 
-  /// A press on the cell of row [row] in column [column] (stage 2's pointer
+  /// A press on the cell of row [row] in column [column] (the pointer
   /// handlers call it): moves the cursor there, and with cell selection makes
   /// it the range, extends the active one to it with [extend] (Shift), or with
   /// [add] (Ctrl/Cmd) adds it or takes it out.
@@ -1302,7 +1302,7 @@ class MzTableKeysState extends State<MzTableKeys>
   }
 
   // Says the group row at [index] with its state and place as the keys
-  // reach it, while semantics are on (§2.17: from input handlers; a fold
+  // reach it, while semantics are on (from input handlers; a fold
   // is said by the row the fold reaches).
   void _announceGroupRow(int index) {
     final group = widget.delegate.groupAt(index);

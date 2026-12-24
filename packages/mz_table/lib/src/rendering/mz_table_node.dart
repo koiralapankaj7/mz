@@ -153,7 +153,7 @@ typedef MzTableEdges = ({double header, double top, double bottom});
 /// builds its paint asserts that no two data rows share a row key, as
 /// `debugChildrenHaveDuplicateKeys` does.
 ///
-/// **The overlay layer** (§2.16, §2.19 of the design) holds boxes painted
+/// **The overlay layer** holds boxes painted
 /// over the sliver, in its paint coordinates, so the table stays one
 /// sliver:
 ///
@@ -1492,7 +1492,7 @@ mixin MzTableNodeBuilder
         MzColumnStripSession,
         MzColumnResizeSession,
         MzColumnMoveSession {
-  /// The cell whose tooltip may show (§2.16).
+  /// The cell whose tooltip may show.
   ValueNotifier<MzCellTip?> get tip;
 
   /// The row of [at] now (A7; [MzScreenPointer.rowIn]), or null when gone.
@@ -1564,7 +1564,7 @@ mixin MzTableNodeBuilder
   ///
   /// A tip that shows (after its cell's wait, which builds nothing) builds it
   /// alone (the same sliver and keys widgets build nothing), with its
-  /// `RawTooltip` keyed by the tip (§2.16), made again on every build
+  /// `RawTooltip` keyed by the tip, made again on every build
   /// ([mzShownTip], A7).
   Widget tableNode(
     BuildContext context,
@@ -1710,7 +1710,7 @@ mixin MzTableNodeBuilder
 @internal
 typedef MzTipInfo = ({bool cut, bool visible, bool strip});
 
-/// The slot of the table's one cell tooltip (§2.16), over the painted part
+/// The slot of the table's one cell tooltip, over the painted part
 /// of the table's node: it builds [builder]'s tooltip as it lays out, with
 /// whether its cell's text is cut off then, and lays its anchor over the
 /// cell ([cell]: its row, -1 for the header, and column id).

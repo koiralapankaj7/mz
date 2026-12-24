@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 // ============================================================================
-// Edge auto-scroll of a table's drags (§2.11, FL-22): a column move, a cell
+// Edge auto-scroll of a table's drags: a column move, a cell
 // range and the fill handle held near an edge of what they scroll.
 // ============================================================================
 

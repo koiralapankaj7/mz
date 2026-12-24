@@ -735,7 +735,7 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   MzTableKeysState? get menuKeys => _keys.currentState;
 
-  // ---- Screen state and the identity-kept derived values (§1) -------------
+  // ---- Screen state and the identity-kept derived values -------------
 
   /// The rows stamp: bumped when the rows may have changed.
   @override
@@ -747,7 +747,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     capacity: widget.performance.textCacheSize,
   );
 
-  // The cell under the mouse: rows listen to it and only repaint (§2.6).
+  // The cell under the mouse: rows listen to it and only repaint.
   final ValueNotifier<MzTableVicinity?> _hover = ValueNotifier(null);
 
   // Lazy screen-only hover & glow state for tree guides when enabled.
@@ -1015,13 +1015,13 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   /// The cell whose tooltip may show (under the mouse, or pressed long),
   /// read as the pointer reached it; the overlay layer holds its
-  /// `RawTooltip` (§2.16).
+  /// `RawTooltip`.
   @override
   final ValueNotifier<MzCellTip?> tip = ValueNotifier(null);
 
   MzRowSelectionInput? _rowSelection;
 
-  /// The row selection's input (its anchor), §2.10; created only while
+  /// The row selection's input (its anchor); created only while
   /// selection is on so unused selection tree-shakes out of bare bundles.
   @override
   MzRowSelectionInput? get rowSelection => widget.selection == null
@@ -1796,9 +1796,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     _syncGuideGlow(guides, rescan: true);
   });
 
-  // ---- Derived values (R12) ------------------------------------------------
-
-  // ---- Pointer input (§2.6, MzRowGestureBuilder) -------------------------
+  // ---- Pointer input (MzRowGestureBuilder) -------------------------------
 
   /// The rows' pointer input, over this State, as `TextField` holds its
   /// `TextSelectionGestureDetectorBuilder`.
@@ -1828,7 +1826,7 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   // ---- The list's slots ----------------------------------------------------
 
-  // ---- Column resizing and moves (§2.11, §2.12: the sessions) ----------
+  // ---- Column resizing and moves -----------------------------------------
 
   @override
   MzSliverState? get rowList => _sliverKey.currentState;
@@ -1970,7 +1968,7 @@ class _MzSliverTableState extends State<MzSliverTable>
       isStrip(id) && (!run || openStrip(id));
 
   // The [MzSliverTable.emptyBuilder] view after the header, as the
-  // table's one row (a row node of one cell, §2.17), with the footer slot's
+  // table's one row (a row node of one cell), with the footer slot's
   // rows under it, filling the rest of the viewport as a
   // [SliverFillRemaining] ([MzSliverTable.emptyHasScrollBody]).
   Widget _emptyView(WidgetBuilder empty) {

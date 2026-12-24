@@ -265,7 +265,7 @@ class MzTimelineThemeData with Diagnosticable {
   static MzTimelineThemeData of(BuildContext context) {
     // Made again on each lookup, as `MzTableTheme.of` and `Theme.of`
     // resolve theirs: whoever keeps the style keeps it while its inputs
-    // are the same (§1 of the design, R12), with no cache here.
+    // are the same, with no cache here.
     final local = context
         .dependOnInheritedWidgetOfExactType<MzTimelineTheme>()
         ?.data;

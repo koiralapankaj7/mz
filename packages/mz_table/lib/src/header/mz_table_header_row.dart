@@ -284,7 +284,7 @@ mixin MzHeaderRowBuilder
   }
 }
 
-/// The header row's pointer input (§2.6), a part of the rows' gestures
+/// The header row's pointer input, a part of the rows' gestures
 /// ([MzRowGestureBuilder]): a tap sorts or selects its column, a double tap, a
 /// right click and a hold report it or open its menu, and the mouse shows its
 /// tooltip, its menu button and its hovered label.

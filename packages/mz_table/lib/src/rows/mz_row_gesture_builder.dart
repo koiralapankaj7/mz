@@ -75,7 +75,7 @@ abstract interface class MzRowGestureBuilderDelegate {
   void selectResizeColumn(Object columnId);
 }
 
-/// The pointer input of a table's rows (§2.6): builds each row's fixed shape
+/// The pointer input of a table's rows: builds each row's fixed shape
 /// (`MzTableRowShape`) with the recognizers its settings take, and handles what
 /// they hear (taps, presses, long presses, secondary taps, hover and tooltips;
 /// the header row's in [MzHeaderGestures]), reading the settings the table has

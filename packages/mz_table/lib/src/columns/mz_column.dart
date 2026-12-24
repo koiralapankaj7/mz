@@ -931,7 +931,7 @@ class MzColumn extends MzColumnNode {
   };
 
   // No operator ==: a column, like `DataColumn`, is compared by nothing.
-  // A new columns list makes a new plan (blueprint §2.3, R13); the rows
+  // A new columns list makes a new plan; the rows
   // read the cells again as they lay out, and no closure is compared.
 
   @override

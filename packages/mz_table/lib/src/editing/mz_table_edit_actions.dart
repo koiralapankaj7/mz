@@ -20,7 +20,7 @@ import 'package:mz_table/src/selection/mz_selection_resolution.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 
-/// The editing role of the table's keys (§2.9): opening, typing into,
+/// The editing role of the table's keys: opening, typing into,
 /// committing and canceling a cell's editor, row edits, and the fill
 /// keys and the fill handle's report, mixed into `MzTableKeysState` as
 /// `EditableTextState` mixes in its `TextSelectionDelegate` role

@@ -304,7 +304,7 @@ mixin MzHeaderKeys on State<MzTableKeys> {
 
 /// Says the sort the keys or screen reader asked for on iOS, where VoiceOver
 /// reads neither the input focus nor a node's new value, as the cursor's
-/// moves are said; from the input handler (§2.17), while semantics are on.
+/// moves are said; from the input handler, while semantics are on.
 @internal
 void mzAnnounceHeaderSort(
   BuildContext context,

@@ -184,7 +184,7 @@ void mzSidewaysPointerSignal(
   }
 }
 
-/// The table's own horizontal scrolling (D9), the [ScrollContext] of one
+/// The table's own horizontal scrolling, the [ScrollContext] of one
 /// [ScrollPosition] per region (the body and any pinned scroll areas), as
 /// `ScrollableState` keeps its position, with no horizontal `Scrollable`.
 ///
@@ -226,7 +226,7 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
   _positions = {};
 
   // The position of the [MzTableHorizontalScroll] above the table, which
-  // the body scrolls by in place of a position of its own (§2.13: the
+  // the body scrolls by in place of a position of its own (the
   // `PrimaryScrollController` lookup shape); null when there is none.
   ScrollPosition? _ancestor;
 

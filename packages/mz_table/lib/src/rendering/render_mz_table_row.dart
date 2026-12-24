@@ -1285,7 +1285,7 @@ class RenderMzTableRow extends RenderBox
   /// How far the trailing scroll area is scrolled.
   double get trailingPixels => mzPixelsOf(_scope.horizontal.trailing);
 
-  // ---- The cursor and the range (stage 3) -----------------------------------
+  // ---- The cursor and the range -----------------------------------
 
   /// What the row shows of the table's cursor and cell range, or null.
   MzCursorRangeMarks? get cursorMarks => _cursorMarks;

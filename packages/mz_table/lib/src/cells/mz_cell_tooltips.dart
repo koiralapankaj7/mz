@@ -631,7 +631,7 @@ MzCellTip? mzCursorTipOf(
   return data == null ? null : tip;
 }
 
-/// The wait of a table's cell tooltips (§2.16), a part of the rows'
+/// The wait of a table's cell tooltips, a part of the rows'
 /// gestures (`MzRowGestureBuilder`): a hover's tip, a long press's and the
 /// keyboard cursor's go into the table's one tip value
 /// (`MzTableScope.tip`), a hover's and a key's after the tooltips' wait,
