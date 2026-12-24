@@ -2004,6 +2004,92 @@ void main() {
       },
     );
 
+    testWidgets('a guide glow sweeps anew for another line or another look, '
+        'and for nothing else', (tester) async {
+      const look = MzTreeGuideHighlight(duration: Duration(milliseconds: 400));
+      Future<void> pump(
+        MzTreeGuideHighlight highlight, {
+        int active = 1,
+        int level = 0,
+        Color color = const Color(0xff94a3b8),
+      }) => tester.pumpWidget(
+        MaterialApp(
+          home: MzTable.builder(
+            rowCount: 3,
+            rowKey: (i) => i,
+            treeAt: (i) => MzTreeNode(
+              depth: i == 0 ? 0 : 1,
+              hasChildren: i == 0,
+              expanded: i == 0,
+            ),
+            tree: MzTableTree(
+              guides: MzTreeGuides.solid(
+                color: color,
+                activeIndex: active,
+                activeLevel: level,
+                highlight: highlight,
+              ),
+            ),
+            columns: [
+              MzColumn(
+                id: 'name',
+                width: const MzColumnWidth.fixed(240),
+                text: (i) => 'row $i',
+              ),
+            ],
+          ),
+        ),
+      );
+      double glow() => renderRow(tester, dataRow(1)).treeGuideGlow!.value;
+      Future<void> finish() async {
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(glow(), 1);
+      }
+
+      await pump(look);
+      expect(glow(), 0);
+      await finish();
+      // An application makes its settings anew as it builds.
+      await pump(look.copyWith(alwaysGlowWhen: (_, _) => false));
+      expect(glow(), 1, reason: 'the same look');
+      await pump(look, color: const Color(0xff2563eb));
+      expect(glow(), 1, reason: 'the color of the lines');
+
+      for (final other in [
+        look.copyWith(traceOnHover: false),
+        look.copyWith(effect: MzTreeGlowEffect.values.last),
+        look.copyWith(direction: MzTreeGlowDirection.values.last),
+        look.copyWith(glowColor: const Color(0xff38bdf8)),
+        look.copyWith(blurRadius: 3),
+        look.copyWith(pulseLength: 0.5),
+      ]) {
+        await pump(other);
+        expect(glow(), 0, reason: '$other');
+        await finish();
+        await pump(look);
+        expect(glow(), 0, reason: 'back from $other');
+        await finish();
+      }
+
+      await pump(look, active: 2);
+      expect(glow(), 0, reason: 'another active row');
+      await finish();
+      await pump(look, active: 2, level: 1);
+      expect(glow(), 0, reason: 'another active level');
+      await finish();
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      for (final row in [1, 2]) {
+        await mouse.moveTo(tester.getRect(dataRow(row)).center);
+        await tester.pump();
+        expect(glow(), 0, reason: 'the mouse over row $row');
+        await finish();
+      }
+    });
+
     testWidgets('canonical indent syncs disclosure lead with guides.indent and '
         'disclosure chevron beats onGuideTap (including depth-0 thread tap)', (
       tester,

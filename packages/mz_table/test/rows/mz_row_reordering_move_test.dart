@@ -204,6 +204,37 @@ void main() {
         });
       });
 
+      testWidgets('a nested group moves into the group around the one it is '
+          'dropped after', (tester) async {
+        await _onDesktop(() async {
+          final moves = <MzRowMove>[];
+          await _pump(
+            tester,
+            data: _Rows([
+              tableGroup('A'),
+              tableGroup('A1', depth: 1),
+              (id: 'a11', group: 'A1'),
+              tableGroup('A2', depth: 1),
+              (id: 'a21', group: 'A2'),
+              tableGroup('B'),
+              tableGroup('B1', depth: 1),
+              (id: 'b11', group: 'B1'),
+            ]),
+            reorder: MzRowReordering(
+              onReorder: _onMoves(moves.add),
+              displaceRows: false,
+              canDrag: (index, kind) => kind.isGroup,
+            ),
+          );
+          // A2 (3) with a21 below the last row, which is in B1.
+          await _dropAt(tester, 3, _toGap(3, 8));
+          final move = moves.single;
+          expect(move.keys, ['a21']);
+          expect(move.before?.key, 'b11');
+          expect([for (final g in move.toGroupPath) g.key], ['B']);
+        });
+      });
+
       testWidgets('a group lands only between groups', (tester) async {
         await _onDesktop(() async {
           final moves = <MzRowMove>[];
