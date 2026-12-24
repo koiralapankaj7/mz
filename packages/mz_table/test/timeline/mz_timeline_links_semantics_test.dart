@@ -355,6 +355,77 @@ void main() {
     },
   );
 
+  for (final navigation in [null, const MzTableNavigation.cells()]) {
+    testWidgets('Escape held on a link reaches nothing around the table '
+        '(${navigation == null ? 'no cursor' : 'cell cursor'})', (
+      tester,
+    ) async {
+      var heard = 0;
+      final h = await pumpTimeline(
+        tester,
+        navigation: navigation,
+        rows: [
+          TimelineRow(0, DateTime(2026, 1, 5), DateTime(2026, 1, 10)),
+          TimelineRow(1, DateTime(2026, 1, 12), DateTime(2026, 1, 15)),
+        ],
+        links: const [MzTimelineLink(from: 0, to: 1)],
+        around: (table) => CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () => heard++,
+          },
+          child: table,
+        ),
+      );
+      if (navigation != null) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      }
+      await tester.pump();
+      final before = FocusManager.instance.primaryFocus;
+      final node = FocusManager.instance.rootScope.descendants.firstWhere(
+        (n) => n.debugLabel == 'MzTimelineLinks',
+      )..requestFocus();
+      await tester.pump();
+      expect(node.hasFocus, isTrue);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(heard, 0);
+      expect(node.hasFocus, isFalse);
+      expect(FocusManager.instance.primaryFocus, before);
+      expect(h.log, isEmpty);
+    });
+  }
+
+  testWidgets(
+    'the end of an Escape pressed elsewhere leaves a link its focus',
+    (tester) async {
+      await pumpTimeline(
+        tester,
+        rows: [
+          TimelineRow(0, DateTime(2026, 1, 5), DateTime(2026, 1, 10)),
+          TimelineRow(1, DateTime(2026, 1, 12), DateTime(2026, 1, 15)),
+        ],
+        links: const [MzTimelineLink(from: 0, to: 1)],
+      );
+      await tester.pump();
+      final node = FocusManager.instance.rootScope.descendants.firstWhere(
+        (n) => n.debugLabel == 'MzTimelineLinks',
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      node.requestFocus();
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(node.hasFocus, isTrue);
+    },
+  );
+
   testWidgets(
     'arrow-key cycling emits announcements, focus paints high-contrast halo, '
     'and child link nodes expose SemanticsAction.focus (#21 P0-7)',

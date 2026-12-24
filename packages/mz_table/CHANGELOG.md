@@ -219,6 +219,8 @@
 - The focus stays where the user moved it when a group opens in the same moment.
 - Without row keys an open edit belongs to the index of its row, and ends only
   when the number of rows changes. The debug report says so.
+- Escape on a timeline link gives the focus back to the cell it came from, and
+  holding the key does nothing more.
 - Timeline links to rows above the view show, also when those rows are lower than
   the usual row. A table with a timeline can move to another place in the widget
   tree within a frame.

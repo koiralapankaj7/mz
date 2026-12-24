@@ -373,6 +373,9 @@ class _MzTimelineLinksElement extends LeafRenderObjectElement {
   FocusNode? _focusNode;
   FocusAttachment? _focusAttachment;
 
+  // Whether Escape was pressed here, not in what had the focus before.
+  bool _escapeIsDown = false;
+
   @override
   MzTimelineLinks get widget => super.widget as MzTimelineLinks;
 
@@ -419,6 +422,7 @@ class _MzTimelineLinksElement extends LeafRenderObjectElement {
 
   void _onFocusChange() {
     final focused = _focusNode?.hasFocus ?? false;
+    _escapeIsDown = false;
     final accepted = renderObject.onKeyboardFocusChanged(hasFocus: focused);
     if (focused && !accepted) {
       _focusNode?.unfocus();
@@ -426,34 +430,33 @@ class _MzTimelineLinksElement extends LeafRenderObjectElement {
   }
 
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) return _onEscape(node, event);
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.arrowRight ||
-        key == LogicalKeyboardKey.arrowDown) {
-      return renderObject.moveFocusedLink(1)
-          ? KeyEventResult.handled
-          : KeyEventResult.ignored;
+    final handled = switch (key) {
+      LogicalKeyboardKey.arrowRight ||
+      LogicalKeyboardKey.arrowDown => renderObject.moveFocusedLink(1),
+      LogicalKeyboardKey.arrowLeft ||
+      LogicalKeyboardKey.arrowUp => renderObject.moveFocusedLink(-1),
+      LogicalKeyboardKey.enter ||
+      LogicalKeyboardKey.numpadEnter ||
+      LogicalKeyboardKey.space => renderObject.activateFocusedLink(),
+      _ => false,
+    };
+    return handled ? KeyEventResult.handled : KeyEventResult.ignored;
+  }
+
+  // Escape gives the focus back to where it came from, the table as a rule,
+  // once the key is up: while it is held, the repeats would go on to the app.
+  KeyEventResult _onEscape(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent) _escapeIsDown = true;
+    if (!_escapeIsDown) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) {
+      node.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
     }
-    if (key == LogicalKeyboardKey.arrowLeft ||
-        key == LogicalKeyboardKey.arrowUp) {
-      return renderObject.moveFocusedLink(-1)
-          ? KeyEventResult.handled
-          : KeyEventResult.ignored;
-    }
-    if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter ||
-        key == LogicalKeyboardKey.space) {
-      return renderObject.activateFocusedLink()
-          ? KeyEventResult.handled
-          : KeyEventResult.ignored;
-    }
-    if (key == LogicalKeyboardKey.escape) {
-      node.unfocus();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
+    return KeyEventResult.handled;
   }
 
   @override
