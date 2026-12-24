@@ -72,6 +72,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the types `ItemField` and `FieldChange`. `CollectionEdits(write: ...)` hands
   the values of every edit, undo and redo to the application, which can save
   them, and `forget` takes back the ones the server refused.
+- **Breaking**: `CollectionController.selectAll` selects the items held now, not the
+  ones that load later. For every row of the query, loaded or not, call
+  `SelectionManager.selectAllExcept`; only that makes a scope `isInverted`, and it
+  ends when a remote filter asks for other rows. To take a view of a large
+  selection without a key per row, ask `CollectionController.keysLeftOut`.
+- **Breaking**: `CollectionController.clear` drops the ticks of its own items only.
+  Other collections and scopes of a shared `SelectionManager` keep theirs. To empty
+  the whole selection, call `selection.clearAll()` as well.
+- **Breaking**: a key goes with its item. Deleting items, also by a key that is not
+  loaded, takes them out of the selection, and so does a refresh that no longer has
+  them. A key left out of every row of the query stays left out through a refresh
+  or `restoreState`.
+- Added `SelectionManager.select(key, item: ...)`: a key selected together with its
+  item stays selected whatever happens to the rows, until it is unticked, cleared or
+  passed to `removeKeys`, and `itemOf` gives the item back. `clearAll(keepGiven:
+  true)` clears all but those.
+- Added `CollectionController.replaceAll(items, keepSelection: true)`, for items that
+  answer another query than the ones before: selected items missing from them stay
+  selected.
+- A row that was unticked in one collection no longer comes back ticked when another
+  collection of the same `SelectionManager` drops it.
+- Added `CollectionProjection.hiddenItems`: the items that closed sections and tree
+  branches between two positions hide.
 - Added `CollectionController.overlay`: a `CollectionOverlay` changes the items
   that a page, a stream, a refresh or the application brings before they are
   stored, so that they do not take an edit off the screen that is not saved yet.

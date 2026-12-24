@@ -33,9 +33,56 @@
   copies the cells as they are, as spreadsheets do.
 - **Breaking:** `MzTableEditing.onFill` is called once per fill. `MzCellFill` has
   `sourceRows` and `targetRows`, the enabled data rows to read and to write in
-  fill order; `target` always holds the source and spans the rows skipped.
+  fill order, and `sourceColumns` and `targetColumns`, which leave out the columns
+  the user may not select. `target` always holds the source and spans the rows and
+  columns skipped. Fill `targetColumns[j]` from `sourceColumns[j]`, and write all of
+  them in one step: a write can sort the rows, and the indices name them as they
+  were before it.
 - Alt+Shift+Down and Up go on past a disabled row, and Ctrl/Cmd+D no longer
   reads from one.
+- **Breaking:** `MzTableController.range` holds the selected cells as one list,
+  `ranges`, which every command reads. A cell is a range of one cell, a column a
+  range over all rows:
+  - `selectColumn('b')` is `setRange(const MzCellRange.column('b'))`, and
+    `selectCell(4, 'c')` is `setRange(const MzCellRange.cell(4, 'c'))`. Select
+    several with `setRanges`, take one out with `remove`, all with `clear`
+    (`clearRanges` before).
+  - `columns` and `isColumnSelected` are the ranges with `MzCellRange.isColumn`;
+    `cells` and `isCellSelected` are the ranges that hold the cell.
+  - Ranges follow their rows by key and their columns by id, so a sort or new rows
+    never put them over other records.
+  - A plain arrow key selects the cell it moves to, also with
+    `MzTableSelection(range: false)`. A move to a group row, or to a column that
+    may not be selected, leaves the ranges as they are.
+- **Breaking:** disabled rows and columns without `MzColumnAction.select` are never
+  copied, cut, cleared, filled or pasted into, however the selection was made. Add
+  `MzColumnAction.select` to the `actions` of a column whose cells may be copied.
+- **Breaking:** `MzCellPaste` names every cell to write: `values[i][j]` goes into
+  row `targetRows[i]` of column `targetColumns[j]`, and a `null` is a cell to leave
+  alone. Lines past the last row are in `overflow`. Both lists are required to
+  create one. A line can be longer than `targetColumns`: stop there.
+- **Breaking:** "select all" over the loaded rows reports their keys as
+  `MzRowSelectionChange.selected`, and unticking the box reports `deselected`.
+  `applyTo` needs neither `keys` nor `selectable` any more: remove them. Only
+  `MzSelectAllScope.all` reports `allExcept`, and only it reads
+  `selectableRowCount`.
+- **Breaking:** "select all", the header checkbox and the box of a group speak for
+  the rows of closed groups and tree branches too, once the delegate names them:
+  added `MzTableDelegate.hiddenRowKeys`, also a parameter of `MzTable.builder`,
+  `MzSliverTable.builder` and `MzTableBuilderDelegate`. A delegate that does not
+  name them keeps selecting the rows shown. Copy, cut, clear and paste act on shown
+  rows only.
+- **Breaking:** a delegate with a `dataVersion` changes it when `isRowEnabled` or
+  `hiddenRowKeys` give another answer, or passes another
+  `MzTableSelection.selected` object.
+- The box of the last group no longer ticks the rows below it that are in no group.
+- The header checkbox is disabled when there is no row to select.
+- **Breaking:** `MzTableLocalizations` has `severalSelections`, what a table says
+  when a copy, cut or paste cannot act on cells picked far apart. A class that
+  implements it adds the text; one that extends `DefaultMzTableLocalizations` has
+  it.
+- **Breaking:** `mzFillRange` is generic and keeps `null` cells: a grid of `String`
+  gives a grid of `String` as before.
 - **Breaking:** a cell left as it was found keeps its stored value and is neither
   parsed nor validated. Write a cell's value only when `MzCellEditEnd.changed`.
   `MzRowEditEnd.values` has only the changed columns and can be empty. It also has
