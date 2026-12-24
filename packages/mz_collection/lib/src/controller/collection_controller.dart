@@ -96,9 +96,9 @@ import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
 
+import '../paging/collection_pager.dart';
 import '../paging/page_request.dart';
 import '../paging/pagination.dart';
-import '../paging/pagination_adapter.dart';
 import '../query/filter_manager.dart';
 import '../query/group_manager.dart';
 import '../query/sort_manager.dart';
@@ -222,9 +222,7 @@ class CollectionController<T> with ChangeListenable {
              initialExpandDepth ??
              (initiallyExpanded ? CollapseSnapshot.allLevels : 0),
        ),
-       _dataLoader = dataLoader,
        _selection = selection ?? SelectionManager(),
-       _defaultPageSize = defaultPageSize,
        _ownsSelection = selection == null {
     if (defaultPageSize <= 0) {
       throw ArgumentError.value(defaultPageSize, 'defaultPageSize');
@@ -248,6 +246,12 @@ class CollectionController<T> with ChangeListenable {
       _sections,
       _expansion,
       _pagination,
+    );
+    _pager = CollectionPager(
+      _PagedCollection(this),
+      _pagination,
+      loader: dataLoader,
+      pageSize: defaultPageSize,
     );
     _setupListeners();
     _structure.rebuild();
@@ -282,6 +286,9 @@ class CollectionController<T> with ChangeListenable {
   // The nodes that show the items, as they were built last.
   late final BuiltStructure<T> _structure;
 
+  // What loads pages, and what it does to the items.
+  late final CollectionPager<T> _pager;
+
   // What changes the structure in place.
   late final _patcher = StructurePatcher<T>(
     _source,
@@ -304,8 +311,6 @@ class CollectionController<T> with ChangeListenable {
   // ===========================================================================
   // Configuration
   // ===========================================================================
-
-  int _defaultPageSize;
 
   // ===========================================================================
   // Sliced rebuilds
@@ -709,8 +714,6 @@ class CollectionController<T> with ChangeListenable {
   // Data Storage
   // ===========================================================================
 
-  DataLoader<T>? _dataLoader;
-
   /// Structural changes associated with the notification currently in progress.
   ///
   /// Empty for non-structural notifications (selection or pagination state);
@@ -932,16 +935,6 @@ class CollectionController<T> with ChangeListenable {
 
   bool _isDisposed = false;
   int _dataVersion = 0;
-
-  // What loads the pages of the edges and those of the children of the nodes,
-  // by the id of their state ([_stateIdOf] for a node).
-  final Map<String, CollectionPaginationAdapter<T>> _edgeAdapters = {};
-  final Map<String, CollectionPaginationAdapter<T>> _nodeAdapters = {};
-
-  // Edges and nodes reset by a refresh whose first page has not replaced
-  // their items yet (it is in flight or failed): their next load starts
-  // from the first page and must replace what they hold.
-  final Set<String> _staleIds = {};
 
   /// Read-only live source order, independent of filtering/grouping.
   List<T> get sourceItems => UnmodifiableListView(_source.items);
@@ -1849,33 +1842,10 @@ class CollectionController<T> with ChangeListenable {
   /// Another one is used by the page loads that start from then on; a load
   /// already running finishes with the one it started with. Without one the
   /// running loads end, and paging starts again with the next one.
-  DataLoader<T>? get dataLoader => _dataLoader;
+  DataLoader<T>? get dataLoader => _pager.loader;
   set dataLoader(DataLoader<T>? loader) {
     _requireOpen();
-    if (identical(loader, _dataLoader)) return;
-    _dataLoader = loader;
-    if (loader == null) _resetPaging();
-  }
-
-  void _resetPaging() {
-    for (final adapter in _edgeAdapters.values.followedBy(
-      _nodeAdapters.values,
-    )) {
-      adapter.reset();
-    }
-    _pagination.resetAll();
-    _staleIds.clear();
-  }
-
-  // Loads a page with the current [dataLoader].
-  Future<PageResponse<T>> _loadWithCurrent(PageRequest request) =>
-      _dataLoader!(request);
-
-  // The listeners run once the overlay is done with the page.
-  void Function(void Function() store)? _startLoad() {
-    final end = overlay?.startLoad();
-    if (end == null) return null;
-    return (store) => _isDisposed ? end(store) : batch(() => end(store));
+    _pager.loader = loader;
   }
 
   // ===========================================================================
@@ -2002,10 +1972,10 @@ class CollectionController<T> with ChangeListenable {
 
   /// Default page size for pagination, used by the loads that start from then
   /// on.
-  int get defaultPageSize => _defaultPageSize;
+  int get defaultPageSize => _pager.pageSize;
   set defaultPageSize(int value) {
     if (value <= 0) throw ArgumentError.value(value, 'defaultPageSize');
-    _defaultPageSize = value;
+    _pager.pageSize = value;
   }
 
   // ===========================================================================
@@ -2023,8 +1993,6 @@ class CollectionController<T> with ChangeListenable {
     _selection.addChangeListener(notifyChanged);
     _pagination.addChangeListener(_onPaginationChanged);
   }
-
-  static String _stateIdOf(String nodeId) => PaginationEdge.node(nodeId).id;
 
   void _onPaginationChanged() {
     if (_isDisposed) return;
@@ -2457,7 +2425,7 @@ class CollectionController<T> with ChangeListenable {
   /// ([SelectionManager.select]). What else it selects stays.
   void clear() {
     _requireOpen();
-    _resetPaging();
+    _pager.reset();
     _places.loadedParents.clear();
     // Nothing is stored, whatever would be laid over no items.
     _lay({}, replaces: true);
@@ -2779,73 +2747,7 @@ class CollectionController<T> with ChangeListenable {
     PaginationEdge edge = PaginationEdge.trailing,
     Map<String, dynamic>? extra,
     bool skipEmptyPages = false,
-  }) async {
-    _requireOpen();
-    if (_dataLoader == null) return;
-    final adapter = _adapter(edge.id, edge);
-    if (!skipEmptyPages) {
-      await adapter.load(replace: _edgesStale, extra: extra);
-      return;
-    }
-    if (_emptyPageChains[edge.id] case final running?) return running;
-    final chain = _loadPastEmptyPages(edge, adapter, extra);
-    _emptyPageChains[edge.id] = chain;
-    try {
-      await chain;
-    } finally {
-      // Awaited above: removing it drops nothing.
-      if (identical(_emptyPageChains[edge.id], chain)) {
-        unawaited(_emptyPageChains.remove(edge.id));
-      }
-    }
-  }
-
-  // The [load]s with `skipEmptyPages` running, by edge id.
-  final Map<String, Future<void>> _emptyPageChains = {};
-
-  // Loads pages of [edge] while they leave the collection empty and the
-  // edge has more ([load]'s `skipEmptyPages`).
-  Future<void> _loadPastEmptyPages(
-    PaginationEdge edge,
-    CollectionPaginationAdapter<T> adapter,
-    Map<String, dynamic>? extra,
-  ) async {
-    await adapter.load(replace: _edgesStale, extra: extra);
-    // The edge as this chain's last page left it: any other change (a
-    // refresh, a reset, another load) takes over.
-    var landed = _pagination.getState(edge.id);
-    bool goesOn() =>
-        !_isDisposed &&
-        _source.items.isEmpty &&
-        identical(_pagination.getState(edge.id), landed) &&
-        _pagination.canLoad(edge.id) &&
-        !_pagination.hasError(edge.id);
-    while (goesOn()) {
-      // A new event-loop turn: an empty page answered from memory would
-      // otherwise be followed by the next in the same microtask chain.
-      await Future<void>(() {});
-      if (!goesOn()) return;
-      await adapter.load(replace: _edgesStale, extra: extra);
-      landed = _pagination.getState(edge.id);
-    }
-  }
-
-  // Whether the top-level rows are stale: an edge was reset (by a refresh
-  // or [restoreState]) and no first page has replaced them since. Every
-  // edge's next first page then replaces them, the first to land wins and
-  // the others extend it.
-  bool get _edgesStale => _staleIds.any((id) => !_nodeAdapters.containsKey(id));
-
-  // Resets the paging of every edge: once one edge's rows are stale, the
-  // rows the others loaded go with them.
-  void _resetEdges() {
-    for (final MapEntry(key: stateId, value: adapter)
-        in _edgeAdapters.entries) {
-      adapter.reset();
-      _pagination.reset(stateId);
-      _staleIds.add(stateId);
-    }
-  }
+  }) => _pager.load(edge, extra: extra, skipEmptyPages: skipEmptyPages);
 
   /// Refreshes the collection by reloading from the beginning.
   ///
@@ -2860,146 +2762,11 @@ class CollectionController<T> with ChangeListenable {
   Future<void> refresh({
     PaginationEdge edge = PaginationEdge.trailing,
     Map<String, dynamic>? extra,
-  }) async {
-    _requireOpen();
-    if (_dataLoader == null) return;
-    final waiting = [
-      for (final adapter in _edgeAdapters.values) ?adapter.handOver(),
-      for (final adapter in _nodeAdapters.values) ?adapter.handOver(),
-    ];
-    // One change for the paging's listeners: every edge reset with the
-    // first page loading (a listener that loads when nothing does never
-    // sees the edge idle in between).
-    final load = _pagination.batch(() {
-      _pagination.resetAll(keepHints: true);
-      _staleIds
-        ..add(edge.id)
-        ..addAll(_staleAfterReset(_nodeAdapters.keys));
-      return _adapter(edge.id, edge).load(replace: true, extra: extra);
-    });
-    await _settleWith(load, waiting);
-  }
-
-  // [load], completing the futures of the loads it superseded ([waiting],
-  // from [CollectionPaginationAdapter.handOver]) once it settles: a
-  // refresh while another load is in flight starts over, and whoever
-  // awaits the earlier load waits for the rows that replace its page. The
-  // failure, if any, is reported by [load] alone.
-  Future<void> _settleWith(Future<void> load, List<Completer<void>> waiting) {
-    if (waiting.isEmpty) return load;
-    void settle() {
-      for (final completer in waiting) {
-        if (!completer.isCompleted) completer.complete();
-      }
-    }
-
-    return load.then(
-      (_) => settle(),
-      onError: (Object error, StackTrace s) {
-        settle();
-        Error.throwWithStackTrace(error, s);
-      },
-    );
-  }
-
-  void _addItemsInternal(Iterable<T> items) {
-    addAll(items);
-  }
+  }) => _pager.refresh(edge, extra: extra);
 
   // ===========================================================================
   // Public API - Lazy Loading Children
   // ===========================================================================
-
-  CollectionPaginationAdapter<T> _adapter(
-    String id,
-    PaginationEdge edge, {
-    String? nodeId,
-  }) {
-    final stateId = nodeId != null ? _stateIdOf(nodeId) : id;
-    return (nodeId != null ? _nodeAdapters : _edgeAdapters).putIfAbsent(
-      stateId,
-      () => CollectionPaginationAdapter<T>(
-        id: stateId,
-        state: _pagination,
-        pageSize: _defaultPageSize,
-        loader: _loadWithCurrent,
-        startLoad: _startLoad,
-        requestBuilder: (token) => _remote.requestFor(
-          edge: edge,
-          token: token,
-          limit: _defaultPageSize,
-          extra: nodeId == null ? null : {'nodeId': nodeId},
-        ),
-        apply: (response, mode, {required initial}) {
-          _requireOpen();
-          if (nodeId != null &&
-              isTree &&
-              nodeId != 'root' &&
-              !_source.containsKey(nodeId)) {
-            // The node left the collection while its page was loading:
-            // drop the page and its hints, and start its paging again.
-            _nodeAdapters[stateId]?.reset();
-            _pagination.reset(stateId);
-            return;
-          }
-          // Hints first, so a tree's structure shows hinted branches.
-          if (response.childHints case final hints?) {
-            _pagination.setHints({
-              for (final MapEntry(:key, :value) in hints.entries)
-                _stateIdOf(key): value,
-            });
-          }
-          if (nodeId != null) {
-            final replace =
-                response.application == PageApplication.replace ||
-                mode == PageApplication.replace;
-            final dropped = replace ? _keysBelow(nodeId) : const <String>{};
-            if (replace) {
-              _staleIds.remove(stateId);
-              _replacing(dropped.map(_stateIdOf));
-            }
-            _applyChildPage(nodeId, response.items, dropped: dropped);
-            return;
-          }
-          var application = response.application ?? mode;
-          if (response.application == null &&
-              mode == PageApplication.replace &&
-              !_edgesStale) {
-            // Another edge's first page already replaced the stale rows:
-            // extend it instead of dropping it.
-            application =
-                id == PaginationEdge.leading.id || id == PaginationEdge.top.id
-                ? PageApplication.prepend
-                : PageApplication.append;
-          }
-          switch (application) {
-            case PageApplication.replace:
-              _replacing(_nodeAdapters.keys);
-              _staleIds.clear();
-              // A row that is missing from the answer to another question was
-              // not deleted.
-              replaceAll(response.items, keepSelection: !_remote.isAnswered);
-            case PageApplication.prepend:
-              final additions = _lay(
-                _prepareGiven(response.items, replaceDuplicates: false),
-              );
-              if (!additions.keys.any(_source.containsKey)) {
-                _prepend(additions.values.toList());
-                return;
-              }
-              _commitItems([
-                ...additions.values,
-                ..._source.items.where(
-                  (item) => !additions.containsKey(keyOf(item)),
-                ),
-              ], .added);
-            case PageApplication.append:
-              _addItemsInternal(response.items);
-          }
-        },
-      ),
-    );
-  }
 
   /// Returns whether the node with [nodeId] may have unloaded children.
   bool mayHaveChildren(String nodeId) {
@@ -3025,39 +2792,7 @@ class CollectionController<T> with ChangeListenable {
     String nodeId, {
     PaginationEdge edge = PaginationEdge.trailing,
     Map<String, dynamic>? extra,
-  }) async {
-    _requireOpen();
-    final stateId = _stateIdOf(nodeId);
-    if (_dataLoader == null || !_pagination.canLoad(stateId)) return;
-    await _adapter(nodeId, edge, nodeId: nodeId).load(
-      replace: _staleIds.contains(stateId),
-      extra: extra == null ? null : {...extra, 'nodeId': nodeId},
-    );
-  }
-
-  // The edges and nodes among [ids] whose next first page replaces what
-  // they hold after their paging was reset: edges and item tree nodes. A
-  // group section's rows partly come from the top-level pages (its own
-  // pages continue after them), so its first page does not replace them.
-  Iterable<String> _staleAfterReset(Iterable<String> ids) =>
-      isTree ? ids : ids.where((id) => !_nodeAdapters.containsKey(id));
-
-  // A replacing page drops the children of the nodes with [ids]: none of them
-  // is stale any more, and their paging starts again, since pages they
-  // loaded meanwhile (after the refresh began) are gone. Only a first page
-  // in flight is kept: it lands after the replacement.
-  void _replacing(Iterable<String> ids) {
-    for (final id in [...ids]) {
-      _staleIds.remove(id);
-      final adapter = _nodeAdapters[id];
-      if (adapter == null) continue;
-      if (_pagination.isLoading(id) && _pagination.getToken(id).isEmpty) {
-        continue;
-      }
-      adapter.reset();
-      _pagination.reset(id);
-    }
-  }
+  }) => _pager.loadChildren(nodeId, edge, extra: extra);
 
   /// Refreshes children for a node.
   ///
@@ -3071,34 +2806,7 @@ class CollectionController<T> with ChangeListenable {
     String nodeId, {
     PaginationEdge edge = PaginationEdge.trailing,
     Map<String, dynamic>? extra,
-  }) async {
-    _requireOpen();
-    final node = _structure.root.findNode(nodeId);
-    if (_dataLoader == null || node == null) return;
-    final waiting = <Completer<void>>[];
-    // One change for the paging's listeners, as in [refresh]: the node and
-    // its descendants reset with the node's first page loading.
-    final load = _pagination.batch(() {
-      for (final nested in node.descendants()) {
-        final nestedStateId = _stateIdOf(nested.id);
-        _pagination.reset(nestedStateId);
-        if (_nodeAdapters[nestedStateId] case final adapter?) {
-          if (adapter.handOver() case final completer?) waiting.add(completer);
-          _staleIds.add(nestedStateId);
-        }
-      }
-      final adapter = _adapter(nodeId, edge, nodeId: nodeId);
-      if (adapter.handOver() case final completer?) waiting.add(completer);
-      final stateId = _stateIdOf(nodeId);
-      _pagination.reset(stateId);
-      _staleIds.add(stateId);
-      return adapter.load(
-        replace: true,
-        extra: extra == null ? null : {...extra, 'nodeId': nodeId},
-      );
-    });
-    await _settleWith(load, waiting);
-  }
+  }) => _pager.refreshChildren(nodeId, edge, extra: extra);
 
   // ===========================================================================
   // Public API - State Serialization
@@ -3165,16 +2873,7 @@ class CollectionController<T> with ChangeListenable {
       _grouped(settled: true);
     }
     if (snapshot.pagination case final pagination?) {
-      final loaded = {
-        for (final id in _pagination.ids)
-          if (!_pagination.getToken(id).isEmpty) id,
-      };
-      _pagination.restoreState(pagination);
-      // An edge or node reset to its first page replaces what it holds on
-      // its next load, as after a failed refresh.
-      final reset = loaded.where((id) => _pagination.getToken(id).isEmpty);
-      _staleIds.addAll(_staleAfterReset(reset));
-      if (_edgesStale) _resetEdges();
+      _pager.restore(pagination);
     }
     if (isRebuilding) {
       _slicedRebuilds.addCause(.restored);
@@ -3187,7 +2886,7 @@ class CollectionController<T> with ChangeListenable {
   }
 
   SelectionSnapshot _knownSelection(SelectionSnapshot snapshot) {
-    if (_dataLoader != null || _source.items.isEmpty || snapshot.inverted) {
+    if (dataLoader != null || _source.items.isEmpty || snapshot.inverted) {
       return snapshot;
     }
     return SelectionSnapshot.fromKeys({
@@ -3481,6 +3180,18 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
+  // Puts a page before the items; what it has of theirs goes with it.
+  void _prependPage(List<T> items) {
+    final additions = _lay(_prepareGiven(items, replaceDuplicates: false));
+    if (!additions.keys.any(_source.containsKey)) {
+      return _prepend(additions.values.toList());
+    }
+    _commitItems([
+      ...additions.values,
+      ..._source.items.where((item) => !additions.containsKey(keyOf(item))),
+    ], .added);
+  }
+
   // ===========================================================================
   // Disposal
   // ===========================================================================
@@ -3511,13 +3222,7 @@ class CollectionController<T> with ChangeListenable {
     _updates.close();
     _streams.close();
     _dataVersion++;
-    for (final adapters in [_edgeAdapters, _nodeAdapters]) {
-      for (final adapter in adapters.values) {
-        adapter.dispose();
-      }
-      adapters.clear();
-    }
-    _staleIds.clear();
+    _pager.dispose();
     _places.filter?.removeChangeListener(_onQueryChanged);
     _order.sort?.removeChangeListener(_onSortChanged);
     _places.group?.removeChangeListener(_onGroupChanged);
@@ -3534,7 +3239,6 @@ class CollectionController<T> with ChangeListenable {
     contexts.forEach(_pagination.unregister);
     _pagination.close();
     _structure.dispose();
-    _dataLoader = null;
     _places.givenParentOf = null;
     _places.loadedParents.clear();
     _places.declared.clear();
@@ -3780,4 +3484,71 @@ class CollectionController<T> with ChangeListenable {
       cancelOnError: cancelOnError,
     );
   }
+}
+
+// What the pages of a collection do to it.
+final class _PagedCollection<T> implements PagedItems<T> {
+  _PagedCollection(this._collection);
+
+  final CollectionController<T> _collection;
+
+  @override
+  bool get isOpen => !_collection._isDisposed;
+
+  @override
+  bool get isTree => _collection.isTree;
+
+  @override
+  bool get isEmpty => _collection._source.items.isEmpty;
+
+  @override
+  bool containsKey(String key) => _collection._source.containsKey(key);
+
+  @override
+  Iterable<String>? nodesBelow(String nodeId) =>
+      _collection.root.findNode(nodeId)?.descendants().map((node) => node.id);
+
+  @override
+  Set<String> keysBelow(String nodeId) => _collection._keysBelow(nodeId);
+
+  @override
+  PageRequest requestFor(
+    PaginationEdge edge,
+    PageToken token,
+    int limit,
+    String? nodeId,
+  ) => _collection._remote.requestFor(
+    edge: edge,
+    token: token,
+    limit: limit,
+    extra: nodeId == null ? null : {'nodeId': nodeId},
+  );
+
+  // The listeners run once the overlay is done with the page.
+  @override
+  void Function(void Function() store)? startLoad() {
+    final end = _collection.overlay?.startLoad();
+    if (end == null) return null;
+    return (store) => isOpen ? _collection.batch(() => end(store)) : end(store);
+  }
+
+  // A row that is missing from the answer to another question was not deleted.
+  @override
+  void replaceAll(List<T> items) => _collection.replaceAll(
+    items,
+    keepSelection: !_collection._remote.isAnswered,
+  );
+
+  @override
+  void prepend(List<T> items) => _collection._prependPage(items);
+
+  @override
+  void append(List<T> items) => _collection.addAll(items);
+
+  @override
+  void putChildren(
+    String nodeId,
+    List<T> items, {
+    required Set<String> dropped,
+  }) => _collection._applyChildPage(nodeId, items, dropped: dropped);
 }
