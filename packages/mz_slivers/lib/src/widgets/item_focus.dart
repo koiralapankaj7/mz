@@ -1276,11 +1276,6 @@ class MzSliverFocus with Diagnosticable {
         ),
       )
       ..add(ObjectFlagProperty<MzTabStopCallback>.has('tabStop', tabStop))
-      ..add(
-        ObjectFlagProperty<bool Function(FocusNode)>.has(
-          'isItemNode',
-          isItemNode,
-        ),
-      );
+      ..add(ObjectFlagProperty.has('isItemNode', isItemNode));
   }
 }
