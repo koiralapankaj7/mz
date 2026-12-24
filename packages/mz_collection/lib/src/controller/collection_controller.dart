@@ -111,6 +111,7 @@ import '../structure/item_forest.dart';
 import '../structure/node.dart';
 import '../structure/tree_build.dart';
 import '../utils/list_utils.dart';
+import 'change_reports.dart';
 import 'collection_change.dart';
 import 'collection_overlay.dart';
 import 'collection_snapshot.dart';
@@ -236,6 +237,17 @@ class CollectionController<T> with ChangeListenable {
     _setupListeners();
     _initRoot();
   }
+
+  // What the listeners are told, and when.
+  late final _reports = ChangeReports(
+    tell: notifyChanged,
+    isSilent: () => isConfiguring,
+    merge: (lists) => mergeChanges(
+      lists,
+      isTree: isTree,
+      itemCount: _source.items.length,
+    ),
+  );
 
   // What is stored, in source order.
   final SourceItems<T> _source;
@@ -464,7 +476,7 @@ class CollectionController<T> with ChangeListenable {
 
   void _sliceDone() {
     _slicedRebuilds.end();
-    _notify(_slicedRebuilds.takeChanges());
+    _reports.report(_slicedRebuilds.takeChanges());
     // A listener may have started another sliced rebuild: keep waiting.
     if (!isRebuilding) _releaseWaiters();
   }
@@ -488,7 +500,7 @@ class CollectionController<T> with ChangeListenable {
   ]) {
     final superseded = _slicedRebuilds.supersede();
     rebuild == null ? _rebuildRoot() : rebuild();
-    _notify(_slicedRebuilds.takeChanges(cause));
+    _reports.report(_slicedRebuilds.takeChanges(cause));
     if (superseded && !isRebuilding) _releaseWaiters();
   }
 
@@ -873,15 +885,13 @@ class CollectionController<T> with ChangeListenable {
 
   DataLoader<T>? _dataLoader;
 
-  List<CollectionChange> _changes = const [];
-
   /// Structural changes associated with the notification currently in progress.
   ///
   /// Empty for non-structural notifications (selection or pagination state);
   /// holds [CollectionRebuilt] after a rebuild, or granular item, section, and
   /// expansion patches so listeners such as `CollectionProjection` can update
   /// incrementally.
-  List<CollectionChange> get changes => _changes;
+  List<CollectionChange> get changes => _reports.current;
 
   /// Monotonic counter incremented before every structural notification that
   /// reports [changes].
@@ -889,68 +899,7 @@ class CollectionController<T> with ChangeListenable {
   /// Listeners coordinating with other owners compare this value against their
   /// last-handled serial to detect whether an in-progress controller update
   /// has already reached them.
-  int get changeSerial => _changeSerial;
-  int _changeSerial = 0;
-
-  void _notify(List<CollectionChange> changes) {
-    if (_batchDepth > 0) {
-      if (changes.isNotEmpty) (_batched ??= []).add(changes);
-      _batchNotified = true;
-      return;
-    }
-    _changeSerial++;
-    final unmodifiable = changes.isEmpty
-        ? const <CollectionChange>[]
-        : List<CollectionChange>.unmodifiable(changes);
-    if (isConfiguring) {
-      // Configured state ([configure]): recorded for the readers, told to
-      // no one ([notifyChanged] only moves [changeVersion] now).
-      _logConfigured(unmodifiable);
-      notifyChanged();
-      return;
-    }
-    final telling = _telling;
-    final previousChanges = _changes;
-    _telling = _changeSerial;
-    _changes = unmodifiable;
-    try {
-      notifyChanged();
-    } finally {
-      _changes = previousChanges;
-      _telling = telling;
-      // Every listener heard the configured changes before this one with
-      // it ([changesSince]).
-      if (telling < 0) {
-        _configuredLog.clear();
-        _logBase = _changeSerial;
-        _callAfterBatch();
-      }
-    }
-  }
-
-  // The [changeSerial] of the notification being told, or -1.
-  int _telling = -1;
-
-  // The structural changes of each [configure] since the last told
-  // notification, oldest first: entry `i` made serial `_logBase + i + 1`.
-  final List<List<CollectionChange>> _configuredLog = [];
-
-  // The [changeSerial] before the first entry of [_configuredLog].
-  int _logBase = 0;
-
-  // Most [configure] changes kept for readers that have not read them: a
-  // reader further behind reads everything again.
-  static const _maxConfiguredLog = 16;
-
-  void _logConfigured(List<CollectionChange> changes) {
-    final log = _configuredLog;
-    if (log.isEmpty) _logBase = _changeSerial - 1;
-    log.add(changes);
-    if (log.length > _maxConfiguredLog) {
-      log.removeAt(0);
-      _logBase++;
-    }
-  }
+  int get changeSerial => _reports.serial;
 
   /// The structural changes since the collection's [changeSerial] was
   /// [serial], in the form [changes] reports them (merged as a [batch]
@@ -963,31 +912,7 @@ class CollectionController<T> with ChangeListenable {
   /// `CollectionProjection` read as a view builds) applies them as it reads
   /// next; a listener that hears the next notification first applies them
   /// with it. An empty list means nothing structural changed.
-  List<CollectionChange>? changesSince(int serial) {
-    if (serial == _changeSerial) return const [];
-    if (serial > _changeSerial || serial < _logBase) return null;
-    final log = _configuredLog;
-    final logEnd = _logBase + log.length;
-    final lists = <List<CollectionChange>>[
-      if (serial < logEnd) ...log.sublist(serial - _logBase),
-    ];
-    final after = _changeSerial - (serial > logEnd ? serial : logEnd);
-    if (after == 1 && _telling == _changeSerial) {
-      lists.add(_changes);
-    } else if (after != 0) {
-      return null;
-    }
-    if (lists.length == 1) return lists.first;
-    final changed = [
-      for (final list in lists)
-        if (list.isNotEmpty) list,
-    ];
-    if (changed.isEmpty) return const [];
-    if (changed.length == 1) {
-      return List<CollectionChange>.unmodifiable(changed.first);
-    }
-    return List<CollectionChange>.unmodifiable(_mergeBatch(changed));
-  }
+  List<CollectionChange>? changesSince(int serial) => _reports.since(serial);
 
   // ===========================================================================
   // Configured state
@@ -1076,14 +1001,6 @@ class CollectionController<T> with ChangeListenable {
   // Batches
   // ===========================================================================
 
-  int _batchDepth = 0;
-
-  // Structural change lists held by the [batch] in progress, in order.
-  List<List<CollectionChange>>? _batched;
-
-  // Whether anything notified during the [batch] in progress.
-  bool _batchNotified = false;
-
   /// Runs [edits] as one change: listeners are called once, after [edits]
   /// returns, instead of once per mutation, and a `CollectionProjection`
   /// updates its positions once.
@@ -1133,23 +1050,21 @@ class CollectionController<T> with ChangeListenable {
   /// ```
   R batch<R>(R Function() edits) {
     _requireOpen();
-    _batchDepth++;
+    _reports.hold();
     try {
       return edits();
     } finally {
-      if (--_batchDepth == 0) {
+      if (_reports.release()) {
         try {
           _grouped(settled: true);
-          _flushBatch();
+          _isDisposed ? _reports.drop() : _reports.flush();
           _checkRemoteQuery();
         } finally {
-          _callAfterBatch();
+          _reports.callWaiting();
         }
       }
     }
   }
-
-  final _afterBatch = <void Function()>[];
 
   /// Calls [callback] when every listener knows the items: now, or, while a
   /// [batch] is in progress or listeners are being told of a change, once the
@@ -1161,24 +1076,7 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// An error of a [callback] that had to wait is handled like one of a
   /// listener.
-  void afterBatch(void Function() callback) =>
-      _isTellable ? callback() : _afterBatch.add(callback);
-
-  // Whether every listener has been told of all changes.
-  bool get _isTellable => !isBatching && _telling < 0;
-
-  void _callAfterBatch() {
-    if (!_isTellable) return;
-    final callbacks = [..._afterBatch];
-    _afterBatch.clear();
-    for (final callback in callbacks) {
-      try {
-        callback();
-      } on Object catch (error, stackTrace) {
-        Zone.current.handleUncaughtError(error, stackTrace);
-      }
-    }
-  }
+  void afterBatch(void Function() callback) => _reports.afterwards(callback);
 
   // Whether the [batch] in progress changed the remote filters or sorts:
   // [_checkRemoteQuery] compares the final query when it ends.
@@ -1200,168 +1098,18 @@ class CollectionController<T> with ChangeListenable {
   }
 
   /// Whether a [batch] is in progress.
-  bool get isBatching => _batchDepth > 0;
+  bool get isBatching => _reports.isHeld;
 
   /// Whether the active [batch] has accumulated structural changes that have
   /// not yet been notified to listeners.
   ///
   /// Coordinated listeners such as `CollectionProjection` defer rebuilds while
   /// this is `true`.
-  bool get hasPendingChanges => _batched != null;
-
-  void _flushBatch() {
-    final lists = _batched;
-    final notified = _batchNotified;
-    _batched = null;
-    _batchNotified = false;
-    if (!notified || _isDisposed) return;
-    _notify(_mergeBatch(lists));
-  }
-
-  // Most items a batch's merged notification moves (inserts, removes or
-  // moves sections) one by one; a batch that moves more reports a
-  // rebuild, which a reader handles in one pass.
-  static const _maxMergedMoves = 256;
-
-  // The rebuilds that stand for a batch's change [lists]: one per cause
-  // of the changes they merge, in the order the causes came. An item the
-  // batch added counts as added, one removed as removed, one updated (in
-  // place, or moved by its sort, group or tree parent) as updated, a
-  // group or branch expanded or collapsed as expansion. O(changes).
-  static List<CollectionChange> _mergedRebuilt(
-    List<List<CollectionChange>> lists,
-  ) {
-    final causes = <CollectionRebuildCause>{};
-    for (final list in lists) {
-      for (var i = 0; i < list.length; i++) {
-        final cause = switch (list[i]) {
-          CollectionRebuilt(:final cause) => cause,
-          CollectionItemInserted(:final isNew) =>
-            isNew
-                ? CollectionRebuildCause.added
-                : CollectionRebuildCause.updated,
-          // The first half of a move: the insertion after it tells.
-          CollectionItemRemoved() when _movesOn(list, i) => null,
-          CollectionItemRemoved() => CollectionRebuildCause.removed,
-          CollectionItemUpdated() => CollectionRebuildCause.updated,
-          CollectionExpansionChanged() => CollectionRebuildCause.expansion,
-          // Follows the item change that made it, unless a source move that
-          // left every item at its index in its section did ([move]).
-          CollectionSectionMoved()
-              when list.every((c) => c is CollectionSectionMoved) =>
-            CollectionRebuildCause.moved,
-          CollectionSectionMoved() || CollectionPagingChanged() => null,
-        };
-        if (cause != null) causes.add(cause);
-      }
-    }
-    if (causes.isEmpty) causes.add(CollectionRebuildCause.updated);
-    return [for (final cause in causes) CollectionRebuilt(cause: cause)];
-  }
-
-  // Whether the change after [list]'s change at [i] (a removal) is the
-  // insertion that ends its move.
-  static bool _movesOn(List<CollectionChange> list, int i) =>
-      i + 1 < list.length &&
-      switch (list[i + 1]) {
-        CollectionItemInserted(:final isNew) => !isNew,
-        _ => false,
-      };
-
-  // The changes one notification reports for a batch's change [lists].
-  List<CollectionChange> _mergeBatch(List<List<CollectionChange>>? lists) {
-    if (lists == null) return const [];
-    if (lists.length == 1) return lists.single;
-    var paging = false;
-    var moves = 0;
-    var rebuild = false;
-    for (final list in lists) {
-      for (final change in list) {
-        switch (change) {
-          case CollectionItemUpdated():
-            break;
-          case CollectionPagingChanged():
-            paging = true;
-          case CollectionItemInserted() ||
-                  CollectionItemRemoved() ||
-                  CollectionSectionMoved()
-              when !isTree:
-            moves++;
-          default:
-            // A rebuild, an expansion (readers check it against the
-            // final structure), or a tree edit (whose readers find
-            // updated items in the final structure): re-read.
-            rebuild = true;
-        }
-      }
-    }
-    if (rebuild ||
-        moves > _maxMergedMoves ||
-        (moves > 0 && moves * 4 > _source.items.length)) {
-      return _mergedRebuilt(lists);
-    }
-    if (moves > 0) {
-      // Each edit's indexes count the structure the edits before it left,
-      // as the changes of one edit count the ones before them: a reader
-      // that applies them in order ends at the final structure. Sections
-      // came and went in none of them (that reports a rebuild).
-      return [
-        for (final list in lists)
-          for (final change in list)
-            if (change is! CollectionPagingChanged) change,
-        if (paging) const CollectionPagingChanged(),
-      ];
-    }
-    // Updates move nothing, so their indexes hold in the final structure.
-    // A position updated twice reports one update, from the first version
-    // to the last.
-    // Positions are told apart by section (ids can repeat).
-    final at = <(Object, int), int>{};
-    final merged = <CollectionChange>[];
-    for (final list in lists) {
-      for (final change in list) {
-        if (change is! CollectionItemUpdated) continue;
-        final slot = (change.section ?? change.nodeId, change.index);
-        final first = at[slot];
-        if (first == null) {
-          at[slot] = merged.length;
-          merged.add(change);
-          continue;
-        }
-        final earlier = merged[first] as CollectionItemUpdated;
-        if (earlier.replacement case (
-          final from,
-          final mid,
-        ) when identical(from, mid)) {
-          // Keep an in-place mutation event separate from a later replacement
-          // so downstream tallies see `identical(from, mid)` and invalidate.
-          merged.add(change);
-          continue;
-        }
-        merged[first] = switch ((earlier, change)) {
-          (
-            CollectionItemUpdated(
-              :final section?,
-              replacement: (final from, _),
-            ),
-            CollectionItemUpdated(replacement: (_, final to)),
-          ) =>
-            CollectionItemUpdated.inSection(section, earlier.index, from, to),
-          // The controller reports every update with its section.
-          _ => earlier,
-        };
-      }
-    }
-    return [...merged, if (paging) const CollectionPagingChanged()];
-  }
+  bool get hasPendingChanges => _reports.hasHeld;
 
   @override
   void notifyChanged() {
-    if (_batchDepth > 0) {
-      _batchNotified = true;
-      return;
-    }
-    super.notifyChanged();
+    if (!_reports.holdNotification()) super.notifyChanged();
   }
 
   bool _isDisposed = false;
@@ -1605,7 +1353,7 @@ class CollectionController<T> with ChangeListenable {
       )
       ..itemsLeft(_heldItems, removed, keep: keepSelection);
     previousRoot.dispose();
-    _notify(_slicedRebuilds.takeChanges(cause));
+    _reports.report(_slicedRebuilds.takeChanges(cause));
     if (superseded && !isRebuilding) _releaseWaiters();
   }
 
@@ -2001,7 +1749,7 @@ class CollectionController<T> with ChangeListenable {
       setBranchExpanded(nodeId, expanded: expanded);
     } else if (_groupAt(nodeId) case final node?) {
       if (_setNodeExpanded(node, expanded)) {
-        _notify([CollectionExpansionChanged.inSection(node)]);
+        _reports.report([CollectionExpansionChanged.inSection(node)]);
       }
     } else if (isGroupId(nodeId)) {
       _expansion.setGroup(nodeId, expanded: expanded);
@@ -2024,7 +1772,7 @@ class CollectionController<T> with ChangeListenable {
     if (_parentKeyOf == null) throw StateError('Not an item tree');
     if (_branchAt(key) case final node?) {
       if (_setNodeExpanded(node, expanded)) {
-        _notify([CollectionExpansionChanged.inSection(node)]);
+        _reports.report([CollectionExpansionChanged.inSection(node)]);
       }
       return;
     }
@@ -2034,7 +1782,7 @@ class CollectionController<T> with ChangeListenable {
     );
     _expansion.setBranch(key, expanded: expanded);
     if (isChange) {
-      _notify(const [CollectionRebuilt(cause: .expansion)]);
+      _reports.report(const [CollectionRebuilt(cause: .expansion)]);
     }
   }
 
@@ -2233,7 +1981,7 @@ class CollectionController<T> with ChangeListenable {
     final before = _expansion.copy();
     change();
     if (_isShownOpenAsIn(before)) return;
-    _notify(const [CollectionRebuilt(cause: .expansion)]);
+    _reports.report(const [CollectionRebuilt(cause: .expansion)]);
   }
 
   // Whether every group and branch of the structure shown is open or closed as
@@ -2289,7 +2037,7 @@ class CollectionController<T> with ChangeListenable {
     }
 
     if (opened.isEmpty && !branchOpened) return false;
-    _notify(
+    _reports.report(
       !branchOpened && opened.length == 1
           ? [CollectionExpansionChanged.inSection(opened.single)]
           : const [CollectionRebuilt(cause: .expansion)],
@@ -2510,7 +2258,7 @@ class CollectionController<T> with ChangeListenable {
         return _rebuildAtOnce(.paging);
       }
     }
-    _notify(const [CollectionPagingChanged()]);
+    _reports.report(const [CollectionPagingChanged()]);
   }
 
   // ===========================================================================
@@ -2552,7 +2300,7 @@ class CollectionController<T> with ChangeListenable {
     final remote = _remoteFilterState();
     if (remote != _lastRemoteFilterState) {
       // In a batch, the query it leaves is compared when it ends.
-      if (_batchDepth > 0) {
+      if (isBatching) {
         _remoteQueryChanged = true;
         return;
       }
@@ -2647,7 +2395,7 @@ class CollectionController<T> with ChangeListenable {
     final remote = _remoteSortState();
     if (remote != _lastRemoteSortState) {
       final localUnchanged = before.sorted != null && _order.isAs(before.by);
-      if (_batchDepth == 0) {
+      if (!isBatching) {
         _lastRemoteSortState = remote;
         _refreshInBackground();
         if (localUnchanged) return _order.restore(before);
@@ -2727,7 +2475,7 @@ class CollectionController<T> with ChangeListenable {
 
   void _onGroupChanged() {
     if (_isDisposed) return;
-    _grouped(settled: _batchDepth == 0);
+    _grouped(settled: !isBatching);
     if (_builtAsTree != isTree) _invalidateFilteredCache();
     if (_slices) {
       unawaited(_rebuildSliced(.group));
@@ -3801,7 +3549,7 @@ class CollectionController<T> with ChangeListenable {
     if (isRebuilding) {
       _slicedRebuilds.addCause(.restored);
     } else {
-      _notify(_slicedRebuilds.takeChanges(.restored));
+      _reports.report(_slicedRebuilds.takeChanges(.restored));
     }
     if (failure case (final error, final stack)) {
       Error.throwWithStackTrace(error, stack);
@@ -3971,7 +3719,7 @@ class CollectionController<T> with ChangeListenable {
   void _commitPatch(List<CollectionChange> changes) {
     _cachedFilteredItems = null;
     _dataVersion++;
-    _notify(changes);
+    _reports.report(changes);
   }
 
   // Applies one edit in place: the [removed] items leave, each
@@ -4954,7 +4702,7 @@ class CollectionController<T> with ChangeListenable {
   @override
   void dispose() {
     _slicedRebuilds.dispose();
-    _configuredLog.clear();
+    _reports.dropLog();
     if (_isDisposed) return;
     _isDisposed = true;
     _remoteRefreshListeners.clear();
