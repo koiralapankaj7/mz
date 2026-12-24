@@ -1401,13 +1401,16 @@ class _MzSliverTableState extends State<MzSliverTable>
   bool get hasActiveDrag =>
       (widget.columnResizing != null && isResizingColumn) ||
       (widget.columnReordering != null && isMovingColumn) ||
-      (widget.editing?.onFill != null && gestures.isDraggingFill);
+      (widget.editing?.onFill != null && gestures.isDraggingFill) ||
+      (rowList?.isDragging ?? false);
 
   @override
   bool cancelActiveDrag() =>
       (widget.columnResizing != null && cancelResizeByKey()) ||
       (widget.columnReordering != null && cancelMoveByKey()) ||
-      (widget.editing?.onFill != null && gestures.cancelFillDrag());
+      (widget.editing?.onFill != null && gestures.cancelFillDrag()) ||
+      // The list ends the drag of a row by the same key.
+      (rowList?.isDragging ?? false);
 
   bool _onHardwareKey(KeyEvent event) {
     if (event is KeyDownEvent &&

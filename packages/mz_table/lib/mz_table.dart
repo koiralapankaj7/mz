@@ -45,6 +45,7 @@ library;
 
 export 'package:mz_slivers/mz_slivers.dart'
     show
+        MzDismissIntent,
         MzDragSourceMode,
         MzDropIndicator,
         MzHighlightDropIndicator,

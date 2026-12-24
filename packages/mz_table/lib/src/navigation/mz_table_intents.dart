@@ -1,3 +1,4 @@
+/// @docImport 'package:mz_slivers/mz_slivers.dart';
 /// @docImport 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column_reordering.dart';
@@ -155,13 +156,14 @@ final class MzEditCellIntent extends MzTableIntent {
   final MzTableVicinity? cell;
 }
 
-/// An [MzTableIntent] that cancels a pending row edit left open by
-/// [MzTableEditing.validateRow] on the focused row.
+/// An [MzTableIntent] that cancels what is under way, one thing at a time: a
+/// drag, an open edit, a pending row edit left open by
+/// [MzTableEditing.validateRow] on the focused row, an open menu, what is open
+/// beside the table ([MzDismissIntent]), and last the selected cell ranges.
 ///
-/// When no pending row edit or active drag can be canceled, the key event is
-/// left unhandled so enclosing [Shortcuts] (such as closing a dialog on
-/// Escape) can handle it without moving the cursor. Bound by default to
-/// Escape.
+/// When there is nothing to cancel, the key event is left unhandled so
+/// enclosing [Shortcuts] (such as closing a dialog on Escape) can handle it
+/// without moving the cursor. Bound by default to Escape.
 final class MzCancelIntent extends MzTableIntent {
   /// Creates an [MzCancelIntent].
   const MzCancelIntent();

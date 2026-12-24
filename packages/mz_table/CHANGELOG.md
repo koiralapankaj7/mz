@@ -49,6 +49,9 @@
   were before it.
 - Alt+Shift+Down and Up go on past a disabled row, and Ctrl/Cmd+D no longer
   reads from one.
+- `Escape` asks what is open beside the table to close (`MzDismissIntent`) before
+  it drops the selected cells. `Escape` that ends the drag of a row leaves the
+  selected cells alone.
 - **Breaking:** `MzTableController.range` holds the selected cells as one list,
   `ranges`, which every command reads. A cell is a range of one cell, a column a
   range over all rows:

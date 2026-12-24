@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzDismissIntent;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/cells/mz_cell_tooltips.dart';
 import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
@@ -1220,11 +1221,11 @@ class MzTableKeysState extends State<MzTableKeys>
     return true;
   }
 
-  bool get _canCancel => menuOpen || reducedRanges() != null;
-
   @override
   void dismiss() {
-    menuOpen ? closeMenu() : reduceRanges();
+    if (menuOpen) return closeMenu();
+    if (!(MzDismissIntent.takesKey(context) ?? false)) return reduceRanges();
+    Actions.invoke(context, const MzDismissIntent());
   }
 
   void _leave({required bool forward}) {
@@ -1443,8 +1444,9 @@ class MzTableKeysState extends State<MzTableKeys>
         (_) =>
             openCell != null ||
             pendingRowEdit() != null ||
-            _canCancel ||
-            widget.view.hasActiveDrag,
+            menuOpen ||
+            widget.view.hasActiveDrag ||
+            (MzDismissIntent.takesKey(context) ?? reducedRanges() != null),
         (_) => cancelNow(),
       ),
       // Those of a table with movable columns are above these. Without one here
