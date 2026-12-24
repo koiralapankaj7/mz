@@ -278,6 +278,7 @@ const _moves = {
 
 /// The table's scroll positions, for the checks.
 class _Scrolls {
+  final rows = ScrollController();
   final body = ScrollController();
   final leading = ScrollController();
   final trailing = ScrollController();
@@ -285,6 +286,7 @@ class _Scrolls {
   static double of(ScrollController c) => c.hasClients ? c.offset : 0;
 
   void dispose() {
+    rows.dispose();
     body.dispose();
     leading.dispose();
     trailing.dispose();
@@ -321,6 +323,7 @@ Future<void> _run(WidgetTester tester, int seed, {int steps = 40}) async {
         columns: fuzz.columns,
         delegate: rows,
         itemExtent: _rowHeight,
+        verticalDetails: ScrollableDetails.vertical(controller: scrolls.rows),
         horizontalDetails: ScrollableDetails.horizontal(
           controller: scrolls.body,
         ),
@@ -482,6 +485,7 @@ Future<void> _run(WidgetTester tester, int seed, {int steps = 40}) async {
         ? null
         : (before.rowKey, before.column);
     final scrollBefore = _Scrolls.of(scrolls.body);
+    final rowsBefore = _Scrolls.of(scrolls.rows);
     fuzz.log.add(name);
     for (final modifier in modifiers) {
       await tester.sendKeyDownEvent(modifier);
@@ -517,6 +521,11 @@ Future<void> _run(WidgetTester tester, int seed, {int steps = 40}) async {
       continue;
     }
 
+    if (name.startsWith('page') && (before?.active ?? false)) {
+      // The rows it scrolls come to rest.
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+    }
     _check(
       tester,
       controller,
@@ -524,8 +533,10 @@ Future<void> _run(WidgetTester tester, int seed, {int steps = 40}) async {
       scrolls,
       name: name,
       rangeBefore: rangeBefore,
+      editBefore: before != null && before.active ? before : null,
       focusBefore: focusBefore,
       scrollBefore: scrollBefore,
+      rowsBefore: rowsBefore,
       state,
     );
   }
@@ -539,10 +550,50 @@ void _check(
   String Function() state, {
   required String name,
   required MzCellRange? rangeBefore,
+  required MzCellPosition? editBefore,
   required (Object?, Object?)? focusBefore,
   required double scrollBefore,
+  required double rowsBefore,
 }) {
   final at = controller.cursor.value;
+  final rows = fuzz.shown;
+  final result = solutionOf(tester);
+  final display = {
+    ...result.leadingIds,
+    ...result.bodyIds,
+    ...result.trailingIds,
+  };
+
+  bool shows(Object? id) =>
+      display.contains(id) &&
+      !(fuzz.leafIds.contains(id) && fuzz.leaf(id!).minimized) &&
+      !result.budgetMinimizedIds.contains(id) &&
+      (result.widthById[id] ?? 0) > 0;
+
+  if (fuzz.rowEdits &&
+      editBefore != null &&
+      (at?.active ?? false) &&
+      MzScreenPointer.cursor(at!).rowIn(rows) != null &&
+      shows(at.column) &&
+      !name.endsWith('tab')) {
+    // An open row edit whose cell shows takes Tab and Shift+Tab alone and
+    // leaves the other keys to its field: they move neither the edit nor the
+    // columns. A page key the field does not take scrolls the rows, as round a
+    // text field in a `ListView`; no other key does.
+    expect(
+      (at.rowKey, at.column, _Scrolls.of(scrolls.body)),
+      (editBefore.rowKey, editBefore.column, scrollBefore),
+      reason: '$name moved an open edit; ${state()}',
+    );
+    if (!name.startsWith('page')) {
+      expect(
+        _Scrolls.of(scrolls.rows),
+        rowsBefore,
+        reason: '$name scrolled the rows of an open edit; ${state()}',
+      );
+    }
+    return;
+  }
   // Row focus: Left and Right (with Shift too) scroll the columns a step,
   // as in a list, and leave the focus where it is.
   final horizontal = name.endsWith('left') || name.endsWith('right');
@@ -566,20 +617,6 @@ void _check(
     );
   }
   final moved = _moves.contains(name) && !(fuzz.rowMode && horizontal);
-  final rows = fuzz.shown;
-  final result = solutionOf(tester);
-  final display = {
-    ...result.leadingIds,
-    ...result.bodyIds,
-    ...result.trailingIds,
-  };
-
-  bool shows(Object? id) =>
-      display.contains(id) &&
-      !(fuzz.leafIds.contains(id) && fuzz.leaf(id!).minimized) &&
-      !result.budgetMinimizedIds.contains(id) &&
-      (result.widthById[id] ?? 0) > 0;
-
   // A range the keys made or extended stays in columns that show.
   final ranges = controller.range.ranges;
   if ((name.startsWith('shift+') && name != 'shift+tab' || name == 'ctrl+a') &&
