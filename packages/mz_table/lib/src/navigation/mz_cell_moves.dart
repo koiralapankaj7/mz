@@ -199,12 +199,13 @@ MzCellMove? mzMoveCell(
   int ahead(int step) =>
       !between ? column + step : (step > 0 ? focused : focused - 1);
   // Row focus has one stop per row: Home and End go to the first and last
-  // row, the edges are the arrows'.
+  // row, as the table's start and end do; the edges are the arrows'.
   final move = !grid.rowMode
       ? key
       : switch (key) {
-          MzTableMove.rowStart => MzTableMove.tableStart,
-          MzTableMove.rowEnd => MzTableMove.tableEnd,
+          MzTableMove.rowStart ||
+          MzTableMove.tableStart => MzTableMove.firstRow,
+          MzTableMove.rowEnd || MzTableMove.tableEnd => MzTableMove.lastRow,
           MzTableMove.leftEdge => MzTableMove.left,
           MzTableMove.rightEdge => MzTableMove.right,
           _ => key,
@@ -257,9 +258,7 @@ MzCellMove? mzMoveCell(
       final step = end ? -1 : 1;
       final col = end ? last : 0;
       final stop = grid.groupOrRow(edge, step);
-      target = grid.rowMode
-          ? _edgeRow(grid, column, last: end)
-          : grid.groupAt(stop)
+      target = grid.groupAt(stop)
           ? (stop, col)
           : grid.from(grid.itemRow(edge, step), col, step);
     case MzTableMove.nextCell || MzTableMove.previousCell:
@@ -336,27 +335,22 @@ MzCellMove? _groupMove(
     case MzTableMove.lastRow:
       step = -1;
       target = stop(count - 1, -1);
-    case MzTableMove.down:
-      target = stop(index + 1, 1);
-    case MzTableMove.up:
-      step = -1;
-      target = stop(index - 1, -1);
-    case MzTableMove.pageDown:
-      final to = stop(math.min(count - 1, index + grid.pageRows), -1);
-      target = to > index ? to : stop(index + 1, 1);
-    case MzTableMove.pageUp:
-      step = -1;
-      final to = stop(math.max(0, index - grid.pageRows), 1);
-      target = to >= 0 && to < index ? to : stop(index - 1, -1);
+    case MzTableMove.down || MzTableMove.up:
+      step = move == MzTableMove.down ? 1 : -1;
+      target = stop(index + step, step);
+    case MzTableMove.pageDown || MzTableMove.pageUp:
+      step = move == MzTableMove.pageDown ? 1 : -1;
+      final aim = (index + step * grid.pageRows).clamp(0, count - 1);
+      final to = stop(aim, -step);
+      final isAhead = to >= 0 && (to - index) * step > 0;
+      target = isAhead ? to : stop(index + step, step);
     case MzTableMove.tableStart:
-      if (!grid.rowMode) col = 0;
-      target = grid.rowMode ? stop(0, 1) : grid.groupOrRow(0, 1);
+      col = 0;
+      target = grid.groupOrRow(0, 1);
     case MzTableMove.tableEnd:
-      if (!grid.rowMode) col = last;
+      col = last;
       step = -1;
-      target = grid.rowMode
-          ? stop(count - 1, -1)
-          : grid.groupOrRow(count - 1, -1);
+      target = grid.groupOrRow(count - 1, -1);
     case MzTableMove.nextCell || MzTableMove.previousCell:
       // Row focus: Tab leaves the table, as from a data row.
       if (grid.rowMode) return null;
