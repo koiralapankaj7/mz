@@ -143,7 +143,7 @@ final controller = CollectionController<Task>(
 
 ```yaml
 dependencies:
-  mz_hierarchy: ^0.1.0
+  mz_hierarchy: ^0.2.0
 ```
 
 ```dart

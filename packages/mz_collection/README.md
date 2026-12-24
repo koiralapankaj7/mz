@@ -100,7 +100,7 @@ Or add it to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  mz_collection: ^0.1.0
+  mz_collection: ^0.2.0
 ```
 
 ## Quick Start

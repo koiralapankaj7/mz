@@ -116,7 +116,7 @@ Or add it to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  mz_slivers: ^0.2.0
+  mz_slivers: ^0.3.0
 ```
 
 ## Quick Start

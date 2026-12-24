@@ -86,7 +86,7 @@ Or add it to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  mz_core: ^2.1.0
+  mz_core: ^3.0.0
 ```
 
 ## Quick Start
