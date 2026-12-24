@@ -557,6 +557,29 @@ void main() {
     expect(ledger.openBefore(both, scope: 'b'), [other]);
   });
 
+  test('the writes of a key are the ones that can still count', () {
+    final ledger = _ledger();
+    OptimisticWrite<_Cell, Object?> write(_Cell key, {bool isKept = false}) =>
+        ledger.begin(
+          {key: Object()},
+          before: {key: null},
+          keepsFailure: isKept,
+        );
+    final stored = write(_title);
+    final refused = write(_title, isKept: true);
+    final timedOut = write(_title);
+    final pending = write(_title);
+    final other = write(_hours);
+    ledger
+      ..succeed(stored)
+      ..fail(refused, 'refused')
+      ..fail(timedOut, 'timed out', isOpen: true);
+    expect(ledger.writesOf(_title), {refused, timedOut, pending});
+    expect(ledger.writesOf(_hours), {other});
+    ledger.removeScope('a');
+    expect(ledger.writesOf(_title), isEmpty);
+  });
+
   test('a failed write can be dropped without the ones after it', () {
     final ledger = _ledger();
     OptimisticWrite<_Cell, Object?> refused(Object? value) {

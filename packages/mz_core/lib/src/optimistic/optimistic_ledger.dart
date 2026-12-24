@@ -381,6 +381,14 @@ final class OptimisticLedger<K, V> {
       for (final record in part.records) record.key,
   ];
 
+  /// The writes of [key] that can still be answered, and the failed ones that
+  /// can show.
+  Iterable<OptimisticWrite<K, V>> writesOf(K key) => {
+    for (final part in _scopes[_scopeOf(key)]?.open ?? <_Part<K, V>>[])
+      if (part.write.values.containsKey(key)) part.write,
+    ...?this[key]?._writes,
+  };
+
   /// The writes of [scope] that were accepted before [write] and are still
   /// pending, the newest first.
   ///
