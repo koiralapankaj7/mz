@@ -6,6 +6,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
@@ -167,9 +168,39 @@ final class MatrixTable extends ActionTable {
       entries = _grouped(rowCount ~/ 2, rowCount, firstCollapsed: collapsed);
 
   @override
+  void expectRowKinds(WidgetTester tester, {required String reason}) {
+    // Read only, for the kinds the list lays out.
+    // ignore: invalid_use_of_internal_member
+    final lists = tester.allRenderObjects.whereType<RenderMzSliver>().toSet();
+    final list = lists.single;
+    const header = 1;
+    // The strip of the sideways scrollbar can follow the rows.
+    final after = list.itemCount - header - entries.length;
+    expect(after, anyOf(0, 1), reason: reason);
+    // The group rows and the rows beside them, where a kind that the list had
+    // before a change shows.
+    final places = {
+      0,
+      for (final (i, entry) in entries.indexed)
+        if (entry is MzTableGroup) ...[i - 1, i, i + 1],
+    }.where((i) => i >= 0 && i < entries.length);
+    expect(
+      {for (final i in places) i: list.kindOf(header + i).isItem},
+      {for (final i in places) i: entries[i] is PRow},
+      reason: reason,
+    );
+  }
+
+  @override
   List<Object> inserted() {
     final at = actionCase.grouped ? 1 : 0;
     return [...entries.take(at), PRow(rowCount + 1), ...entries.skip(at)];
+  }
+
+  @override
+  List<Object> movedToEnd() {
+    final at = actionCase.grouped ? 1 : 0;
+    return [...entries.take(at), ...entries.skip(at + 1), entries[at]];
   }
 
   @override
