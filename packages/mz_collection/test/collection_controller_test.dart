@@ -1831,6 +1831,69 @@ void main() {
       );
     });
 
+    test('a listener of the refresh that a remote sort starts can change the '
+        'local sort: it is sorted once, and stays so', () async {
+      SortOption<TestItem, String> byName(TransformSource source) => SortOption(
+        id: source.name,
+        sortIdentifier: (item) => item.name,
+        source: source,
+        sortOrder: SortOrder.ascending,
+      );
+      final sort = SortManager<TestItem>(
+        options: [byName(TransformSource.local)],
+      );
+      final filter = FilterManager<TestItem>(
+        filters: [
+          Filter<TestItem, String>(
+            id: 'not',
+            test: (item, value) => item.name != value,
+          ),
+        ],
+      );
+      final controller = CollectionController<TestItem>(
+        keyOf: (item) => item.id,
+        sort: sort,
+        filter: filter,
+        dataLoader: (request) async => const PageResponse(
+          items: [
+            TestItem(id: '1', name: 'a'),
+            TestItem(id: '2', name: 'b'),
+            TestItem(id: '3', name: 'c'),
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      List<String> names() => [for (final it in controller.items) it.name];
+      expect(names(), ['a', 'b', 'c']);
+      final refreshes = <Future<void>>[];
+      final sorted = <List<String>>[];
+      controller
+        ..addRemoteRefreshListener((refresh) {
+          refreshes.add(refresh);
+          sort['local']!.sortOrder = SortOrder.descending;
+        })
+        ..addChangeListener(() {
+          final changes = controller.changes;
+          if (changes.whereType<CollectionRebuilt>().any(
+            (it) => it.cause == CollectionRebuildCause.sort,
+          )) {
+            sorted.add(names());
+          }
+        });
+
+      sort.add(byName(TransformSource.remote));
+
+      expect(refreshes, hasLength(1));
+      expect(sorted, [
+        ['c', 'b', 'a'],
+      ]);
+      filter['not']!.add('b');
+      expect(names(), ['c', 'a']);
+      await refreshes.single;
+      expect(names(), ['c', 'a']);
+    });
+
     test('should not refetch when filter has local source', () async {
       var fetchCount = 0;
 

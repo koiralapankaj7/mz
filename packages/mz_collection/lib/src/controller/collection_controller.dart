@@ -2092,7 +2092,27 @@ class CollectionController<T> with ChangeListenable {
 
   void _onSortChanged() {
     if (_isDisposed) return;
+    // Only a change to the remote sorts (added, removed, reordered or a new
+    // direction) asks the server again.
+    final isRemote = _remote.sortsChanged;
+    _sortAnew(isRemote: isRemote);
+    if (!isRemote) return;
+    // In a batch, the query it leaves is compared when it ends.
+    if (isBatching) {
+      _remote.isCompareDue = true;
+    } else if (_remote.askSorts()) {
+      _refreshInBackground();
+    }
+  }
+
+  void _sortAnew({required bool isRemote}) {
     final before = _order.forget();
+    if (isRemote && before.sorted != null && _order.isAs(before.by)) {
+      return _order.restore(before);
+    }
+    if (isRemote && !isBatching && before.by == null) {
+      if (_order.localSorts.isEmpty) return;
+    }
     // Toggling the direction of the same sort reverses the cached order in
     // O(n) instead of sorting again (sliced rebuilds sort in slices instead,
     // so no single block runs long).
@@ -2102,23 +2122,6 @@ class CollectionController<T> with ChangeListenable {
     if (canFlip && !willResortSections) {
       if (before.sorted case final sorted?) {
         _order.keep(sort!.reverseOrder(sorted));
-      }
-    }
-    // Only a change to the remote sorts (added, removed, reordered or a new
-    // direction) asks the server again.
-    if (_remote.sortsChanged) {
-      final localUnchanged = before.sorted != null && _order.isAs(before.by);
-      if (!isBatching) {
-        _remote.askSorts();
-        _refreshInBackground();
-        if (localUnchanged) return _order.restore(before);
-        if (before.by == null && _order.localSorts.isEmpty) return;
-      } else {
-        // In a batch, the query it leaves is compared when it ends; the local
-        // order is applied now when it changed, as it would be after a
-        // remote change undone in the same batch.
-        _remote.isCompareDue = true;
-        if (localUnchanged) return _order.restore(before);
       }
     }
     if (_slices) {

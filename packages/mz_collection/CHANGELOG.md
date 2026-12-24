@@ -180,6 +180,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error goes to the zone.
 - `FilterCriteria.toQueryParams` and `fromQueryParams` keep every character of a
   value, and a `FilterSnapshot` keeps dates through JSON.
+- Items stay in order when a listener of the refresh that a remote sort starts
+  changes the local sort. As with filters, the items are sorted first, and then
+  the server is asked.
 - `SortManager.setCurrentById` sorts again after `SortOrder.none`. Values of
   different types always sort in the same order.
 - A group value with a `/` no longer makes the id of another group. The label of
