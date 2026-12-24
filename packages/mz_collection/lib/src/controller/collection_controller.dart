@@ -2305,10 +2305,11 @@ class CollectionController<T> with ChangeListenable {
           ..add(CollectionItemInserted.inSection(node, at, item, isNew: false));
       }
     }
-    // The item can have taken the rank of the next one, which moved up.
+    // The sections it was the first of, and those it is the first of now. The
+    // ranks around it can be other ones than before ([_rankBefore]).
     final settled = _settle(orders, [
       for (final MapEntry(key: section, value: first) in ranks.entries)
-        if (first == rank || moved <= first) section,
+        if (first == rank || moved == _firstRank(section)) section,
     ]);
     _commitPatch(
       settled == null

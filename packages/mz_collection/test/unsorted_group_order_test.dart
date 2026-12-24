@@ -257,6 +257,32 @@ void main() {
     expect([for (final s in c.root.children) s.id], ['a:2', 'a:1']);
   });
 
+  test('a group goes before another one whose first item its own moves '
+      'before, where no rank is left between the items', () {
+    for (var inserts = 0; inserts < 60; inserts++) {
+      final c = make(
+        sorted: false,
+        nested: false,
+        rows: [
+          (id: 'first', a: 1, b: 0, v: 0),
+          (id: 'last of 2', a: 2, b: 0, v: 0),
+          for (var i = 0; i < 9; i++) (id: 'r$i', a: 1, b: 0, v: 0),
+          (id: 'moved', a: 2, b: 0, v: 0),
+        ],
+      );
+      for (var i = 0; i < inserts; i++) {
+        c.insert(1 + i, (id: 'inserted $i', a: 1, b: 0, v: 0));
+      }
+      c
+        ..insert(1 + inserts, (id: 'of 3', a: 3, b: 0, v: 0))
+        ..move(c.sourceIndexOf('moved'), c.sourceIndexOf('of 3'));
+      final fresh = make(sorted: false, nested: false, rows: c.sourceItems);
+      expect(shape(c.root), shape(fresh.root), reason: '$inserts inserts');
+      fresh.dispose();
+      c.dispose();
+    }
+  });
+
   test('few items in nested groups under a sort match a rebuild', () {
     for (final seed in fuzzSeeds(60)) {
       final random = math.Random(seed);
