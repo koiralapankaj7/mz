@@ -981,6 +981,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
             isRow: base.isRow,
             canFocus: (row, c) =>
                 startsCell(row, c) && editsAt(row, widget.leaves[c].id),
+            nextRow: base.nextRow,
             cellStart: base.cellStart,
             pageRows: base.pageRows,
             rtl: base.rtl,

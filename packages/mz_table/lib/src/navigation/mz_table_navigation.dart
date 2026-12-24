@@ -1,4 +1,5 @@
 /// @docImport 'package:mz_table/src/navigation/mz_table_intents.dart';
+/// @docImport 'package:mz_table/src/rows/mz_row_style.dart';
 /// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
@@ -164,6 +165,7 @@ class MzTableNavigation with Diagnosticable {
   /// [MzActivateIntent] handler in [actions]); Tab and Shift+Tab leave the
   /// table. Sets [canActivate] to `null` and [revealFocusedCells] to `false`.
   const MzTableNavigation.rows({
+    this.nextFocusableRow,
     this.focusAfterRows,
     this.onCursorChanged,
     this.onCursorPastEnd,
@@ -186,6 +188,7 @@ class MzTableNavigation with Diagnosticable {
   /// [onCellActivate].
   const MzTableNavigation.cells({
     this.canActivate,
+    this.nextFocusableRow,
     this.focusMode = MzCellFocusMode.cell,
     this.focusOnEntry = false,
     this.revealFocusedCells = true,
@@ -205,7 +208,41 @@ class MzTableNavigation with Diagnosticable {
   /// When `null`, every cell is focusable. Compared by function identity on
   /// editable tables, so supplying a tear-off or top-level function rather
   /// than an inline closure in `build` avoids rebuilding rows unnecessarily.
+  ///
+  /// A key asks it for each cell it passes on the way to the next one it may
+  /// enter, up to the table's end when there is none: a million refused rows
+  /// in a row cost that key press a million calls. Give [nextFocusableRow] too
+  /// when long runs of rows may be refused.
   final bool Function(MzTableVicinity cell)? canActivate;
+
+  /// The first row from `row` on, `row` itself included, that keyboard focus
+  /// may rest on, going down when `forward` is true and up otherwise; `null`
+  /// when there is none that way.
+  ///
+  /// Lets a key pass over a run of rows at once instead of asking about each
+  /// of them. Such a row is a data row that is enabled and has a cell
+  /// [canActivate] permits, or a group row. A row the table then finds it may
+  /// not enter is passed too, so an answer that comes too early only costs
+  /// another call; one that comes too late hides the rows before it from the
+  /// keyboard.
+  ///
+  /// When `null`, each row on the way is asked about ([canActivate],
+  /// [MzTableDelegate.isRowEnabled], [MzRowStyle.enabled]), except the runs of
+  /// placeholders and custom rows that [MzTableDelegate.rowRuns] tells.
+  ///
+  /// ```dart
+  /// // Only the rows still open may be entered; `open` holds them in order.
+  /// MzTableNavigation.cells(
+  ///   canActivate: (cell) => !orders[cell.row].closed,
+  ///   nextFocusableRow: (row, {required forward}) {
+  ///     final at = lowerBound(open, row);
+  ///     if (at < open.length && open[at] == row) return row;
+  ///     final next = forward ? at : at - 1;
+  ///     return next < 0 || next >= open.length ? null : open[next];
+  ///   },
+  /// )
+  /// ```
+  final int? Function(int row, {required bool forward})? nextFocusableRow;
 
   /// How keyboard focus moves across the table.
   ///
@@ -287,6 +324,7 @@ class MzTableNavigation with Diagnosticable {
     a(FlagProperty('header', value: header, ifFalse: 'header off'));
     for (final (name, fn) in <(String, Function?)>[
       ('canActivate', canActivate),
+      ('nextFocusableRow', nextFocusableRow),
       ('focusAfterRows', focusAfterRows),
       ('onCursorChanged', onCursorChanged),
       ('onCursorPastEnd', onCursorPastEnd),

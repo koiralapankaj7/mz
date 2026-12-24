@@ -134,9 +134,12 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
 
 ## 4. Navigation, Cursor & Keyboard Intents (`MzTableNavigation`)
 
-- `MzTableNavigation.cells(focusMode: MzCellFocusMode.cell, focusOnEntry:, revealFocusedCells: true, handsFocusOn: true, header: true, canActivate:, onCursorChanged:, onCursorPastEnd:, onCellActivate:, shortcuts:, actions:)`
+- `MzTableNavigation.cells(focusMode: MzCellFocusMode.cell, focusOnEntry:, revealFocusedCells: true, handsFocusOn: true, header: true, canActivate:, nextFocusableRow:, onCursorChanged:, onCursorPastEnd:, onCellActivate:, shortcuts:, actions:)`
 - `MzTableNavigation.rows(...)` sets `MzCellFocusMode.row` (`MzCellFocusMode.none`
   disables cell focus).
+- `canActivate` is asked for each cell a key passes. With long runs of rows it
+  refuses, `nextFocusableRow: (row, {required forward}) => int?` names the next
+  row the focus may rest on, so a key passes the run in one call.
 - `MzTableController.cursor` (`MzCellCursor`) holds `MzCellPosition`
   (`row`, `rowKey`, `column`, `active`, `byKeyboard`, `isHeader`, `headerLevel`;
   or `MzCellPosition.header(...)`).

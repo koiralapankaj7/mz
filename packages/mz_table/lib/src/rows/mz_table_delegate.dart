@@ -215,6 +215,14 @@ class MzTableRowRuns {
     }
   }
 
+  /// The run that holds the row at [index]: its first row, the row after its
+  /// last and the kind of them all.
+  @internal
+  ({int first, int end, MzTableRowKind kind}) runAt(int index) {
+    final k = _runOf(index);
+    return (first: _starts[k], end: _starts[k + 1], kind: _kinds[k]);
+  }
+
   // The last run that starts at or before [index], which skips empty ones.
   int _runOf(int index) {
     RangeError.checkValidIndex(index, this, 'index', rowCount);

@@ -181,7 +181,8 @@ const _gates = <String, (List<String>, int)>{
   // tap target failure.
   // +14: QA audit 2026-12-22: header tap focus & resize-column selection
   // (TIN-13/OLD-u), merged header reorder semantics actions (TIN-21).
-  'header + footer': (['header', 'footer'], 1814),
+  // -6: the header row reads no cell of the cursor.
+  'header + footer': (['header', 'footer'], 1808),
   // +15: expandedDetails breaking spanRows vertical merges.
   // +4: MzRowSpanAlignment enum; MzCellTooltips instant default waitDuration.
   // +13: break row spans at leading/trailing pinned row boundaries.
@@ -205,7 +206,8 @@ const _gates = <String, (List<String>, int)>{
   // +78: QA audit 2026-12-22: 0-row filter-row ArrowUp reachability (TIN-20),
   // bounded row scan & _target lookup cache (TIN-24), columnResizing keys
   // without navigation (OLD-u).
-  'navigation': (['navigation'], 2179),
+  // -19: one walk over the rows, without a cap or a remembered answer.
+  'navigation': (['navigation'], 2160),
   // +78: merged-cell/pending-aware copy/paste, rangesSelectable Ctrl+A/paste,
   // fill-drag cancel, rows()-mode editing clicks; +2: formatter wrap.
   // +36: live fillPreview ValueNotifier & Escape-cancel drag guard.
