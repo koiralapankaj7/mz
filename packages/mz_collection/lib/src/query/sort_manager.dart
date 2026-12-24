@@ -2868,14 +2868,16 @@ class SortSnapshot {
     }
 
     final entries = <SortEntry>[];
-    final pairs = sortValue.split(',');
-    for (final pair in pairs) {
-      final parts = pair.split(':');
-      final id = decodeQueryPart(parts[0]);
-      if (id == null) continue;
-      final orderCode = parts.length > 1 ? parts[1] : 'asc';
-      final order = SortEntry._parseOrder(orderCode);
-      entries.add(SortEntry(id: id, order: order));
+    for (final pair in readQueryList(sortValue).nonNulls) {
+      final colon = pair.lastIndexOf(':');
+      entries.add(
+        colon < 0
+            ? SortEntry(id: pair, order: SortOrder.ascending)
+            : SortEntry(
+                id: pair.substring(0, colon),
+                order: SortEntry._parseOrder(pair.substring(colon + 1)),
+              ),
+      );
     }
 
     return SortSnapshot._(List.unmodifiable(entries));
@@ -2914,10 +2916,8 @@ class SortSnapshot {
   String toQueryString() {
     if (_entries.isEmpty) return '';
 
-    final sortParts = _entries.map(
-      (e) => '${Uri.encodeComponent(e.id)}:${e.order.code}',
-    );
-    return 'sort=${sortParts.join(',')}';
+    final sorts = _entries.map((e) => '${e.id}:${e.order.code}');
+    return 'sort=${writeQueryList(sorts)}';
   }
 
   @override

@@ -32,6 +32,7 @@ import 'dart:collection';
 import 'package:meta/meta.dart';
 
 import 'src/core/core.dart' show ChangeListenable, ChangeListener;
+import 'src/core/query_string.dart';
 
 part 'src/pagination/model/page_errors.dart';
 part 'src/pagination/paginator/page_store.dart';

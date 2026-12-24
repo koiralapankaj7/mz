@@ -870,17 +870,14 @@ class PaginationSnapshot {
     if (queryString.isEmpty) return const PaginationSnapshot.empty();
 
     final offsets = <String, int>{};
-    for (final pair in queryString.split('&')) {
-      final separator = pair.indexOf('=');
-      if (separator < 0) continue;
-      final key = _decodeQueryComponent(pair.substring(0, separator));
-      final value = _decodeQueryComponent(pair.substring(separator + 1));
-      if (key == null || value == null || !key.startsWith('page.')) continue;
+    final parameters = rawQueryParameters(queryString);
+    for (final MapEntry(:key, :value) in parameters.entries) {
+      if (!key.startsWith('page.')) continue;
 
       final edgeId = key.substring(5); // Remove 'page.' prefix
       if (edgeId.isEmpty) continue;
 
-      final offset = int.tryParse(value);
+      final offset = int.tryParse(decodeQueryPart(value) ?? '');
       if (offset != null) {
         offsets[edgeId] = offset;
       }
@@ -888,21 +885,6 @@ class PaginationSnapshot {
 
     if (offsets.isEmpty) return const PaginationSnapshot.empty();
     return PaginationSnapshot._(Map.unmodifiable(offsets));
-  }
-
-  // ASCII text whose every `%` starts a two-digit hex escape.
-  static final _wellFormedComponent = RegExp(
-    r'^(?:[\x00-\x24\x26-\x7F]|%[0-9A-Fa-f]{2})*$',
-  );
-
-  // Decodes one query component, or returns null when it is malformed.
-  static String? _decodeQueryComponent(String component) {
-    if (!_wellFormedComponent.hasMatch(component)) return null;
-    try {
-      return Uri.decodeQueryComponent(component);
-    } on FormatException {
-      return null;
-    }
   }
 
   final Map<String, int> _offsets;

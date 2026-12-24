@@ -1477,7 +1477,7 @@ class GroupSnapshot {
       return const GroupSnapshot.empty();
     }
 
-    final activeIds = decodeQueryList(groupValue);
+    final activeIds = readQueryList(groupValue).nonNulls.toList();
     final orders = <String, int>{};
     for (var i = 0; i < activeIds.length; i++) {
       orders[activeIds[i]] = i;
@@ -1486,13 +1486,12 @@ class GroupSnapshot {
     final sortOrders = <String, SortOrder>{};
     final sortValue = params['groupSort'];
     if (sortValue != null && sortValue.isNotEmpty) {
-      for (final entry in sortValue.split(',')) {
+      for (final entry in readQueryList(sortValue).nonNulls) {
         final colon = entry.lastIndexOf(':');
         if (colon <= 0) continue;
         final order = _sortOrderFromCode(entry.substring(colon + 1));
-        final id = decodeQueryPart(entry.substring(0, colon));
-        if (order == null || id == null) continue;
-        sortOrders[id] = order;
+        if (order == null) continue;
+        sortOrders[entry.substring(0, colon)] = order;
       }
     }
 
@@ -1553,12 +1552,12 @@ class GroupSnapshot {
   String toQueryString() {
     if (_activeIds.isEmpty) return '';
 
-    final encodedIds = _activeIds.map(Uri.encodeComponent).join(',');
+    final encodedIds = writeQueryList(_activeIds);
     if (_sortOrders.isEmpty) return 'group=$encodedIds';
-    final encodedSorts = [
+    final encodedSorts = writeQueryList([
       for (final MapEntry(:key, :value) in _sortOrders.entries)
-        '${Uri.encodeComponent(key)}:${value.code}',
-    ].join(',');
+        '$key:${value.code}',
+    ]);
     return 'group=$encodedIds&groupSort=$encodedSorts';
   }
 

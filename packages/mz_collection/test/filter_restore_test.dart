@@ -309,8 +309,11 @@ void main() {
         }
       }
       final query = saved.captureState().toQueryString();
-      // As a router hands it over.
-      final read = Uri.parse(Uri(path: '/', query: query).toString()).query;
+      // As a router hands it over, one that writes it again as well.
+      final uri = Uri.parse(Uri(path: '/', query: query).toString());
+      final read = random.nextBool()
+          ? uri.query
+          : uri.replace(queryParameters: uri.queryParameters).query;
       final restored = manager()
         ..restoreState(FilterSnapshot.fromQueryString(read));
       for (final id in values.keys) {

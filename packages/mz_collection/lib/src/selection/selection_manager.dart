@@ -1215,7 +1215,7 @@ class SelectionSnapshot {
     final parameters = rawQueryParameters(queryString);
     if (parameters['excluded'] case final excluded?) {
       return SelectionSnapshot.allExcept(
-        excluded.isEmpty ? const [] : decodeQueryList(excluded),
+        excluded.isEmpty ? const [] : readQueryList(excluded).nonNulls,
       );
     }
     final selectedValue = parameters['selected'];
@@ -1223,7 +1223,7 @@ class SelectionSnapshot {
       return const SelectionSnapshot.empty();
     }
 
-    final keys = decodeQueryList(selectedValue).toSet();
+    final keys = readQueryList(selectedValue).nonNulls.toSet();
 
     if (keys.isEmpty) return const SelectionSnapshot.empty();
     return SelectionSnapshot._(Set.unmodifiable(keys));
@@ -1266,7 +1266,7 @@ class SelectionSnapshot {
   ///
   /// Keys are URL-encoded. Empty selections are omitted.
   String toQueryString() {
-    final encodedKeys = _keys.map(Uri.encodeComponent).join(',');
+    final encodedKeys = writeQueryList(_keys);
     if (inverted) return 'excluded=$encodedKeys';
     if (_keys.isEmpty) return '';
     return 'selected=$encodedKeys';

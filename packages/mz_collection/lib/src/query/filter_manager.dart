@@ -2313,7 +2313,7 @@ class FilterSnapshot {
   /// Creates a snapshot from a URL query string.
   ///
   /// Parses parameters with `filter.` prefix.
-  /// Values are split by comma and URL-decoded; `$null` is `null`.
+  /// Reads what [toQueryString] wrote, also when a router has written it again.
   factory FilterSnapshot.fromQueryString(String queryString) {
     if (queryString.isEmpty) return const FilterSnapshot.empty();
 
@@ -2327,11 +2327,8 @@ class FilterSnapshot {
       if (filterId.isEmpty) continue;
 
       values[filterId] = List<dynamic>.unmodifiable([
-        for (final part in entry.value.split(','))
-          if (part == _nullInUrl)
-            null
-          else if (decodeQueryPart(part) case final text?)
-            _parseValue(text),
+        for (final text in readQueryList(entry.value))
+          if (text == null) null else _parseValue(text),
       ]);
     }
 
@@ -2407,27 +2404,23 @@ class FilterSnapshot {
   ///
   /// Format: `filter.{id}={value1},{value2}&filter.{id2}={value}`
   ///
-  /// Values are URL-encoded, and `null` is written as `$null`. Empty filters
-  /// are omitted.
+  /// Values are URL-encoded, with a backslash before a comma or backslash in
+  /// them; `null` is written as `\0`. Empty filters are omitted.
   String toQueryString() {
     if (_values.isEmpty) return '';
 
     final parts = <String>[];
     for (final entry in _values.entries) {
       if (entry.value.isEmpty) continue;
-      final encodedValues = entry.value
-          .map(
-            (v) =>
-                v == null ? _nullInUrl : Uri.encodeComponent(_valueToString(v)),
-          )
-          .join(',');
+      final encodedValues = writeQueryList(
+        entry.value.map(
+          (value) => value == null ? null : _valueToString(value),
+        ),
+      );
       parts.add('filter.${Uri.encodeComponent(entry.key)}=$encodedValues');
     }
     return parts.join('&');
   }
-
-  // The null of a nullable filter. A text has its `$` encoded.
-  static const _nullInUrl = r'$null';
 
   // Converts a value to its JSON representation.
   static dynamic _valueToJson(dynamic value) {

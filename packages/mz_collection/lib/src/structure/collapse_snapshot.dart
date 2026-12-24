@@ -130,7 +130,7 @@ class CollapseSnapshot {
       idsOf: (name) => switch (params[_parameters[name]]) {
         null => null,
         '' => const [],
-        final value => decodeQueryList(value),
+        final value => readQueryList(value).nonNulls,
       },
     );
   }
@@ -357,7 +357,7 @@ class CollapseSnapshot {
       if (!_versioned && lists.isEmpty) 'collapsed=',
       if (_listsExpanded && !lists.containsKey('expandedIds')) 'expanded=',
       for (final MapEntry(key: name, value: ids) in lists.entries)
-        '${_parameters[name]}=${ids.map(Uri.encodeComponent).join(',')}',
+        '${_parameters[name]}=${writeQueryList(ids)}',
     ].join('&');
   }
 
