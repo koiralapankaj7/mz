@@ -101,4 +101,41 @@ void main() {
       expect(controller.hasMultiValueSections, isFalse);
     },
   );
+
+  for (final (name, options) in [
+    ('no groups', <GroupOption<_R, dynamic>>[]),
+    ('groups', [_team]),
+    ('several values', [_team, _tags]),
+  ]) {
+    test('the slot ids of an item under another key, $name', () {
+      for (final (before, after) in [
+        ('b0', 'new'),
+        ('b0', '\u0000new'),
+        ('b\u00000', 'new'),
+        ('\u0001b', 'b\u00000'),
+      ]) {
+        final controller = _controller(options)
+          ..replaceAll([
+            (id: 'a', team: '', tags: const []),
+            (id: before, team: 'b', tags: const ['x', '', '\u0001y']),
+            (id: 'b', team: 'b', tags: const ['x']),
+          ]);
+        final projection = CollectionProjection<_R>(controller: controller);
+        addTearDown(projection.dispose);
+        final ids = [
+          for (final id in projection.slotIds())
+            projection.rekeyedSlotId(id, before, after),
+        ];
+        controller.rekey(before, (
+          id: after,
+          team: 'b',
+          tags: const ['x', '', '\u0001y'],
+        ));
+        expect(projection.slotIds(), ids);
+        for (final (i, id) in ids.indexed) {
+          expect(projection.indexOfSlotId(id), i);
+        }
+      }
+    });
+  }
 }

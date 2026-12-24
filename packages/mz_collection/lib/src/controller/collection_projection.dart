@@ -678,26 +678,39 @@ class CollectionProjection<T> with ChangeListenable {
   int indexOfSlotId(String id) {
     if (_closed || _length == 0) return -1;
     if (id.startsWith('\u0000')) return _runSlots()[id] ?? -1;
-    if (id.startsWith('\u0001\u0000')) return indexOfKey(id.substring(2));
-    if (_multiValueSections) {
-      if (id.startsWith('\u0001')) {
-        final split = id.indexOf('\u0000', 1);
-        if (split > 1) {
-          final len = int.tryParse(id.substring(1, split));
-          if (len != null && len >= 0 && split + 1 + len <= id.length) {
-            _runSlots();
-            final sectionId = id.substring(split + 1, split + 1 + len);
-            return _indexInRun(_itemRuns[sectionId], id, split + len);
-          }
-        }
-      }
-      final split = id.indexOf('\u0000');
-      if (split > 0) {
-        _runSlots();
-        return _indexInRun(_itemRuns[id.substring(0, split)], id, split);
+    final (sectionId, start) = _partsOf(id);
+    if (sectionId == null) return indexOfKey(id.substring(start));
+    _runSlots();
+    return _indexInRun(_itemRuns[sectionId], id, start - 1);
+  }
+
+  /// The [slotIdAt] that the slot of [id] has once its item goes on under
+  /// [newKey] ([CollectionController.rekey]), or [id] when it is not one of the
+  /// item keyed [key].
+  String rekeyedSlotId(String id, String key, String newKey) {
+    if (id.startsWith('\u0000')) return id;
+    final (sectionId, start) = _partsOf(id);
+    if (!id.endsWith(key) || id.length != start + key.length) return id;
+    return sectionId == null
+        ? _plainSlotId(newKey, _multiValueSections)
+        : '${id.substring(0, start)}$newKey';
+  }
+
+  // The section that the slot id of an item names, if it names one, and where
+  // its key starts.
+  (String? sectionId, int start) _partsOf(String id) {
+    if (id.startsWith('\u0001\u0000')) return (null, 2);
+    if (!_multiValueSections) return (null, 0);
+    if (id.startsWith('\u0001')) {
+      final split = id.indexOf('\u0000', 1);
+      final length = split > 1 ? int.tryParse(id.substring(1, split)) : null;
+      if (length != null && length >= 0 && split + 1 + length <= id.length) {
+        final start = split + 1 + length;
+        return (id.substring(split + 1, start), start);
       }
     }
-    return indexOfKey(id);
+    final split = id.indexOf('\u0000');
+    return split > 0 ? (id.substring(0, split), split + 1) : (null, 0);
   }
 
   // Header and page-trigger positions by slot id, and the item run of
@@ -786,13 +799,15 @@ class CollectionProjection<T> with ChangeListenable {
           ? '\u0001${sectionId.length}\u0000$sectionId$key'
           : '$sectionId\u0000$key';
     }
-    if (key.startsWith('\u0000') ||
-        key.startsWith('\u0001') ||
-        (multiValue && key.contains('\u0000'))) {
-      return '\u0001\u0000$key';
-    }
-    return key;
+    return _plainSlotId(key, multiValue);
   }
+
+  static String _plainSlotId(String key, bool multiValue) =>
+      key.startsWith('\u0000') ||
+          key.startsWith('\u0001') ||
+          (multiValue && key.contains('\u0000'))
+      ? '\u0001\u0000$key'
+      : key;
 
   /// Whether the structure currently projected is grouped with structural
   /// section headers.
