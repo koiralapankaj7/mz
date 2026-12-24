@@ -110,7 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `CollectionEdits.setFields`, which writes several cells as one step, with
   the types `ItemField` and `FieldChange`. `CollectionEdits(write: ...)` hands
   the values of every edit, undo and redo to the application, which can save
-  them, and `forget` takes back the ones the server refused.
+  them. It tells with `settle` which ones were stored or given up for newer ones,
+  and with `forget` which ones the server refused: an undo leads to none of those.
 - **Breaking**: `CollectionController.selectAll` selects the items held now, not the
   ones that load later. For every row of the query, loaded or not, call
   `SelectionManager.selectAllExcept`; only that makes a scope `isInverted`, and it
