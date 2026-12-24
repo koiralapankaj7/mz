@@ -460,10 +460,16 @@ void main() {
   // read: frame after frame of measurements must still give the items read
   // the places a full layout gives them, and the full layout once all are.
   group('deferred placement matches a full layout', () {
-    const kinds = [TestRowKind.header, TestRowKind.section, TestRowKind.footer];
     for (final seed in fuzzSeeds(60)) {
       test('seed $seed', () {
         final random = math.Random(seed);
+        final indexed = seed % 4 < 2;
+        // An index takes no footer after a header that scrolls.
+        final kinds = [
+          TestRowKind.header,
+          if (!indexed) TestRowKind.section,
+          TestRowKind.footer,
+        ];
         final count = 1 + random.nextInt(400);
         final kindOf = <int, TestRowKind>{
           for (var i = 0; i < count; i++)
@@ -497,7 +503,14 @@ void main() {
         );
         // Live, as the renderer is: a deferred placement reads it later.
         FakeItems items() => FakeItems(extents: current, kinds: kindOf);
-        final sink = MzItemExtents()..spaceForLayout = space;
+        // With an index, as the renderer has one, the items are placed a run
+        // of columns at a time, and those not measured are left for later;
+        // the expected layout has none and places them one by one.
+        final sink = MzItemExtents()
+          ..spaceForLayout = space
+          ..index = indexed
+              ? testIndex(itemCount: count, kindAt: items().kindOf)
+              : null;
         void layOut() {
           sink
             ..dropShift()
@@ -510,8 +523,8 @@ void main() {
             );
         }
 
-        layOut();
         sink.resetRows(count);
+        layOut();
         void expectPlaced(MzItemLayoutSink expected, int upTo) {
           for (var i = 0; i < upTo; i++) {
             expect(
@@ -537,6 +550,7 @@ void main() {
           };
           // The source reads the new extents, as the renderer's does.
           current.addAll(changes);
+          changes.forEach(sink.record);
           layout.applyExtentChanges(
             extents: changes,
             constraints: constraints,
