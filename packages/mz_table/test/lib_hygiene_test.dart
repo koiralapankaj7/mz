@@ -245,6 +245,9 @@ const _resizeSession =
     "(pointers, the app's columns read through the plan's columnById at "
     'each step) and the pixels it started from, as the 1.x table resized '
     'from its start';
+const _escape =
+    'whether the Escape key is listened for and held, and the call that ends '
+    'the drag or closes the card of this State: no app value';
 const _dragReport =
     'the one end of the drag that started last, which it sends once (then it '
     "is silent until the next drag's takes its place): the app's callback is "
@@ -393,6 +396,7 @@ const _stored = <String, String>{
   'lib/src/selection/mz_cell_range.dart MzCellRangeController._rows':
       'row keys (pointers): the rows each range was made over, compared with '
       'those between its ends as the rows change',
+  'lib/src/table/mz_sliver_table.dart _MzSliverTableState._escape': _escape,
   'lib/src/table/mz_sliver_table.dart _MzSliverTableState._resizeColumn':
       'a column id (a pointer): the column whose header was pressed last, read '
       "through the plan's leavesById, which the resize keys go to",
@@ -408,6 +412,8 @@ const _stored = <String, String>{
       'AnimatedWidgetBaseState.forEachTween',
   'lib/src/theme/mz_table_theme.dart MzTableThemeResolution._themeCache':
       _themeResolved,
+  'lib/src/timeline/mz_timeline_cell.dart _MzTimelineCellState._escape':
+      _escape,
   'lib/src/timeline/mz_timeline_controller.dart MzTimelineController.ambientLabels':
       'ambient MzTimelineLocalizations propagated from MzTimeline / '
       'MzTimelineHeader so MzTimeline.column formats title and dates in the '

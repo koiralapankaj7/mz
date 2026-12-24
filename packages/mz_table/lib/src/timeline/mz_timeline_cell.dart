@@ -15,7 +15,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart'
-    show MzLazySemanticsMixin, MzSemanticsAnnotation;
+    show MzEscapeHandler, MzLazySemanticsMixin, MzSemanticsAnnotation;
 import 'package:mz_table/extension.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/timeline/mz_time_scale.dart';
@@ -1116,7 +1116,7 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
   bool _cursorFocused = false;
   bool _listeningFocusManager = false;
   bool _touchSelected = false;
-  bool _escapeRegistered = false;
+  late final _escape = MzEscapeHandler(_onEscape);
   bool _cardHovered = false;
   bool _cardDismissed = false;
   bool _ownStop = true;
@@ -1225,16 +1225,8 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
     if (_hasFocus) _updateCard();
   }
 
-  void _syncEscapeHandler() {
-    final want = _dragZone != null || _portal.isShowing;
-    if (want == _escapeRegistered) return;
-    _escapeRegistered = want;
-    if (want) {
-      FocusManager.instance.addEarlyKeyEventHandler(_onEscape);
-    } else {
-      FocusManager.instance.removeEarlyKeyEventHandler(_onEscape);
-    }
-  }
+  void _syncEscapeHandler() =>
+      _dragZone != null || _portal.isShowing ? _escape.start() : _escape.stop();
 
   @override
   void didUpdateWidget(MzTimelineEditableCell oldWidget) {
@@ -1290,10 +1282,7 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
     }
     FocusManager.instance.removeHighlightModeListener(_onHighlightModeChanged);
     _clearDrag(_controller);
-    if (_escapeRegistered) {
-      FocusManager.instance.removeEarlyKeyEventHandler(_onEscape);
-      _escapeRegistered = false;
-    }
+    _escape.stop();
     _edgeTicker?.dispose();
     super.dispose();
   }
@@ -1525,18 +1514,14 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
   /// Escape while dragging or while a hover/focus card is open: cancels the
   /// drag (with a screen reader announcement) or dismisses the card (WCAG
   /// 1.4.13).
-  KeyEventResult _onEscape(KeyEvent event) {
-    if (event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape) {
-      return .ignored;
-    }
+  bool _onEscape() {
     if (_dragZone != null) {
       _dragStop();
       if (mounted && SemanticsBinding.instance.semanticsEnabled) {
         final words = widget.labels ?? MzTimelineLocalizations.of(context);
         mzTimelineAnnounce(context, words.editCancelledAnnouncement);
       }
-      return .handled;
+      return true;
     }
     if (_portal.isShowing) {
       _cardDismissed = true;
@@ -1549,9 +1534,9 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
       final hasCancelAction =
           _controller.linkFrom.value != null ||
           (_controller.effectiveTableController.cursor.value?.active ?? false);
-      return hasCancelAction ? .ignored : .handled;
+      return !hasCancelAction;
     }
-    return .ignored;
+    return false;
   }
 
   /// The pointer's x in the cell now: the cell's place on screen follows

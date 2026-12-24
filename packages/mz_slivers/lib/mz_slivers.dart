@@ -28,7 +28,8 @@
 /// * **Reorder:** [MzReorderConfig], [MzReorderMotion],
 ///   [MzReorderableItemInfo], [MzItemPickup], [MzReorderTarget],
 ///   [MzReorderDrop], [MzReorderEnd], [MzIndexRange], [MzDragHandle],
-///   [MzOverlayDragHandle], [MzReorderSemanticActions], [MzProxyDecorators],
+///   [MzOverlayDragHandle], [MzEscapeHandler], [MzReorderSemanticActions],
+///   [MzProxyDecorators],
 ///   [MzDragSourceMode], and [MzDropIndicator] ([MzLineDropIndicator],
 ///   [MzHighlightDropIndicator], [MzSectionDropIndicator],
 ///   [MzSectionDropArea]).
@@ -46,6 +47,7 @@
 /// @docImport 'src/layout/item_extents.dart';
 /// @docImport 'src/layout/mz_sliver_layout.dart';
 /// @docImport 'src/reorder/config.dart';
+/// @docImport 'src/reorder/escape_handler.dart';
 /// @docImport 'src/reorder/handle.dart';
 /// @docImport 'src/reorder/reorderable_item.dart';
 /// @docImport 'src/reorder/types.dart';
@@ -91,6 +93,7 @@ export 'src/layout/mz_sliver_layout.dart'
         MzSliverPaintContext;
 export 'src/reorder/config.dart'
     show MzDragSourceMode, MzProxyDecorators, MzReorderConfig, MzReorderMotion;
+export 'src/reorder/escape_handler.dart' show MzEscapeHandler;
 export 'src/reorder/handle.dart' show MzDragHandle, MzOverlayDragHandle;
 export 'src/reorder/reorderable_item.dart' show MzReorderSemanticActions;
 export 'src/reorder/types.dart'

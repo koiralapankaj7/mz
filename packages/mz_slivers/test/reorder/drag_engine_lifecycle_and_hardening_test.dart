@@ -2,6 +2,8 @@
 
 // ignore_for_file: public_member_api_docs
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -1083,30 +1085,42 @@ Widget _s2Host(
   int count = 8,
   Widget Function(Widget list)? wrap,
 }) {
-  final list = CustomScrollView(
-    slivers: [
-      MzSliver(
-        layout: layout,
-        delegate: testIndexed(
-          itemCount: count,
-          idAt: (i) => 'i$i',
-          extentAt: (_) => 50,
-          itemBuilder: (_, i) => SizedBox(height: 50, child: Text('i$i')),
-        ),
-        reorder: MzReorderConfig(
-          onReorder: itemMoves((from, to) => log.reorders.add((from, to))),
-          onReorderEnd: (end) => log.ends.add(end.fromIndex),
-          semanticAnnouncementBuilder: (event, _, _) {
-            log.events.add(event);
-            return null;
-          },
-        ),
-        key: controller,
-      ),
-    ],
+  final list = _s2List(
+    log,
+    layout: layout,
+    controller: controller,
+    count: count,
   );
   return MaterialApp(home: wrap?.call(list) ?? list);
 }
+
+Widget _s2List(
+  _S2Log log, {
+  MzSliverLayout layout = const MzListLayout(),
+  GlobalKey<MzSliverState>? controller,
+  int count = 8,
+}) => CustomScrollView(
+  slivers: [
+    MzSliver(
+      layout: layout,
+      delegate: testIndexed(
+        itemCount: count,
+        idAt: (i) => 'i$i',
+        extentAt: (_) => 50,
+        itemBuilder: (_, i) => SizedBox(height: 50, child: Text('i$i')),
+      ),
+      reorder: MzReorderConfig(
+        onReorder: itemMoves((from, to) => log.reorders.add((from, to))),
+        onReorderEnd: (end) => log.ends.add(end.fromIndex),
+        semanticAnnouncementBuilder: (event, _, _) {
+          log.events.add(event);
+          return null;
+        },
+      ),
+      key: controller,
+    ),
+  ],
+);
 
 Future<TestGesture> _s2PickUp(WidgetTester tester, String label) async {
   final gesture = await tester.startGesture(tester.getCenter(find.text(label)));
@@ -1153,6 +1167,72 @@ void _runSection2() {
       await gesture.up();
       await tester.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets('Escape held down ends a drag and closes nothing around it', (
+    tester,
+  ) async {
+    for (final animates in [true, false]) {
+      final controller = GlobalKey<MzSliverState>();
+      await tester.pumpWidget(
+        _s2Host(
+          _S2Log(),
+          controller: controller,
+          wrap: (_) => const SizedBox(),
+        ),
+      );
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push(
+          DialogRoute<void>(
+            context: navigator.context,
+            builder: (_) => MediaQuery(
+              data: MediaQueryData(disableAnimations: !animates),
+              child: _s2List(_S2Log(), controller: controller),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final gesture = await _s2PickUp(tester, 'i1');
+      expect(controller.currentState!.isDragging, isTrue);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(controller.currentState!.isDragging, isFalse);
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await gesture.up();
+      expect(controller.currentState, isNotNull, reason: 'animates: $animates');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(controller.currentState, isNull, reason: 'animates: $animates');
+    }
+  });
+
+  testWidgets('Escape ends a drag also when nothing has the focus', (
+    tester,
+  ) async {
+    final controller = GlobalKey<MzSliverState>();
+    await tester.pumpWidget(
+      Localizations(
+        locale: const Locale('en'),
+        delegates: const [DefaultWidgetsLocalizations.delegate],
+        child: MediaQuery(
+          data: const MediaQueryData(size: Size(800, 600)),
+          child: Overlay.wrap(child: _s2List(_S2Log(), controller: controller)),
+        ),
+      ),
+    );
+    final gesture = await _s2PickUp(tester, 'i1');
+    expect(controller.currentState!.isDragging, isTrue);
+    expect(FocusManager.instance.primaryFocus, isNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(controller.currentState!.isDragging, isFalse);
+    await gesture.up();
   });
 
   testWidgets('Escape returns the dragged row and reorders nothing', (

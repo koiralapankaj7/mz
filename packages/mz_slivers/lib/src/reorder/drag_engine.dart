@@ -17,6 +17,7 @@ import 'package:mz_slivers/src/layout/mz_sliver_layout.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/reorder/config.dart';
 import 'package:mz_slivers/src/reorder/drop_geometry.dart';
+import 'package:mz_slivers/src/reorder/escape_handler.dart';
 import 'package:mz_slivers/src/reorder/paint_state.dart';
 import 'package:mz_slivers/src/reorder/reorderable_item.dart';
 import 'package:mz_slivers/src/reorder/types.dart';
@@ -1133,7 +1134,7 @@ final class MzReorderEngine {
     _sessionCrossExtent = r?.constraints.crossAxisExtent;
     _sessionCrossDirection = r?.constraints.crossAxisDirection;
     _sessionPaintAxis = r?.paintAxisDirection;
-    FocusManager.instance.addEarlyKeyEventHandler(_onKeyDuringDrag);
+    _escape.start();
     _insertIndex = item.index;
     r
       ?..onRendererDetached = endDragForConfiguration
@@ -1235,17 +1236,13 @@ final class MzReorderEngine {
   }
 
   // Escape during a pointer drag returns the dragged item home, and does
-  // nothing else: the focused widget does not hear it.
-  KeyEventResult _onKeyDuringDrag(KeyEvent event) {
-    if (session case final s?
-        when !s.returning &&
-            event is KeyDownEvent &&
-            event.logicalKey == .escape) {
-      _returnHome(s);
-      return .handled;
-    }
-    return .ignored;
-  }
+  // nothing else.
+  late final _escape = MzEscapeHandler(() {
+    final s = session;
+    if (s == null || s.returning) return false;
+    _returnHome(s);
+    return true;
+  });
 
   // Ends pointer tracking for [session]: no more drag updates, and the
   // auto-scroll stops where it is.
@@ -2232,7 +2229,7 @@ final class MzReorderEngine {
     _announcer.dragEnded();
     final (s, r, p) = (session!, renderer, paint);
     reflowShifts = _lastSectionIndex = null;
-    FocusManager.instance.removeEarlyKeyEventHandler(_onKeyDuringDrag);
+    _escape.stop();
     final inLayout = configured || (r?.attached ?? false);
     for (final item in _items.values) {
       if (!inLayout) {

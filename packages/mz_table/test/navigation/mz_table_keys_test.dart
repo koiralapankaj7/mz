@@ -226,6 +226,17 @@ Future<void> _s2Key(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.pump();
 }
 
+Future<void> _s2HoldEscape(WidgetTester tester) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+  await tester.pump();
+  for (var i = 0; i < 3; i++) {
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+  }
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+  await tester.pump();
+}
+
 const _s3Before = ValueKey('before');
 
 const _s3After = ValueKey('after');
@@ -1125,7 +1136,7 @@ void main() {
       expect(rows.isDragging, isTrue);
       await finger.moveBy(const Offset(0, 80));
       await tester.pump();
-      await _s2Key(tester, LogicalKeyboardKey.escape);
+      await _s2HoldEscape(tester);
       expect(rows.isDragging, isFalse);
       expect(beside.isOpen, isTrue);
       await finger.up();
@@ -1134,6 +1145,72 @@ void main() {
       await _s2Key(tester, LogicalKeyboardKey.escape);
       expect(beside.isOpen, isFalse);
     });
+
+    for (final focused in [true, false]) {
+      testWidgets('Escape held down ends the resize of a column and nothing '
+          'else ${focused ? 'with' : 'without'} the focus', (tester) async {
+        final controller = _s2Controller();
+        final beside = _Beside()..isOpen = true;
+        var left = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Material(
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): () =>
+                      left++,
+                },
+                child: Focus(
+                  autofocus: true,
+                  child: Actions(
+                    actions: {MzDismissIntent: beside},
+                    child: SizedBox(
+                      width: 400,
+                      height: 300,
+                      child: MzTable.builder(
+                        rowCount: 10,
+                        rowKey: (i) => i,
+                        controller: controller,
+                        columns: [
+                          MzColumn(
+                            id: 'name',
+                            width: const MzColumnWidth.resizable(150),
+                            text: (i) => _s2Names[i],
+                          ),
+                        ],
+                        navigation: const MzTableNavigation.cells(),
+                        columnResizing: MzColumnResizing(onResize: (_) {}),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        if (focused) {
+          await tester.tapAt(cellRect(tester, dataRow(1), 'name')!.center);
+          await tester.pump(kDoubleTapTimeout);
+        }
+        final name = cellRect(tester, headerRow(), 'name')!;
+        final drag = await tester.startGesture(
+          name.centerRight - const Offset(1, 0),
+          kind: PointerDeviceKind.mouse,
+        );
+        await drag.moveBy(const Offset(40, 0));
+        await tester.pump();
+        expect(controller.client!.hasActiveDrag, isTrue);
+        await _s2HoldEscape(tester);
+        expect(controller.client!.hasActiveDrag, isFalse);
+        expect((beside.isOpen, left), (true, 0));
+        await drag.up();
+        await tester.pump();
+        expect(cellRect(tester, headerRow(), 'name'), name);
+        await _s2Key(tester, LogicalKeyboardKey.escape);
+        expect((beside.isOpen, left), focused ? (false, 0) : (true, 1));
+      });
+    }
 
     testWidgets('Escape still drops a row edit validateRow rejected', (
       tester,

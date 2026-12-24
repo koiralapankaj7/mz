@@ -1091,21 +1091,17 @@ class _MzSliverTableState extends State<MzSliverTable>
   MzTableController? _ownController;
   FocusNode? _ownFocusNode;
 
-  bool _listeningHardwareKey = false;
+  // Escape ends a drag of the table, also without the focus.
+  late final _escape = MzEscapeHandler(cancelActiveDrag);
   bool _editingBound = false;
   bool _rangeBound = false;
 
-  void _syncHardwareKey({bool active = true}) {
-    final want =
-        active &&
-        (widget.columnResizing != null ||
-            widget.columnReordering != null ||
-            widget.editing?.onFill != null);
-    if (want == _listeningHardwareKey) return;
-    _listeningHardwareKey = want;
-    final kb = HardwareKeyboard.instance;
-    want ? kb.addHandler(_onHardwareKey) : kb.removeHandler(_onHardwareKey);
-  }
+  void _syncEscape() =>
+      widget.columnResizing != null ||
+          widget.columnReordering != null ||
+          widget.editing?.onFill != null
+      ? _escape.start()
+      : _escape.stop();
 
   // The controller the table shows ([_takeController]).
   MzTableController? _controller;
@@ -1409,16 +1405,6 @@ class _MzSliverTableState extends State<MzSliverTable>
       (widget.columnReordering != null && cancelMoveByKey()) ||
       (widget.editing?.onFill != null && gestures.cancelFillDrag());
 
-  bool _onHardwareKey(KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape &&
-        !focusNode.hasFocus &&
-        hasActiveDrag) {
-      return cancelActiveDrag();
-    }
-    return false;
-  }
-
   // Shows the cell of [column] in the laid-out row [row] through the
   // row's `showCellOnScreen` (its region scrolls, the body or a pinned
   // scroll area), as a focused cell's widget shows itself; false when
@@ -1436,7 +1422,7 @@ class _MzSliverTableState extends State<MzSliverTable>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _syncHardwareKey();
+    _syncEscape();
     PaintingBinding.instance.systemFonts.addListener(_clearText);
     _setDelegateListening(widget.delegate, add: true);
     _rowCount = widget.delegate.rowCount;
@@ -1504,7 +1490,7 @@ class _MzSliverTableState extends State<MzSliverTable>
         !(widget.filtering?.filterRow ?? false)) {
       _controller?.dropPendingFilterDrafts();
     }
-    _syncHardwareKey();
+    _syncEscape();
     _syncBrowserMenu();
     final prevPlan = activeColumnPlan;
     final columns = resolveColumnPlan();
@@ -1756,7 +1742,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     _rowOf = null;
     _setDelegateListening(widget.delegate, add: false);
     PaintingBinding.instance.systemFonts.removeListener(_clearText);
-    _syncHardwareKey(active: false);
+    _escape.stop();
     WidgetsBinding.instance.removeObserver(this);
     gestures.fillPreview.removeListener(_markChanged);
     gestures.dispose();

@@ -25,11 +25,13 @@
   handle, as soon as it moves (`MzItemPickup`).
 - An item that is held is picked up also when items arrive or go above it
   meanwhile, as long as it stays under the finger.
-- `Escape` that ends a drag goes no further: the focused widget no longer hears
-  it, and a dialog around the list stays open.
+- `Escape` that ends a drag goes no further, also while the key is held: the
+  focused widget no longer hears it, and a dialog around the list stays open.
 - Added `MzDismissIntent`, which a list or table sends on `Escape` to the
   `Actions` around it before it clears its selection, so that something open
   beside it can close first.
+- Added `MzEscapeHandler`, which hears `Escape` before the focused widget does,
+  for a drag or another thing under way without a focus of its own.
 - Added `MzSliverFocus.isItemNode`, which tells the focus of an item from that of
   a control inside one. With it the controls of the items keep their Tab stops
   beside the one that `tabStop` gives the items.
