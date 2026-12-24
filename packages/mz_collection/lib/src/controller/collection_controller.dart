@@ -3466,7 +3466,10 @@ class CollectionController<T> with ChangeListenable {
     _commitItems([..._items]..[index] = item, .updated);
   }
 
-  /// Clears all items from the collection, and the [selection].
+  /// Clears all items from the collection.
+  ///
+  /// They are no longer selected, unless the [selection] keeps an item itself
+  /// ([SelectionManager.select]). What else it selects stays.
   void clear() {
     _requireOpen();
     _resetPaging();
@@ -3474,7 +3477,6 @@ class CollectionController<T> with ChangeListenable {
     // Nothing is stored, whatever would be laid over no items.
     _lay({}, replaces: true);
     if (_items.isNotEmpty) _commitItems([], .removed);
-    _selection.clearAll();
   }
 
   /// Adds or updates an item in the collection.

@@ -383,6 +383,36 @@ void main() {
     });
   });
 
+  group('collections that share a selection', () {
+    late SelectionManager selection;
+    CollectionController<_Row> collection(List<_Row> rows) {
+      final controller = CollectionController<_Row>(
+        keyOf: (row) => row.id,
+        selection: selection,
+      )..addAll(rows);
+      addTearDown(controller.dispose);
+      return controller;
+    }
+
+    setUp(() {
+      selection = SelectionManager();
+      addTearDown(selection.dispose);
+    });
+
+    test('lose only the ticks of the items that one of them clears', () {
+      collection(_rows(0, 2));
+      final b = collection(_rows(5, 7));
+      selection
+        ..select('r0')
+        ..select('r5')
+        ..select('r1', scope: 'tab')
+        ..select('r6', scope: 'tab');
+      b.clear();
+      expect(selection.allSelectedIn(), {'r0'});
+      expect(selection.allSelectedIn(scope: 'tab'), {'r1'});
+    });
+  });
+
   test('a row deleted by its key is not selected, here or not', () {
     final controller = CollectionController<_Row>(keyOf: (row) => row.id)
       ..addAll(_rows(0, 4))
