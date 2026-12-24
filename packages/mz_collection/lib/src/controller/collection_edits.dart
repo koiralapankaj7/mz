@@ -158,9 +158,9 @@ class CollectionEdits<T> with ChangeListenable {
   // added or removed.
   List<String>? _acceptedOrder;
 
-  // Rows edited by a callback or a listener of an undo or a redo, or whose undo
-  // was refused after an edit: the steps to the accepted rows do not know of
-  // it, so the values they hold may be wrong.
+  // Rows edited by a callback or a listener of an undo or a redo, or by an edit
+  // that is no step, or whose undo was refused after an edit: the steps to the
+  // accepted rows do not know of it, so the values they hold may be wrong.
   final Set<String> _editedByCallbacks = {};
 
   void _keepAcceptedOrder() => _acceptedOrder ??= [
@@ -600,14 +600,15 @@ class CollectionEdits<T> with ChangeListenable {
     if (_writer == null) return;
     for (final (index, change) in changes.indexed) {
       final _StepChange(:key, :field, :turn) = change;
-      if (turn.edit == null) continue;
-      final held = before[index];
-      final value = held == null ? turn.before : held.value;
-      final unsettled = (_unsettled[key] ??= {})[field.id] ??= _Unsettled(
-        key,
-        before: value,
-      );
-      if (unsettled.turns.isEmpty) unsettled.startFrom(value);
+      if (turn.edit == null) {
+        _editedByCallbacks.add(key);
+        continue;
+      }
+      final unsettled = (_unsettled[key] ??= {})[field.id] ??= _Unsettled(key);
+      if (unsettled.turns.isEmpty) {
+        final held = before[index];
+        unsettled.startFrom(held == null ? turn.before : held.value);
+      }
       unsettled.add(turn);
       turn.begin();
     }
@@ -642,7 +643,7 @@ class CollectionEdits<T> with ChangeListenable {
     if (state == _TurnState.stored) {
       turn.leadsTo?.store();
       if (turn.isTakenBack) {
-        turn.isOf!.passTo(turn);
+        turn.isOf!.passTo(change);
         if (unsettled?.turns.isNotEmpty ?? false) {
           unsettled!.late.add(change);
           return false;
@@ -654,7 +655,7 @@ class CollectionEdits<T> with ChangeListenable {
         return true;
       }
       if (!(unsettled?.turns.contains(turn) ?? false)) return false;
-      unsettled!.passTo(turn);
+      unsettled!.passTo(change);
     } else {
       if (!isNews) return false;
       if (isFinal) _giveUp(cell, turn);
@@ -671,6 +672,11 @@ class CollectionEdits<T> with ChangeListenable {
     if (unsettled != null && isSettled) {
       for (final change in unsettled.late) {
         _doAgain(cell, change);
+      }
+      // What somebody else has put there since is no change to take back.
+      if (!_editedByCallbacks.contains(key)) {
+        final held = unsettled.held;
+        _track((change: FieldChange(key, field, held), before: held));
       }
       unsettled
         ..late.clear()
@@ -737,7 +743,9 @@ class CollectionEdits<T> with ChangeListenable {
     final nextEdit = next?.fields[cell];
     final ofField = turn.isOf!;
     final _Unsettled(before: now, :previous) = ofField;
-    ofField.startAt(value, null);
+    ofField
+      ..startAt(value, null)
+      ..held = value;
     // Else somebody else has changed the field after it.
     final isLast = last != null && _sameValue(lastEdit!.after, now);
     // An edit that led to it before is a step whatever becomes of its own save.
@@ -1321,7 +1329,15 @@ class CollectionEdits<T> with ChangeListenable {
               turn: _Turn.again(edit, isRedo: forward),
             ),
         ];
-        _expect(changes, _write(changes));
+        final before = _write(changes);
+        if (forward) {
+          for (final (index, change) in changes.indexed) {
+            if (before[index] case (:final value)?) {
+              change.turn.edit!.startFrom(value);
+            }
+          }
+        }
+        _expect(changes, before);
       case final _RowEdit<T> row:
         _keepAcceptedOrder();
         // A callback may have put the row there, or taken it, already.
@@ -1632,6 +1648,13 @@ final class _FieldEdit<T> {
     _previous = other.previous;
   }
 
+  /// It is made on [value], which somebody else can have put there.
+  void startFrom(Object? value) {
+    if (CollectionEdits._sameValue(before, value)) return;
+    _before = value;
+    _previous = null;
+  }
+
   /// Its value was stored, so it stays on top of the one before it.
   void store() {
     isStored = true;
@@ -1756,7 +1779,7 @@ enum _TurnState {
 /// The turns of a field, the oldest one first, that are not known to be stored
 /// and those before one of them.
 final class _Unsettled<T> {
-  _Unsettled(this.key, {required this.before});
+  _Unsettled(this.key);
 
   /// The key of the row.
   String key;
@@ -1782,8 +1805,14 @@ final class _Unsettled<T> {
   /// Without [turns] the field holds [value], which somebody else can have put
   /// there.
   void startFrom(Object? value) {
+    held = value;
     if (!CollectionEdits._sameValue(before, value)) startAt(value, null);
   }
+
+  /// What the field held then, or has got from the last one that was stored
+  /// since. The history does not lead there when a row could not take back what
+  /// was before it.
+  Object? held;
 
   // The numbers of the last one there was, of the last one that was taken back
   // and of the last one that was stored. Who saves a turn can hold it for long
@@ -1822,8 +1851,10 @@ final class _Unsettled<T> {
     return [...over.reversed];
   }
 
-  /// [turn] was stored, so nothing before it counts any more.
-  void passTo(_Turn<T> turn) {
+  /// [change] was stored, so nothing before it counts any more.
+  void passTo(_StepChange<T> change) {
+    final _StepChange(:turn, :value) = change;
+    held = value;
     _stored = math.max(_stored, turn._number);
     turns.removeWhere((other) {
       if (other._number > turn._number) return false;

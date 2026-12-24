@@ -1031,6 +1031,34 @@ void main() {
     });
   });
 
+  test('a value of somebody else that is shown once an edit is refused is '
+      'no change', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..setByOthers('0', _a, 7)
+      ..refuse();
+    expect(saves.rows['0']!.a, 7);
+    expect(saves.edits.isDirty, isFalse);
+    await saves.edits.revert();
+    expect(saves.rows['0']!.a, 7);
+  });
+
+  test('an edit that is redone over a value of somebody else is undone to '
+      'that', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..accept();
+    await saves.edits.undo();
+    saves
+      ..accept()
+      ..setByOthers('0', _a, 7);
+    await saves.edits.redo();
+    saves.accept();
+    expect(saves.rows['0']!.a, 1);
+    await saves.edits.undo();
+    expect(saves.rows['0']!.a, 7);
+  });
+
   test('a refused value that is entered again and replaced before it is sent '
       'is no step', () async {
     final saves = _Saves()
@@ -1291,6 +1319,9 @@ void main() {
             saves.retry(change);
           case 7 when saves.underWay.isNotEmpty:
             timeOutOne();
+          case 8 when saves.underWay.isEmpty:
+            steps.add('revert');
+            await edits.revert();
           case _ when saves.underWay.isNotEmpty:
             answerOne(isStored: random.nextBool());
         }
