@@ -220,6 +220,8 @@ class MzTablePinThemeData with Diagnosticable {
 ///    with that group; outside any group, it pins beneath the table header.
 ///    Rows at the same [level] replace each other, while rows at higher
 ///    [level] values stack below lower levels.
+///    Count levels from 0 up: those of a row and of the groups around it add
+///    up, and the sum has to stay below 32,767.
 ///  * [MzRowPin.trailing] pins a section-closing row to the trailing (bottom)
 ///    edge while its enclosing group (or the table, when ungrouped) is visible.
 ///
