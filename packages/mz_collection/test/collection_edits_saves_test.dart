@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:mz_collection/mz_collection.dart';
@@ -18,11 +19,19 @@ final _b = ItemField<_Row>(
   write: (row, value) => (id: row.id, a: row.a, b: value! as int),
 );
 
+extension on _Row {
+  int valueOf(Object field) => field == 'a' ? a : b;
+}
+
 /// Rows whose edits are saved: a cell shows its newest value that is on its
 /// way, else the one that was stored last.
 class _Saves {
   _Saves({int maxEntries = 100}) {
     rows.addAll([for (var i = 0; i < 3; i++) (id: '$i', a: i, b: 10 * i)]);
+    _possible.addAll([
+      for (final row in rows.sourceItems)
+        for (final field in [_a, _b]) ((row.id, field.id), field.read(row)),
+    ]);
     edits = CollectionEdits(rows, maxEntries: maxEntries, write: _save);
     addTearDown(() {
       edits.dispose();
@@ -37,6 +46,15 @@ class _Saves {
   /// The ones that were sent and given up. The server can still store them.
   final givenUp = <FieldChange<_Row>>[];
   final stored = <(String, Object), Object?>{};
+
+  /// The values that the server was asked to store and always refused.
+  final _onlyRefused = <((String, Object), Object?)>{};
+
+  /// The others: those that were there, and those that were entered and given
+  /// up before they were sent.
+  final _possible = <((String, Object), Object?)>{};
+  final _entered = <FieldChange<_Row>>{};
+  bool _isEntering = false;
   final calls = <String>[];
 
   /// Whether the next call is refused before it returns.
@@ -58,6 +76,7 @@ class _Saves {
       edits.forget(refused, restore: () {}, isFinal: true);
     }
     if (changes.isEmpty) return;
+    if (_isEntering) _entered.addAll(changes);
     calls.add(
       [for (final c in changes) '${c.key}${c.field.id}=${c.value}'].join(' '),
     );
@@ -81,14 +100,23 @@ class _Saves {
 
   void accept([List<FieldChange<_Row>>? changes]) {
     for (final change in changes ?? [...underWay]) {
-      stored[_cell(change)] = change.value;
+      _store(change);
       underWay.remove(change);
       edits.settle([change], isStored: true);
     }
   }
 
+  void _store(FieldChange<_Row> change) {
+    stored[_cell(change)] = change.value;
+    _possible.add((_cell(change), change.value));
+  }
+
+  void _refused(FieldChange<_Row> change) =>
+      _onlyRefused.add((_cell(change), change.value));
+
   void refuse([List<FieldChange<_Row>>? changes, bool isFinal = false]) {
-    final refused = changes ?? [...underWay];
+    final refused = changes ?? [...underWay]
+      ..forEach(_refused);
     edits.forget(
       refused,
       restore: () {
@@ -114,21 +142,39 @@ class _Saves {
   void giveUpOlder(FieldChange<_Row> change, {bool isSent = false}) {
     for (final other in _olderThan(change)) {
       underWay.remove(other);
-      if (isSent) givenUp.add(other);
-      edits.settle([other], isStored: false);
+      if (isSent) {
+        givenUp.add(other);
+      } else if (_entered.contains(other)) {
+        _possible.add((_cell(other), other.value));
+      }
+      edits.settle([other], isStored: false, isOpen: isSent);
     }
   }
 
   void answerGivenUp(FieldChange<_Row> change, {required bool isStored}) {
     givenUp.remove(change);
-    if (!isStored) return;
-    stored[_cell(change)] = change.value;
+    if (!isStored) {
+      _refused(change);
+      return edits.forget([change], restore: () {});
+    }
+    _store(change);
     _show(change);
     edits.settle([change], isStored: true);
   }
 
   void set(String key, ItemField<_Row> field, int value) =>
-      edits.setFields([FieldChange(key, field, value)]);
+      enter([FieldChange(key, field, value)]);
+
+  void enter(List<FieldChange<_Row>> changes) {
+    _isEntering = true;
+    edits.setFields(changes);
+    _isEntering = false;
+  }
+
+  /// The cells that show a value which was only ever refused.
+  Iterable<Object?> get refusedShown => _onlyRefused
+      .difference(_possible)
+      .where((it) => rows[it.$1.$1]!.valueOf(it.$1.$2) == it.$2);
 
   List<_Row> get values => rows.sourceItems.toList();
 }
@@ -646,6 +692,86 @@ void main() {
     });
   }
 
+  for (final isNewerStored in [false, true]) {
+    test('an edit that was given up is no step once it is refused '
+        '${isNewerStored ? 'after' : 'before'} the one on it is stored', () {
+      final saves = _Saves()
+        ..set('0', _a, 1)
+        ..set('0', _a, 2);
+      final [first, second] = [...saves.underWay];
+      saves.giveUpOlder(second, isSent: true);
+      if (isNewerStored) saves.accept([second]);
+      expect(saves.edits.undoCount, 2, reason: 'it can still be stored');
+      saves.answerGivenUp(first, isStored: false);
+      if (!isNewerStored) saves.accept([second]);
+      expect(saves.edits.undoCount, 1);
+      unawaited(saves.edits.undo());
+      expect(saves.rows['0']!.a, 0);
+      expect(saves.edits.isDirty, isFalse);
+    });
+  }
+
+  for (final isSent in [false, true]) {
+    test('a refused edit is a step as long as an undo that was given up can '
+        'store its value, sent: $isSent', () async {
+      final saves = _Saves()
+        ..set('0', _a, 1)
+        ..set('0', _a, 2);
+      final [first, second] = [...saves.underWay];
+      saves.giveUpOlder(second, isSent: true);
+      await saves.edits.undo();
+      saves.giveUpOlder(saves.underWay.last, isSent: true);
+      final undone = saves.underWay.single;
+      saves.set('0', _a, 3);
+      saves
+        ..giveUpOlder(saves.underWay.last, isSent: isSent)
+        ..answerGivenUp(first, isStored: false);
+      expect(saves.edits.undoCount, isSent ? 2 : 1);
+      if (isSent) saves.answerGivenUp(undone, isStored: true);
+      saves.refuse();
+      expect(saves.rows['0']!.a, isSent ? 1 : 0);
+      expect(saves.edits.undoCount, isSent ? 1 : 0);
+      expect(saves.edits.isDirty, isSent);
+    });
+  }
+
+  test('a value entered twice is a step when only the second time stored '
+      'it', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..set('0', _a, 2)
+      ..set('0', _a, 1);
+    final [first, second, third] = [...saves.underWay];
+    saves
+      ..giveUpOlder(third, isSent: true)
+      ..accept([third])
+      ..answerGivenUp(second, isStored: false)
+      ..answerGivenUp(first, isStored: false);
+    expect(saves.edits.undoCount, 1);
+    await saves.edits.undo();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.isDirty, isFalse);
+  });
+
+  test('an edit that was taken back is no step when it is stored before '
+      'the one that lies on it now', () {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..set('0', _a, 2);
+    final [first, second] = [...saves.underWay];
+    saves
+      ..giveUpOlder(second, isSent: true)
+      ..refuse([second])
+      ..set('0', _a, 3)
+      ..accept();
+    // The server had it before the last one, which it answered first.
+    saves.givenUp.remove(first);
+    saves.edits.settle([first], isStored: true);
+    expect(saves.rows['0']!.a, 3);
+    expect(saves.edits.undoCount, 1);
+    expect(saves.edits.isDirtyAt('0', 'a'), isTrue);
+  });
+
   test('an edit that was given up is a step again when it is stored after '
       'all', () async {
     final saves = _Saves()
@@ -731,7 +857,7 @@ void main() {
                 ),
             ];
             steps.add('$changes');
-            edits.setFields(changes);
+            saves.enter(changes);
           case 3 || 4:
             steps.add('undo');
             await edits.undo();
@@ -764,6 +890,9 @@ void main() {
         while (canMove()) {
           final before = saves.values;
           await move();
+          if (move == edits.undo) {
+            expect(saves.refusedShown, isEmpty, reason: 'seed $seed: $steps');
+          }
           saves.accept();
           expect(saves.values, isNot(before), reason: 'seed $seed: $steps');
         }
