@@ -1434,6 +1434,9 @@ class _Client implements MzTableViewClient {
   final reveals = <(int, Object)>[];
 
   @override
+  BuildContext get context => throw UnimplementedError();
+
+  @override
   MzColumnPlan? activeColumnPlan;
 
   @override
