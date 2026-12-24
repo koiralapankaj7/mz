@@ -5,19 +5,29 @@ typedef _Row = ({String id, String? parent, String team});
 
 int _reads = 0;
 
-CollectionController<_Row> _controller({bool isTree = false}) =>
-    CollectionController<_Row>(
-      keyOf: (row) {
-        _reads++;
-        return row.id;
-      },
-      parentKeyOf: isTree
-          ? (row) {
-              _reads++;
-              return row.parent;
-            }
-          : null,
-    );
+CollectionController<_Row> _controller({
+  bool isTree = false,
+  bool isGrouped = false,
+}) => CollectionController<_Row>(
+  keyOf: (row) {
+    _reads++;
+    return row.id;
+  },
+  parentKeyOf: isTree
+      ? (row) {
+          _reads++;
+          return row.parent;
+        }
+      : null,
+  treeInGroups: isGrouped,
+  initiallyExpanded: true,
+  group: GroupManager<_Row>(
+    options: [
+      if (isGrouped)
+        GroupOption<_Row, String>(id: 'team', valueBuilder: (row) => row.team),
+    ],
+  ),
+);
 
 _Row _row(int i, {String? parent}) =>
     (id: '$i', parent: parent, team: 't${i ~/ 100}');
@@ -68,6 +78,13 @@ void main() {
     _expectSteady(
       () => _controller(isTree: true),
       (c, middle, id) => c.add((id: id, parent: null, team: 't0')),
+    );
+  });
+
+  test('an item added to a section of a grouped tree', () {
+    _expectSteady(
+      () => _controller(isTree: true, isGrouped: true),
+      (c, middle, id) => c.add((id: id, parent: '7', team: 't0')),
     );
   });
 }

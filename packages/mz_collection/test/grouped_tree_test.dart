@@ -2,9 +2,13 @@
 // items group as without a tree, and each section shows its items as a
 // tree of the parents it holds.
 
+import 'dart:math' as math;
+
 import 'package:mz_collection/mz_collection.dart';
 import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
+
+import '_fuzz/fuzz_seeds.dart';
 
 typedef _R = ({String id, String? parent, String team});
 
@@ -286,5 +290,82 @@ void main() {
     expect(controller.isTree, isTrue);
     expect(controller.isGroupedTree, isFalse);
     expect(_fresh(controller), ['e1+', 'e2+']);
+  });
+
+  test('random edits show the rows and totals of a projection made now', () {
+    for (final seed in fuzzSeeds(60)) {
+      final random = math.Random(seed);
+      final aggregations = AggregationManager<_R>(
+        aggregations: [
+          Aggregation<_R, String>(
+            id: 'ids',
+            aggregate: (items) => [for (final r in items) r.id].join(' '),
+          ),
+        ],
+      );
+      final (:controller, group: _, filter: _) = _setUp(
+        initiallyExpanded: seed.isEven,
+      );
+      CollectionProjection<_R> project() => CollectionProjection<_R>(
+        controller: controller,
+        aggregations: aggregations,
+      );
+      final followed = project();
+      List<String> rowsOf(CollectionProjection<_R> projection) => [
+        for (final (i, row) in _rows(projection).indexed)
+          '$row ${projection.aggregatesAt(i)?['ids']}',
+      ];
+      var next = 0;
+      for (var step = 0; step < 40; step++) {
+        final keys = [for (final r in controller.sourceItems) r.id];
+        String pick() => keys[random.nextInt(keys.length)];
+        String? parent() =>
+            keys.isEmpty || random.nextInt(4) == 0 ? null : pick();
+        _R fresh() =>
+            _r('n${next++}', ['a', 'b', 'c'][random.nextInt(3)], parent());
+        switch (keys.isEmpty ? 0 : random.nextInt(7)) {
+          case 0 || 1:
+            controller.add(fresh());
+          case 2:
+            controller.insert(random.nextInt(keys.length), fresh());
+          case 3:
+            controller.remove(pick());
+          case 4:
+            final key = pick();
+            final team = random.nextBool() ? 'a' : 'b';
+            final under = parent();
+            controller.update(
+              key,
+              (r) => random.nextBool()
+                  ? _r(key, r.team, under)
+                  : _r(key, team, r.parent),
+            );
+          case 5:
+            controller.batch(() {
+              controller
+                ..remove(pick())
+                ..addAll([fresh(), fresh()]);
+            });
+          case 6:
+            final key = random.nextBool()
+                ? pick()
+                : groupIdOf(
+                    null,
+                    'team',
+                    ['a', 'b', 'c'][random.nextInt(3)],
+                  );
+            controller.setExpanded(key, expanded: random.nextBool());
+        }
+        final made = project();
+        expect(
+          rowsOf(followed),
+          rowsOf(made),
+          reason: 'seed $seed, step $step',
+        );
+        made.dispose();
+      }
+      followed.dispose();
+      aggregations.close();
+    }
   });
 }

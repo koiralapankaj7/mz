@@ -1516,6 +1516,8 @@ class CollectionProjection<T> with ChangeListenable {
       return edits;
     }
     final edits = <ProjectionChange>[];
+    // The sections of a grouped tree whose items change.
+    final trees = LinkedHashSet<Node<T>>.identity();
     for (final change in changes) {
       switch (change) {
         case CollectionRebuilt():
@@ -1531,9 +1533,12 @@ class CollectionProjection<T> with ChangeListenable {
           :final index,
           :final section,
         ):
-          if (controller.structureIsGroupedTree) return null;
           final node = _nodeOf(section, nodeId);
           if (node == null) return null;
+          if (controller.structureIsGroupedTree) {
+            trees.add(node);
+            continue;
+          }
           final run = _itemRun(node);
           if (run == -2) continue;
           if (run < 0) return null;
@@ -1541,9 +1546,12 @@ class CollectionProjection<T> with ChangeListenable {
           _resizeRun(run, at, 1);
           edits.add(ProjectionInsert(at, 1));
         case CollectionItemRemoved(:final nodeId, :final index, :final section):
-          if (controller.structureIsGroupedTree) return null;
           final node = _nodeOf(section, nodeId);
           if (node == null) return null;
+          if (controller.structureIsGroupedTree) {
+            trees.add(node);
+            continue;
+          }
           final run = _itemRun(node);
           if (run == -2) continue;
           if (run < 0) return null;
@@ -1563,22 +1571,45 @@ class CollectionProjection<T> with ChangeListenable {
           if (edit == null) return null;
           edits.addAll(edit);
         case CollectionItemUpdated(:final nodeId, :final index, :final section):
-          if (controller.structureIsGroupedTree) return null;
           final node = _nodeOf(section, nodeId);
           if (node == null) return null;
+          if (controller.structureIsGroupedTree) {
+            trees.add(node);
+            continue;
+          }
           final run = _itemRun(node);
           if (run == -2) continue;
           if (run < 0) return null;
           edits.add(ProjectionUpdate(_ranges[run].start + index, 1));
       }
     }
+    if (!trees.every(_layoutSectionTree)) return null;
     _version++;
     // Updates keep every key at its position.
     if (!changes.every(_keepsKeys)) {
       _layoutVersion++;
       _resetKeyIndices();
     }
-    return edits;
+    return trees.isEmpty ? edits : const [ProjectionReset()];
+  }
+
+  // Lays out the rows of [section] of a grouped tree again: one item that
+  // comes, goes or gets another parent can move any other one there. False when
+  // only a rebuild shows its rows.
+  bool _layoutSectionTree(Node<T> section) {
+    final first = _itemRun(section);
+    if (first == -2) return true;
+    if (first < 0 || section.isEmpty) return false;
+    var end = first + 1;
+    while (end < _ranges.length &&
+        identical(_ranges[end].node, section) &&
+        !_ranges[end].more) {
+      end++;
+    }
+    final runs = <_Range<T>>[];
+    _appendSectionTree(runs, section, _ranges[first].depth, 0);
+    _splice(first, end, runs);
+    return true;
   }
 
   static bool _keepsKeys(CollectionChange change) =>
