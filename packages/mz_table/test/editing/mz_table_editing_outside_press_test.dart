@@ -542,11 +542,7 @@ void main() {
               page.log,
               unorderedEquals(place.hears(row: mode == MzEditMode.row)),
             );
-            // Flutter's text field drops its focus as a mouse goes down, and a
-            // header leaves it there.
-            if (editor != 'a hosted text field' || name != 'a header') {
-              expect(place.done(page), isTrue);
-            }
+            expect(place.done(page), isTrue);
             expect(page.listOpen, page.isOpen && editor == 'an option list');
           });
         }

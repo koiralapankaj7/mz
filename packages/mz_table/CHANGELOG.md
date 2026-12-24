@@ -117,6 +117,8 @@
 - When the app moves the focus to another widget in `onEdit`, it stays there. An
   open editor takes the keyboard again whenever the table gets it back.
 - A press on another cell of the row goes on with the row's edit, as Tab does.
+- A press on a column header that ends an edit gives the keyboard to the table, also
+  when the editor is a `TextField`, which drops the focus as a mouse goes down.
 - A press outside the table, or code that moves the focus, closes an open option
   list and ends its edit, as in a text editor. A press right under the table ends
   the open edit.

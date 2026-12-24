@@ -885,7 +885,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     final open = openCell;
     if (open == null) return true;
     final focus = mzFocusTarget();
-    final error = commitOpen(open, .tap, focusTable: false);
+    final error = commitOpen(open, .tap);
     if (error != null && mounted) focusEditor();
     if (!mounted || openCell != null) return null;
     return !_gaveAway(focus);
