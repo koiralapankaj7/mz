@@ -84,7 +84,7 @@ dependencies:
 ```dart
 import 'package:mz_slivers/mz_slivers.dart';
 
-CustomScrollView(
+final list = CustomScrollView(
   slivers: [
     MzSliver.builder(
       itemCount: items.length,
@@ -92,7 +92,7 @@ CustomScrollView(
       itemBuilder: (context, index) => ItemRow(items[index]),
     ),
   ],
-)
+);
 ```
 
 </details>
@@ -108,14 +108,14 @@ dependencies:
 ```dart
 import 'package:mz_table/mz_table.dart';
 
-MzTable.builder(
+final table = MzTable.builder(
   rowCount: people.length,
   rowKey: (row) => people[row].id,
   columns: [
     MzColumn(id: 'name', title: 'Name', text: (row) => people[row].name),
     MzColumn(id: 'age', title: 'Age', text: (row) => '${people[row].age}'),
   ],
-)
+);
 ```
 
 </details>
@@ -146,6 +146,7 @@ dependencies:
   mz_hierarchy: ^0.2.0
 ```
 
+<!-- not checked: mz_hierarchy is not released with the others -->
 ```dart
 import 'package:flutter/widgets.dart';
 import 'package:mz_hierarchy/mz_hierarchy.dart';
