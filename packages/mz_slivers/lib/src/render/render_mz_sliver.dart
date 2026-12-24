@@ -1538,12 +1538,15 @@ class RenderMzSliver extends RenderMzSliverBase
 
   // Notes the mounted rows that the previous layout laid out and whose
   // places reach into `[start, end)`: the rows this layout keeps
-  // ([MzItemExtents.keptRows]).
+  // ([MzItemExtents.keptRows]). Not those a pin held elsewhere: they were not
+  // on screen in their places.
   void _keepRows(double start, double end) {
     final kept = items.keptRows..clear();
     for (final child in mountedChildren) {
       final i = _itemOf(child);
-      if (!child.hasSize || i >= items.length) continue;
+      if (!child.hasSize || i >= items.length || pdOf(child).isHeldByPin) {
+        continue;
+      }
       final top = items.offsetAt(i);
       if (top < end && top + items.extentAt(i) > start) kept.add(i);
     }

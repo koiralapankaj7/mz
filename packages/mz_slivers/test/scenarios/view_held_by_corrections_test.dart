@@ -11,14 +11,49 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
+import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 
 import '../support/fuzz_seeds.dart';
+import '../support/test_host.dart';
 
 void main() {
+  testWidgets('a pinned header back in its place leaves the rows in theirs', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      testHost(controller: controller, [
+        MzSliver.builder(
+          itemCount: 90,
+          itemKindBuilder: (i) =>
+              i % 30 == 0 ? const .header(level: 0) : MzSliverItemKind.item,
+          // The first row of a section is a high one.
+          itemBuilder: (_, i) =>
+              SizedBox(key: ValueKey(i), height: i % 30 == 1 ? 200 : 40),
+        ),
+      ]),
+    );
+    final list = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+    double top(int i) => tester.getTopLeft(find.byKey(ValueKey(i))).dy;
+
+    // The rows under the header are above the cache area, and not measured.
+    controller.jumpTo(list.items.offsetAt(30) + 400);
+    await tester.pump();
+    expect(top(30), 0);
+    expect(list.items.estimatedAt(31), isTrue);
+
+    final row = top(41);
+    controller.jumpTo(controller.offset - 380);
+    await tester.pump();
+    expect(list.items.estimatedAt(31), isFalse);
+    expect(top(41), moreOrLessEquals(row + 380));
+  });
+
   testWidgets('a scroll moves the rows on screen by what was scrolled', (
     tester,
   ) async {
-    for (final seed in fuzzSeeds(20)) {
+    for (final seed in fuzzSeeds(30)) {
       final random = math.Random(seed);
       final run = _Run(tester, random);
       await run.show();
@@ -31,7 +66,8 @@ void main() {
           continue;
         }
         final before = run.tops();
-        final by = random.nextInt(500) - 250.0;
+        // Past the cache area of 250 too.
+        final by = random.nextInt(760) - 380.0;
         final offset = run.controller.offset;
         if (offset + by < 0 ||
             offset + by > run.controller.position.maxScrollExtent) {
