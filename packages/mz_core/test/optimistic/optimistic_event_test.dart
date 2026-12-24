@@ -72,6 +72,8 @@ class _Save extends OptimisticEvent<void, _Cell, String> {
     page.screen.addAll(values);
   }
 
+  Map<_Cell, String>? get refusedValues => refusedWrite?.values;
+
   @override
   void showRefused(Map<_Cell, String> values) {
     wentBackTo.add(values);
@@ -402,6 +404,22 @@ void main() {
         ],
       );
       expect(page.screen[_title], 't0');
+    });
+
+    _test('knows what was refused as long as a value of it is there', (page) {
+      final both = {_title: 't1', _hours: 'h1'};
+      final save = _Save(page, both, keepsFailure: true);
+      page.add(save);
+      expect(save.refusedValues, isNull);
+      page.refuse(0);
+      expect(save.refusedValues, both);
+      page.ledger.revert(_title);
+      expect(save.refusedValues, both);
+
+      page.add(_Save(page, {_hours: 'h2'}));
+      expect(save.refusedValues, both);
+      page.store(1);
+      expect(save.refusedValues, isNull);
     });
 
     _test('says nothing any more once its manager is disposed', (page) {

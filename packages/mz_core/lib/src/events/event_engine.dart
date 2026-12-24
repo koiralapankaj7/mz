@@ -2874,6 +2874,15 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   /// confirmed one after all.
   bool get keepsFailure => false;
 
+  /// The save that this event failed with the last time, as long as one of the
+  /// refused values is still there: neither taken back nor stored or replaced
+  /// since.
+  @protected
+  OptimisticWrite<K, V>? get refusedWrite => switch (_failedWrite) {
+    final write? when _hasRefused(write) => write,
+    _ => null,
+  };
+
   bool _isMarked(OptimisticWrite<K, V> write) =>
       write.values.keys.any((key) => _marks(key, write));
 
