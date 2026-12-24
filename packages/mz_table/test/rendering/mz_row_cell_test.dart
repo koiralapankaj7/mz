@@ -23,14 +23,15 @@ void main() {
     final paragraph = _line(cache, 'x');
     addTearDown(paragraph.release);
     const padding = EdgeInsets.fromLTRB(8, 4, 8, 6);
-    final top = MzRowCellText(paragraph, 8, padding, -1);
-    final middle = MzRowCellText(paragraph, 8, padding, 0);
-    final bottom = MzRowCellText(paragraph, 8, padding, 1);
+    MzRowCellText at(double alignY) =>
+        MzRowCellText(paragraph, 8, padding, alignY, cut: false);
+    final (top, middle, bottom) = (at(-1), at(0), at(1));
     const height = 40.0;
     final room = height - padding.vertical - paragraph.height;
     expect(top.at(height), const Offset(8, 4));
     expect(middle.at(height), Offset(8, 4 + room / 2));
     expect(bottom.at(height), Offset(8, 4 + room));
+    expect(top.height, paragraph.height + 10);
   });
 
   test('a band cell ends at its last leaf; other cells end nowhere', () {
@@ -58,19 +59,17 @@ void main() {
     addTearDown(cache.dispose);
     final text = _line(cache, 'value');
     final cell = MzRowCell(_column, MzColumnPin.none, 80, null)
-      ..text = MzRowCellText(text, 8, EdgeInsets.zero, 0)
+      ..content = 'value'
       ..shown = 'value'
+      ..laidOut = MzRowCellText(text, 8, EdgeInsets.zero, 0, cut: true)
       ..read = 'value'
-      ..cut = true
-      ..note = 'note'
-      ..needed = 20;
+      ..note = 'note';
     expect(identical(cell.read, MzRowCell.unread), isFalse);
     cell.clear();
-    expect(cell.text, isNull);
+    expect(cell.content, isNull);
     expect(cell.shown, isNull);
-    expect(cell.cut, isFalse);
+    expect(cell.laidOut, isNull);
     expect(cell.note, isNull);
-    expect(cell.needed, 0);
     expect(identical(cell.read, MzRowCell.unread), isTrue);
     // Its one hold went with it: one more release is one too many.
     expect(text.release, throwsAssertionError);

@@ -16,7 +16,13 @@ import 'package:mz_table/src/rendering/mz_text_cache.dart';
 final class MzRowCellText {
   /// Creates an [MzRowCellText] for [paragraph] placed [x] from the cell's
   /// left, inside [padding], at [alignY] (-1 top, 1 bottom) of the room left.
-  MzRowCellText(this.paragraph, this.x, this.padding, this.alignY);
+  MzRowCellText(
+    this.paragraph,
+    this.x,
+    this.padding,
+    this.alignY, {
+    required this.cut,
+  });
 
   /// The laid-out text, held ([MzCachedParagraph.retain]) while the row
   /// paints it.
@@ -30,6 +36,13 @@ final class MzRowCellText {
 
   /// Where the text sits in the cell's height: -1 top, 1 bottom.
   final double alignY;
+
+  /// Whether the text is cut off (clipped, or ended in an ellipsis): the
+  /// overflow tooltip's test.
+  final bool cut;
+
+  /// The height the text needs, with its padding.
+  double get height => paragraph.height + padding.vertical;
 
   /// Where the text starts in a cell of [height].
   Offset at(double height) {
@@ -60,9 +73,6 @@ final class MzRowCell {
   /// The cell's width and, in a fixed row, its height, as laid out.
   final double width;
   final double? room;
-
-  /// The height the cell's text needs, with its padding.
-  double needed = 0;
 
   /// Where the cell shows: the plain pins, a scroll area or the body.
   final MzColumnPin region;
@@ -106,10 +116,18 @@ final class MzRowCell {
   /// `MzCellMarks.isSavingAt`), as its style was resolved.
   bool saving = false;
 
-  MzRowCellText? text;
+  /// What the cell shows (a string or a span); null when it shows no text.
+  Object? content;
 
-  /// The plain text of [text], as `RenderParagraph.text` keeps its span.
+  /// The plain text of [content], as `RenderParagraph.text` keeps its span.
   String? shown;
+
+  /// The style of [content] (the row's states), for the table's painter.
+  TextStyle? textStyle;
+
+  /// [content] laid out in [textStyle], once `MzRowText.laidOut` was asked
+  /// for it.
+  MzRowCellText? laidOut;
   RenderBox? child;
   MzCellStyle? style;
 
@@ -121,20 +139,13 @@ final class MzRowCell {
   /// resolved with [style], as the row paints its highlight.
   MzColumnStyle? columnStyle;
 
-  /// The style [text] was laid out in (the row's states), for the
-  /// table's painter.
-  TextStyle? textStyle;
-
-  /// What [text] shows (a string or a span), for laying it out again.
-  Object? content;
-
-  /// [text] laid out again in the style of the cell's own states (selected
+  /// [content] laid out again in the style of the cell's own states (selected
   /// in a range, focused), as the row last painted it: kept while that
-  /// style stays, held as [text] is.
+  /// style stays, held as [laidOut] is.
   (TextStyle, MzRowCellText)? restyled;
 
   /// The marks' icon glyph (`MzCellMarks.iconAt`), laid out and held as
-  /// [text] is, and where it starts from the cell's left.
+  /// [laidOut] is, and where it starts from the cell's left.
   MzCachedParagraph? icon;
   double iconX = 0;
   bool iconMirror = false;
@@ -147,10 +158,6 @@ final class MzRowCell {
 
   /// The marks' data bar (`MzCellMarks.barAt`).
   MzCellBar? bar;
-
-  /// Whether the laid-out text is cut off (clipped, or ended in an
-  /// ellipsis): the overflow tooltip's test.
-  bool cut = false;
 
   /// With cell tooltips, the cell's note (`MzColumn.noteOf`, non-empty)
   /// and tooltip (`MzColumn.tooltip`), read in layout for its marker and
@@ -175,7 +182,7 @@ final class MzRowCell {
 
   /// Lets go of the laid-out texts.
   void release() {
-    text?.paragraph.release();
+    laidOut?.paragraph.release();
     restyled?.$2.paragraph.release();
     icon?.release();
     toggle?.release();
@@ -193,7 +200,7 @@ final class MzRowCell {
 
   /// Whether this cell holds any painted content from a prior layout.
   bool get hasPainted =>
-      text != null ||
+      content != null ||
       icon != null ||
       toggle != null ||
       bar != null ||
@@ -204,21 +211,19 @@ final class MzRowCell {
   void clear() {
     release();
     read = unread;
-    text = null;
+    content = null;
     shown = null;
     textStyle = null;
-    content = null;
+    laidOut = null;
     restyled = null;
     icon = null;
     iconMirror = false;
     toggle = null;
     toggleMirror = false;
     bar = null;
-    cut = false;
     note = null;
     tip = null;
     spoken = null;
-    needed = 0;
   }
 }
 

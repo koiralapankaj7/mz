@@ -97,24 +97,13 @@ final class MzRowText {
       restyle(cell);
       if (cell.minimized || cell.child != null) continue;
       final style = widgetTextStyle(cell, rowText, states);
-      if (cell.text != null &&
-          cell.content != null &&
-          style != cell.textStyle) {
-        final next = _textIn(
-          cell,
-          cell.content!,
-          style,
-          cell.width,
-          cell.room,
-          store: true,
-          hasIcon: cell.icon != null,
-        );
-        cell.text?.paragraph.release();
+      if (cell.content != null && style != cell.textStyle) {
+        cell.laidOut?.paragraph.release();
         cell.restyled?.$2.paragraph.release();
         cell
           ..restyled = null
           ..textStyle = style
-          ..text = next;
+          ..laidOut = null;
       }
       if (cell.toggle != null && row.disclosesIn(cell)) {
         cell.toggle?.release();
@@ -278,33 +267,38 @@ final class MzRowText {
   static TextAlign _textAlignOf(double x) =>
       x < -0.5 ? .left : (x > 0.5 ? .right : .center);
 
-  /// Lays out [cell]'s text for a cell of [width] (in a fixed row, [room]
-  /// high), returning the height it needs.
-  double layoutText(
+  /// Has [cell] show [text] (a string or a span) in a row of [rowText] and
+  /// [states]; [laidOut] lays it out.
+  void show(
     MzRowCell cell,
     Object text,
     TextStyle rowText,
     Set<WidgetState> states,
-    double width,
-    double? room, {
-    bool hasIcon = false,
-  }) {
-    final style = widgetTextStyle(cell, rowText, states);
-    final laidOut = _textIn(
-      cell,
-      text,
-      style,
-      width,
-      room,
-      store: true,
-      hasIcon: hasIcon,
-    );
-    cell
-      ..textStyle = style
-      ..content = text
-      ..text = laidOut;
-    return laidOut.paragraph.height + laidOut.padding.vertical;
-  }
+  ) => cell
+    ..content = text
+    ..shown = switch (text) {
+      final String s => s,
+      final InlineSpan s => s.toPlainText(includeSemanticsLabels: false),
+      _ => throw ArgumentError.value(text, 'text'),
+    }
+    ..textStyle = widgetTextStyle(cell, rowText, states);
+
+  /// The laid-out text of [cell]; null when it shows none.
+  ///
+  /// Laid out by the first who asks. Only a row that is as high as its texts
+  /// asks in its layout; in any other row that is the paint, so the rows
+  /// above and below the view, which are laid out but not painted, cost no
+  /// text layout.
+  MzRowCellText? laidOut(MzRowCell cell, {bool hasIcon = false}) =>
+      cell.laidOut ??= switch (cell.content) {
+        final content? => _textIn(
+          cell,
+          content,
+          cell.textStyle!,
+          hasIcon: hasIcon,
+        ),
+        null => null,
+      };
 
   MzCachedParagraph _layOutCached(
     Object text,
@@ -341,18 +335,14 @@ final class MzRowText {
     };
   }
 
-  // [text] laid out in [style] for [cell] at [width] (in a fixed row,
-  // [room] high), held; when [store] is true, writes `cut` and `shown`
-  // directly onto [cell].
+  // [text] laid out in [style] for [cell], held.
   MzRowCellText _textIn(
     MzRowCell cell,
     Object text,
-    TextStyle style,
-    double width,
-    double? room, {
-    bool store = false,
+    TextStyle style, {
     bool hasIcon = false,
   }) {
+    final MzRowCell(:width, :room) = cell;
     final column = cell.column;
     final cellStyle = cell.style;
     final header = row.role == .header;
@@ -392,11 +382,7 @@ final class MzRowText {
         : header ||
               isGroupLabel ||
               column.textOverflow == TextOverflow.ellipsis;
-    final shown = switch (text) {
-      final String s => s,
-      final InlineSpan s => s.toPlainText(includeSemanticsLabels: false),
-      _ => throw ArgumentError.value(text, 'text'),
-    };
+    final shown = cell.shown!;
     final textAlign = _textAlignOf(align.x);
     final oneLine =
         maxLines == 1 && ellipsis && inner > 0 && !shown.contains('\n');
@@ -459,15 +445,6 @@ final class MzRowText {
         : band
         ? math.min(inner, paragraph.paragraph.maxIntrinsicWidth)
         : paragraph.exactWidth;
-    if (store) {
-      cell
-        ..cut =
-            blankEllipsis ||
-            (fitted || oneLine
-                ? paragraph.exceeded
-                : paragraph.exceeded || paragraph.width > inner + 0.5)
-        ..shown = shown;
-    }
     // A text wider than its room shows its start, whatever its alignment: a
     // number that lost its first digits would read as a smaller one.
     final free = inner - textWidth;
@@ -476,7 +453,16 @@ final class MzRowText {
         : row.textDirection == .ltr
         ? 0
         : 1;
-    return MzRowCellText(paragraph, padding.left + free * x, padding, align.y);
+    return MzRowCellText(
+      paragraph,
+      padding.left + free * x,
+      padding,
+      align.y,
+      cut:
+          blankEllipsis ||
+          paragraph.exceeded ||
+          (!fitted && !oneLine && paragraph.width > inner + 0.5),
+    );
   }
 
   /// The text [cell] paints in [style]: its layout's, or, for a style of
@@ -484,15 +470,14 @@ final class MzRowText {
   /// `RenderParagraph.paint` lays its text out again for the painter it
   /// paints (the row's height does not follow it).
   MzRowCellText? paintedText(MzRowCell cell, TextStyle style) {
-    final text = cell.text;
     final content = cell.content;
-    if (text == null || content == null || style == cell.textStyle) return text;
+    if (content == null || style == cell.textStyle) return laidOut(cell);
     if (cell.restyled case (final restyle, final restyled)
         when restyle == style) {
       return restyled;
     }
     cell.restyled?.$2.paragraph.release();
-    final restyled = _textIn(cell, content, style, cell.width, cell.room);
+    final restyled = _textIn(cell, content, style);
     cell.restyled = (style, restyled);
     return restyled;
   }

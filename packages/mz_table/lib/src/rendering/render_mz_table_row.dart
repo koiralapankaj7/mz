@@ -1819,7 +1819,7 @@ class RenderMzTableRow extends RenderBox
   /// reads `RenderParagraph.text`.
   @visibleForTesting
   Iterable<MzCachedParagraph> get debugParagraphs => [
-    for (final cell in _cells) ?cell.text?.paragraph,
+    for (final cell in _cells) ?cell.laidOut?.paragraph,
   ];
 
   /// The text style each painted text paints in now, by column id (the
@@ -1831,7 +1831,7 @@ class RenderMzTableRow extends RenderBox
     final rects = _resolveMarkRects(leaves);
     return {
       for (final cell in _cells)
-        if ((cell.text, cell.textStyle) case (_?, final style?))
+        if (cell.textStyle case final style?)
           cell.column.id: cell.style?.textStyle == null
               ? style
               : _text.widgetTextStyle(
@@ -1870,8 +1870,8 @@ class RenderMzTableRow extends RenderBox
   @visibleForTesting
   Map<Object, Rect> get debugTextRects => {
     for (final cell in _cells)
-      if ((cellPlaceOf(cell), cell.text) case ((final left, _), final text?)
-          when !cell.joinsUp)
+      if ((cellPlaceOf(cell), _text.laidOut(cell))
+          case ((final left, _), final text?) when !cell.joinsUp)
         cell.column.id:
             (Offset(left, 0) + text.at(size.height)) &
             Size(text.paragraph.exactWidth, text.paragraph.height),
@@ -1890,7 +1890,7 @@ class RenderMzTableRow extends RenderBox
           group: c.group?.id,
           text: c.shown,
           rect: Rect.fromLTWH(l, -c.rise, w, size.height + c.rise),
-          textRect: switch (c.text) {
+          textRect: switch (_text.laidOut(c)) {
             final t? =>
               (Offset(l, -c.rise) + t.at(size.height + c.rise)) &
                   Size(t.paragraph.exactWidth, t.paragraph.height),
@@ -2373,7 +2373,7 @@ class RenderMzTableRow extends RenderBox
     final themeCellStyle = _scope.theme.cellStyle;
     for (final cell in window) {
       if (cell.minimized) anyMinimized = true;
-      if (!cell.dirtyText && (cell.text != null || cell.child != null)) {
+      if (!cell.dirtyText && (cell.content != null || cell.child != null)) {
         cell.carriedIn = pass;
       } else if (cell.dirtyText) {
         cell.dirtyText = false;
@@ -2419,7 +2419,7 @@ class RenderMzTableRow extends RenderBox
       void ask(MzRowCell cell) {
         if ((_w.role == .custom || _w.role == .footer) &&
             (carried(cell)
-                ? cell.text != null
+                ? cell.content != null
                 : (cell.read = _text.plainTextOf(cell.column)) != null)) {
           return;
         }
@@ -2507,7 +2507,7 @@ class RenderMzTableRow extends RenderBox
       MzCachedParagraph? oldParagraph;
       // A carried widget cell whose builder now gives none paints its
       // text: it is read now.
-      if (!carried(cell) || (cell.text == null && !hasWidget)) {
+      if (!carried(cell) || (cell.content == null && !hasWidget)) {
         if (cell.minimized) continue;
         if (!hasWidget) {
           text = _w.role == .band
@@ -2519,9 +2519,9 @@ class RenderMzTableRow extends RenderBox
               ? cell.read
               : _text.textOf(column);
           if (cell.hasPainted) {
-            oldParagraph = cell.text?.paragraph;
+            oldParagraph = cell.laidOut?.paragraph;
             cell
-              ..text = null
+              ..laidOut = null
               ..clear();
           } else {
             cell.read = MzRowCell.unread;
@@ -2555,18 +2555,11 @@ class RenderMzTableRow extends RenderBox
         }
       }
       if (text != null) {
-        cell.needed = _text.layoutText(
-          cell,
-          text,
-          rowText,
-          states,
-          cell.width,
-          fixed,
-        );
+        _text.show(cell, text, rowText, states);
         oldParagraph?.release();
       }
-      if (fixed == null && _drives(cell) && cell.needed > height) {
-        height = cell.needed;
+      if (fixed == null && _drives(cell)) {
+        height = math.max(height, _text.laidOut(cell)?.height ?? 0);
       }
     }
     if (fixed == null) {
@@ -2583,18 +2576,13 @@ class RenderMzTableRow extends RenderBox
             markKey != null &&
             _scope.marks!.markedColumns.contains(col.id) &&
             _scope.marks!.iconAt(markKey!, col.id) != null;
-        final h = _text.layoutText(
-          cell,
-          text,
-          rowText,
-          states,
-          cell.width,
-          null,
-          hasIcon: hasIcon,
-        );
-        if (h > height) height = h;
-        cell.text!.paragraph.release();
-        cell.text = null;
+        _text.show(cell, text, rowText, states);
+        final laidOut = _text.laidOut(cell, hasIcon: hasIcon)!;
+        height = math.max(height, laidOut.height);
+        laidOut.paragraph.release();
+        cell
+          ..content = null
+          ..laidOut = null;
       }
     }
     for (final cell in window) {
@@ -3395,7 +3383,10 @@ class RenderMzTableRow extends RenderBox
   }
 
   /// Returns whether column [id]'s laid-out text is cut off.
-  bool isCutAt(Object id) => _cellById(id)?.cut ?? false;
+  bool isCutAt(Object id) => switch (_cellById(id)) {
+    final cell? => _text.laidOut(cell)?.cut ?? false,
+    null => false,
+  };
 
   /// Returns whether column [id]'s cell is currently shown as a minimized
   /// strip.

@@ -491,8 +491,8 @@ final class MzRowCellPainter {
         );
       }
     }
-    // The text style of the cell's own states (as `MzRowText.layoutText`
-    // resolves the row's): the text is laid out again for it.
+    // The text style of the cell's own states (as `MzRowText.show` resolves
+    // the row's): the text is laid out again for it.
     final textStyle =
         identical(states, row.laidOutStates) || cell.style?.textStyle == null
         ? cell.textStyle
@@ -537,11 +537,11 @@ final class MzRowCellPainter {
             MzRowSpanAlignment.top;
     if (!painted &&
         cell.child == null &&
-        cell.text != null &&
+        cell.content != null &&
         !cell.joinsUp &&
         !spanOverlay) {
       final text = textStyle == null || identical(textStyle, cell.textStyle)
-          ? cell.text!
+          ? row.texts.laidOut(cell)!
           : row.texts.paintedText(cell, textStyle)!;
       final paragraph = text.paragraph;
       var at = rect.topLeft + text.at(rect.height);

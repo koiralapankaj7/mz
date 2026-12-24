@@ -227,8 +227,8 @@ void main() {
             .whereType<RenderMzTableRow>()
             .firstWhere((r) => r.role == MzTableRowRole.band);
         final cell = band.windowCells.first;
-        expect(cell.text, isNotNull);
-        expect(cell.text!.paragraph.boxed, isFalse);
+        expect(cell.laidOut, isNotNull);
+        expect(cell.laidOut!.paragraph.boxed, isFalse);
       },
     );
 

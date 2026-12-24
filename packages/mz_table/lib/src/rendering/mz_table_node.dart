@@ -937,8 +937,8 @@ class RenderMzTableNode extends RenderSliver
         var runTop = firstTop;
         var runBot = firstBot;
         var hasChild = firstCell.child != null;
-        var textRow = firstCell.text != null ? firstRow : null;
-        var textCell = firstCell.text != null ? firstCell : null;
+        var textRow = firstCell.content != null ? firstRow : null;
+        var textCell = firstCell.content != null ? firstCell : null;
         var prevRow = firstRow;
         var prevCell = firstCell;
         var j = i + 1;
@@ -952,7 +952,7 @@ class RenderMzTableNode extends RenderSliver
           if (nextCell.child != null) hasChild = true;
           runTop = math.min(runTop, nextTop);
           runBot = math.max(runBot, nextBot);
-          if (textCell == null && nextCell.text != null) {
+          if (textCell == null && nextCell.content != null) {
             textRow = nextRow;
             textCell = nextCell;
           }
@@ -961,12 +961,7 @@ class RenderMzTableNode extends RenderSliver
           j++;
         }
         i = j;
-        if (hasChild ||
-            textRow == null ||
-            textCell == null ||
-            textCell.text == null) {
-          continue;
-        }
+        if (hasChild || textRow == null || textCell == null) continue;
         final solution = textRow.solution;
         final place = textRow.cellPlaceOf(textCell);
         if (solution == null || place == null) continue;
@@ -989,7 +984,7 @@ class RenderMzTableNode extends RenderSliver
         final right = math.min(rowDx + place.$1 + place.$2, hClip.right);
         if (right <= left) continue;
 
-        final text = textCell.restyled?.$2 ?? textCell.text!;
+        final text = textCell.restyled?.$2 ?? textRow.texts.laidOut(textCell)!;
         final paragraph = text.paragraph;
         final rowH = textRow.size.height;
         final double textY;

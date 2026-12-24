@@ -33,6 +33,9 @@
   menu, a drag and the state of the row's widgets stay on a row that gets another key.
 - The rows of a delegate with `rowKindAt` are read once each when they change, not
   up to six times, and a cell range over 1,000,000 rows takes about a fifth of the time.
+- A row of a declared height lays its texts out when they are first painted. The
+  rows just above and below the view cost no text layout, so typing in a filter,
+  jumping and resizing a column take less time per frame.
 - `MzPinShadowPainter`, the type of `MzPinShadow.painter`, is exported.
 - Every row has its declared height from the first layout, also with an open
   detail, so jumps and the scroll range are exact.

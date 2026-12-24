@@ -1,6 +1,7 @@
 // Consolidated tests for rendering/render_mz_table_row_text_test.dart.
 
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:math' show Random;
 import 'dart:ui' as ui;
 
@@ -91,6 +92,8 @@ Future<VoidCallback> _pumpTable(
   return () => setState(() {});
 }
 
+String _long(int row) => 'row $row with a text of more than one line';
+
 ScrollPosition _vertical(WidgetTester tester) => tester
     .stateList<ScrollableState>(find.byType(Scrollable))
     .firstWhere((s) => s.axisDirection == AxisDirection.down)
@@ -100,10 +103,12 @@ MzTextCache _cache(WidgetTester tester) =>
     MzTableScope.of(tester.element(find.byType(RawMzTableRow).first)).textCache;
 
 /// The painted cells of one body row's column window.
-int _windowCells(WidgetTester tester) => rowsOf(
-  tester,
-  role: MzTableRowRole.data,
-).map((row) => row.debugParagraphs.length).reduce((a, b) => a > b ? a : b);
+Iterable<RenderMzTableRow> _dataRows(WidgetTester tester) =>
+    rowsOf(tester, role: MzTableRowRole.data);
+
+/// The texts of a row in the view that are in the view themselves.
+int _paintedCells(WidgetTester tester) =>
+    _dataRows(tester).map((row) => row.debugParagraphs.length).reduce(math.max);
 
 /// Paragraphs laid out while [action] runs.
 Future<int> _layoutsDuring(
@@ -315,17 +320,72 @@ void main() {
   group('cache', () {
     const style = TextStyle(fontSize: 13);
 
+    testWidgets('only the texts in the view are laid out', (tester) async {
+      await _pumpTable(tester, 'view', style: style);
+      final rows = _dataRows(tester).toList();
+      final (inView, outside) = (rows.take(10), rows.skip(10));
+      expect(outside, isNotEmpty, reason: 'the cache area has rows');
+      for (final row in inView) {
+        expect(row.debugParagraphs, hasLength(10));
+        expect(row.debugCellTexts.length, greaterThan(10));
+      }
+      for (final row in outside) {
+        expect(row.debugParagraphs, isEmpty);
+        expect(row.debugCellTexts.length, greaterThan(10));
+      }
+    });
+
+    testWidgets('a text that was not laid out yet still answers for its cell', (
+      tester,
+    ) async {
+      await _pumpTable(tester, 'ask', style: style);
+      final row = _dataRows(tester).last;
+      expect(row.debugParagraphs, isEmpty);
+      expect(row.isCutAt(3), isTrue);
+      expect(row.debugParagraphs, hasLength(1));
+      expect(row.isCutAt('no such column'), isFalse);
+    });
+
+    testWidgets('rows as high as their texts lay them out before the paint', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: MzTable.builder(
+              rowCount: 200,
+              itemExtentBuilder: (_) => null,
+              columns: const [
+                MzColumn(
+                  id: 'a',
+                  width: .fixed(80),
+                  maxLines: null,
+                  text: _long,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final last = _dataRows(tester).last;
+      expect(last.debugParagraphs, hasLength(1));
+      expect(
+        last.size.height,
+        greaterThanOrEqualTo(last.debugParagraphs.single.height),
+      );
+    });
+
     testWidgets('scrolling one row lays out only the new row', (tester) async {
       final rebuild = await _pumpTable(tester, 'one', style: style);
       rebuild();
       await tester.pump();
-      final window = _windowCells(tester);
-      expect(window, greaterThan(10));
+      final painted = _paintedCells(tester);
+      expect(painted, 10);
       final layouts = await _layoutsDuring(tester, () async {
         _vertical(tester).jumpTo(40);
         await tester.pump();
       });
-      expect(layouts, window);
+      expect(layouts, painted);
     });
 
     testWidgets('rows scrolled back into view lay out no text', (tester) async {
