@@ -29,6 +29,11 @@ class _Table {
   int? Function(int row, {required bool forward})? nextRow;
   int asked = 0;
 
+  /// The keys that went past the end, and how often the table asked for what is
+  /// after its rows.
+  final pastEnd = <MzCursorPastEnd>[];
+  int after = 0;
+
   Future<void> pump() => pumpKeys(
     tester,
     MzTable.builder(
@@ -46,6 +51,11 @@ class _Table {
           return open(cell.row, _ids.indexOf(cell.column as String));
         },
         nextFocusableRow: nextRow,
+        onCursorPastEnd: pastEnd.add,
+        focusAfterRows: () {
+          after++;
+          return false;
+        },
       ),
     ),
   );
@@ -253,6 +263,31 @@ void main() {
       expect(await t.cost(() => _Press.tab.send(tester)), lessThan(10));
     });
   });
+
+  for (final told in [false, true]) {
+    testWidgets('a key goes past the end from the last row only, not from the '
+        'last open one (rows told: $told)', (tester) async {
+      var last = 4;
+      final t = _Table(tester, 20)..open = (row, _) => row <= last;
+      if (told) {
+        t.nextRow = (row, {required forward}) =>
+            row <= last ? row : (forward ? null : last);
+      }
+      await t.start(last, 1);
+      for (final press in [_Press.down, _Press.tableEnd]) {
+        await press.send(tester);
+        expect(t.at.$1, last);
+      }
+      expect(t.pastEnd, isEmpty);
+      expect(t.after, 0);
+      last = 19;
+      await _Press.tableEnd.send(tester);
+      expect(t.at.$1, last);
+      await _Press.down.send(tester);
+      expect(t.pastEnd, hasLength(1));
+      expect(t.after, 1);
+    });
+  }
 
   for (final kind in [MzTableRowKind.placeholder, MzTableRowKind.custom]) {
     testWidgets('a run of 50,000 rows of $kind is passed unread', (

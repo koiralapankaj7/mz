@@ -49,11 +49,12 @@ class MzCellGrid {
   /// a range extension goes over them.
   final bool Function(int index)? isGroup;
 
-  /// The first row from `index` on (itself included) in `step` that the
-  /// focus may rest on, as far as runs of rows tell; null for none.
+  /// The first row from `index` on (itself included) in `step` that is one of
+  /// the table's, as far as runs of rows tell, and with `focus` one that the
+  /// focus may rest on; null for none.
   ///
   /// The rows it passes over are not asked about. Null: each one is.
-  final int? Function(int index, int step)? nextRow;
+  final int? Function(int index, int step, {required bool focus})? nextRow;
 
   /// The column a merged cell over `column` of data row `row` starts at
   /// (`MzCellGeometry.startOf`): Up and Down into a covered column land on the
@@ -79,15 +80,22 @@ class MzCellGrid {
   /// Whether the focus rests on rows ([MzTableMove.nextCell] leaves).
   final bool rowMode;
 
-  /// The next data row from [from] (itself included) in [step], or -1.
-  int itemRow(int from, int step) => rowWhere(from, step, isRow);
+  /// The next data row from [from] (itself included) in [step], also one closed
+  /// to the focus, or -1.
+  int itemRow(int from, int step) => rowWhere(from, step, isRow, focus: false);
 
   /// The next row from [from] (itself included) in [step] that [test]
-  /// accepts, which the focus may rest on, or -1: the one walk over the rows.
-  int rowWhere(int from, int step, bool Function(int index) test) {
+  /// accepts, with [focus] one that the focus may rest on, or -1: the one walk
+  /// over the rows.
+  int rowWhere(
+    int from,
+    int step,
+    bool Function(int index) test, {
+    bool focus = true,
+  }) {
     for (var i = from; i >= 0 && i < rowCount; i += step) {
       if (nextRow case final next?) {
-        final to = next(i, step);
+        final to = next(i, step, focus: focus);
         assert(
           to == null || (to - i) * step >= 0,
           'the next row from $i lies the other way: $to',

@@ -411,12 +411,14 @@ class MzTableKeysState extends State<MzTableKeys>
   // The rows a move passes over unasked: those the app says it may
   // (`MzTableNavigation.nextFocusableRow`), and the delegate's runs of rows
   // of a kind that takes no focus. Null when neither tells runs.
-  int? Function(int index, int step)? _nextRow({required bool groups}) {
+  int? Function(int index, int step, {required bool focus})? _nextRow({
+    required bool groups,
+  }) {
     final next = widget.navigation?.nextFocusableRow;
     final runs = widget.delegate.rowRuns;
     if (next == null && runs == null) return null;
-    return (index, step) {
-      var at = next == null ? index : next(index, forward: step > 0);
+    return (index, step, {required focus}) {
+      var at = focus && next != null ? next(index, forward: step > 0) : index;
       while (runs != null && at != null && at >= 0 && at < runs.rowCount) {
         final (:first, :end, :kind) = runs.runAt(at);
         if (kind.isRow || (groups && kind.isGroup)) break;
