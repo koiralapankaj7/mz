@@ -1648,23 +1648,19 @@ class _MzTableScrollbarHostState extends State<MzTableScrollbarHost> {
             strip.paintBounds.contains(strip.globalToLocal(globalPosition))) {
       return true;
     }
-    if (_vInStack && _vOverflows) {
-      if (_vScrollbarKey.currentContext?.findRenderObject()
-          case final RenderBox bar when bar.attached && bar.hasSize) {
-        final local = bar.globalToLocal(globalPosition);
-        if (bar.paintBounds.contains(local) &&
-            local.dy >= _vPadTop &&
-            local.dy <= bar.size.height - _vPadBottom) {
-          final hitW = math.max(
-            mzScrollbarStripExtent(widget.theme.scrollbars),
-            16,
-          );
-          if (bar.size.width <= hitW ||
-              (_rtl ? local.dx <= hitW : local.dx >= bar.size.width - hitW)) {
-            return true;
-          }
-        }
-      }
+    if (_vScrollbarKey.currentContext?.findRenderObject()
+        case final RenderBox bar
+        when _vInStack && _vOverflows && bar.attached && bar.hasSize) {
+      final local = bar.globalToLocal(globalPosition);
+      final hitW = math.max(
+        mzScrollbarStripExtent(widget.theme.scrollbars),
+        16,
+      );
+      return bar.paintBounds.contains(local) &&
+          local.dy >= _vPadTop &&
+          local.dy <= bar.size.height - _vPadBottom &&
+          (bar.size.width <= hitW ||
+              (_rtl ? local.dx <= hitW : local.dx >= bar.size.width - hitW));
     }
     return false;
   }

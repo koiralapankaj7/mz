@@ -21,7 +21,6 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_drag_report.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/scrolling/mz_table_horizontal_scroll.dart';
-import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
@@ -1185,10 +1184,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
   void _pickUp(int index, PointerDownEvent event) {
     if (rowKeysBusy || widget.rowReordering?.onReorder == null) return;
     if (_pickup == MzRowPickup.handle) return;
-    if ((MzScrollbarHostScope.maybeOf(context)
-                ?.hitsScrollbarAt(event.position) ??
-            false) ||
-        MzTableHorizontalScroll.hitsScrollbarAt(context, event.position)) {
+    if (MzTableHorizontalScroll.hitsScrollbarAt(context, event.position)) {
       return;
     }
     final render = renderRowOf(index);

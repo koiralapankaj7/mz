@@ -22,7 +22,6 @@ import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_drag_report.dart';
 import 'package:mz_table/src/scrolling/mz_table_horizontal_scroll.dart';
-import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_semantics.dart';
 
@@ -800,9 +799,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
   // Returns whether a pointer press at global position should yield to a
   // scrollbar or an interactive row element under the resize grab zone.
   bool _resizeYieldsAt(Offset position, {bool inHeader = false}) {
-    if ((MzScrollbarHostScope.maybeOf(context)?.hitsScrollbarAt(position) ??
-            false) ||
-        MzTableHorizontalScroll.hitsScrollbarAt(context, position)) {
+    if (MzTableHorizontalScroll.hitsScrollbarAt(context, position)) {
       return true;
     }
     for (final key in scrollbarKeys) {

@@ -144,10 +144,13 @@ class MzTableHorizontalScroll extends StatelessWidget {
       .dependOnInheritedWidgetOfExactType<_MzHorizontalScrollScope>()
       ?.position;
 
-  /// Returns whether [position] (in global coordinates) falls over an overlay
-  /// scrollbar painted by an enclosing [MzTableHorizontalScroll].
+  /// Returns whether [position] (in global coordinates) falls over a scrollbar
+  /// of an enclosing [MzTableScrollbarHost], or over an overlay scrollbar
+  /// painted by an enclosing [MzTableHorizontalScroll].
   @internal
   static bool hitsScrollbarAt(BuildContext context, Offset position) {
+    final host = MzScrollbarHostScope.maybeOf(context);
+    if (host != null && host.hitsScrollbarAt(position)) return true;
     final el = context
         .getElementForInheritedWidgetOfExactType<_MzHorizontalScrollScope>();
     final scope = el?.widget as _MzHorizontalScrollScope?;
