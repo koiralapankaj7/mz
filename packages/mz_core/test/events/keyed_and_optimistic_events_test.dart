@@ -1454,7 +1454,7 @@ void main() {
         expect(reported?.error, isStateError);
         expect(committed, isFalse);
         expect(store['cell'], 'original');
-        expect(ledgerOf(store).isEmpty, isTrue);
+        expect(ledgerOf(store)['cell']!.failure!.tag, event);
       },
     );
 

@@ -297,12 +297,13 @@ void main() {
         page.add(save);
         expect(page.sent, isEmpty);
         expect(page.screen, {_title: 't0', _hours: 'h0', _other: 'o0'});
-        expect(page.ledger.isEmpty, isTrue);
+        expect(page.ledger[_title]!.failure!.tag, save);
         expect(save.told, ['failed']);
         expect(save.state, isA<EventError>());
         expect(page.errors.single.error, isFormatException);
 
-        // Later saves of the row do not wait for it, and it can be retried.
+        // Later saves of the row do not wait for it, and what they have
+        // written stays when it is tried again.
         page
           ..add(_Save(page, {_title: 't2'}))
           ..store(0);
@@ -311,10 +312,40 @@ void main() {
         page
           ..retry()
           ..store(1);
-        expect(page.sent.last, {_hours: 'h1', _title: 't1'});
-        expect(page.screen[_title], 't1');
+        expect(page.sent.last, {_hours: 'h1'});
+        expect(page.screen, {_title: 't2', _hours: 'h1', _other: 'o0'});
+        expect(page.ledger.isEmpty, isTrue);
       });
     }
+
+    _test('that cannot be shown leaves no trace when it is canceled', (page) {
+      page.manager.pauseEvents();
+      final save = _Save(page, {_title: 't1'}, breaks: true);
+      page.add(save);
+      expect(page.ledger[_title]!.failure!.tag, save);
+      expect(page.ledger[_title]!.isPending, isFalse);
+      save.cancel();
+      expect(page.ledger.isEmpty, isTrue);
+      expect(page.screen[_title], 't0');
+    });
+
+    _test('that cannot be shown in a batch that runs again leaves alone what '
+        'was saved meanwhile', (page) {
+      final save = _Save(page, {_hours: 'h1', _title: 't1'}, breaks: true);
+      page.add(_RetriedBatch([save]));
+      save.breaks = false;
+      page
+        ..add(_Save(page, {_title: 't2'}))
+        ..clock.elapse(const Duration(seconds: 1));
+      expect(page.sent, [
+        {_title: 't2'},
+      ]);
+      page.store(0);
+      expect(page.sent.last, {_hours: 'h1'});
+      page.store(1);
+      expect(page.screen, {_title: 't2', _hours: 'h1', _other: 'o0'});
+      expect(page.ledger.isEmpty, isTrue);
+    });
 
     _test('shows what else the server changed in its row', (page) {
       page

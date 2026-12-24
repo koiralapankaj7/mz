@@ -87,6 +87,7 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
     required this.retries,
     required this.keepsFailure,
     required this.returnsRows,
+    required this.breaks,
     this.concurrencyKey,
     super.token,
   });
@@ -106,6 +107,11 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
   @override
   final bool keepsFailure;
   final bool returnsRows;
+
+  /// How many more times its values cannot be put on screen, and whether that
+  /// was so the last time.
+  int breaks;
+  bool isBroken = false;
 
   /// When it last began to save each cell.
   final begun = <_Cell, int>{};
@@ -139,7 +145,16 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
   }
 
   @override
-  void show(Map<_Cell, int> values) => walk.screen.addAll(values);
+  void show(Map<_Cell, int> values) {
+    if (values.entries.any((cell) => this.values[cell.key] == cell.value)) {
+      isBroken = breaks > 0;
+      if (isBroken) {
+        breaks--;
+        throw const FormatException('Not to be shown');
+      }
+    }
+    walk.screen.addAll(values);
+  }
 
   @override
   Future<Object?> commit(
@@ -234,14 +249,18 @@ class _Walk {
 
   _Save save() {
     final cells = [...server.cells.keys]..shuffle(random);
+    final breaks = random.nextInt(8) == 0 ? 1 + random.nextInt(2) : 0;
     final save = _Save(
       this,
       {
         for (final cell in cells.take(
           1 + random.nextInt(2) * random.nextInt(3),
         ))
-          cell: random.nextInt(6) == 0 ? screen[cell]! : ++_value,
+          cell: breaks == 0 && random.nextInt(6) == 0
+              ? screen[cell]!
+              : ++_value,
       },
+      breaks: breaks,
       conflictPolicy: random.nextInt(3) > 0
           ? null
           : KeyConflictPolicy.values[random.nextInt(3)],
@@ -320,6 +339,7 @@ class _Walk {
     final later = saves.where(
       (other) =>
           !identical(other, save) &&
+          !other.isBroken &&
           (other.begun[cell] ?? 0) > last &&
           !other.hasEnded,
     );
@@ -400,7 +420,8 @@ class _Walk {
   }
 
   /// An operation that is not under way has failed while a refused value of it
-  /// is marked, and only then.
+  /// is marked, and only then. What cannot be shown is marked at once, so its
+  /// save can still wait in a batch.
   void checkOperations() {
     final operations = manager.operations;
     for (final key in _operations) {
@@ -409,7 +430,7 @@ class _Walk {
         for (final record in ledger.records)
           if (record.failure case OptimisticWrite(
             :final _Save tag,
-          ) when tag.concurrencyKey == key)
+          ) when tag.concurrencyKey == key && (!tag.isBroken || tag.hasEnded))
             record.key,
       ];
       final status = operations.statusOf(key);
@@ -430,8 +451,9 @@ class _Walk {
     for (var i = 0; i < 40; i++) {
       step(clock);
     }
-    // A retry waits for two seconds, with nothing under way.
-    for (var i = 0, idle = 0; idle < 3; i++) {
+    // A retry waits for two seconds, with nothing under way, and what cannot be
+    // shown fails again without a call.
+    for (var i = 0, idle = 0; idle < 12; i++) {
       if (i > 500) fail('Something waits forever, $name');
       idle = server.open.isEmpty && !manager.hasEvents ? idle + 1 : 0;
       if (server.open.isNotEmpty) server.answer(server.open.first);

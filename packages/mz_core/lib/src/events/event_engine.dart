@@ -3029,13 +3029,8 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     try {
       if (!_show()) return _giveUp('Nothing left to save');
     } on Object catch (error, stackTrace) {
-      _showError = AsyncError(error, stackTrace);
-      if (_write case final write?) {
-        _write = null;
-        _event._changing(_manager, write.values.keys, () {
-          _report(() => _event.show(_ledger.abandon(write)));
-        });
-      }
+      final showError = _showError = AsyncError(error, stackTrace);
+      if (_write case final write?) _failUnshown(write, showError);
       return;
     }
     final write = _write!;
@@ -3066,6 +3061,22 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
       _event.show(write.values);
     });
     return true;
+  }
+
+  /// Marks the values of [write] as failed. They are not kept on screen, as
+  /// they never got there.
+  void _failUnshown(OptimisticWrite<K, V> write, AsyncError error) {
+    _event._changing(_manager, write.values.keys, () {
+      final before = _ledger.abandon(write);
+      final unshown = _write = _ledger.begin(
+        {for (final key in before.keys) key: write.values[key] as V},
+        before: before,
+        tag: _event,
+      );
+      final failure = BaseError(asyncError: error, debugKey: _event.debugKey);
+      final shown = _ledger.fail(unshown, failure, isOpen: true);
+      _report(() => _event.show(shown));
+    });
   }
 
   void _giveUp(String reason) => _admission.terminate(
@@ -3235,9 +3246,9 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     _event._isStored = state is EventComplete;
     _event._failedWrite = switch (state) {
       EventComplete() => null,
-      _ => failure == null ? _failed : write,
+      _ => failure == null ? _failed : write ?? _failed,
     };
-    if (write == null || write.status != OptimisticWriteStatus.pending) return;
+    if (write == null || !write.isOpen) return;
     _event._changing(_manager, write.values.keys, () {
       final values = failure != null
           ? _ledger.fail(write, failure, isOpen: _isCalling)
