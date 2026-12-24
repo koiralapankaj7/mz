@@ -390,6 +390,49 @@ void main() {
       }
     });
 
+    testWidgets('the text of merged cells is laid out in the view only', (
+      tester,
+    ) async {
+      MzColumn column(int id, {bool isMerged = false}) => MzColumn(
+        id: id,
+        width: const MzColumnWidth.fixed(100),
+        text: (row) => isMerged ? 'merged ${row ~/ 3}' : '$id $row',
+        spanRowsWhen: isMerged ? (a, b) => a ~/ 3 == b ~/ 3 : null,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              height: 240,
+              child: MzTable.builder(
+                rowCount: 60,
+                itemExtent: 40,
+                performance: const MzTablePerformance(columnCacheExtent: 500),
+                columns: [
+                  column(0, isMerged: true),
+                  for (var id = 1; id < 4; id++) column(id),
+                  column(4, isMerged: true),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final rows = [..._dataRows(tester)];
+      expect(rows.length, greaterThan(5));
+      expect(rows.first.debugWindow, contains(4));
+      for (final row in rows) {
+        final isInView = row.index < 5; // The header is as high as a row.
+        expect(
+          row.debugParagraphs,
+          hasLength(isInView ? (row.index % 3 == 0 ? 3 : 2) : 0),
+          reason: 'row ${row.index}',
+        );
+      }
+    });
+
     testWidgets('a text that was not laid out yet still answers for its cell', (
       tester,
     ) async {

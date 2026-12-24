@@ -937,13 +937,11 @@ class RenderMzTableNode extends RenderSliver
         var runTop = firstTop;
         var runBot = firstBot;
         var hasChild = firstCell.child != null;
-        var (textRow, textCell) = (firstRow, firstCell);
-        var text = firstRow.texts.lastPainted(firstCell);
-        var prevRow = firstRow;
-        var prevCell = firstCell;
+        final run = [(firstRow, firstCell)];
         var j = i + 1;
         while (j < rows.length) {
           final (nextRow, nextTop, nextBot) = rows[j];
+          final (prevRow, prevCell) = run.last;
           if (nextRow.index != prevRow.index + 1 || !prevCell.joinsDown) break;
           final nextCell = nextRow.windowCells
               .where((c) => c.column.id == colId)
@@ -952,18 +950,13 @@ class RenderMzTableNode extends RenderSliver
           if (nextCell.child != null) hasChild = true;
           runTop = math.min(runTop, nextTop);
           runBot = math.max(runBot, nextBot);
-          if (text == null) {
-            (textRow, textCell) = (nextRow, nextCell);
-            text = nextRow.texts.lastPainted(nextCell);
-          }
-          prevRow = nextRow;
-          prevCell = nextCell;
+          run.add((nextRow, nextCell));
           j++;
         }
         i = j;
-        if (hasChild || text == null) continue;
-        final solution = textRow.solution;
-        final place = textRow.cellPlaceOf(textCell);
+        if (hasChild) continue;
+        final solution = firstRow.solution;
+        final place = firstRow.cellPlaceOf(firstCell);
         if (solution == null || place == null) continue;
         final isPinnedRow =
             firstRow.index < leadRows || firstRow.index >= trailStart;
@@ -976,14 +969,21 @@ class RenderMzTableNode extends RenderSliver
         if (visBot <= visTop) continue;
 
         final rowDx = MatrixUtils.transformPoint(
-          textRow.getTransformTo(this),
+          firstRow.getTransformTo(this),
           Offset.zero,
         ).dx;
-        final hClip = textRow.visibleClipOf(solution, textCell.region);
+        final hClip = firstRow.visibleClipOf(solution, firstCell.region);
         final left = math.max(rowDx + place.$1, hClip.left);
         final right = math.min(rowDx + place.$1 + place.$2, hClip.right);
         if (right <= left) continue;
 
+        // Only now, as a text is laid out by the first who asks for it.
+        final shown = run
+            .map((it) => (it.$1, it.$1.texts.lastPainted(it.$2)))
+            .where((it) => it.$2 != null)
+            .firstOrNull;
+        if (shown == null) continue;
+        final (textRow, text!) = shown;
         final paragraph = text.paragraph;
         final rowH = textRow.size.height;
         final double textY;
