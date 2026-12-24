@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 
 import '../query/filter_manager.dart';
 import '../query/group_manager.dart';
+import '../structure/group_build.dart' show SectionDeclaration;
 import '../structure/group_id.dart';
 import 'source_items.dart';
 
@@ -43,9 +44,9 @@ final class ItemPlaces<T> {
   /// do not name it ([givenParentOf]), by key.
   final loadedParents = <String, String>{};
 
-  /// The sections that exist without items as well, by their group values per
-  /// level, outermost first, in the order they were declared in.
-  final declared = <List<Object?>>[];
+  /// The sections that exist without items as well, in the order they were
+  /// declared in.
+  final declared = <SectionDeclaration>[];
 
   /// Whether the items are grouped, if they are not a tree.
   bool get isGrouped => group?.hasActiveGroups ?? false;
@@ -131,7 +132,7 @@ final class ItemPlaces<T> {
 
   /// The index in [declared] of the section with [values], or -1.
   int indexOfDeclared(List<Object?> values) =>
-      declared.indexWhere((section) => _isSame(section, values));
+      declared.indexWhere((section) => _isSame(section.values, values));
 
   static bool _isSame(List<Object?> a, List<Object?> b) {
     if (identical(a, b)) return true;

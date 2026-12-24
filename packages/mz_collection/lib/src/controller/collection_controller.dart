@@ -88,6 +88,8 @@
 /// }
 /// ```
 /// {@endtemplate}
+///
+/// @docImport 'collection_projection.dart';
 library;
 
 import 'dart:async';
@@ -128,6 +130,7 @@ import 'stream_bindings.dart';
 import 'structure_patcher.dart';
 
 export '../paging/page_request.dart';
+export '../structure/group_build.dart' show SectionDeclaration;
 export 'collection_change.dart';
 export 'collection_snapshot.dart';
 
@@ -2164,6 +2167,13 @@ class CollectionController<T> with ChangeListenable {
   /// collection is ungrouped. Returns whether [values] were newly declared.
   /// [declareSections] declares several with a single rebuild.
   ///
+  /// The [totalCount] is how many items the section has where they come from,
+  /// for a header to show ([GroupInfo.totalCount]) while not all of them are
+  /// loaded: until the last page of the section has come, or [pagination] has a
+  /// hint that it has no more. It is ignored where some of the [values] are, as
+  /// it counts the section that all of them name. A section that is declared
+  /// again keeps its place and takes the new count.
+  ///
   /// ```dart
   /// // A board keeps its columns while they are empty.
   /// controller
@@ -2171,9 +2181,9 @@ class CollectionController<T> with ChangeListenable {
   ///   ..declareSection([Status.doing])
   ///   ..declareSection([Status.done]);
   /// ```
-  bool declareSection(List<Object?> values) {
+  bool declareSection(List<Object?> values, {int? totalCount}) {
     final count = _places.declared.length;
-    declareSections([values]);
+    declareSections([(values: values, totalCount: totalCount)]);
     return _places.declared.length > count;
   }
 
@@ -2181,23 +2191,32 @@ class CollectionController<T> with ChangeListenable {
   /// after the ones declared before. With [replace] they take the place of
   /// those, which are forgotten as by [clearDeclaredSections].
   void declareSections(
-    Iterable<List<Object?>> sections, {
+    Iterable<SectionDeclaration> sections, {
     bool replace = false,
   }) {
     _requireOpen();
     final added = [
-      for (final values in sections) List<Object?>.unmodifiable(values),
+      for (final (:values, :totalCount) in sections)
+        (values: List<Object?>.unmodifiable(values), totalCount: totalCount),
     ];
-    for (final values in added) {
+    for (final (:values, :totalCount) in added) {
       if (values.isEmpty || values.first == null) {
         throw ArgumentError.value(values, 'values', 'must name a section');
       }
+      assert(totalCount == null || totalCount >= 0, 'a count of $totalCount');
     }
-    var isChanged = replace && _places.declared.isNotEmpty;
-    if (replace) _places.declared.clear();
-    for (final values in added) {
-      if (_places.indexOfDeclared(values) >= 0) continue;
-      _places.declared.add(values);
+    final declared = _places.declared;
+    var isChanged = replace && declared.isNotEmpty;
+    if (replace) declared.clear();
+    for (final section in added) {
+      final index = _places.indexOfDeclared(section.values);
+      if (index < 0) {
+        declared.add(section);
+      } else if (declared[index].totalCount != section.totalCount) {
+        declared[index] = section;
+      } else {
+        continue;
+      }
       isChanged = true;
     }
     if (isChanged) _restructure();
@@ -2226,8 +2245,17 @@ class CollectionController<T> with ChangeListenable {
   }
 
   /// The declared sections' group values, in declaration order.
-  List<List<Object?>> get declaredSections =>
-      List<List<Object?>>.unmodifiable(_places.declared);
+  List<List<Object?>> get declaredSections => List<List<Object?>>.unmodifiable([
+    for (final section in _places.declared) section.values,
+  ]);
+
+  /// Whether [totalCountOf] goes by the counts sections were declared with.
+  @internal
+  bool get goesByDeclaredCounts => _structure.goesByDeclaredCounts;
+
+  /// [GroupInfo.totalCount] of [section].
+  @internal
+  int totalCountOf(Node<T> section) => _structure.totalCountOf(section);
 
   // Rebuilds the structure after a declaration change (in slices from
   // [sliceThreshold]).

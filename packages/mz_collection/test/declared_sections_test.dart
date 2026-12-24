@@ -33,6 +33,10 @@ String _shape(Node<_R> node) {
   return '$id[$items]${children.isEmpty ? '' : '(${children.join(' ')})'}';
 }
 
+List<SectionDeclaration> _named(List<String> teams) => [
+  for (final team in teams) (values: [team], totalCount: null),
+];
+
 ({CollectionController<_R> controller, GroupManager<_R> group}) _setUp(
   List<GroupOption<_R, dynamic>> options, {
   SortManager<_R>? sort,
@@ -110,37 +114,27 @@ void main() {
       final reported = <CollectionChange>[];
       controller
         ..addChangeListener(() => reported.addAll(controller.changes))
-        ..declareSections([
-          ['a'],
-          ['b'],
-          ['a'],
-        ]);
+        ..declareSections(_named(['a', 'b', 'a']));
       expect(_shape(controller.root), 'root[](a[] b[] c[1])');
-      controller.declareSections([
-        ['d'],
-        ['b'],
-      ]);
+      controller.declareSections(_named(['d', 'b']));
       expect(_shape(controller.root), 'root[](a[] b[] d[] c[1])');
-      controller.declareSections([
-        ['d'],
-        ['b'],
-      ], replace: true);
+      controller.declareSections(_named(['d', 'b']), replace: true);
       expect(_shape(controller.root), 'root[](d[] b[] c[1])');
       expect(controller.declaredSections, [
         ['d'],
         ['b'],
       ]);
       expect(reported, hasLength(3), reason: 'one rebuild each');
-      expect(() => controller.declareSections([[]]), throwsArgumentError);
+      expect(
+        () => controller.declareSections([(values: [], totalCount: null)]),
+        throwsArgumentError,
+      );
     });
 
     test('an item joins and leaves a section without a rebuild', () {
       final (:controller, group: _) = _setUp([_byTeam()]);
       controller
-        ..declareSections([
-          ['a'],
-          ['b'],
-        ])
+        ..declareSections(_named(['a', 'b']))
         ..add(_r('1', 'b'));
       final reported = <CollectionChange>[];
       controller
@@ -406,7 +400,9 @@ Future<void> _declaredOrderFuzz(int seed) async {
       case 2:
         final replace = random.nextBool();
         final added = [for (var i = random.nextInt(4); i > 0; i--) path()];
-        controller.declareSections(added, replace: replace);
+        controller.declareSections([
+          for (final path in added) (values: path, totalCount: null),
+        ], replace: replace);
         if (replace) declared.clear();
         for (final path in added) {
           if (!isDeclared(path)) declared.add(path);

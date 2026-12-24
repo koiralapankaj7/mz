@@ -11,6 +11,12 @@ import 'expansion_state.dart';
 import 'group_id.dart';
 import 'node.dart';
 
+/// A section that exists whether it holds items or not
+/// (`CollectionController.declareSections`): its group values, one per level,
+/// outermost first, and how many items it has where they come from, or `null`
+/// when that is not known.
+typedef SectionDeclaration = ({List<Object?> values, int? totalCount});
+
 /// The id of the section of [parent] for the group [key] of [option]. A section
 /// has its option as its extra, also before it is part of the structure.
 @internal
@@ -82,8 +88,8 @@ final class GroupBuild<T> {
   // Which [source] items [items] holds (the local filter), or null for all.
   final bool Function(T item)? include;
 
-  // Declared sections' group values, in declaration order.
-  final List<List<Object?>> declared;
+  // The declared sections, in declaration order.
+  final List<SectionDeclaration> declared;
 
   // The collection's record of open groups.
   final ExpansionState expansion;
@@ -92,7 +98,7 @@ final class GroupBuild<T> {
   final List<NodeExpansion> _expansions;
 
   // The structure being built.
-  final Node<T> root;
+  final GroupedRoot<T> root;
 
   // Placements (item index, section) still descending, in item order.
   late List<int> _indices;
@@ -281,9 +287,9 @@ final class GroupBuild<T> {
   // Adds a bucket without items for each declared section at this level that
   // has none.
   void _seedDeclared(GroupOption<T, dynamic> option) {
-    for (final values in declared) {
+    for (final (:values, :totalCount) in declared) {
       if (values.length <= _level) continue;
-      var parent = root;
+      Node<T> parent = root;
       for (var i = 0; i < _level; i++) {
         final key = options[i].groupKeyForValue(values[i]);
         final child = key == null
@@ -295,12 +301,16 @@ final class GroupBuild<T> {
       if (parent.depth != _level) continue;
       final key = option.groupKeyForValue(values[_level]);
       if (key == null) continue;
+      final id = groupNodeId(parent, option, key);
+      if (totalCount != null && values.length == _level + 1) {
+        root.declaredCounts[id] = totalCount;
+      }
       final children = _buckets[parent] ??= {};
       children.putIfAbsent(
         key,
         () => _Bucket<T>.declared(
           Node<T>(
-            id: groupNodeId(parent, option, key),
+            id: id,
             keyOf: keyOf,
             extra: option,
             expansion: _expansions[_level],
@@ -387,6 +397,10 @@ final class GroupedRoot<T> extends Node<T> {
 
   // Whether some level is a multi-value option ([GroupOption.multi]).
   final bool multiValue;
+
+  // How many items the declared sections have where they come from, by id: of
+  // those that say it.
+  final declaredCounts = <String, int>{};
 }
 
 // One group being built by [GroupBuild].

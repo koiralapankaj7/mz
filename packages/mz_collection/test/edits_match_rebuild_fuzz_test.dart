@@ -562,12 +562,13 @@ void _randomEdits(int seed) {
     collection.projection,
   );
   // Sections that stay without items: one that has some, one that has none.
-  final declared = <List<Object?>>[
+  final declared = <SectionDeclaration>[
     if (setUp.declared)
       for (final value
           in setUp.levels.first == 'tags' ? ['x', 'v'] : ['t1', 't9'])
-        [value],
-  ]..forEach(controller.declareSection);
+        (values: [value], totalCount: null),
+  ];
+  controller.declareSections(declared);
   // A section of any level, which can have items or not.
   List<Object?> somePath() => [
     for (final name in setUp.levels.take(
@@ -584,7 +585,8 @@ void _randomEdits(int seed) {
   final sections = _SectionsCopy(controller);
   final slots = _SlotsCopy(projection);
   final hidden = <int>{};
-  // Items whose children are not all loaded: they keep an empty branch.
+  // Items whose children are not all loaded: they keep an empty branch. And
+  // sections, which count what they were declared with then.
   final hinted = <String>{};
   final selected = <String>{};
 
@@ -604,12 +606,26 @@ void _randomEdits(int seed) {
       }
     }
     if (setUp.declared && random.nextInt(4) == 0) {
+      final path = somePath();
       if (declared.isNotEmpty && random.nextBool()) {
         final gone = declared.removeAt(random.nextInt(declared.length));
-        controller.undeclareSection(gone);
+        controller.undeclareSection(gone.values);
       } else {
-        final path = somePath();
-        if (controller.declareSection(path)) declared.add(path);
+        final count = random.nextBool() ? random.nextInt(20) : null;
+        if (controller.declareSection(path, totalCount: count)) {
+          declared.add((values: path, totalCount: count));
+        } else {
+          final at = declared.indexWhere((d) => '${d.values}' == '$path');
+          declared[at] = (values: path, totalCount: count);
+        }
+      }
+      if (random.nextBool()) {
+        final id = controller.groupIdFor(path);
+        if (!hinted.remove(id)) hinted.add(id);
+        controller.pagination.setHint(
+          PaginationEdge.node(id).id,
+          hasMore: hinted.contains(id),
+        );
       }
     }
     if (random.nextInt(8) == 0) {
@@ -703,10 +719,13 @@ void _randomEdits(int seed) {
     );
 
     final fresh = _Collection(setUp, hidden: hidden);
-    for (final id in hinted) {
-      fresh.controller.pagination.setHint(id, hasMore: true);
+    for (final id in controller.pagination.hintedIds) {
+      fresh.controller.pagination.setHint(
+        id,
+        hasMore: controller.pagination.hasHint(id),
+      );
     }
-    declared.forEach(fresh.controller.declareSection);
+    fresh.controller.declareSections(declared);
     fresh.controller.addAll(items);
     for (final node in controller.root.descendants().skip(1)) {
       final other = fresh.controller.root.findNode(node.id);

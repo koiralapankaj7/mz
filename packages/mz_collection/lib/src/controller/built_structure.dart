@@ -2,6 +2,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
 
@@ -11,6 +12,7 @@ import '../structure/expansion_state.dart';
 import '../structure/group_build.dart';
 import '../structure/node.dart';
 import '../structure/tree_build.dart';
+import '../utils/list_utils.dart';
 import 'item_order.dart';
 import 'item_places.dart';
 import 'section_order.dart';
@@ -89,6 +91,47 @@ final class BuiltStructure<T> {
     GroupedRoot<T>(:final multiValue) => !_isTree && multiValue,
     _ => false,
   };
+
+  Map<String, int> get _declaredCounts => switch (_root) {
+    GroupedRoot<T>(:final declaredCounts) when !_isTree => declaredCounts,
+    _ => const {},
+  };
+
+  /// Whether some section has a declared count that [totalCountOf] goes by: not
+  /// while a local filter hides items, which nobody counted without the others.
+  bool get goesByDeclaredCounts =>
+      _declaredCounts.isNotEmpty && _places.filterTest == null;
+
+  /// How many items [section] has, with those that are not loaded as far as
+  /// they were declared.
+  int totalCountOf(Node<T> section) =>
+      goesByDeclaredCounts ? _countOf(section).count : section.flattenedLength;
+
+  // How many items [section] has as far as is known, and whether that is all.
+  ({int count, bool isAll}) _countOf(Node<T> section) {
+    final declared = _declaredCounts[section.id];
+    var count = section.length;
+    var isAll = !_lacksPages(section, isCounted: declared != null);
+    for (final child in section.children) {
+      final below = _countOf(child);
+      count += below.count;
+      isAll &= below.isAll;
+    }
+    debugCountScans(section.childCount);
+    return isAll || declared == null
+        ? (count: count, isAll: isAll)
+        : (count: math.max(count, declared), isAll: true);
+  }
+
+  // Whether pages of [section] are to come. One that [isCounted] lacks items
+  // also while nobody has said a word about its pages; one whose paging starts
+  // again after its last page has them.
+  bool _lacksPages(Node<T> section, {required bool isCounted}) {
+    final id = PaginationEdge.node(section.id).id;
+    final state = _paging.getState(id);
+    if (state == null) return _paging.getHint(id) ?? isCounted;
+    return !state.isExhausted && (_paging.hasHint(id) || state.token.hasMore);
+  }
 
   // The items it was built from, in order, until one changes.
   List<T>? _items;

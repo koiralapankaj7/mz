@@ -256,7 +256,20 @@ final class GroupInfo<T> {
   /// Number of direct section items.
   final int itemCount;
 
-  /// Item references across descendants.
+  /// How many items the section has, with those of the sections below it.
+  ///
+  /// While some of them are not loaded, that is the number the section was
+  /// declared with ([CollectionController.declareSection]), but never less than
+  /// are there. Once all are loaded, it is the number of items that are there,
+  /// so one added or removed since counts. A section above others adds up what
+  /// they count; its own declared number is for while one of them has none, or
+  /// pages of its own are to come.
+  ///
+  /// While a local filter or search hides items, it is the number of loaded
+  /// ones it lets through: the declared number counts the others as well. An
+  /// item in several sections counts in each.
+  ///
+  /// The items that are loaded are the [Node.flattenedLength] of [node].
   final int totalCount;
 
   /// Stable group identity.
@@ -415,6 +428,7 @@ class CollectionProjection<T> with ChangeListenable {
     _treeRuns = null;
     _nodes.clear();
     _tallies.clear();
+    _totalCounts.clear();
     _headerStarts = null;
     _headerEnds = null;
     _headerStartsVersion = -1;
@@ -1029,8 +1043,17 @@ class CollectionProjection<T> with ChangeListenable {
     node: node,
     depth: depth,
     itemCount: node.length,
-    totalCount: node.flattenedLength,
+    totalCount: _totalCountOf(node),
   );
+
+  // What sections count where some were declared with a count: one above others
+  // reads theirs for it. An item that changed in its place changes none.
+  final _totalCounts = Map<Node<T>, int>.identity();
+
+  int _totalCountOf(Node<T> node) =>
+      controller.goesByDeclaredCounts && !_midDispatch
+      ? _totalCounts[node] ??= controller.totalCountOf(node)
+      : controller.totalCountOf(node);
 
   /// Aggregates over the items of a section and its subsections, each item
   /// once: with a multi-value group option below the section an item shown
@@ -2133,6 +2156,9 @@ class CollectionProjection<T> with ChangeListenable {
       _changes = const [];
       return;
     }
+    if (!changes.every((change) => change is CollectionItemUpdated)) {
+      _totalCounts.clear();
+    }
     final edits = _applyControllerChanges(changes);
     if (edits == null) {
       final expansionOnly =
@@ -2185,6 +2211,7 @@ class CollectionProjection<T> with ChangeListenable {
     _treeRuns = null;
     _nodes.clear();
     if (!keepTallies) _tallies.clear();
+    _totalCounts.clear();
     _resetKeyIndices();
     _rebuildPending = false;
     _append(_ranges, RowWalk(controller, controller.root), 0);
