@@ -31,8 +31,11 @@ class SelectionBench {
   /// The keys of the rows; a `String` starting with `g` is a group row.
   List<Object> rows;
 
-  /// The shown columns, in order.
+  /// The table's columns, in order.
   List<String> ids;
+
+  /// Those of them that are hidden ([MzColumn.hidden]).
+  Set<String> hidden = {};
 
   /// The rows the table shows disabled, by key.
   Set<Object> disabled = {};
@@ -143,6 +146,7 @@ class SelectionBench {
             MzColumn(
               id: id,
               title: id.toUpperCase(),
+              hidden: hidden.contains(id),
               width: const MzColumnWidth.fixed(80),
               text: (i) => '$id${rows[i]}',
               actions: {...MzColumnAction.defaults}
@@ -273,7 +277,7 @@ class SelectionBench {
       if (r.clampTo(rows.length)?.rows case (final top, final bottom))
         for (var row = top; row <= bottom; row++)
           for (final id in _between(r.anchorColumn, r.focusColumn))
-            '$id${rows[row]}',
+            if (!hidden.contains(id)) '$id${rows[row]}',
   };
 
   Iterable<String> _between(Object a, Object b) {
