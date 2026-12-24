@@ -2,74 +2,30 @@
 
 ## 0.4.0
 
-- **Breaking:** needs Dart 3.13 and Flutter 3.47.
-- **Breaking:** the callbacks of `MzTableGestures` return a `MzGestureResult`:
-  `forwarded` lets the table go on with what it does by itself, such as selecting
-  the row, `handled` stops that. Add `return MzGestureResult.forwarded;` to keep
-  what a callback did before.
-- **Breaking:** `MzSelectionMode.multiple` is `MzSelectionMode.multi`.
-- `MzDefaultTableController.columnId` can be left out: the controller is then
-  the one of every table below.
-- `MzTableTree.indent` is null by default and follows the theme.
-- **Breaking:** `material.dart` and `timeline_material.dart` are built on
-  `package:flutter/material.dart` instead of `package:material_ui`, which is no
-  dependency any more. `ThemeData`, `ColorScheme`, `TextTheme` and
-  `InputDecoration` in their API are Flutter's. An app on `package:material_ui`
-  puts that package's `MaterialUiCompatibilityBridge` above
-  `MzMaterialTableTheme` or `MzMaterialTimelineTheme`, for example in
-  `MaterialApp.builder`, and a `Material` of `package:flutter/material.dart` around
-  the tables.
-- The progress of a timeline bar has a contrast of at least 3:1 on the bar under
-  `MzMaterialTimelineTheme`.
-- **Breaking:** `groupEndOf` is removed from `MzTableDelegate` and
-  `MzTableBuilderDelegate`. Hand the rows of groups over as `rowRuns`, for example
-  `MzTableRowRuns.build((add) { add(1, kind: const MzTableRowKind.group(level: 0));
-  add(n); })`. New data and expanding then cost the groups, not the rows.
-  `rowKindAt` with `groupRowOf` still works, but reads every row of new data, and
-  `groupRowOf` must name the group of every row that is in one.
-- Added `MzTableRowRuns`, whose `level` tells rows that belong to a parent group or
-  to none. A group row pins and decorates its own rows only.
-- Added `MzTableController.rekeyRows`: the cursor, the cell ranges, an open editor, a
-  menu, a drag and the state of the row's widgets stay on a row that gets another key.
-- The rows of a delegate with `rowKindAt` are read once each when they change, not
-  up to six times, and a cell range over 1,000,000 rows takes about a fifth of the time.
-- A row of a declared height lays its texts out when they are first painted. The
-  rows just above and below the view cost no text layout, so typing in a filter,
-  jumping and resizing a column take less time per frame.
-- A web app whose tables have no selection, editing or row drags ships about 8 KB
-  (gzip) less JavaScript.
-- A text the engine cannot lay out (half of an emoji) leaves only its own cell
-  blank, and the error names its row and column. The whole row was blank before.
-- `MzPinShadowPainter`, the type of `MzPinShadow.painter`, is exported.
+### Breaking changes
+
+- Needs Dart 3.13 and Flutter 3.47.
+
+**Rows, groups and data**
+
+- `groupEndOf` is removed from `MzTableDelegate` and `MzTableBuilderDelegate`.
+  Hand the rows of groups over as `rowRuns`, for example
+  `MzTableRowRuns.build((add) { add(1, kind: const MzTableRowKind.group(level:
+  0)); add(n); })`. New data and expanding then cost the groups, not the rows.
+  `rowKindAt` with `groupRowOf` still works, but reads every row of new data,
+  and `groupRowOf` must name the group of every row that is in one.
+- A delegate with a `dataVersion` changes it when `isRowEnabled` or
+  `hiddenRowKeys` give another answer, or passes another
+  `MzTableSelection.selected` object.
 - Every row has its declared height from the first layout, also with an open
   detail, so jumps and the scroll range are exact.
 - The heights of another `itemExtentBuilder` show at once.
-- The header, the filter row and frozen rows stay pinned as long as any space is
-  left for other rows. Overlays follow the rows that are pinned.
 
-- `MzCellPaste.sourceAt` returns the value behind a pasted text
-  (`MzCopiedCell`) when the cells were copied from a table of the same app, so a
-  paste loses nothing that a column's format leaves out.
-- `MzCellFill.series` tells whether a fill may continue a series. Ctrl/Cmd+D now
-  copies the cells as they are, as spreadsheets do.
-- **Breaking:** `MzTableEditing.onFill` is called once per fill. `MzCellFill` has
-  `sourceRows` and `targetRows`, the enabled data rows to read and to write in
-  fill order, and `sourceColumns` and `targetColumns`, which leave out the columns
-  the user may not select. `target` always holds the source and spans the rows and
-  columns skipped. Fill `targetColumns[j]` from `sourceColumns[j]`, and write all of
-  them in one step: a write can sort the rows, and the indices name them as they
-  were before it.
-- Alt+Shift+Down and Up go on past a disabled row, and Ctrl/Cmd+D no longer
-  reads from one.
-- `Escape` asks what is open beside the table to close (`MzDismissIntent`) before
-  it drops the selected cells. A menu that a cell opened comes first, then a control
-  of a cell gives the keyboard back to the table, also one away from the focused
-  cell. However long the key is held, it does one of these, or ends a drag (a row, a
-  column, the fill handle or a timeline bar), and nothing around the table hears the
-  rest.
-- **Breaking:** `MzTableController.range` holds the selected cells as one list,
-  `ranges`, which every command reads. A cell is a range of one cell, a column a
-  range over all rows:
+**Selected cells**
+
+- `MzTableController.range` holds the selected cells as one list, `ranges`,
+  which every command reads. A cell is a range of one cell, a column a range
+  over all rows:
   - `selectColumn('b')` is `setRange(const MzCellRange.column('b'))`, and
     `selectCell(4, 'c')` is `setRange(const MzCellRange.cell(4, 'c'))`. Select
     several with `setRanges`, take one out with `remove`, all with `clear`
@@ -81,198 +37,357 @@
   - A plain arrow key selects the cell it moves to, also with
     `MzTableSelection(range: false)`. A move to a group row, or to a column that
     may not be selected, leaves the ranges as they are.
-- **Breaking:** disabled rows and columns without `MzColumnAction.select` are never
-  copied, cut, cleared, filled or pasted into, however the selection was made. Add
-  `MzColumnAction.select` to the `actions` of a column whose cells may be copied.
-- **Breaking:** `MzCellPaste` names every cell to write: `values[i][j]` goes into
-  row `targetRows[i]` of column `targetColumns[j]`, and a `null` is a cell to leave
-  alone. Lines past the last row are in `overflow`. Both lists are required to
-  create one. A line can be longer than `targetColumns`: stop there.
-- **Breaking:** "select all" over the loaded rows reports their keys as
+- Disabled rows and columns without `MzColumnAction.select` are never copied,
+  cut, cleared, filled or pasted into, however the selection was made. Add
+  `MzColumnAction.select` to the `actions` of a column whose cells may be
+  copied.
+- "select all", the header checkbox and the box of a group speak for the rows of
+  closed groups and tree branches too, once the delegate names them: added
+  `MzTableDelegate.hiddenRowKeys`, also a parameter of `MzTable.builder`,
+  `MzSliverTable.builder` and `MzTableBuilderDelegate`. A delegate that does not
+  name them keeps selecting the rows shown. Copy, cut, clear and paste act on
+  shown rows only.
+- "select all" over the loaded rows reports their keys as
   `MzRowSelectionChange.selected`, and unticking the box reports `deselected`.
   `applyTo` needs neither `keys` nor `selectable` any more: remove them. Only
   `MzSelectAllScope.all` reports `allExcept`, and only it reads
   `selectableRowCount`.
-- **Breaking:** "select all", the header checkbox and the box of a group speak for
-  the rows of closed groups and tree branches too, once the delegate names them:
-  added `MzTableDelegate.hiddenRowKeys`, also a parameter of `MzTable.builder`,
-  `MzSliverTable.builder` and `MzTableBuilderDelegate`. A delegate that does not
-  name them keeps selecting the rows shown. Copy, cut, clear and paste act on shown
-  rows only.
-- **Breaking:** a delegate with a `dataVersion` changes it when `isRowEnabled` or
-  `hiddenRowKeys` give another answer, or passes another
-  `MzTableSelection.selected` object.
-- The box of the last group no longer ticks the rows below it that are in no group.
-- The header checkbox is disabled when there is no row to select.
-- **Breaking:** `MzTableLocalizations` has `severalSelections`, what a table says
-  when a copy, cut or paste cannot act on cells picked far apart. A class that
-  implements it adds the text; one that extends `DefaultMzTableLocalizations` has
-  it.
+- `MzSelectionMode.multiple` is `MzSelectionMode.multi`.
+
+**Copy, paste and fill**
+
+- `MzCellPaste` names every cell to write: `values[i][j]` goes into row
+  `targetRows[i]` of column `targetColumns[j]`, and a `null` is a cell to leave
+  alone. Lines past the last row are in `overflow`. Both lists are required to
+  create one. A line can be longer than `targetColumns`: stop there.
+- `MzTableEditing.onFill` is called once per fill. `MzCellFill` has `sourceRows`
+  and `targetRows`, the enabled data rows to read and to write in fill order,
+  and `sourceColumns` and `targetColumns`, which leave out the columns the user
+  may not select. `target` always holds the source and spans the rows and
+  columns skipped. Fill `targetColumns[j]` from `sourceColumns[j]`, and write
+  all of them in one step: a write can sort the rows, and the indices name them
+  as they were before it.
+- `mzFillRange` is generic and keeps `null` cells: a grid of `String` gives a
+  grid of `String` as before.
+
+**Editing**
+
+- A cell left as it was found keeps its stored value and is neither parsed nor
+  validated. Write a cell's value only when `MzCellEditEnd.changed`.
+  `MzRowEditEnd.values` has only the changed columns and can be empty. It also
+  has the values of a row ended with Escape: do not save them when `cancelled`.
+- A text its column cannot parse is reported as the value of its cell instead of
+  `null`, so clearing it is a change.
+- `MzEditDraft.initialText` is always the cell's own text; `typed` is the text
+  that began the edit.
+- `MzCheckboxBuilder` takes a `bool?`; `null` is a cell without a value. A
+  custom checkbox editor in row mode commits with `picked: true`.
+- In a column that shows times, the result of `MzTableSlots.showDatePicker` is
+  taken as it stands. A picker that asks for a day alone returns the new
+  `MzDatePickerDetails.valueOn(day)` to keep the time.
+
+**Gestures, drags, texts and themes**
+
+- The callbacks of `MzTableGestures` return a `MzGestureResult`: `forwarded`
+  lets the table go on with what it does by itself, such as selecting the row,
+  `handled` stops that. Add `return MzGestureResult.forwarded;` to keep what a
+  callback did before.
+- A drag of a row, a column or a column edge always reports its end. When its
+  row, column, feature or table goes away, `onReorder` and `onResize` get one
+  cancelled end after that frame; they used to hear nothing. The page can be
+  gone by then: check `mounted` before `setState`.
+- `MzTableLocalizations` has `severalSelections`, what a table says when a copy,
+  cut or paste cannot act on cells picked far apart. A class that implements it
+  adds the text; one that extends `DefaultMzTableLocalizations` has it.
+- `material.dart` and `timeline_material.dart` are built on
+  `package:flutter/material.dart` instead of `package:material_ui`, which is no
+  dependency any more. `ThemeData`, `ColorScheme`, `TextTheme` and
+  `InputDecoration` in their API are Flutter's. An app on `package:material_ui`
+  puts that package's `MaterialUiCompatibilityBridge` above
+  `MzMaterialTableTheme` or `MzMaterialTimelineTheme`, for example in
+  `MaterialApp.builder`, and a `Material` of `package:flutter/material.dart`
+  around the tables.
+- `copyWith` of the theme, style and configuration classes (`MzTableThemeData`,
+  `MzTableCellThemeData`, `MzTableHeaderCellThemeData`, `MzTableRowThemeData`,
+  `MzTableBorder`, `MzCellStyle`, `MzRowStyle`, `MzTableScrollbars`,
+  `MzTablePinning` and others): an explicit `null` clears, an omitted argument
+  keeps, a wrong type throws a `TypeError`. `MzTableSemanticsLabels.merge` keeps
+  its fallbacks. `MzColumn.copyWith` is unchanged.
+- `MzTableTree.indent` is null by default and follows the theme.
+
+### Added
+
+**Rows and columns**
+
+- `MzTableRowRuns`, whose `level` tells rows that belong to a parent group or to
+  none. A group row pins and decorates its own rows only.
+- `MzTableController.rekeyRows`: the cursor, the cell ranges, an open editor, a
+  menu, a drag and the state of the row's widgets stay on a row that gets
+  another key.
+- `MzTableNavigation.nextFocusableRow`, for an app that knows the next row the
+  focus may enter. The arrow keys, Tab and Ctrl/Cmd+End cross any number of rows
+  it may not enter.
+- `MzCellRangeController.hasSelection` and `MzCellRangeController.cellCount`,
+  which counts each selected cell once across columns, ranges and single cells,
+  and `MzTableController.columnPlan`, the columns of the attached table as they
+  lie (`MzColumnPlan`), for a status bar, a column panel or a banner around the
+  table.
+- `MzDefaultTableController.columnId` can be left out: the controller is then
+  the one of every table below.
+- `MzTableController.isDisposed`.
+- `MzPinShadowPainter`, the type of `MzPinShadow.painter`.
+
+**Copy, paste and fill**
+
+- `MzCellPaste.sourceAt` returns the value behind a pasted text (`MzCopiedCell`)
+  when the cells were copied from a table of the same app, so a paste loses
+  nothing that a column's format leaves out.
+- `mzParseTsv` and `mzToTsv`, the text of copied cells and back.
+- `MzCellFill.series` tells whether a fill may continue a series. Ctrl/Cmd+D now
+  copies the cells as they are, as spreadsheets do.
+
+**Timeline**
+
+- **A timeline (Gantt) column**, in barrels of its own so that a table without
+  one ships none of it.
+  - `package:mz_table/timeline.dart`: `MzTimeline`, `MzTimelineController`,
+    `MzTimelineHeader`, `MzTimelineWheelZoom`, `MzTimelineBar`, `MzTimelineSpan`,
+    `MzTimelineLane`, `MzTimeScale`, `MzTimeUnit`, `MzTimeZoom`,
+    `MzTimelineEditing`, `MzTimelineBarChange`, `MzTimelineLinkChange`,
+    `MzTimelineHoverCardBuilder`, `MzTimelineTouchDrag`, `MzTimelineLinks`,
+    `MzTimelineLink`, `MzTimelineLinkType`, `MzTimelineRowOf`,
+    `MzTimelineLinkCallback`, `MzTimelineTheme`, `MzTimelineThemeData`,
+    `MzTimelineLocalizations`, `DefaultMzTimelineLocalizations`,
+    `MzTimelineSemantics`, `MzTimelineSemanticsResolver`,
+    `MzTimelineSemanticTarget`, and the helpers for whole days `mzDayOf`,
+    `mzDateOfDay`, `mzWeekdayOf` and `mzIsoWeekOf`.
+  - `package:mz_table/timeline_material.dart`: `MzMaterialTimelineTheme` and
+    `MzTimelineThemeExtension`.
+  - `skills/mz-table-timeline/SKILL.md` describes it for coding agents.
+
+**Semantics and texts**
+
+- **Semantics of your own**, for example identifiers for tests, without a
+  wrapper around every row. A resolver is called only while semantics are on,
+  and what it leaves out keeps the label, the actions and the structure of the
+  table.
+  - `semantics` and `semanticsId` of `MzTable`, `MzTable.builder`,
+    `MzSliverTable` and `MzSliverTable.builder`, and `MzTableSemantics` for all
+    tables below it (`merge`, `of`, `maybeOf`, `scopeIdOf`).
+  - `MzTableSemanticsResolver`, a `MzSemanticsResolver<MzTableSemanticTarget>` of
+    `mz_slivers`; its `identity` tells when one written inside `build` is the
+    same. `MzTableSemanticTarget` says what is asked for: `MzTableRootTarget`,
+    `MzTableHeaderRowTarget`, `MzTableHeaderBandTarget`,
+    `MzTableHeaderCellTarget`, `MzTableHeaderResizeTarget`,
+    `MzTableHeaderCheckboxTarget`, `MzTableFilterRowTarget`,
+    `MzTableFilterFieldTarget`, `MzTableRowTarget` (`MzTableRowSemanticKind`),
+    `MzTableCellTarget`, `MzTableRowCheckboxTarget`,
+    `MzTableRowDragHandleTarget`, `MzTableRowDetailsTarget`,
+    `MzTableCellEditorTarget`, `MzTableColumnMenuTarget`,
+    `MzTableColumnPanelTarget`, `MzTableContextMenuTarget` and
+    `MzTablePagerTarget` (`MzTablePagerControl`).
 - A screen reader hears a name for the drag handles of rows
   (`MzTableLocalizations.moveRow`) and for a header with an empty title
   (`MzTableLocalizations.untitledColumn`).
-- **Breaking:** `mzFillRange` is generic and keeps `null` cells: a grid of `String`
-  gives a grid of `String` as before.
-- **Breaking:** a cell left as it was found keeps its stored value and is neither
-  parsed nor validated. Write a cell's value only when `MzCellEditEnd.changed`.
-  `MzRowEditEnd.values` has only the changed columns and can be empty. It also has
-  the values of a row ended with Escape: do not save them when `cancelled`.
-- While a row is edited it holds each value the user gave to the end, also when the
-  app does not stage it. Cells, copies, tooltips and merged cells show it, and the
-  next change starts from it. When the app answers `onEdit` before the table builds
-  next, by staging the cell or storing another value, the app's value counts
-  instead. A stored value that changes later does not take the user's away. To
-  refuse a value, return an error from `validate`.
+- A checkbox column without a title is named by
+  `MzTableLocalizations.selectionColumnTitle`.
+- `MzTableLocalizations.filterNoMatches`, what the value list of a filter says
+  when a search finds nothing.
+
+### Changed
+
+**Speed**
+
+- The rows of a delegate with `rowKindAt` are read once each when they change,
+  not up to six times, and a cell range over 1,000,000 rows takes about a fifth
+  of the time.
+- A row of a declared height lays its texts out when they are first painted. The
+  rows just above and below the view cost no text layout, so typing in a filter,
+  jumping and resizing a column take less time per frame.
+- A web app whose tables have no selection, editing or row drags ships about 8
+  KB (gzip) less JavaScript.
+- Ticking a row reads the rows on screen only, however many rows are ticked. The
+  header checkbox reads all of them only when every one is ticked.
+- The first sideways scroll of a table with pinned columns makes one gradient,
+  not one per row.
+
+**Keyboard and focus**
+
+- `Escape` asks what is open beside the table to close (`MzDismissIntent`)
+  before it drops the selected cells. A menu that a cell opened comes first,
+  then a control of a cell gives the keyboard back to the table, also one away
+  from the focused cell. However long the key is held, it does one of these, or
+  ends a drag (a row, a column, the fill handle or a timeline bar), and nothing
+  around the table hears the rest.
+- Column edges can be moved with Alt+Left and Alt+Right without `navigation`.
+  The keys resize the column whose header was pressed, also after it moved, and
+  the first column that can be resized while that one cannot. An edge that is
+  covered by a pinned column takes no press.
+- Alt+Shift+Down and Up go on past a disabled row, and Ctrl/Cmd+D no longer
+  reads from one.
+- Filter boxes can be reached with the Up arrow when no row matches. A text that
+  was typed but not reported yet is dropped when the filter row is hidden.
+- Shift+click also selects a range of rows where the delegate has no
+  `indexOfRowKey`.
+- `Escape` on a timeline link gives the focus back to the cell it came from, and
+  holding the key does nothing more.
 - When the app moves the focus to another widget in `onEdit`, it stays there. An
   open editor takes the keyboard again whenever the table gets it back.
+- The focus stays where the user moved it when a group opens in the same moment.
+
+**What ends an edit, and what does not**
+
 - A press on another cell of the row goes on with the row's edit, as Tab does.
-- A press on a column header that ends an edit gives the keyboard to the table, also
-  when the editor is a `TextField`, which drops the focus as a mouse goes down.
+- A press on a column header that ends an edit gives the keyboard to the table,
+  also when the editor is a `TextField`, which drops the focus as a mouse goes
+  down.
 - A press outside the table, or code that moves the focus, closes an open option
-  list and ends its edit, as in a text editor. A press right under the table ends
-  the open edit.
-- A column that shows only a month or a year keeps the day the user picks, and the
-  picker opens on the day the cell holds.
+  list and ends its edit, as in a text editor. A press right under the table
+  ends the open edit.
+- A press on something that covers the table, or beside its visible part, ends
+  the open edit. So does a press that opens a dialog as the pointer goes down.
+- What the user picks in a `DropdownMenu`, a `MenuAnchor` or an `Autocomplete`
+  in a cell editor of your own is saved; the press ended the edit before. Around
+  an `OverlayEntry` of your own put a `TapRegion` with the `groupId` of one
+  around the editor.
+- An edit goes on while a dialog or another route is over the page, whichever
+  way it was opened: what the user picks in a dialog that a button of the cell
+  opens is saved by touch too. To end the edit first, call
+  `MzTableController.endEdit`.
+- The arrow button of a menu in a cell keeps the edit open. A press on a text
+  field that takes no focus ends it. One on a button in a `TextFieldTapRegion`
+  goes on with the edit of a text field, also when another text field is in that
+  region.
+- Without row keys an open edit belongs to the index of its row, and ends only
+  when the number of rows changes. The debug report says so.
+- An open option list stays open, and a picked date reaches its cell, while rows
+  sort.
+- An open edit no longer takes the focus back after a scroll, a sort or a
+  rebuild.
+- An editor that code opened out of sight no longer takes the focus from the
+  field the user went to.
+
+**Values of an edit**
+
+- While a row is edited it holds each value the user gave to the end, also when
+  the app does not stage it. Cells, copies, tooltips and merged cells show it,
+  and the next change starts from it. When the app answers `onEdit` before the
+  table builds next, by staging the cell or storing another value, the app's
+  value counts instead. A stored value that changes later does not take the
+  user's away. To refuse a value, return an error from `validate`.
+- `MzRowEditEnd.values` has the checkboxes, options and dates picked in the row,
+  also when the app did not stage them.
+- Picking an option, a date or a checkbox state is a change when it differs from
+  the value the cell holds by then, not from the one the edit began with. A date
+  picker opens on the day the editor shows.
+- `MzTableEditing.validateRow` gets the values of all columns of the row, with
+  the open changes laid over them.
+- An app may sort its list in `onEdit`: Tab, Enter and a press go on to the row
+  they were aimed at.
 - A staged value of a choice column is that value, never the label of another
   option.
 - A press on a shown checkbox toggles only that checkbox.
-- **Breaking:** `MzCheckboxBuilder` takes a `bool?`; `null` is a cell without a
-  value. A custom checkbox editor in row mode commits with `picked: true`.
-- **Breaking:** `MzEditDraft.initialText` is always the cell's own text; `typed`
-  is the text that began the edit.
+
+**Dates**
+
 - A date typed or picked in a column that shows only the day is the day the cell
   then shows, also when it stores UTC and shows local time. The cell keeps its
   time of day and its time zone.
-- **Breaking:** in a column that shows times, the result of
-  `MzTableSlots.showDatePicker` is taken as it stands. A picker that asks for a
-  day alone returns the new `MzDatePickerDetails.valueOn(day)` to keep the time.
-- **Breaking:** a text its column cannot parse is reported as the value of its
-  cell instead of `null`, so clearing it is a change.
-- `MzRowEditEnd.values` has the checkboxes, options and dates picked in the row,
-  also when the app did not stage them.
-- An open option list stays open, and a picked date reaches its cell, while rows
-  sort.
-- An editor that code opened out of sight no longer takes the focus from the
-  field the user went to.
-- An open edit no longer takes the focus back after a scroll, a sort or a
-  rebuild.
-- The number editor can hold NaN and infinity.
+- A column that shows only a month or a year keeps the day the user picks, and
+  the picker opens on the day the cell holds.
+- A date of a class of your own, such as one with a time zone, stays in its
+  class and zone in the date editor and when a timeline bar is moved.
+- A column of weeks, months, quarters or years shows the period of the day it
+  was given in any time zone.
 
-- Added `mzParseTsv` and `mzToTsv`, the text of copied cells and back.
-- Pasting one value or a small block into a very large selection fills all of it.
-  Above 100,000 cells only one cell was written.
-- A cell range no longer takes in a row that a sort put between its end rows. A
-  range that the sort tears apart goes back to its anchor cell.
-- Moving a column splits a range that would otherwise take in a column that was
-  not selected. A range whose columns are all taken away ends.
-- Shift+click also selects a range of rows where the delegate has no
-  `indexOfRowKey`.
-- `MzTableEditing.validateRow` gets the values of all columns of the row, with the
-  open changes laid over them.
-- Long option lists build only the options in view. An option is as high as its
-  text, the list opens at the current one in a window of any height, and a screen
-  reader hears how many there are. The arrow keys go on from the focused option
-  however far the list was scrolled, and stop at the first and the last one.
-- What the user picks in a `DropdownMenu`, a `MenuAnchor` or an `Autocomplete` in a
-  cell editor of your own is saved; the press ended the edit before. Around an
-  `OverlayEntry` of your own put a `TapRegion` with the `groupId` of one around the
-  editor.
-- An edit goes on while a dialog or another route is over the page, whichever way it
-  was opened: what the user picks in a dialog that a button of the cell opens is saved
-  by touch too. To end the edit first, call `MzTableController.endEdit`.
-- A press on something that covers the table, or beside its visible part, ends the
-  open edit. So does a press that opens a dialog as the pointer goes down.
-- Picking an option, a date or a checkbox state is a change when it differs from the
-  value the cell holds by then, not from the one the edit began with. A date picker
-  opens on the day the editor shows.
-- An app may sort its list in `onEdit`: Tab, Enter and a press go on to the row they
-  were aimed at.
-- A date of a class of your own, such as one with a time zone, stays in its class
-  and zone in the date editor and when a timeline bar is moved.
-- A column of weeks, months, quarters or years shows the period of the day it was
-  given in any time zone.
+**Look and layout**
+
+- The header, the filter row and frozen rows stay pinned as long as any space is
+  left for other rows. Overlays follow the rows that are pinned.
+- A pinned row behind a nested group pins with its own group, at any level, and
+  a pinned row that ends a group only while the group is in view.
 - The text of the table follows the bold text and text spacing settings of the
-  system, and these win over the styles of the theme, a column, a row and a cell.
-- The alignment and padding in the `cellStyle` of a header or band theme apply.
+  system, and these win over the styles of the theme, a column, a row and a
+  cell.
 - Right-aligned numbers that do not fit are cut at their start edge, with an
   ellipsis, and the first character of a cut text shows.
 - Flex columns that are pinned share the space left as the others do, also when
   one reaches its smallest or largest width. A `fit` column has the width of its
-  sample, wherever the table starts to scroll, and measures again when fonts load.
-- Column edges can be moved with Alt+Left and Alt+Right without `navigation`. The
-  keys resize the column whose header was pressed, also after it moved, and the
-  first column that can be resized while that one cannot. An edge that is covered by
-  a pinned column takes no press.
-- Added `MzTableNavigation.nextFocusableRow`, for an app that knows the next row the
-  focus may enter. The arrow keys, Tab and Ctrl/Cmd+End cross any number of rows it
-  may not enter.
-- Filter boxes can be reached with the Up arrow when no row matches. A text that
-  was typed but not reported yet is dropped when the filter row is hidden.
-- **Breaking:** a drag of a row, a column or a column edge always reports its end.
-  When its row, column, feature or table goes away, `onReorder` and `onResize` get
-  one cancelled end after that frame; they used to hear nothing. The page can be
-  gone by then: check `mounted` before `setState`.
-- New data during a drag of a row ends the drag with
-  `MzRowReorderEnd(cancelled: true)`.
-- The actions to move a column are on the same semantics node as its header.
-- Editors and widget cells of a row that moves are kept, not built again.
-- The focus stays where the user moved it when a group opens in the same moment.
-- Without row keys an open edit belongs to the index of its row, and ends only
-  when the number of rows changes. The debug report says so.
-- Escape on a timeline link gives the focus back to the cell it came from, and
-  holding the key does nothing more.
-- Timeline links to rows above the view show, also when those rows are lower than
-  the usual row. A table with a timeline can move to another place in the widget
-  tree within a frame.
-- `MzColumn.richText` with a `WidgetSpan` says what to use instead.
-- Right-aligned text ends at one edge in all rows.
-- The first sideways scroll of a table with pinned columns makes one gradient, not
-  one per row.
-- Tables that share an `MzTableController` no longer end or move the cursor, the open
-  edit or the ranges of each other: these belong to the table the user is in.
-- A range set in code keeps a column that moves in the same build.
-- Ticking a row reads the rows on screen only, however many rows are ticked. The
-  header checkbox reads all of them only when every one is ticked.
-* **Opt-in Timeline & Gantt Column (`package:mz_table/timeline.dart` & `package:mz_table/timeline_material.dart`)**:
-  - Added pure-widgets `package:mz_table/timeline.dart` barrel exporting `MzTimeline`, `MzTimelineController`, `MzTimelineHeader`, `MzTimelineWheelZoom`, `MzTimelineBar`, `MzTimelineSpan`, `MzTimelineLane`, `MzTimeScale`, `MzTimeUnit`, `MzTimeZoom`, `MzTimelineEditing`, `MzTimelineBarChange`, `MzTimelineLinkChange`, `MzTimelineHoverCardBuilder`, `MzTimelineTouchDrag`, `MzTimelineLinks`, `MzTimelineLink`, `MzTimelineLinkType`, `MzTimelineRowOf`, `MzTimelineLinkCallback`, `MzTimelineTheme`, `MzTimelineThemeData`, `MzTimelineLocalizations`, `DefaultMzTimelineLocalizations`, `MzTimelineSemantics`, `MzTimelineSemanticsResolver`, `MzTimelineSemanticTarget` (10 concrete targets), `MzSemanticsResolver`, and whole-day helpers (`mzDayOf`, `mzDateOfDay`, `mzWeekdayOf`, `mzIsoWeekOf`).
-  - Added opt-in Material adapter barrel `package:mz_table/timeline_material.dart` exporting `MzMaterialTimelineTheme` and `MzTimelineThemeExtension`.
-  - Strictly isolated under `lib/src/timeline/`: core `package:mz_table/mz_table.dart`, `package:mz_table/material.dart`, `package:mz_table/extension.dart`, and all non-timeline `lib/src/` libraries never import timeline code (enforced by `test/lib_hygiene_test.dart`).
-  - Added bundled `skills/mz-table-timeline/SKILL.md` with 100% exported timeline symbol coverage and strict analyzed example.
-* **Declarative selection summary & active column plan helpers**:
-  - Added `MzCellRangeController.hasSelection` and `MzCellRangeController.cellCount({required int rowCount, required List<Object> columnOrder})` for exact, O(columns) de-duplicated selected-cell counts across whole columns, ranges, and individual cells.
-  - Added read-only `MzTableController.columnPlan` exposing the attached table's active `MzColumnPlan?` (or `null` when detached or disposed) so surrounding status bars, column panels, and aligned banners can bind cleanly without rebuilding column plans manually.
-* **Root-level, zero-overhead, inheritable `SemanticsProperties` injection**:
-  - Added `MzTableSemantics` (`InheritedTheme` with `.merge`, `.of`, `.maybeOf`, and `.scopeIdOf`), `MzTableSemanticsResolver` (`typedef` to `mz_slivers`'s unified `MzSemanticsResolver<MzTableSemanticTarget>`, re-exported from `package:mz_table/mz_table.dart`, supporting optional `{Object? identity}` for inline-closure rebuild stability, `.identifiers(...)`, covariant `.disabled`, and `.merge(parent, child)`), `MzTableRowSemanticKind`, `MzTablePagerControl`, and the sealed `MzTableSemanticTarget` hierarchy with 18 target types (`MzTableRootTarget`, `MzTableHeaderRowTarget`, `MzTableHeaderBandTarget`, `MzTableHeaderCellTarget`, `MzTableHeaderResizeTarget`, `MzTableHeaderCheckboxTarget`, `MzTableFilterRowTarget`, `MzTableFilterFieldTarget`, `MzTableRowTarget`, `MzTableCellTarget`, `MzTableRowCheckboxTarget`, `MzTableRowDragHandleTarget`, `MzTableRowDetailsTarget`, `MzTableCellEditorTarget`, `MzTableColumnMenuTarget`, `MzTableColumnPanelTarget`, `MzTableContextMenuTarget`, and `MzTablePagerTarget`).
-  - Reuses `mz_slivers`'s single-owner `MzSemanticsResolver`, `mzMergeSemanticsProperties`, `mzApplySemanticsProperties`, `MzLazySemanticsMixin`, and `MzSemanticsAnnotation` with zero duplicated engine boilerplate.
-  - Added optional `semantics` and `semanticsId` parameters to `MzTable`, `MzTable.builder`, `MzSliverTable`, and `MzSliverTable.builder`, kept completely separate from `MzTableThemeData` so theme lerping and paint caches are untouched.
-  - Resolvers run strictly inside `RenderObject.describeSemanticsConfiguration` / `assembleSemanticsNode` when `owner.semanticsOwner != null` (0 resolver calls when semantics is off, activating live when semantics turns on), overlay only non-null fields while preserving built-in labels/actions/structural `table -> row -> columnHeader/cell` invariants, respect `ExcludeSemantics`, and propagate widget-level overrides into column menus, context menus, column panels, and Material filter dialogs.
-* **Cell editor vertical centering & narrow-cell 2.0x text-scale rendering**:
-  - Editor cells no longer deflate by `cellStyle.padding` in `RenderMzTableRow` before applying `MzCellEditorStyle` (eliminating double/triple padding on plain and outlined editors and aligning active editors with `editableCellStyle` bounds).
-  - Added yielding vertical content padding in `MzCellEditorStyle.box`, `MzCellTextEditor`, and `mzMaterialEditorBox` so tall / CJK / large-scale single-line text stays vertically centered inside compact outlined and Material boxes without colliding with the bottom border.
-  - Added a clipped fallback in `MzRowText` / `MzCachedParagraph.blank` when single-line ellipsizing collapses a narrow cell at high text scales (e.g. `2.0x`) to a zero-width blank line.
-* A tooltip with controls inside stays open while the pointer moves to it, and
+  sample, wherever the table starts to scroll, and measures again when fonts
+  load.
+- Long option lists build only the options in view. An option is as high as its
+  text, the list opens at the current one in a window of any height, and a
+  screen reader hears how many there are. The arrow keys go on from the focused
+  option however far the list was scrolled, and stop at the first and the last
+  one.
+- An open editor has the padding of its cell once, and its text stays centered
+  in low rows, also at large text scales and in tall scripts. A cell too narrow
+  for its text at such a scale shows the start of it instead of nothing.
+- A tooltip with controls inside stays open while the pointer moves to it, and
   stays within the view.
-* A text that an input method is still composing is replaced as a whole.
-* A drag of a column and a change of its width no longer run at the same time, and
-  both end when the column goes.
-* The set filter of the Material dialog finds `NaN`, and theme animations that
-  overshoot stay within valid colors and sizes.
-* **`MzTableController.isDisposed`** is public.
-* **Accessibility**: with sorting plus column resizing or reordering on, the header cell's sort tap and the column label are now on the same semantics node (`labeledTapTargetGuideline`); the label under the drag and resize semantics is no longer a second node.
-* **Nullable-clearing `copyWith`** across the immutable theme, style and configuration classes (`MzTableThemeData`, `MzTableCellThemeData`, `MzTableHeaderCellThemeData`, `MzTableRowThemeData`, `MzTableBorder`, `MzCellStyle`, `MzRowStyle`, `MzTableScrollbars`, `MzTablePinning` and others): an explicit `null` clears, an omitted argument keeps, a wrong type throws a `TypeError`. `MzTableSemanticsLabels.merge` keeps its fallbacks. `MzColumn.copyWith` is unchanged.
-- The keys of a table inside a detail or a cell act on that table, no longer on the
-  one around it, and only one of the two has an open editor.
-- The arrow button of a menu in a cell keeps the edit open. A press on a text field
-  that takes no focus ends it. One on a button in a `TextFieldTapRegion` goes on with
-  the edit of a text field, also when another text field is in that region.
-- A pinned row behind a nested group pins with its own group, at any level, and a
-  pinned row that ends a group only while the group is in view.
+
+### Fixed
+
+**Rows, groups and pins**
+
+- Pinned rows of a group stopped pinning at a nested group that does not pin
+  (`MzRowPin.none`, or `MzTableGrouping(pinned: false)`).
+- A row of automatic height kept its height when a text changed in a
+  `drivesHeight` column scrolled out of the window.
+- The table broke when tree guides were taken away in the same update in which
+  keyboard navigation, a menu or tooltips came or went.
+- Editors and widget cells of a row that moves are kept, not built again.
+- The box of the last group no longer ticks the rows below it that are in no
+  group.
+- The header checkbox is disabled when there is no row to select.
+
+**Selected cells and tables side by side**
+
+- A cell range no longer takes in a row that a sort put between its end rows. A
+  range that the sort tears apart goes back to its anchor cell.
+- Moving a column splits a range that would otherwise take in a column that was
+  not selected. A range whose columns are all taken away ends.
+- A range set in code keeps a column that moves in the same build.
+- Pasting one value or a small block into a very large selection fills all of
+  it. Above 100,000 cells only one cell was written.
+- Tables that share an `MzTableController` no longer end or move the cursor, the
+  open edit or the ranges of each other: these belong to the table the user is
+  in.
+- The keys of a table inside a detail or a cell act on that table, no longer on
+  the one around it, and only one of the two has an open editor.
+
+**Drags**
+
+- New data during a drag of a row ends the drag with `MzRowReorderEnd(cancelled:
+  true)`.
+- A drag of a column and a change of its width no longer run at the same time,
+  and both end when the column goes.
 - The first pixel of a narrow pinned column resizes that column, not the one it
   covers.
-- A checkbox column without a title is named by
-  `MzTableLocalizations.selectionColumnTitle`.
-- Added `MzTableLocalizations.filterNoMatches`, what the value list of a filter says
-  when a search finds nothing.
+
+**Texts, themes and semantics**
+
+- A text the engine cannot lay out (half of an emoji) leaves only its own cell
+  blank, and the error names its row and column, once, also when its column is
+  scrolled out of the window. The whole row was blank before.
+- Right-aligned text ends at one edge in all rows.
+- The alignment and padding in the `cellStyle` of a header or band theme apply.
+- `MzColumn.richText` with a `WidgetSpan` says what to use instead.
+- With sorting plus column resizing or reordering, the sort tap and the label of
+  a header cell are on one semantics node.
+- The actions to move a column are on the same semantics node as its header.
+- A text that an input method is still composing is replaced as a whole.
+- The number editor can hold NaN and infinity.
+- The set filter of the Material dialog finds `NaN`, and theme animations that
+  overshoot stay within valid colors and sizes.
+
+**Timeline**
+
+- The progress of a timeline bar has a contrast of at least 3:1 on the bar under
+  `MzMaterialTimelineTheme`.
+- Timeline links to rows above the view show, also when those rows are lower
+  than the usual row. A table with a timeline can move to another place in the
+  widget tree within a frame.
 
 ## 0.3.0
 
