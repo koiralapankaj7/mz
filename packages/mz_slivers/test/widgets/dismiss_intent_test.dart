@@ -113,6 +113,45 @@ void main() {
     expect((detail.calls, forwarded), (1, 0));
   });
 
+  testWidgets('a dialog that only its buttons close covers what is behind it', (
+    tester,
+  ) async {
+    final detail = _Dismiss(isOpen: true, takesKey: true);
+    for (final barrierDismissible in [true, false]) {
+      final page = GlobalKey();
+      final list = GlobalKey();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: .ltr,
+          child: Actions(
+            actions: {MzDismissIntent: detail},
+            child: Navigator(
+              key: ValueKey(barrierDismissible),
+              onGenerateRoute: (_) => PageRouteBuilder<void>(
+                pageBuilder: (_, _, _) => SizedBox(key: page),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(MzDismissIntent.takesKey(page.currentContext!), isTrue);
+      Navigator.of(page.currentContext!)
+          .push(
+            RawDialogRoute<void>(
+              barrierDismissible: barrierDismissible,
+              barrierLabel: 'close',
+              pageBuilder: (_, _, _) => SizedBox(key: list),
+            ),
+          )
+          .ignore();
+      await tester.pumpAndSettle();
+      final context = list.currentContext!;
+      expect(MzDismissIntent.takesKey(context), isNull);
+      expect(MzDismissIntent.dismiss(context), isFalse);
+    }
+    expect(detail.calls, 0);
+  });
+
   testWidgets('what leaves the key to the widgets around is not closed', (
     tester,
   ) async {
