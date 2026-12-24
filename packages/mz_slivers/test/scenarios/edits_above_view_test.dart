@@ -28,6 +28,7 @@ class _List {
   final List<int> rows = [for (var id = 0; id < 120; id++) id];
   final Map<int, double> heights = {};
   final Set<int> keptAlive = {};
+  int? header;
   final controller = ScrollController();
 
   Future<void> show() {
@@ -53,6 +54,8 @@ class _List {
         else
           MzSliver.builder(
             itemCount: rows.length,
+            itemKindBuilder: (i) =>
+                rows[i] == header ? const .header(level: 0) : .item,
             findChildIndexCallback: indexOf,
             itemBuilder: row,
           ),
@@ -233,6 +236,67 @@ void main() {
       await list.close();
     }
   });
+
+  // Nobody knows the key of a row that was never built, so for the layout it is
+  // a new one, and the row that went for it another one.
+  testWidgets('a row never shown that moves to right above the view moves the '
+      'rows on screen as in SliverList', (t) async {
+    for (final seed in fuzzSeeds(40)) {
+      final moved = <double>[];
+      for (final ofFlutter in [true, false]) {
+        final list = _List(t, seed, ofFlutter: ofFlutter);
+        list.heights
+          ..updateAll((_, _) => 50)
+          ..[30] = 20.0 + list.r.nextInt(90);
+        await list.show();
+        list.controller.jumpTo(3000);
+        await t.pump();
+        final first = list.first;
+        final before = list.topOf(first)!;
+        final at = list.rows.indexOf(first);
+        list.rows.insert(at - 3, list.rows.removeAt(30));
+        await list.show();
+        moved.add(list.topOf(first)! - before);
+        await list.close();
+      }
+      expect(moved.last, closeTo(moved.first, _tolerance), reason: '$seed');
+    }
+  });
+
+  testWidgets(
+    'rows inserted right after a header that its pin holds move those '
+    'after them by their extents',
+    (t) async {
+      for (final seed in fuzzSeeds(40)) {
+        final list = _List(t, seed)..header = 20;
+        await list.show();
+        while ((list.topOf(20) ?? 1) > 0) {
+          list.controller.jumpTo(list.controller.offset + 5);
+          await t.pump();
+        }
+        // The header's own place is 200 px above the view, in the cache area.
+        for (var by = 0; by < 200; by += 50) {
+          list.controller.jumpTo(list.controller.offset + 50);
+          await t.pump();
+        }
+        final shown = list.rows.firstWhere((id) => (list.topOf(id) ?? 0) > 150);
+        final before = list.topOf(shown)!;
+        final fresh = [1000, 1001];
+        for (final id in fresh) {
+          list.heights[id] = 20.0 + list.r.nextInt(90);
+        }
+        list.rows.insertAll(21, fresh);
+        await list.show();
+        expect(list.topOf(20), 0, reason: 'seed $seed: the header pins');
+        expect(
+          list.topOf(shown)! - before,
+          closeTo(list.heights[1000]! + list.heights[1001]!, _tolerance),
+          reason: 'seed $seed',
+        );
+        await list.close();
+      }
+    },
+  );
 
   testWidgets('a row above the view that moves far up moves no row on screen', (
     t,
