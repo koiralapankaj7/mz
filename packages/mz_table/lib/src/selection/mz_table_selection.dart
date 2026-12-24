@@ -1213,27 +1213,18 @@ mixin MzCellRangePress {
   /// drag, or `null`.
   ValueListenable<MzCellRange?> get fillPreview => _fillPreview;
 
-  void _syncFillPreview({bool silent = false}) {
+  void _syncFillPreview({bool silent = false}) =>
+      _fillPreview.update(_filled, silent: silent);
+
+  // What a fill drag past its source covers, the source included.
+  MzCellRange? get _filled {
     final fill = _fillDrag;
-    if (fill == null || !fill.dragging) {
-      _fillPreview.update(null, silent: silent);
-      return;
-    }
-    final (top, bottom) = fill.source.rows;
-    if (fill.to >= top && fill.to <= bottom) {
-      _fillPreview.update(null, silent: silent);
-      return;
-    }
-    final from = fill.to > bottom ? top : bottom;
-    _fillPreview.update(
-      MzCellRange(
-        from,
-        fill.source.anchorColumn,
-        fill.to,
-        fill.source.focusColumn,
-      ),
-      silent: silent,
-    );
+    if (fill == null || !fill.dragging) return null;
+    final (:source, :to, dragging: _) = fill;
+    final (top, bottom) = source.rows;
+    if (to >= top && to <= bottom) return null;
+    final from = to > bottom ? top : bottom;
+    return MzCellRange(from, source.anchorColumn, to, source.focusColumn);
   }
 
   /// Clamps an active fill-handle drag target row to `0 .. rowCount - 1` when
@@ -1304,7 +1295,7 @@ mixin MzCellRangePress {
     stopPressScroll();
     final fill = _fillDrag;
     _fillDrag = null;
-    quiet ? _fillPreview.clearSilently() : _fillPreview.value = null;
+    _syncFillPreview(silent: quiet);
     if (fill == null || !fill.dragging || details == null) return;
     delegate.keys.currentState?.fillTo(fill.source, fill.to);
   }
@@ -1407,15 +1398,7 @@ final class _MzFillPreview extends ChangeNotifier
   @override
   MzCellRange? get value => _value;
 
-  set value(MzCellRange? next) {
-    if (_value == next) return;
-    _value = next;
-    notifyListeners();
-  }
-
-  void clearSilently() => _value = null;
-
-  void update(MzCellRange? next, {bool silent = false}) {
+  void update(MzCellRange? next, {required bool silent}) {
     if (_value == next) return;
     _value = next;
     if (!silent) notifyListeners();
