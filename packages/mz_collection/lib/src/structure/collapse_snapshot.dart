@@ -239,15 +239,23 @@ class CollapseSnapshot {
       for (final MapEntry(:key, :value) in to.entries)
         if (from[key] != value) key: value,
     };
+    final decided = _sameKeys(from.decidedInFilter, to.decidedInFilter)
+        ? decidedInFilter
+        : to.decidedInFilter;
     return CollapseSnapshot.recorded(
       base: base,
       groups: changed(groups, from.groups, to.groups),
       branches: changed(branches, from.branches, to.branches),
       unversioned: changed(unversioned, from.unversioned, to.unversioned),
       unversionedGrouping: unversionedGrouping,
-      decidedInFilter: _sameKeys(from.decidedInFilter, to.decidedInFilter)
-          ? decidedInFilter
-          : to.decidedInFilter,
+      // A filter opens every other branch again.
+      decidedInFilter: decided == null
+          ? null
+          : {
+              ...decided,
+              for (final MapEntry(:key, :value) in to.branches.entries)
+                if (from.branches[key] != value) key,
+            },
     );
   }
 

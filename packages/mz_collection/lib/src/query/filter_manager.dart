@@ -2238,7 +2238,7 @@ class FilterManager<T> with ChangeListenable {
         try {
           values = filter._read(
             snapshot._values[filter.id] ?? const [],
-            written: snapshot._written,
+            written: snapshot._written.contains(filter.id),
           );
         } on Object catch (error, stack) {
           failure ??= (error, stack);
@@ -2304,7 +2304,7 @@ class FilterManager<T> with ChangeListenable {
 /// {@endtemplate}
 @immutable
 class FilterSnapshot {
-  const FilterSnapshot._(this._values, {bool written = false})
+  const FilterSnapshot._(this._values, {Set<String> written = const {}})
     : _written = written;
 
   /// Creates an empty filter snapshot.
@@ -2333,7 +2333,10 @@ class FilterSnapshot {
         values[entry.key] = List<dynamic>.unmodifiable(list);
       }
     }
-    return FilterSnapshot._(Map.unmodifiable(values), written: true);
+    return FilterSnapshot._(
+      Map.unmodifiable(values),
+      written: values.keys.toSet(),
+    );
   }
 
   /// Creates a snapshot from a URL query string.
@@ -2358,13 +2361,16 @@ class FilterSnapshot {
       );
     }
 
-    return FilterSnapshot._(Map.unmodifiable(values), written: true);
+    return FilterSnapshot._(
+      Map.unmodifiable(values),
+      written: values.keys.toSet(),
+    );
   }
 
   final Map<String, List<dynamic>> _values;
 
-  // Whether the values are as JSON or a URL holds them.
-  final bool _written;
+  // The filters whose values are as JSON or a URL holds them.
+  final Set<String> _written;
 
   /// Returns the selected values for a filter by [id].
   ///
@@ -2379,6 +2385,35 @@ class FilterSnapshot {
 
   /// Whether this snapshot contains at least one filter value.
   bool get isNotEmpty => _values.isNotEmpty;
+
+  /// This snapshot with the filters that changed between [from] and [to].
+  @internal
+  FilterSnapshot withChanges(FilterSnapshot from, FilterSnapshot to) {
+    final changed = {
+      for (final id in from._values.keys.followedBy(to._values.keys))
+        if (!_sameValues(from[id], to[id])) id,
+    };
+    if (changed.isEmpty) return this;
+    return FilterSnapshot._(
+      Map.unmodifiable({
+        for (final MapEntry(:key, :value) in _values.entries)
+          if (!changed.contains(key)) key: value,
+        for (final id in changed) id: ?to[id],
+      }),
+      written: _written
+          .difference(changed)
+          .union(to._written.intersection(changed)),
+    );
+  }
+
+  static bool _sameValues(List<dynamic>? a, List<dynamic>? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   /// Converts this snapshot to a JSON-serializable map.
   ///
@@ -2505,16 +2540,7 @@ class FilterSnapshot {
     if (identical(this, other)) return true;
     if (other is! FilterSnapshot) return false;
     if (_values.length != other._values.length) return false;
-    for (final key in _values.keys) {
-      final thisValues = _values[key];
-      final otherValues = other._values[key];
-      if (thisValues == null || otherValues == null) return false;
-      if (thisValues.length != otherValues.length) return false;
-      for (var i = 0; i < thisValues.length; i++) {
-        if (thisValues[i] != otherValues[i]) return false;
-      }
-    }
-    return true;
+    return _values.keys.every((id) => _sameValues(this[id], other[id]));
   }
 
   // Unordered over the filters: == does not depend on their order.

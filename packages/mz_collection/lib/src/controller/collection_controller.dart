@@ -6972,23 +6972,29 @@ class CollectionSnapshot {
   }
 
   /// This snapshot with what changed between two others: [from], and the later
-  /// [to].
+  /// [to]. So a stored state that arrives late is restored without undoing what
+  /// a user did meanwhile.
   ///
-  /// Selected keys and opened or closed nodes are compared one by one; the
-  /// filters, the sorts, the groups and the page offsets each as a whole. So a
-  /// stored state that arrives late is restored without undoing what a user
-  /// did meanwhile.
+  /// What is changed by name is taken by that name: a filter by its id, with
+  /// all its values (the text of a search is those of its filter), and a group
+  /// or branch that was opened or closed by its key. What is set as one choice
+  /// is taken as one: the selection, the sort, the grouping and the pages.
+  ///
+  /// A value that was changed and changed back is no change.
   CollectionSnapshot withChanges({
     required CollectionSnapshot from,
     required CollectionSnapshot to,
   }) => CollectionSnapshot(
-    filter: from.filter == to.filter ? filter : to.filter,
+    filter: switch ((filter, from.filter, to.filter)) {
+      (final mine?, final from, final to?) => mine.withChanges(
+        from ?? const FilterSnapshot.empty(),
+        to,
+      ),
+      (_, final from, final to) => from == to ? filter : to,
+    },
     sort: from.sort == to.sort ? sort : to.sort,
     group: from.group == to.group ? group : to.group,
-    selection: switch ((selection, from.selection, to.selection)) {
-      (final mine?, final from?, final to?) => mine.withChanges(from, to),
-      (_, final from, final to) => from == to ? selection : to,
-    },
+    selection: from.selection == to.selection ? selection : to.selection,
     collapse: switch ((collapse, from.collapse, to.collapse)) {
       (final mine?, final from?, final to?) => mine.withChanges(from, to),
       (_, final from, final to) => from == to ? collapse : to,
