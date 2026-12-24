@@ -21,6 +21,7 @@ void main() {
   group('coming into view', _enteringTests);
   group('footer pinning', _footerPinningTests);
   group('pin changes', _pinChangesTests);
+  group('many lists', _manyListsTests);
   group('pin chain edge coverage', _pinChainEdgeCoverageTests);
 }
 
@@ -2412,4 +2413,102 @@ void _pinChangesTests() {
       );
     });
   }
+}
+
+void _manyListsTests() {
+  // Lists of 10 rows of 40 px, their row [header] a pinned header, below a
+  // pinned bar.
+  Future<List<RenderMzSliver>> pump(
+    WidgetTester tester,
+    ScrollController controller,
+    List<int?> headers, {
+    void Function(int list)? onHeader,
+  }) async {
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CustomScrollView(
+          controller: controller,
+          slivers: [
+            const SliverAppBar(pinned: true),
+            for (final (n, header) in headers.indexed)
+              MzSliver(
+                delegate: MzSliverChildBuilderDelegate(
+                  childCount: 10,
+                  itemKindBuilder: (i) => i == header
+                      ? const MzSliverItemKind.header(level: 0)
+                      : MzSliverItemKind.item,
+                  itemExtentBuilder: (_) => 40,
+                  builder: (_, i) {
+                    if (i == header) onHeader?.call(n);
+                    return const SizedBox();
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    return tester
+        .renderObjectList<RenderMzSliver>(
+          find.byType(MzSliver, skipOffstage: false),
+        )
+        .toList();
+  }
+
+  testWidgets('only those on screen look at the slivers before them', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    final lists = await pump(tester, controller, List.filled(200, 0));
+    for (final offset in [0.0, 10.0, 40000.0, 40010.0, 79000.0, 79010.0]) {
+      for (final list in lists) {
+        list.debugSliversVisited = 0;
+      }
+      if (offset > 0) controller.jumpTo(offset);
+      await tester.pump();
+      for (final (n, list) in lists.indexed) {
+        expect(
+          list.debugSliversVisited,
+          lessThanOrEqualTo(list.geometry!.paintExtent > 0 ? n + 1 : 0),
+          reason: 'list $n at $offset',
+        );
+      }
+    }
+  });
+
+  testWidgets('build their pinned header as they come into view', (
+    tester,
+  ) async {
+    for (final seed in fuzzSeeds(20)) {
+      final random = math.Random(seed);
+      final built = <int>{};
+      final controller = ScrollController();
+      final lists = await pump(tester, controller, [
+        for (var n = 0; n < 60; n++)
+          if (random.nextInt(3) == 0) null else random.nextInt(9),
+      ], onHeader: built.add);
+      for (var step = 0; step < 8; step++) {
+        final near = {
+          for (final (n, list) in lists.indexed)
+            if (list.geometry!.cacheExtent > 0) n,
+        };
+        final reason = 'seed $seed, step $step';
+        expect(near.containsAll(built), isTrue, reason: '$reason: $built');
+        for (final (n, list) in lists.indexed) {
+          final shown = list.geometry!.paintExtent > 0;
+          final (leading, _) = list.debugActiveChains;
+          if (!shown && leading.isNotEmpty) {
+            expect(leading[0], -1, reason: '$reason, list $n');
+          }
+        }
+        built.clear();
+        controller.jumpTo(
+          random.nextDouble() * controller.position.maxScrollExtent,
+        );
+        await tester.pump();
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
 }

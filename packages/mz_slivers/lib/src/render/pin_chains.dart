@@ -99,6 +99,12 @@ mixin MzPinChains on RenderMzSliverBase {
     activeHeaderByDepth.fillRange(0, maxDepth + 1, -1);
     activeFooterByDepth.fillRange(0, maxDepth + 1, -1);
 
+    // The list's own visible end: content before it in the viewport
+    // (a box, another list) leaves it less than the viewport. A list that
+    // shows nothing, before the view or after it, pins nothing.
+    final visible = remaining ?? constraints.remainingPaintExtent;
+    if (visible <= kEps || scrollOffset >= items.totalExtent) return;
+
     // Headers — forward walk; latest header with naturalY ≤ scrollOffset +
     // stackedTop is active at depth D. Stacks from `constraints.overlap`
     // so the chain switches at the right scroll position when other pinned
@@ -189,10 +195,7 @@ mixin MzPinChains on RenderMzSliverBase {
       headersTake = stackedTop - constraints.overlap;
     }
 
-    // The list's own visible end: content before it in the viewport
-    // (a box, another list) leaves it less than the viewport.
-    final visible = remaining ?? constraints.remainingPaintExtent;
-    if (compiledIndex.hasFooters && visible > kEps) {
+    if (compiledIndex.hasFooters) {
       final viewportBottom = scrollOffset + visible;
       final byDepth = compiledIndex.footersByDepth!;
       // Footers outside any section have no anchor: the list's start.
@@ -374,6 +377,10 @@ mixin MzPinChains on RenderMzSliverBase {
         if (sibling == null || (reverse && identical(sibling, center))) {
           break;
         }
+        assert(() {
+          debugSliversVisited++;
+          return true;
+        }(), 'counts the walk in debug builds');
         extent += switch (sibling) {
           final RenderSliverOverlapInjector injector =>
             injector.handle.layoutExtent ?? 0,
@@ -387,6 +394,10 @@ mixin MzPinChains on RenderMzSliverBase {
     }
     return extent;
   }
+
+  /// Slivers before this one that [obstructionBefore] looked at, in all.
+  @visibleForTesting
+  int debugSliversVisited = 0;
 
   /// Headers the last walk for the active leading chain looked at.
   @visibleForTesting
