@@ -1158,6 +1158,10 @@ class RenderMzSliver extends RenderMzSliverBase
   // a form ever kept alive.
   final List<RenderBox> _keptAlive = <RenderBox>[];
 
+  // The children the last layout did not show in their places, and that new
+  // data moved since: held by a pin, or kept alive ([_keepRows]).
+  final Set<RenderBox> _shownElsewhere = <RenderBox>{};
+
   // Whether a child of [_keptAlive] may have let go of its keep-alive: the
   // list was marked for layout, as [KeepAlive] does when it does.
   bool _keptAliveReleased = false;
@@ -1574,14 +1578,17 @@ class RenderMzSliver extends RenderMzSliverBase
 
   // Notes the mounted rows that the previous layout laid out and whose
   // places reach into `[start, end)`: the rows this layout keeps
-  // ([MzItemExtents.keptRows]). Not those a pin held elsewhere: they were not
-  // on screen in their places.
+  // ([MzItemExtents.keptRows]). Not those a pin held elsewhere or that were
+  // kept alive out of the cache area: they were not on screen in their places.
   void _keepRows(double start, double end) {
     final kept = items.keptRows;
     var above = -1;
     for (final child in mountedChildren) {
       final i = _itemOf(child);
-      if (!child.hasSize || i >= items.length || pdOf(child).isHeldByPin) {
+      if (!child.hasSize ||
+          i >= items.length ||
+          pdOf(child).isHeldByPin ||
+          _shownElsewhere.contains(child)) {
         continue;
       }
       final top = items.offsetAt(i);
@@ -1592,6 +1599,7 @@ class RenderMzSliver extends RenderMzSliverBase
       }
       above = i;
     }
+    _shownElsewhere.clear();
   }
 
   // The last kept row before the first new one that is not measured, or -1. A
@@ -1758,6 +1766,7 @@ class RenderMzSliver extends RenderMzSliverBase
     // keep computed [_places] intact until the next layout pass replaces them.
     if (items.deferred != null) items.dropShift();
     // The layout puts them back if they stay outside the cache area.
+    _shownElsewhere.addAll(_keptAlive);
     while (_keptAlive.isNotEmpty) {
       _unbucket(_keptAlive.length - 1);
     }
@@ -1967,6 +1976,7 @@ class RenderMzSliver extends RenderMzSliverBase
       if (oldIndex != newIndex) _mountedSorted = false;
     }
     itemChildren[newIndex] = child;
+    if (pd.isHeldByPin) _shownElsewhere.add(child);
     pd
       ..itemIndex = newIndex
       ..isPinned = false
@@ -2117,6 +2127,7 @@ class RenderMzSliver extends RenderMzSliverBase
     mountedChildren.clear();
     _parked.clear();
     _keptAlive.clear();
+    _shownElsewhere.clear();
     itemChildren.clear();
     _proxyPortal = null;
     disposeSectionPainters();

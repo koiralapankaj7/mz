@@ -205,6 +205,35 @@ void main() {
     });
   }
 
+  testWidgets('a row kept alive above rows that are not measured holds nothing '
+      'when a scroll and new data bring it back', (t) async {
+    for (final seed in fuzzSeeds(40)) {
+      final list = _List(t, seed)..keptAlive.add(20);
+      await list.show();
+      // Row 20 is the last one measured, 750 px below the start of the view.
+      while (find.text('20', skipOffstage: false).evaluate().isEmpty) {
+        list.controller.jumpTo(list.controller.offset + 5);
+        await t.pump();
+      }
+      // The next 200 px of rows are jumped over, then the scroll back reaches
+      // row 20 again.
+      list.controller.jumpTo(list.controller.offset + 1200);
+      await t.pump();
+      final first = list.first;
+      final before = list.topOf(first)!;
+      const scroll = -300.0;
+      list.controller.jumpTo(list.controller.offset + scroll);
+      list.rows.removeLast();
+      await list.show();
+      expect(
+        list.topOf(first),
+        closeTo(before - scroll, _tolerance),
+        reason: 'seed $seed',
+      );
+      await list.close();
+    }
+  });
+
   testWidgets('a row above the view that moves far up moves no row on screen', (
     t,
   ) async {
