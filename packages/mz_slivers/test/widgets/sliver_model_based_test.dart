@@ -19,8 +19,9 @@ import '../support/test_rows.dart';
 // A failure names the seed and the steps so far; rerun one seed with
 // `--plain-name 'seed <n>'`.
 
-/// Main- and cross-axis size of the viewport; the round-7 config fuzz
-/// resizes it, every other test keeps the defaults.
+/// Main- and cross-axis size of the viewport; the round-7 config fuzz and
+/// the small views of the footers resize it, every other test keeps the
+/// defaults.
 double _mbViewport = 400;
 double _width = 300;
 
@@ -816,15 +817,22 @@ Future<void> _run(
   int seed, {
   required bool declared,
   required bool footers,
+  bool smallView = false,
 }) async {
   final random = math.Random(seed);
+  if (smallView) {
+    addTearDown(() => _mbViewport = 400);
+    _mbViewport = 50.0 + random.nextInt(90);
+  }
   final model = _MbModel(random, footers: footers)..seed();
   final controller = ScrollController();
   addTearDown(controller.dispose);
   final listKey = GlobalKey<MzSliverState>();
   var version = 0;
   var entries = model.flatten();
-  final log = <String>['seed $seed declared=$declared footers=$footers'];
+  final log = <String>[
+    'seed $seed declared=$declared footers=$footers view=$_mbViewport',
+  ];
 
   Future<void> rebuild() async {
     entries = model.flatten();
@@ -2498,6 +2506,21 @@ void main() {
         }
       });
     }
+    // Where the pinned rows are short of room, which of them give way shows.
+    group('declared: true, footers in a small view', () {
+      for (final seed in fuzzSeeds(30, first: 1)) {
+        testWidgets(
+          'seed $seed',
+          (tester) => _run(
+            tester,
+            seed,
+            declared: true,
+            footers: true,
+            smallView: true,
+          ),
+        );
+      }
+    });
     for (final extents in _Extents.values) {
       for (final anchoring in [false, true]) {
         group('ops extents: $extents, anchoring: $anchoring', () {
