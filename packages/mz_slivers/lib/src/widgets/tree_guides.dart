@@ -291,7 +291,8 @@ class MzTreeItemInfo with Diagnosticable {
 ///
 /// Driven by an internal controller ticker on the render object so hovering an
 /// item or rail or selecting an active item animates purely during paint with
-/// zero widget rebuilds and zero layouts.
+/// zero widget rebuilds and zero layouts. The glow keeps still while
+/// [MediaQueryData.disableAnimations] is true.
 @immutable
 class MzTreeGuideHighlight with Diagnosticable {
   /// Creates an [MzTreeGuideHighlight] configuration.

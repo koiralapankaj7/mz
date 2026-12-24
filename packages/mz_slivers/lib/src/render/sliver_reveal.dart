@@ -392,7 +392,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   }) {
     final reveal = _Reveal(
       item: itemIndex,
-      duration: duration < .zero ? .zero : duration,
+      duration: animates && duration > .zero ? duration : .zero,
       curve: curve,
       alignment: alignment != null && alignment.isFinite ? alignment : null,
       rect: rect,

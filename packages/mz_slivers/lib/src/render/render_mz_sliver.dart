@@ -152,6 +152,14 @@ abstract class RenderMzSliverBase extends RenderSliver
   TickerProvider get vsync => _vsync;
   TickerProvider _vsync;
 
+  /// Whether the list may animate: false while the platform or an enclosing
+  /// [MediaQuery] asks for no animations ([MediaQueryData.disableAnimations]).
+  ///
+  /// Everything of the list that moves over time asks here: the glow of the
+  /// tree guides, layout transitions, drags and reveals.
+  bool get animates => _animates;
+  bool _animates = true;
+
   // Optional FLIP layout-transition controller; allocated lazily only when
   // a transition duration is set.
   MzLayoutTransition? _transition;
@@ -547,9 +555,14 @@ class RenderMzSliver extends RenderMzSliverBase
     _adoptCompiledIndex(MzSliverIndex.of(_data), null);
   }
 
-  /// Applies all configuration properties from [widget] and [direction] in
-  /// one pass (replacing the 14-setter cascade in `RawMzSliver`).
-  void updateFrom(RawMzSliver widget, TextDirection direction) {
+  /// Applies all configuration properties from [widget], [direction] and
+  /// [animates] in one pass (replacing the 14-setter cascade in
+  /// `RawMzSliver`).
+  void updateFrom(
+    RawMzSliver widget,
+    TextDirection direction, {
+    bool animates = true,
+  }) {
     final list = widget.list;
     if (!identical(widget.vsync, _vsync)) {
       _vsync = widget.vsync;
@@ -574,7 +587,12 @@ class RenderMzSliver extends RenderMzSliverBase
       extentEasingState = _extentEasing == null ? null : MzExtentEasingState();
       markNeedsLayout();
     }
-    final transition = list.layoutTransition;
+    if (animates != _animates) {
+      _animates = animates;
+      _treeGuides?.syncGlow();
+      markNeedsPaint();
+    }
+    final transition = animates ? list.layoutTransition : null;
     if (transition != null || _transition != null) {
       (_transition ??= MzLayoutTransition(
         this,

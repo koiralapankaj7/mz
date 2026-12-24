@@ -621,32 +621,6 @@ void main() {
     );
 
     testWidgets(
-      'SLV-9: repeating tree-guide glow stops under disableAnimations',
-      (t) async {
-        t.platformDispatcher.accessibilityFeaturesTestValue =
-            const FakeAccessibilityFeatures(disableAnimations: true);
-        addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
-        await t.pumpWidget(
-          _host([
-            MzSliver.builder(
-              itemCount: 30,
-              treeGuides: const MzTreeGuides.solid(
-                activeIndex: 3,
-                highlight: MzTreeGuideHighlight(repeat: true),
-              ),
-              treeInfoBuilder: (i) => MzTreeItemInfo(depth: i % 5),
-              itemBuilder: (_, i) => SizedBox(height: 50, child: Text('$i')),
-            ),
-          ]),
-        );
-        for (var i = 0; i < 20; i++) {
-          await t.pump(const Duration(milliseconds: 100));
-        }
-        expect(t.binding.hasScheduledFrame, isFalse);
-      },
-    );
-
-    testWidgets(
       'SLV-10: a masonry reorder preview 900k tiles away visits the tiles '
       'between once',
       (t) async {

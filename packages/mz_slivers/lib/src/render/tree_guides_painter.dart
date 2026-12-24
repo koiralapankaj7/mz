@@ -106,7 +106,7 @@ final class MzSliverTreeGuidesController {
             old.activeLevel != next.activeLevel) &&
         next.activeIndex != null;
     final hlChanged = old.highlight != next.highlight;
-    _syncGlowController(restartSweep: activeChanged || hlChanged);
+    syncGlow(restartSweep: activeChanged || hlChanged);
     if (visualChanged) {
       _sliver.markNeedsPaint();
     }
@@ -143,7 +143,7 @@ final class MzSliverTreeGuidesController {
     _attached = true;
     _pausedOffscreen = false;
     _syncRepaintListener();
-    _syncGlowController();
+    syncGlow();
   }
 
   void detach() {
@@ -182,7 +182,7 @@ final class MzSliverTreeGuidesController {
       _lastVisibleFirst = -1;
       _lastVisibleLast = -1;
     }
-    _syncGlowController();
+    syncGlow();
   }
 
   void _clearHoverDeferred(MzTreeGuideHoverCallback? callback) {
@@ -335,18 +335,15 @@ final class MzSliverTreeGuidesController {
     return false;
   }
 
-  void _syncGlowController({bool restartSweep = false}) {
+  /// Runs or stops the glow, as the highlight, its targets and
+  /// [RenderMzSliverBase.animates] ask.
+  void syncGlow({bool restartSweep = false}) {
     final hl = _guides.highlight;
     final hasAlways = hl != null && _hasConditionalGlowTarget;
     final hasInteraction = _hasActiveGlowTarget;
-    final reduceMotion = RendererBinding
-        .instance
-        .platformDispatcher
-        .accessibilityFeatures
-        .disableAnimations;
     if (!_attached ||
         _pausedOffscreen ||
-        reduceMotion ||
+        !_sliver.animates ||
         hl == null ||
         hl.duration <= Duration.zero ||
         (!hasAlways && !hasInteraction)) {
@@ -396,18 +393,10 @@ final class MzSliverTreeGuidesController {
 
   double get _glowProgress {
     final hl = _guides.highlight;
-    final ctrl = _glowController;
     if (hl == null) return 0;
-    if (ctrl == null) {
-      return RendererBinding
-              .instance
-              .platformDispatcher
-              .accessibilityFeatures
-              .disableAnimations
-          ? 1.0
-          : 0;
-    }
-    return hl.curve.transform(ctrl.value);
+    if (!_sliver.animates) return 1;
+    final ctrl = _glowController;
+    return ctrl == null ? 0 : hl.curve.transform(ctrl.value);
   }
 
   /// Performs O(1) hit-testing against visible pinned/unpinned items and
@@ -570,7 +559,7 @@ final class MzSliverTreeGuidesController {
     _hoveredLevel = level;
     _guides.onGuideHover?.call(index, level);
     if (_guides.highlight != null) {
-      _syncGlowController(restartSweep: _guides.highlight!.traceOnHover);
+      syncGlow(restartSweep: _guides.highlight!.traceOnHover);
     }
     if (_guides.hoverColor != null ||
         _guides.hoverGradient != null ||
@@ -588,7 +577,7 @@ final class MzSliverTreeGuidesController {
     _hoveredLevel = null;
     _cellHoverTarget = null;
     _guides.onGuideHover?.call(null, null);
-    _syncGlowController();
+    syncGlow();
     _sliver.markNeedsPaint();
   }
 
@@ -822,7 +811,7 @@ final class MzSliverTreeGuidesController {
       if (_pausedOffscreen || (condGlow && !_sawConditionalGlow)) {
         _pausedOffscreen = false;
         if (condGlow) _sawConditionalGlow = true;
-        _syncGlowController();
+        syncGlow();
       }
     } finally {
       _inPaint = false;
@@ -1215,7 +1204,7 @@ final class MzSliverTreeGuidesController {
               !_hasActiveGlowTarget)) {
         _sawConditionalGlow = sawConditionalGlow;
         _pausedOffscreen = false;
-        _syncGlowController();
+        syncGlow();
       }
     } finally {
       _inPaint = false;

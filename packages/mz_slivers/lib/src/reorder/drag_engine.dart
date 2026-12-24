@@ -165,8 +165,6 @@ final class MzReorderEngine {
           ?..requestLayoutSync()
           ..markNeedsLayout();
       }
-    } else if (session == null) {
-      displaceAnim?.duration = m.displaceAnimationDuration;
     }
     if (!_disposed &&
         sameData &&
@@ -363,14 +361,15 @@ final class MzReorderEngine {
   /// Single shared displacement animation.
   AnimationController? displaceAnim;
 
-  AnimationController? _ensureDisplaceAnim() => displaceAnim ??=
-      AnimationController(
-          vsync: host,
-          duration: (_config?.motion ?? const MzReorderMotion())
-              .displaceAnimationDuration,
-        )
+  AnimationController _ensureDisplaceAnim() =>
+      displaceAnim ??= AnimationController(vsync: host)
         ..addListener(_onDisplaceTick)
         ..addStatusListener(_onDisplaceAnimStatus);
+
+  /// How long an animation of the drag that starts now takes: [duration], or
+  /// no time while the list may not animate ([RenderMzSliver.animates]).
+  Duration animationTime(Duration duration) =>
+      renderer?.animates ?? true ? duration : .zero;
 
   void _pushDisplacement(
     MzSliverReorderPaint paint,
@@ -1104,13 +1103,15 @@ final class MzReorderEngine {
     MzReorderableItemState item,
     Offset position,
   ) {
-    // Build the shared displacement animation on the first real pickup.
-    // Lists that never reorder pay nothing for it. A duration changed
-    // during the previous drag applies from this one.
-    _ensureDisplaceAnim()?.duration = config.motion.displaceAnimationDuration;
     final scrollable = _scrollable = Scrollable.maybeOf(item.context);
     final r = renderer = item.context
         .findAncestorRenderObjectOfType<RenderMzSliver>();
+    // Build the shared displacement animation on the first real pickup.
+    // Lists that never reorder pay nothing for it. A duration changed
+    // during the previous drag applies from this one.
+    _ensureDisplaceAnim().duration = animationTime(
+      config.motion.displaceAnimationDuration,
+    );
     dragBoundary = config.dragBoundaryProvider?.call(item.context);
     _autoScroller?.stopAutoScroll();
     _autoScroller = scrollable == null

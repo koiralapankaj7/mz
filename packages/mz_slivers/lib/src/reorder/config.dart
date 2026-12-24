@@ -568,7 +568,9 @@ class MzReorderConfig with Diagnosticable {
 ///
 /// Controls item displacement, pickup and displacement animation durations,
 /// drop-into hover delay, and edge auto-scrolling speed. Defaults match
-/// Flutter's reorderable lists.
+/// Flutter's reorderable lists. A drag that starts while
+/// [MediaQueryData.disableAnimations] is true takes no time for either
+/// animation.
 @immutable
 class MzReorderMotion with Diagnosticable {
   /// Creates an [MzReorderMotion] configuration.

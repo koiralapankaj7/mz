@@ -315,7 +315,8 @@ class MzSliver extends StatefulWidget {
   /// layout positions and departing items stay mounted until they exit.
   /// Pinned items do not animate. [AnimationStyle.duration] controls length
   /// and [AnimationStyle.curve] defaults to [Curves.easeInOut]; reverse fields
-  /// are unused. Defaults to `null` (instant switch).
+  /// are unused. Items switch at once while [MediaQueryData.disableAnimations]
+  /// is true. Defaults to `null` (instant switch).
   final AnimationStyle? layoutTransition;
 
   /// Decoration painted behind sections in this sliver, or `null` for none.
@@ -524,76 +525,16 @@ class MzSliver extends StatefulWidget {
           ifTrue: 'scroll anchoring',
         ),
       )
-      ..add(
-        DiagnosticsProperty<AnimationStyle>(
-          'layoutTransition',
-          layoutTransition,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzSectionDecoration>(
-          'sectionDecoration',
-          sectionDecoration,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzSectionSpacing>(
-          'sectionSpacing',
-          sectionSpacing,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzSliverSkeleton>(
-          'skeleton',
-          skeleton,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzReorderConfig>(
-          'reorder',
-          reorder,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzMountPacing>(
-          'pacing',
-          pacing,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzSliverItemReuse>(
-          'itemReuse',
-          itemReuse,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzExtentEasing>(
-          'extentEasing',
-          extentEasing,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzTreeGuides>(
-          'treeGuides',
-          treeGuides,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzSliverSemanticsResolver>(
-          'semantics',
-          semantics,
-          defaultValue: null,
-        ),
-      )
+      ..add(debugSetting('layoutTransition', layoutTransition))
+      ..add(debugSetting('sectionDecoration', sectionDecoration))
+      ..add(debugSetting('sectionSpacing', sectionSpacing))
+      ..add(debugSetting('skeleton', skeleton))
+      ..add(debugSetting('reorder', reorder))
+      ..add(debugSetting('pacing', pacing))
+      ..add(debugSetting('itemReuse', itemReuse))
+      ..add(debugSetting('extentEasing', extentEasing))
+      ..add(debugSetting('treeGuides', treeGuides))
+      ..add(debugSetting('semantics', semantics))
       ..add(StringProperty('semanticsId', semanticsId, defaultValue: null));
   }
 }
@@ -669,6 +610,9 @@ class MzSliverState extends State<MzSliver>
   /// a 10,000-row chat) at 120 FPS without mounting intermediate off-screen
   /// rows. When non-null, [maxAnimatedViewports] must be finite and greater
   /// than zero (for example `3.0`).
+  ///
+  /// The list jumps, whatever the [duration], while
+  /// [MediaQueryData.disableAnimations] is true.
   ///
   /// The returned [Future] completes once the final correction settles (after
   /// [duration] when non-zero), or immediately if interrupted by a newer
@@ -1053,7 +997,11 @@ class RawMzSliver extends SliverWithKeepAliveWidget {
   void updateRenderObject(
     BuildContext context,
     covariant RenderMzSliver renderObject,
-  ) => renderObject.updateFrom(this, Directionality.maybeOf(context) ?? .ltr);
+  ) => renderObject.updateFrom(
+    this,
+    Directionality.maybeOf(context) ?? .ltr,
+    animates: !(MediaQuery.maybeDisableAnimationsOf(context) ?? false),
+  );
 }
 
 /// Item-local metadata for widgets inside a reorderable [MzSliver] row,

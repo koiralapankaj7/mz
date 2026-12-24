@@ -74,7 +74,9 @@ class MzDragSession extends Drag {
     dragPosition = initialPosition;
     proxyAnimation = AnimationController(
       vsync: vsync,
-      duration: engine.requireConfig().motion.pickupAnimationDuration,
+      duration: engine.animationTime(
+        engine.requireConfig().motion.pickupAnimationDuration,
+      ),
     )..forward();
   }
 
