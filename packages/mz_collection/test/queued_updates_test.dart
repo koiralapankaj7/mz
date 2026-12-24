@@ -265,6 +265,26 @@ void main() {
       expect(requests, 2);
     });
 
+    test('a flush while queueUpdates goes on leaves the later ones queued, '
+        'and they are asked for', () {
+      final c = _controller();
+      var requests = 0;
+      c.addFlushRequestListener(() => requests++);
+      Iterable<_Quote> feed() sync* {
+        yield _quote(1, price: 9);
+        yield _quote(2, price: 9);
+        c.flushUpdates();
+        yield _quote(3, price: 9);
+      }
+
+      c.queueUpdates(feed());
+      expect([c['q1']!.price, c['q2']!.price, c['q3']!.price], [9, 9, 3]);
+      expect(c.queuedUpdateCount, 1);
+      expect(requests, 1);
+      expect(c.flushUpdates(), 1);
+      expect(c['q3']!.price, 9);
+    });
+
     test('an empty queueUpdates asks for nothing', () {
       final c = _controller();
       var requests = 0;

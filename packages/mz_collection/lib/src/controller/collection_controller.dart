@@ -2659,8 +2659,7 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     final key = keyOf(item);
     _requireOpen();
-    final queued = _queued ??= _spareQueue ?? <String, T>{};
-    _spareQueue = null;
+    final queued = _openQueue();
     final requests = queued.isEmpty;
     _merge(queued, key, item);
     if (requests) _requestFlush();
@@ -2672,13 +2671,14 @@ class CollectionController<T> with ChangeListenable {
   /// updates queued before it stay queued, with their flush asked for.
   void queueUpdates(Iterable<T> items) {
     _requireOpen();
-    final queued = _queued ??= _spareQueue ?? <String, T>{};
-    _spareQueue = null;
-    final requests = queued.isEmpty;
+    var requests = false;
     try {
       for (final item in items) {
         final key = keyOf(item);
         _requireOpen();
+        // Not before the loop: what gives the items may flush those so far.
+        final queued = _openQueue();
+        requests |= queued.isEmpty;
         _merge(queued, key, item);
       }
     } finally {
@@ -2686,8 +2686,14 @@ class CollectionController<T> with ChangeListenable {
       // before it would otherwise wait for a flush nobody asked for, and
       // every later one with them (a queue that is not empty asks no
       // more).
-      if (requests && queued.isNotEmpty && !_isDisposed) _requestFlush();
+      if (requests && queuedUpdateCount > 0) _requestFlush();
     }
+  }
+
+  Map<String, T> _openQueue() {
+    final queued = _queued ??= _spareQueue ?? <String, T>{};
+    _spareQueue = null;
+    return queued;
   }
 
   // Keeps [item] as the queued update of [key] unless the one queued
