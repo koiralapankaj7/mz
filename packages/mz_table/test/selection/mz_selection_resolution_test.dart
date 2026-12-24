@@ -378,6 +378,79 @@ void main() {
     });
   });
 
+  group('a range whose rows moved', () {
+    late SelectionBench b;
+
+    // Rows 1 to 4 of column b, made by a press and a Shift press.
+    Future<void> select(WidgetTester tester) async {
+      b = SelectionBench(tester, rows: [for (var i = 0; i < 8; i++) i]);
+      await b.pump();
+      await b.tap(1, 'b');
+      await b.tap(4, 'b', shift: true);
+      expect(b.shown, {'b1', 'b2', 'b3', 'b4'});
+    }
+
+    testWidgets('never takes a row that came between its ends for another', (
+      tester,
+    ) async {
+      await select(tester);
+      b.rows = [0, 1, 2, 7, 4, 5, 6, 3];
+      await b.refresh();
+      expect(b.shown, {'b1'});
+      expect(await b.delete(), {'b1'});
+      expect((await b.paste('v')).keys, ['b1']);
+    });
+
+    testWidgets('keeps them as they change places between its ends', (
+      tester,
+    ) async {
+      await select(tester);
+      b.rows = [7, 0, 1, 3, 2, 4, 5, 6];
+      await b.refresh();
+      expect(b.shown, {'b1', 'b2', 'b3', 'b4'});
+      expect(await b.delete(), {'b1', 'b2', 'b3', 'b4'});
+    });
+
+    testWidgets('keeps them as one between its ends loads', (tester) async {
+      b = SelectionBench(tester)..loading = {2};
+      await b.pump();
+      await b.tap(1, 'b');
+      await b.tap(4, 'b', shift: true);
+      b.loading = {};
+      await b.refresh();
+      expect(b.shown, {'b1', 'b2', 'b3', 'b4'});
+      // It has its key from here on.
+      b.rows = [0, 1, 5, 3, 4, 2];
+      await b.refresh();
+      expect(b.shown, {'b1'});
+    });
+
+    testWidgets('reads a row once, as the range grows to it', (tester) async {
+      b = SelectionBench(tester, rows: [for (var i = 0; i < 5000; i++) i]);
+      await b.pump();
+      await b.tap(1, 'b');
+      b.range.setRange(const MzCellRange(1, 'b', 4000, 'b'));
+      await b.refresh();
+      b.keyReads = 0;
+      await b.tap(8, 'b', shift: true);
+      await b.tap(9, 'b', shift: true);
+      expect(b.keyReads, lessThan(100));
+    });
+
+    testWidgets('reads no row as only the columns change', (tester) async {
+      b = SelectionBench(tester, rows: [for (var i = 0; i < 5000; i++) i])
+        ..dataVersion = 1;
+      await b.pump();
+      b.range.setRange(const MzCellRange(1, 'b', 4000, 'b'));
+      await b.refresh();
+      b
+        ..keyReads = 0
+        ..ids = ['a', 'c', 'b'];
+      await b.refresh();
+      expect(b.keyReads, lessThan(100));
+    });
+  });
+
   group('a range whose columns moved', () {
     testWidgets('copies its own columns in the shown order', (tester) async {
       final b = SelectionBench(tester, columns: ['a', 'b', 'c', 'd']);

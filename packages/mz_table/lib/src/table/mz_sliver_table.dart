@@ -1590,9 +1590,9 @@ class _MzSliverTableState extends State<MzSliverTable>
     final own = widget.controller == null;
     final plan = columnPlan;
     final ranges = rows || columns ? ctrl.existingRange : null;
-    if (ranges?.follow(widget.delegate, ctrl.cursor, prevPlan, plan) ?? false) {
-      _markChanged();
-    }
+    final moved = rows ? widget.delegate : null;
+    final followed = ranges?.follow(moved, ctrl.cursor, prevPlan, plan);
+    if (followed ?? false) _markChanged();
     if (columns && own) {
       ctrl.dropFilterDrafts((id) => plan.columnById(id) != null);
     }

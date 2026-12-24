@@ -37,6 +37,15 @@ class SelectionBench {
   /// The rows the table shows disabled, by key.
   Set<Object> disabled = {};
 
+  /// The rows still to load, which have no key yet.
+  Set<Object> loading = {};
+
+  /// The version of the rows ([MzTableDelegate.dataVersion]).
+  Object? dataVersion;
+
+  /// How many keys the table read from its delegate.
+  int keyReads = 0;
+
   /// The ticked rows, where the table ticks rows.
   MzSelectedRows ticked = MzSelectedRows.none;
 
@@ -100,7 +109,11 @@ class SelectionBench {
         itemExtent: itemExtent,
         delegate: MzTableBuilderDelegate(
           rowCount: rows.length,
-          rowKey: (i) => rows[i],
+          dataVersion: dataVersion,
+          rowKey: (i) {
+            keyReads++;
+            return loading.contains(rows[i]) ? null : rows[i];
+          },
           indexOfRowKey: indexed
               ? (key) => switch (rows.indexOf(key)) {
                   -1 => null,

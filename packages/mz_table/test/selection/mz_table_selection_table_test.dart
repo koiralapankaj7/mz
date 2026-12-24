@@ -1343,16 +1343,16 @@ void main() {
       expect(await copy(tester), 'b1');
     });
 
-    testWidgets('a sort that keeps its end rows as far apart moves it with '
-        'them', (tester) async {
+    testWidgets('a sort that puts another row between its end rows leaves '
+        'the anchor cell', (tester) async {
       await pump(tester);
       controller.cursor.focusCell(2, 'b');
       await press(tester, down, shift: true);
       await press(tester, down, shift: true);
       expect(await copy(tester), 'b2\nb3\nb4');
       await setItems(tester, [2, 7, 4, 0, 1, 3, 5, 6, 8, 9]);
-      expect(controller.range.ranges, [const MzCellRange(0, 'b', 2, 'b')]);
-      expect(await copy(tester), 'b2\nb7\nb4');
+      expect(controller.range.ranges, [const MzCellRange(0, 'b', 0, 'b')]);
+      expect(await copy(tester), 'b2');
     });
 
     testWidgets('a row inserted inside it does not join it', (tester) async {
