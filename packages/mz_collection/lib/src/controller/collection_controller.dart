@@ -441,7 +441,8 @@ final class CollectionExpansionChanged extends CollectionChange {
 class CollectionController<T> with ChangeListenable {
   /// Creates a collection controller.
   ///
-  /// - [keyOf] - Function to extract unique key from item (required)
+  /// - [keyOf] - The unique key of an item (required). Read often: it has to
+  ///   answer the same whenever it is asked for an item, and not throw.
   /// - [dataLoader] - Optional function to fetch data from external source.
   ///   Its [PageRequest] lists every active filter, search and sort,
   ///   local ones included; skip the ids the server does not handle.

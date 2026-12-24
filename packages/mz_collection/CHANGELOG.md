@@ -201,7 +201,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A state in a URL (`toQueryString`) survives a router that takes the query apart
   and writes it again. A comma or backslash inside an id or a value has a backslash
   before it (`%5C%2C`). Addresses of 0.1 are read as before, but for a single id
-  with a comma in it: `selected=a%2Cb` names two ids now.
+  with a comma in it (`selected=a%2Cb` names two ids now), two backslashes in a
+  row (they are one now) and the text `\0` (it is `null` now).
 - Opening or closing everything reads the rows once: a grouped tree of 100,000 rows
   opens in 10 ms, before in 64.
 - Finding many rows by key after a sort, and adding thousands of items at one place,
