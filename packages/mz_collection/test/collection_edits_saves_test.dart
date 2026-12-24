@@ -1477,6 +1477,42 @@ void main() {
     expect(saves.edits.isDirty, isFalse);
   });
 
+  test('revert puts a field back that its row lost with another one', () async {
+    // The two only go together: b is never less than a.
+    final rows = CollectionController<_Row>(keyOf: (row) => row.id)
+      ..addAll([(id: '0', a: 10, b: 20)]);
+    addTearDown(rows.dispose);
+    final sent = <FieldChange<_Row>>[];
+    void show(int a, int b) => rows.update('0', (row) => (id: '0', a: a, b: b));
+    final edits = CollectionEdits(
+      rows,
+      write: (changes) {
+        sent.addAll(changes);
+        rows.update(
+          '0',
+          (row) =>
+              changes.fold(row, (row, it) => it.field.write(row, it.value)),
+        );
+      },
+    );
+    addTearDown(edits.dispose);
+    edits
+      ..setFields([FieldChange('0', _a, 8), FieldChange('0', _b, 9)])
+      ..settle([...sent], isStored: true);
+    sent.clear();
+    await edits.undo();
+    expect(edits.isDirty, isFalse);
+    final a = sent.singleWhere((it) => it.field == _a);
+    final b = sent.singleWhere((it) => it.field == _b);
+    edits
+      ..forget([b], restore: () => show(8, 9))
+      ..forget([a], restore: () {});
+    expect(edits.dirtyFieldsOf('0'), {'a', 'b'});
+    await edits.revert();
+    expect(rows['0'], (id: '0', a: 10, b: 20));
+    expect(edits.isDirty, isFalse);
+  });
+
   test('an edit that the server stores as the accepted value leaves nothing '
       'to revert', () {
     final saves = _Saves()..set('0', _a, 1);

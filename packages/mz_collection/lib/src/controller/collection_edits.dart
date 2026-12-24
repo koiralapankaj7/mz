@@ -540,9 +540,18 @@ class CollectionEdits<T> with ChangeListenable {
         else
           held,
     ];
+    // A row can lose the change of another field with it, when the two do not
+    // go together without it.
+    final others = _changedBeside(cells);
+    final othersBefore = _valuesOf(others);
     _batched(restore);
     if (_disposed || refused.isEmpty) return;
-    final moves = _movesOf(cells, before);
+    final moves = [
+      ..._movesOf(cells, before),
+      ..._movesOf(others, othersBefore).where(
+        (move) => !_sameValue(move.change.value, move.before),
+      ),
+    ];
     _tell(() {
       moves.forEach(_track);
       for (final change in refused) {
@@ -738,6 +747,21 @@ class CollectionEdits<T> with ChangeListenable {
       unsettled.add(turn);
       turn.begin();
     }
+  }
+
+  // The other fields of the rows of [changes] with a change that can still be
+  // refused, and the last one of each.
+  List<FieldChange<T>> _changedBeside(List<FieldChange<T>> changes) {
+    final cells = {for (final it in changes) (it.key, it.field.id)};
+    return [
+      for (final key in {for (final it in changes) it.key})
+        for (final _Unsettled(:turns) in (_unsettled[key] ?? const {}).values)
+          if (turns.lastOrNull case _Turn(
+            edit: _FieldEdit(:final field),
+            :final after,
+          ) when !cells.contains((key, field.id)))
+            FieldChange(key, field, after),
+    ];
   }
 
   // The last change of a field, when that one can still be refused.
