@@ -73,12 +73,14 @@ Map<String, Rect> _shown(WidgetTester t, {double height = 600}) {
 /// declared [heights] that holds for every tile. Of measured ones, tiles above
 /// the view that are not measured yet make room in their column for those that
 /// are, so there it is asked of the columns that are over: no later tile starts
-/// below their end.
+/// below their end, but for those [laidOut] before, which keep their columns
+/// ([MzMasonryLayout.applyExtentChanges]).
 (Set<int>, String?) _columnsPast(
   double top,
   MzItemExtents items, {
   required int columns,
   required List<double>? heights,
+  required Map<int, int> laidOut,
 }) {
   final ends = {
     for (var c = 0; c < columns; c++) (c * 800 / columns).round(): 0.0,
@@ -95,7 +97,14 @@ Map<String, Rect> _shown(WidgetTester t, {double height = 600}) {
       wrong ??= 'tile $i is not where its height puts it';
     }
     ends[column] = at + items.extentAt(i);
-    latest.updateAll((c, last) => c == column ? 0 : math.max(last, at));
+    final stays = laidOut[i] == column;
+    latest.updateAll(
+      (c, last) => c == column
+          ? 0
+          : stays
+          ? last
+          : math.max(last, at),
+    );
   }
   final going = {
     for (final MapEntry(key: column, value: end) in ends.entries)
@@ -340,6 +349,7 @@ void main() {
             ];
             final cols = 2 + r.nextInt(3);
             final c = ScrollController();
+            final laidOut = <int, int>{};
             Future<void> show() => t.pumpWidget(
               MaterialApp(
                 home: CustomScrollView(
@@ -368,10 +378,12 @@ void main() {
                 case 0:
                   c.jumpTo(r.nextDouble() * c.position.maxScrollExtent);
                 case 1:
-                  h[r.nextInt(h.length)] = 12.0 + r.nextInt(500);
+                  final at = r.nextInt(h.length);
+                  h[at] = 12.0 + r.nextInt(500);
                   version++;
                 case 2:
-                  h.insert(r.nextInt(h.length), 12.0 + r.nextInt(300));
+                  final at = r.nextInt(h.length);
+                  h.insert(at, 12.0 + r.nextInt(300));
                   version++;
                 default:
                   c.jumpTo(
@@ -395,12 +407,19 @@ void main() {
               String? why;
               // Near the end a column may be over: the last rows of another
               // one can be taller than the viewport.
+              final render = t.renderObject<RenderMzSliver>(
+                find.byType(MzSliver),
+              );
               final (going, misplaced) = _columnsPast(
                 c.offset,
-                t.renderObject<RenderMzSliver>(find.byType(MzSliver)).items,
+                render.items,
                 columns: cols,
                 heights: measured ? null : h,
+                laidOut: laidOut,
               );
+              for (final i in render.itemChildren.keys) {
+                laidOut[i] = render.items.crossOffsetOf(i).round();
+              }
               if (misplaced != null) {
                 why = misplaced;
               } else if (!setEquals(columns.keys.toSet(), going)) {

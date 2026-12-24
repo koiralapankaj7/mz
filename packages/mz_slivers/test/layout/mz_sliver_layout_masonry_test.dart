@@ -321,33 +321,42 @@ void main() {
       ]);
     });
 
-    test('moves the items after it where its run starts', () {
+    test('moves every column alike where its run starts', () {
       expect(offsetsAfter(2, 100), [
-        for (final row in [0, 80, 160, 240, 320]) ...[
-          row,
-          row,
-          if (row == 0) 0 else row + 20,
-        ],
+        ...[0, 0, 0],
+        for (final row in [100, 180, 260, 340]) ...[row, row, row],
+      ]);
+    });
+
+    test('takes all but a pixel of an estimate', () {
+      expect(offsetsAfter(5, 80 + 79), [
+        ...[0, 0, 0],
+        ...[80, 80, 1],
+        for (final row in [160, 240, 320]) ...[row, row, row],
+      ]);
+      expect(offsetsAfter(5, 80 + 80), [
+        ...[0, 0, 0],
+        // The estimates of the other columns grow by the pixel left.
+        ...[80, 80, 1],
+        for (final row in [161, 241, 321]) ...[row, row, row],
       ]);
     });
   });
 
   // What the renderer measures as the view moves: rows above the rows the
   // previous layout laid out ([MzItemExtents.keptRows]) and rows below
-  // them. Every item measured before keeps its column, the kept rows their
-  // places, the rows above them keep their ends (the estimates above take
-  // the change), and each column's items follow one another. That is within a
-  // run: after a measured item with no kept row in its column of the run, or
-  // too few estimates above it there to take the change, the items flow anew
-  // (the renderer corrects by the first kept row).
-  group('measured items keep their columns, kept rows their places', () {
+  // them. The kept rows keep their columns, and their places while the
+  // estimates above them in their run make room in every column: each can give
+  // all but a pixel. Each column's items follow one another without a gap.
+  group('kept rows keep their columns, and their places while there is room '
+      'above', () {
     for (final seed in fuzzSeeds(60)) {
       test('seed $seed', () {
         final random = math.Random(seed);
         final count = 200 + random.nextInt(200);
         final kindOf = <int, TestRowKind>{
           for (var i = 0; i < count; i++)
-            if (random.nextInt(60) == 0) i: TestRowKind.section,
+            if (random.nextInt(25) == 0) i: TestRowKind.section,
         };
         final layout = MzMasonryLayout(
           gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
@@ -397,56 +406,51 @@ void main() {
           items: items,
           sink: sink,
         );
-        // Whether the item measured at [j] has a kept row below it in its
-        // column of the run, and the estimates above it there can take what it
-        // and the measured ones above it grew by: each gives all but a pixel.
-        bool takenAbove(int j) {
-          bool inColumn(int i) => old[2 * count + i] == old[2 * count + j];
-          var below = j + 1;
-          while (below < last &&
-              !kindOf.containsKey(below) &&
-              (below < first || !inColumn(below))) {
-            below++;
-          }
-          if (below == last || kindOf.containsKey(below)) return false;
-          var growth = 0.0;
-          var estimates = 0;
-          for (var i = j; i >= 0 && !kindOf.containsKey(i); i--) {
-            if (!inColumn(i)) continue;
-            if (changes[i] case final extent?) {
-              growth += math.max(0, extent - 80);
-            } else {
-              estimates++;
-            }
-          }
-          return estimates > 0 && growth <= estimates * 79;
-        }
-
         final now = snapshotOf(sink);
-        if (changes.keys.where((j) => j < first).every(takenAbove)) {
-          for (var i = first; i < last; i++) {
-            expect(now[i], old[i], reason: 'offset of kept row $i');
-          }
-          for (var i = 0; i < count; i++) {
-            // Rows measured as they come into view are placed anew.
-            if (!sink.estimatedAt(i) && !changes.containsKey(i)) {
-              expect(now[2 * count + i], old[2 * count + i], reason: 'column');
-            }
-          }
+        double column(List<double> places, int i) => places[2 * count + i];
+        final moves = <double>{};
+        for (var i = first; i < last; i++) {
+          expect(column(now, i), column(old, i), reason: 'column of $i');
+        }
+        var start = first;
+        while (start > 0 && !kindOf.containsKey(start - 1)) {
+          start--;
+        }
+        // What the estimates above those measured in the run of the first
+        // kept row can still give, by column.
+        final above = changes.keys.where((j) => j >= start && j < first);
+        final lowest = above.fold(start, math.max);
+        final room = <double, double>{};
+        for (var i = start; i < last && !kindOf.containsKey(i); i++) {
+          final own = room[column(now, i)] ?? 0;
+          if (i >= first) moves.add((now[i] - old[i]).roundToDouble());
+          final gives = i < lowest && sink.estimatedAt(i);
+          room[column(now, i)] = gives ? own + now[count + i] - 1 : own;
+          if (gives) expect(now[count + i], greaterThan(1 - 1e-9));
+        }
+        final inRun = changes.keys.every((j) => j >= start);
+        if (moves.length > 1 || inRun && moves.any((move) => move != 0)) {
+          expect(room.values, contains(closeTo(0, 1e-6)), reason: '$moves');
         }
         for (final MapEntry(key: j, value: extent) in changes.entries) {
           expect(now[count + j], extent);
         }
-        // Items of one column follow one another.
-        final bottoms = <double, double>{};
+        // Items of one column follow one another from the start of their run.
+        final ends = <double, double>{};
+        var runStart = 0.0;
+        var end = 0.0;
         for (var i = 0; i < count; i++) {
+          final bottom = now[i] + now[count + i];
           if (kindOf.containsKey(i)) {
-            bottoms.clear();
+            expect(now[i], closeTo(end, 1e-6), reason: 'header $i');
+            ends.clear();
+            runStart = end = bottom;
             continue;
           }
-          final column = now[2 * count + i];
-          expect(now[i], greaterThanOrEqualTo((bottoms[column] ?? 0) - 1e-9));
-          bottoms[column] = now[i] + now[count + i];
+          final top = ends[column(now, i)] ?? runStart;
+          expect(now[i], closeTo(top, 1e-6), reason: 'item $i');
+          ends[column(now, i)] = bottom + layout.mainAxisSpacing;
+          end = math.max(end, bottom);
         }
       });
     }

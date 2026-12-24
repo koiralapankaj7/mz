@@ -5478,6 +5478,8 @@ final class _TestDeferred extends MzDeferredPlacement {
   _TestDeferred(this._onPlace);
   final void Function(int from, int to) _onPlace;
   @override
+  double get nextStart => 0;
+  @override
   void place(int from, int to) => _onPlace(from, to);
 }
 

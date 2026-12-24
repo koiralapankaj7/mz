@@ -670,8 +670,9 @@ class MzMasonryGridDelegateWithMaxCrossAxisExtent
 /// [SliverConstraints].
 ///
 /// Unmeasured items use the running measured average or [estimatedItemExtent]
-/// until measured. The same extents always give the same columns, so an item
-/// appended or changed below others leaves them where they are. During drag
+/// until measured. An item appended or changed below others leaves them where
+/// they are, and the items laid out keep their columns as those above them are
+/// measured ([applyExtentChanges]). During drag
 /// reorder, following tiles reflow smoothly to preview the hovered drop
 /// position, laid out as the drop leaves them.
 ///
@@ -928,13 +929,20 @@ final class MzMasonryLayout extends MzSliverLayout {
     return store.totalExtent;
   }
 
-  /// Applies measured tile extents while preserving visible column positions.
+  /// Applies measured tile extents; the tiles laid out before keep their
+  /// columns.
   ///
-  /// Matches [RenderSliverList] stability: a tile measured above previously
-  /// laid-out rows in its column keeps its trailing edge while unmeasured
-  /// tiles above absorb the delta; other changes reflow subsequent tiles in
-  /// place. Each measured tile remains in its assigned column so visible
-  /// content does not jump.
+  /// A tile measured above those joins the column that starts lowest there,
+  /// and the estimated tiles above it take up its extent, so that the tiles
+  /// below stay where they are. What a column has no estimates left for moves
+  /// every column alike, which a scroll correction makes up for as in a list.
+  /// Only where all estimates above are used up, at the start of a run of
+  /// columns or below tiles measured earlier, do the tiles laid out move
+  /// against each other: by as much as the ends that meet there lie apart, less
+  /// than two tiles.
+  ///
+  /// The tiles after one laid out before that changed, and after all of those,
+  /// flow anew.
   @override
   void applyExtentChanges({
     required Map<int, double> extents,
@@ -944,64 +952,57 @@ final class MzMasonryLayout extends MzSliverLayout {
     required MzItemExtentSource items,
     required MzItemLayoutSink sink,
   }) {
-    if (extents.isEmpty || itemCount == 0) return;
+    if (itemCount == 0) return;
     final store = _store(sink);
-    _MasonryFlow? made;
-    _MasonryFlow flow() => made ??= _flowFor(
-      constraints,
-      textDirection,
-      store,
-      _spanTest(items, store),
-      space: store.spaceForLayout,
-      offsets: store.offsetStore,
-      extentOf: items.extentOf,
-    );
-    final moved = [
-      for (final j in extents.keys.toList()..sort((a, b) => b - a))
-        if (extents[j] != store.extentAt(j) &&
-            (store.keptRows.isEmpty || !flow().absorb(j, extents)))
-          j,
-    ];
-    if (moved.isNotEmpty) {
-      _reflow(moved.reversed, extents, itemCount, store, flow);
-    }
-  }
-
-  // Places the items again from the first of [changed] to the last, at their
-  // new [extents]; the rest when they are read.
-  void _reflow(
-    Iterable<int> changed,
-    Map<int, double> extents,
-    int itemCount,
-    MzItemExtents sink,
-    _MasonryFlow Function() flow,
-  ) {
-    final first = changed.first;
+    final changed = [
+      for (final MapEntry(key: i, value: extent) in extents.entries)
+        if (extent != store.extentAt(i)) i,
+    ]..sort();
+    if (changed.isEmpty) return;
     final after = changed.last + 1;
-    sink.placeThrough(after - 1);
-    final placed = sink.placedBefore;
-    final placement = switch (sink.deferred) {
+    store.placeThrough(after - 1);
+    final placed = store.placedBefore;
+    final placement = switch (store.deferred) {
       final _MasonryPlacement p => p,
-      _ => _MasonryPlacement(flow(), sink, itemCount),
+      _ => _MasonryPlacement(
+        _flowFor(
+          constraints,
+          textDirection,
+          store,
+          _spanTest(items, store),
+          space: store.spaceForLayout,
+          offsets: store.offsetStore,
+          extentOf: items.extentOf,
+        ),
+        store,
+        itemCount,
+      ),
     };
-    placement.next.syncBuffers();
+    var next = placement.next..syncBuffers();
     placement.stale?.syncBuffers();
-    if (after < placed && placement.next.spec.stride > 0) {
+    final fit = placement.fit = next.fitAbove(changed, extents);
+    if (fit.still) {
+      next = next.copy();
+    } else if (after < placed && next.spec.stride > 0) {
       placement.restartAt(after, placed);
-      sink.defer(placement, after);
+      store.defer(placement, after);
     }
-    final next = placement.next..restoreBefore(first);
-    for (final i in changed) {
-      sink.extentStore[i] = extents[i]!;
-    }
-    final end = sink.placedBefore;
+    final first = fit.extents.keys.reduce(math.min);
+    next
+      ..restoreBefore(first)
+      ..apply(fit);
+    final end = fit.still ? after : store.placedBefore;
     for (var i = first; i < end; i++) {
-      next.place(i, again: true);
+      next.place(i, again: true, stay: fit.keeps(i));
     }
-    sink
+    store
       ..invalidateRangeBounds(first)
-      ..notePlacement(next.spec, end)
       ..noteMoved(end - first);
+    if (fit.still) {
+      if (end < placed) next.noteSlackAt(store.offsetAt(end));
+      return;
+    }
+    store.notePlacement(next.spec, end);
     placement.settleTotal(end);
   }
 
@@ -1038,6 +1039,12 @@ final class _MasonryPlacement extends MzDeferredPlacement {
   final _MasonryFlow next;
   final MzItemExtents sink;
   final int itemCount;
+
+  // How the last tiles measured fit in.
+  _MasonryFit? fit;
+
+  @override
+  double get nextStart => next.inRun ? next.bottoms.reduce(math.min) : next.y;
 
   // The flow the items `[placed, _staleEnd)` were placed by, and the total
   // extent it had.
@@ -1081,7 +1088,7 @@ final class _MasonryPlacement extends MzDeferredPlacement {
     stale?.syncBuffers();
     for (var i = from; i < to; i++) {
       stale?.follow(i);
-      next.place(i, again: i < _staleEnd);
+      next.place(i, again: i < _staleEnd, stay: fit?.keeps(i) ?? false);
       _reached(i + 1);
     }
     sink.notePlacement(next.spec, to);
@@ -1134,6 +1141,27 @@ final class _MasonryPlacement extends MzDeferredPlacement {
     final run = _laterStart - placed;
     return _later + (run == 0 ? next.end : next.endWith(run, placed));
   }
+}
+
+// How the tiles measured above the kept ones fit in there
+// ([_MasonryFlow.fitAbove]).
+final class _MasonryFit {
+  _MasonryFit(this.extents);
+
+  // The extents of the tiles measured, and of the estimates that make room.
+  final Map<int, double> extents;
+
+  // The columns of the tiles measured above.
+  final Map<int, int> columns = {};
+
+  // The tiles `[start, end)` keep their columns.
+  int start = 0;
+  int end = 0;
+
+  // Whether every tile after those measured stays where it is.
+  bool still = false;
+
+  bool keeps(int index) => index >= start && index < end;
 }
 
 bool _sectionBreak(MzSliverIndex? idx, int i) =>
@@ -1278,8 +1306,9 @@ final class _MasonryFlow {
   }
 
   /// Places item [index] after those before it, at its extent; [again], one not
-  /// measured keeps the extent it was placed by.
-  void place(int index, {bool again = false}) {
+  /// measured keeps the extent it was placed by. One to [stay] keeps its
+  /// column, any other joins the one that ends first.
+  void place(int index, {bool again = false, bool stay = false}) {
     if (!again || !store.estimatedAt(index)) {
       extents[index] = extentOf!(index);
     }
@@ -1294,12 +1323,12 @@ final class _MasonryFlow {
     }
     final previous = inRun ? offsets[index - 1] : 0.0;
     _openRun();
-    var column = 0;
-    for (var c = 1; c < spec.columns; c++) {
+    var column = stay ? _columnOf(index) : 0;
+    for (var c = 1; c < spec.columns && !stay; c++) {
       if (bottoms[c] < bottoms[column]) column = c;
     }
     final top = bottoms[column];
-    if (top < previous) store.noteOffsetSlack(previous - top);
+    if (top < previous) noteSlackAt(top);
     offsets[index] = top;
     crossOffsets[index] = _columnOffset(column);
     crossExtents[index] = spec.colWidth;
@@ -1320,58 +1349,98 @@ final class _MasonryFlow {
     }
   }
 
-  int _stepIn(int index, int column, int step, int limit) {
-    var i = index;
-    while (true) {
-      if (step > 0) {
-        i++;
-        if (i >= limit || restartsAt(i)) return -1;
-      } else {
-        if (i <= 0 || restartsAt(i)) return -1;
-        i--;
-      }
-      if (_columnOf(i) == column) return i;
+  /// Notes how far above the tiles placed so far one that starts at [top] may
+  /// start.
+  void noteSlackAt(double top) =>
+      store.noteOffsetSlack(bottoms.reduce(math.max) - top);
+
+  /// How the items [changed] fit in at their new extents ([changes]) while
+  /// the kept ones ([MzItemExtents.keptRows]) keep their columns and, where
+  /// the estimates above make room, their places.
+  _MasonryFit fitAbove(List<int> changed, Map<int, double> changes) {
+    final fit = _MasonryFit({for (final i in changed) i: changes[i]!});
+    final kept = store.keptRows;
+    if (kept.isEmpty || spec.stride <= 0) return fit;
+    final first = kept.reduce(math.min);
+    final last = kept.reduce(math.max);
+    var start = first;
+    while (start > changed.first && !restartsAt(start)) {
+      start--;
     }
+    var end = first;
+    while (end <= last && !spansAt(end) && (end == first || !restartsAt(end))) {
+      end++;
+    }
+    // The first kept tile of each column of the run.
+    final floors = List.filled(spec.columns, end);
+    for (var i = end - 1; i >= first; i--) {
+      if (kept.contains(i)) floors[_columnOf(i)] = i;
+    }
+    final above = [
+      for (final i in changed)
+        if (i >= start && i < end && i < floors[_columnOf(i)]) i,
+    ];
+    fit
+      ..start = start
+      ..end =
+          1 +
+          changed.firstWhere(
+            (i) => i >= first && i <= last && !above.contains(i),
+            orElse: () => last,
+          );
+    if (above.isEmpty) return fit;
+    final lowest = above.last;
+    // Where the tiles below start in each column, and the room it has to make.
+    final tops = (copy()..restoreBefore(lowest + 1)).bottoms;
+    final room = List<double>.filled(spec.columns, 0);
+    for (var i = lowest; i >= above.first; i--) {
+      final from = _columnOf(i);
+      final extent = extents[i] + spec.spacing;
+      if (!above.contains(i)) {
+        tops[from] -= extent;
+        continue;
+      }
+      var to = from;
+      for (var c = 0; c < spec.columns; c++) {
+        if (i < floors[c] && tops[c] > tops[to]) to = c;
+      }
+      fit.columns[i] = to;
+      final now = changes[i]! + spec.spacing;
+      tops[to] -= now;
+      room[from] -= extent;
+      room[to] += now;
+    }
+    // What one column cannot make moves them all.
+    var shift = 0.0;
+    for (var c = 0; c < spec.columns; c++) {
+      room[c] = _makeRoom(room[c], c, math.min(floors[c], lowest + 1), fit);
+      if (room[c].abs() > shift.abs()) shift = room[c];
+    }
+    for (var c = 0; c < spec.columns && shift != 0; c++) {
+      _makeRoom(room[c] - shift, c, math.min(floors[c], lowest + 1), fit);
+    }
+    return fit..still = shift == 0 && above.length == changed.length;
   }
 
-  bool absorb(int j, Map<int, double> changes) {
-    final count = store.placedBefore;
-    final kept = store.keptRows;
-    if (spec.stride <= 0 || j >= count || spansAt(j) || kept.contains(j)) {
-      return false;
+  // Takes [room] from the estimates of [column] above item [index], the
+  // nearest first and all but a pixel of each; returns what they do not have.
+  double _makeRoom(double room, int column, int index, _MasonryFit fit) {
+    var left = room;
+    for (var i = index; left != 0 && !restartsAt(i);) {
+      i--;
+      if (_columnOf(i) != column || !store.estimatedAt(i)) continue;
+      final extent = fit.extents[i] ?? extents[i];
+      final take = math.min(left, math.max<double>(0, extent - 1));
+      fit.extents[i] = extent - take;
+      left -= take;
+      if (i < fit.start) fit.start = i;
     }
-    final column = _columnOf(j);
-    var below = j;
-    do {
-      below = _stepIn(below, column, 1, count);
-    } while (below >= 0 && !kept.contains(below));
-    if (below < 0) return false;
-    final diff = changes[j]! - extents[j];
-    for (final commit in [false, true]) {
-      var moved = diff;
-      if (commit) {
-        offsets[j] -= moved;
-        extents[j] += moved;
-      }
-      var k = j;
-      while (moved != 0) {
-        k = _stepIn(k, column, -1, 0);
-        if (k < 0) return false;
-        if (store.estimatedAt(k) && !changes.containsKey(k)) {
-          final maxTake = math.max<double>(0, extents[k] - 1);
-          final take = moved > 0 ? math.min(moved, maxTake) : moved;
-          if (commit) extents[k] -= take;
-          moved -= take;
-        }
-        if (commit) offsets[k] -= moved;
-      }
-      if (commit) {
-        store
-          ..noteOffsetSlack(diff.abs())
-          ..invalidateRangeBounds(k);
-      }
-    }
-    return true;
+    return left;
+  }
+
+  void apply(_MasonryFit fit) {
+    fit.extents.forEach((i, extent) => extents[i] = extent);
+    fit.columns.forEach((i, c) => crossOffsets[i] = _columnOffset(c));
   }
 
   _MasonryFlow copy() => _MasonryFlow(

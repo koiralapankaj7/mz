@@ -79,9 +79,10 @@ abstract final class MzItemLayoutSink {
 /// A layout's placement of the items an [MzItemLayoutSink] holds from
 /// [MzItemExtents.placedBefore] on, left for when they are read.
 @internal
-// A class, not a function: a layout finds its own placement again.
-// ignore: one_member_abstracts
 abstract class MzDeferredPlacement {
+  /// Where the items left start at the earliest.
+  double get nextStart;
+
   /// Places items `[from, to)`, after the items before [from], which hold
   /// this placement's result, and sets the store's total extent: exact
   /// once [to] is the item count, an estimate before.
@@ -256,8 +257,7 @@ final class MzItemExtents implements MzItemLayoutSink {
   }
 
   int placedPast(double offset) {
-    while (deferred != null &&
-        (shiftFrom == 0 || _offsets[shiftFrom - 1] <= offset)) {
+    while ((deferred?.nextStart ?? double.infinity) <= offset) {
       placeThrough(shiftFrom);
     }
     return placedBefore;
@@ -672,14 +672,13 @@ final class MzItemExtents implements MzItemLayoutSink {
   int _boundsValidBefore = 0;
 
   // Upper bound on cross-column offset inversions `offsetAt(a) - offsetAt(b)`
-  // for `a < b` (zero for every monotonic layout; increased when masonry
-  // absorbs a measurement above kept rows in a single column).
+  // for `a < b` (zero for every monotonic layout; masonry tiles that keep
+  // their columns raise it).
   double _offsetSlack = 0;
 
-  /// Records that a single-column adjustment moved offsets by up to [delta].
-  void noteOffsetSlack(double delta) {
-    if (delta > 0) _offsetSlack += delta;
-  }
+  /// Records that an item starts up to [delta] above one before it.
+  void noteOffsetSlack(double delta) =>
+      _offsetSlack = math.max(_offsetSlack, delta);
 
   /// Marks the running bounds from item [from] on stale: the offsets or
   /// extents there moved.
@@ -721,8 +720,7 @@ final class MzItemExtents implements MzItemLayoutSink {
 
   // The number of items, from the first, a search for [target] may look
   // at: all of them, or with a [deferred] placement the items placed so
-  // far once one of them starts past [target] (offsets never decrease, so
-  // no later item starts before it).
+  // far once no later one starts before [target].
   int _searchable(double target) =>
       deferred == null ? _length : placedPast(target);
 
@@ -748,8 +746,8 @@ final class MzItemExtents implements MzItemLayoutSink {
     if (count == 0) return 0;
     if (target <= 0) return 0;
     if (!monotonic) {
-      final bound = target + _offsetSlack;
       final n = _searchable(target);
+      final bound = target + _offsetSlack;
       final last = math.min(n - 1, _bsearch(n, (m) => offsetAt(m) <= bound));
       if (last < 0) return 0;
       _boundsThrough(last);
@@ -770,8 +768,9 @@ final class MzItemExtents implements MzItemLayoutSink {
     if (_places case final p? when p.isEmptyCrossGrid && !p.hasSpanningPieces) {
       return -1;
     }
+    final n = _searchable(target);
     final bound = target + _offsetSlack;
-    var last = _bsearch(_searchable(target), (m) => offsetAt(m) < bound) - 1;
+    var last = _bsearch(n, (m) => offsetAt(m) < bound) - 1;
     while (_offsetSlack > 0 && last >= 0 && offsetAt(last) >= target) {
       last--;
     }
