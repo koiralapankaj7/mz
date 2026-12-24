@@ -81,7 +81,7 @@ typedef _Move<T> = ({FieldChange<T> change, Object? before});
 /// Edits, [undo], [redo] and [revert] put the values of fields into the rows
 /// through one function. An application that saves its edits passes its own, so
 /// that undoing an edit saves the value from before, and calls [forget] for a
-/// value that the server refused.
+/// value that the server refused, and [rebase] for one of somebody else.
 ///
 /// An [undo], [redo], or [revert] is done when the call returns, and its future
 /// is complete. One asked for by a callback or a listener of a running one, or
@@ -495,7 +495,8 @@ class CollectionEdits<T> with ChangeListenable {
   /// goes on with the step before, and [canUndo] is `false` without one. The
   /// row differs from the accepted one all the same, so [isDirty] stays `true`.
   ///
-  /// See also [settle], which is told of the other ones.
+  /// See also [settle], which is told of the other ones, and [rebase], which is
+  /// told of the values of somebody else.
   void forget(
     Iterable<FieldChange<T>> changes, {
     required void Function() restore,
@@ -541,17 +542,10 @@ class CollectionEdits<T> with ChangeListenable {
   /// changes after the last stored one are refused, the history is as it was
   /// after that one. An edit that was given up stays a step under a newer one,
   /// also when no answer ever comes, until it is refused.
-  ///
-  /// [before] has what the fields of [changes] held until now. Pass it with
-  /// values that were stored after they were taken off the screen, which the
-  /// rows can show already: somebody else can have changed a row since then,
-  /// and [undo] leads to what it had. Without it, that is the value from before
-  /// the edit.
   void settle(
     Iterable<FieldChange<T>> changes, {
     required bool isStored,
     bool isOpen = false,
-    Map<FieldChange<T>, Object?> before = const {},
   }) {
     ensureActive();
     final settled = [...changes];
@@ -563,14 +557,52 @@ class CollectionEdits<T> with ChangeListenable {
     _tell(() {
       var isChanged = false;
       for (final change in settled) {
-        isChanged |= _settle(
-          change,
-          state,
-          before: before.containsKey(change) ? (value: before[change]) : null,
-        );
+        isChanged |= _settle(change, state);
       }
       return isChanged;
     });
+  }
+
+  /// Tells that somebody else has put the values of [changes] into their
+  /// fields. The rows need not show them: they can lie under changes that the
+  /// function given to this tracker had to write.
+  ///
+  /// Such a change is made on that value from now on, so that is what [undo]
+  /// and [revert] lead to. One that is stored already is undone to the value
+  /// from before it, also when somebody else has changed the field since.
+  void rebase(Iterable<FieldChange<T>> changes) {
+    ensureActive();
+    final given = [...changes];
+    _tell(() {
+      var isChanged = false;
+      for (final change in given) {
+        isChanged |= _rebase(change);
+      }
+      return isChanged;
+    });
+  }
+
+  // Returns whether the history may have changed.
+  bool _rebase(FieldChange<T> change) {
+    final FieldChange(:key, :field, :value) = change;
+    final unsettled = _unsettled[key]?[field.id];
+    // One of them can be stored before that is told.
+    if (unsettled == null || unsettled.hasOpen(value)) return false;
+    if (_find(key) case (:final item)?) {
+      final shown = field.read(item);
+      final accepted = _originals[key]?[field.id];
+      // Those that were stored late never showed.
+      final _Unsettled(:held, :before, :late) = unsettled;
+      if (_sameValue(
+        accepted == null ? shown : accepted.value,
+        late.isEmpty ? held : before,
+      )) {
+        _originals[key]?.remove(field.id);
+        _track((change: FieldChange(key, field, shown), before: value));
+      }
+    }
+    unsettled.layOn(value);
+    return true;
   }
 
   void _tell(bool Function() settle) {
@@ -632,7 +664,6 @@ class CollectionEdits<T> with ChangeListenable {
     FieldChange<T> change,
     _TurnState state, {
     bool isFinal = false,
-    ({Object? value})? before,
   }) {
     if (change is! _StepChange<T> || change.turn.edit == null) return false;
     final _StepChange(:field, :turn) = change;
@@ -648,7 +679,6 @@ class CollectionEdits<T> with ChangeListenable {
           unsettled!.late.add(change);
           return false;
         }
-        if (before case (:final value)?) turn.isOf!.startFrom(value);
         final had = _doAgain(cell, change);
         _track((change: _ofRowNow(change), before: had));
         _letGo(cell);
@@ -660,7 +690,9 @@ class CollectionEdits<T> with ChangeListenable {
       if (!isNews) return false;
       if (isFinal) _giveUp(cell, turn);
       if (unsettled != null) {
-        unsettled.hasLost = true;
+        unsettled
+          ..hasLost = true
+          ..followBase();
         _takeBackLast(cell);
       }
       if (turn.leadsTo case final edit? when !edit.isPossible) {
@@ -1734,6 +1766,9 @@ final class _Turn<T> {
   /// Whether it was refused or given up.
   bool get isOver => _state.index > _TurnState.sent.index;
 
+  /// Whether it can still be stored, as far as is known.
+  bool get isOpen => _state.isOpen;
+
   /// The turns that it is or was one of, and its number there.
   _Unsettled<T>? isOf;
   int _number = 0;
@@ -1809,6 +1844,38 @@ final class _Unsettled<T> {
     if (!CollectionEdits._sameValue(before, value)) startAt(value, null);
   }
 
+  /// Whether one of [turns] that can still be stored puts [value] there.
+  bool hasOpen(Object? value) => turns.any(
+    (turn) => turn.isOpen && CollectionEdits._sameValue(turn.after, value),
+  );
+
+  /// Somebody else has put [value] there, under the [turns] and over the [late]
+  /// ones.
+  void layOn(Object? value) {
+    startFrom(value);
+    late.clear();
+    _isLaidOn = true;
+    followBase();
+  }
+
+  // Whether what the field holds without [turns] came from somebody else after
+  // the first of them.
+  bool _isLaidOn = false;
+
+  /// Makes those of [turns] that no other one can lie under changes of what
+  /// somebody else has put there.
+  void followBase() {
+    if (!_isLaidOn) return;
+    var isOnBase = true;
+    for (final turn in turns) {
+      if (isOnBase && !turn.isUndo) turn.edit!.now.startFrom(held);
+      final leadsThere = turn.leadsTo?.isPossible ?? false;
+      isOnBase = turn.isUndo
+          ? !turn.isOpen && !leadsThere
+          : isOnBase && !leadsThere;
+    }
+  }
+
   /// What the field held then, or has got from the last one that was stored
   /// since. The history does not lead there when a row could not take back what
   /// was before it.
@@ -1855,6 +1922,7 @@ final class _Unsettled<T> {
   void passTo(_StepChange<T> change) {
     final _StepChange(:turn, :value) = change;
     held = value;
+    _isLaidOn = false;
     _stored = math.max(_stored, turn._number);
     turns.removeWhere((other) {
       if (other._number > turn._number) return false;

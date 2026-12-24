@@ -170,8 +170,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It tells with `settle` which ones were stored or given up for newer ones, and
   with `forget` which ones the server refused: an undo leads to none of those.
   `settle(isOpen: true)` says that one that was given up can still be answered,
-  and `settle(before: ...)` what the cells held until a late one was stored,
-  which can be a value of somebody else: undo leads there.
+  and `rebase` that somebody else has put a value under those that are on their
+  way: undo leads there.
 - `ExportGrid.toMaps({bool useDisplayText = false})` and
   `ExportGrid.toJson({bool pretty = false, String indent = '  ', bool
   useDisplayText = false})`, which name missing and repeated headers apart,
