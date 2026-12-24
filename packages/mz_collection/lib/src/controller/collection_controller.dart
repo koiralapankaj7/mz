@@ -6198,49 +6198,61 @@ class CollectionController<T> with ChangeListenable {
       for (final key in _itemIndex.keys)
         if (!deduped.containsKey(key)) key,
     ];
-    // Check whether the snapshot's key order matches what applyDiff produces
-    // (surviving existing items in their current relative order, followed by
-    // brand-new items at the tail). If not (e.g. a query with ORDER BY moved a
-    // row or inserted a new row ahead of existing rows), replace in exact
-    // snapshot order.
-    var orderMatches = true;
-    var existingIdx = 0;
-    final existingCount = _items.length;
-    for (final key in deduped.keys) {
-      while (existingIdx < existingCount &&
-          !deduped.containsKey(keyOf(_items[existingIdx]))) {
-        existingIdx++;
+    if (_followSnapshot(deduped, upsertsByKey, toRemove)) return;
+    _commitItems(
+      deduped.values.toList(growable: false),
+      upsertsByKey.keys.any((k) => !_itemIndex.containsKey(k))
+          ? .added
+          : toRemove.isNotEmpty
+          ? .removed
+          : .moved,
+    );
+  }
+
+  // Applies the [changed] items of [snapshot] and drops the [gone] ones, then
+  // moves only the items that are not in its order yet. Returns false, changing
+  // nothing, when there are so many that a rebuild is cheaper.
+  bool _followSnapshot(
+    Map<String, T> snapshot,
+    Map<String, T> changed,
+    List<String> gone,
+  ) {
+    final keys = snapshot.keys.toList(growable: false);
+    // New items join as the last ones, in the order of the snapshot.
+    final stays = longestIncreasing([
+      for (final (i, key) in keys.indexed) _sequence[key] ?? _nextSequence + i,
+    ]);
+    final misplaced = [
+      for (final (i, key) in keys.indexed)
+        if (!stays[i]) (i, key),
+    ];
+    void apply() {
+      if (gone.isEmpty && changed.length == 1) {
+        _upsert(changed.keys.first, changed.values.first);
+      } else if (changed.isEmpty && gone.length == 1) {
+        _remove(gone.first);
+      } else {
+        _applyDiff(changed, gone.toSet());
       }
-      if (existingIdx < existingCount) {
-        if (key != keyOf(_items[existingIdx])) {
-          orderMatches = false;
-          break;
-        }
-        existingIdx++;
-      } else if (_itemIndex.containsKey(key)) {
-        orderMatches = false;
-        break;
+    }
+
+    if (misplaced.isEmpty) {
+      apply();
+      return true;
+    }
+    final count = changed.length + gone.length + misplaced.length;
+    if (!_canPatch || (count > 1 && count * 4 > _items.length)) return false;
+    batch(() {
+      apply();
+      for (final (i, key) in misplaced) {
+        final from = sourceIndexOf(key);
+        // Right after the one before it, which is in its place by now.
+        final after = i == 0 ? -1 : sourceIndexOf(keys[i - 1]);
+        final to = from > after ? after + 1 : after;
+        if (from != to) move(from, to);
       }
-    }
-    if (!orderMatches) {
-      _commitItems(
-        deduped.values.toList(growable: false),
-        upsertsByKey.keys.any((k) => !_itemIndex.containsKey(k))
-            ? .added
-            : toRemove.isNotEmpty
-            ? .removed
-            : .moved,
-      );
-      return;
-    }
-    if (upsertsByKey.isEmpty && toRemove.isEmpty) return;
-    if (toRemove.isEmpty && upsertsByKey.length == 1) {
-      _upsert(upsertsByKey.keys.first, upsertsByKey.values.first);
-    } else if (upsertsByKey.isEmpty && toRemove.length == 1) {
-      _remove(toRemove.first);
-    } else {
-      _applyDiff(upsertsByKey, toRemove.toSet());
-    }
+    });
+    return true;
   }
 
   void _applyStreamEvent(

@@ -126,3 +126,34 @@ void mergeOrdered<E>(
     }
   }
 }
+
+/// Which of [values] make up a longest increasing series, by index.
+///
+/// The others are the fewest that have to move to put all in order.
+List<bool> longestIncreasing(List<int> values) {
+  // The index of the lowest end of a series of each length, and of the value
+  // before each one in its series.
+  final ends = <int>[];
+  final before = List<int>.filled(values.length, -1);
+  for (var i = 0; i < values.length; i++) {
+    var low = 0;
+    // Most values go on after the last one.
+    var high = ends.isEmpty || values[ends.last] < values[i] ? 0 : ends.length;
+    if (high == 0) low = ends.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (values[ends[mid]] < values[i]) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    if (low > 0) before[i] = ends[low - 1];
+    low == ends.length ? ends.add(i) : ends[low] = i;
+  }
+  final inSeries = List<bool>.filled(values.length, false);
+  for (var i = ends.isEmpty ? -1 : ends.last; i >= 0; i = before[i]) {
+    inSeries[i] = true;
+  }
+  return inSeries;
+}
