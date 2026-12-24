@@ -20,7 +20,7 @@
 /// ```text
 /// +---------------------------------------------------------------------+
 /// |                     CollectionController                             |
-/// |  - Owns items directly (_items list + _itemIndex map)                 |
+/// |  - Owns items directly (in source order and by key)                   |
 /// |  - Uses DataLoader to fetch from external sources                     |
 /// |  - Builds Node<T> structure from items                                 |
 /// |  - Applies local filter/sort via managers                             |
@@ -116,6 +116,7 @@ import 'collection_overlay.dart';
 import 'collection_snapshot.dart';
 import 'collection_stream.dart';
 import 'row_walk.dart';
+import 'source_items.dart';
 import 'stream_bindings.dart';
 
 export '../paging/page_request.dart';
@@ -206,7 +207,7 @@ class CollectionController<T> with ChangeListenable {
     Future<void> Function()? yieldSlice,
     this.revisionOf,
     this.overlay,
-  }) : _keyOf = keyOf,
+  }) : _source = SourceItems(keyOf),
        yieldSlice = yieldSlice ?? _nextTurn,
        _parentKeyOf = parentKeyOf,
        _expansion = ExpansionState(
@@ -232,8 +233,8 @@ class CollectionController<T> with ChangeListenable {
     _initRoot();
   }
 
-  // Function to extract a unique string key from an item.
-  String Function(T item)? _keyOf;
+  // What is stored, in source order.
+  final SourceItems<T> _source;
 
   /// The live identity callback; terminal cleanup releases its captures.
   ///
@@ -242,7 +243,7 @@ class CollectionController<T> with ChangeListenable {
   /// removal/upsert through collection APIs, rather than an external mutation.
   String Function(T item) get keyOf {
     _requireOpen();
-    return _keyOf!;
+    return _source.keyOf;
   }
 
   // ===========================================================================
@@ -268,7 +269,7 @@ class CollectionController<T> with ChangeListenable {
 
   bool get _slices {
     final threshold = sliceThreshold;
-    return threshold != null && _items.length >= threshold;
+    return threshold != null && _source.items.length >= threshold;
   }
 
   // Rebuilds the structure for the current queries in slices of at most
@@ -315,7 +316,7 @@ class CollectionController<T> with ChangeListenable {
       }
 
       if (isTree) {
-        final job = _treeJob(_items, filtered: true);
+        final job = _treeJob(_source.items, filtered: true);
         var abandoned = false;
         try {
           while (!job.step(1024)) {
@@ -345,14 +346,14 @@ class CollectionController<T> with ChangeListenable {
       if (sorted == null) {
         final sort = _sort;
         final result = sort == null
-            ? _items
-            : await sort.sortSliced(_items, keepGoing);
+            ? _source.items
+            : await sort.sortSliced(_source.items, keepGoing);
         if (result == null || !current()) {
           if (_isDisposed || version != _rebuildVersion) return;
           continue;
         }
         sorted = result;
-        if (!identical(sorted, _items)) {
+        if (!identical(sorted, _source.items)) {
           _sortedItems = sorted;
           _sortedBy = _localSortChain();
         }
@@ -386,7 +387,7 @@ class CollectionController<T> with ChangeListenable {
           items: filtered,
           options: group.options.toList(),
           keyOf: keyOf,
-          source: (_sort?.isNotEmpty ?? false) ? _items : null,
+          source: (_sort?.isNotEmpty ?? false) ? _source.items : null,
           include: _localFilterTest,
           declared: [..._declared],
           expansion: _expansion,
@@ -627,10 +628,10 @@ class CollectionController<T> with ChangeListenable {
     _parentKeyOf = parentKeyOf;
     _treeInGroups = treeInGroups ?? _treeInGroups;
     _isOutdated = true;
-    final next = _prepare(items ?? _items);
+    final next = _prepare(items ?? _source.items);
     final joining = {
       for (final MapEntry(:key, value: item) in next.entries)
-        if (items != null && !_itemIndex.containsKey(key)) key: item,
+        if (items != null && !_source.containsKey(key)) key: item,
     };
     final laid = _lay(joining);
     _commitItems([
@@ -669,17 +670,13 @@ class CollectionController<T> with ChangeListenable {
   /// Runs in O(depth) when cached by [sectionIdOf], falling back to a section
   /// scan when needed.
   Node<T>? sectionOf(String key) {
-    final found = _itemIndex[key];
-    final T item;
-    if (found != null) {
-      item = found;
+    final found = _source.find(key);
+    if (found == null) return null;
+    final (item,) = found;
+    if (item != null) {
       if (sectionIdOf(key) == null) return null;
       final node = _sectionOfKey[key]!;
       if (identical(node[key], item)) return node;
-    } else if (_storesNullAt(key)) {
-      item = null as T;
-    } else {
-      return null;
     }
     final node = sectionCandidate(key);
     return node != null && _indexIn(node, item) >= 0 ? node : null;
@@ -711,7 +708,7 @@ class CollectionController<T> with ChangeListenable {
     if (cached != null && cached.containsKey(key) && _inStructure(cached)) {
       return cached.id;
     }
-    final node = _itemIndex.containsKey(key) ? sectionCandidate(key) : null;
+    final node = _source.containsKey(key) ? sectionCandidate(key) : null;
     if (node == null || !node.containsKey(key)) {
       _sectionOfKey.remove(key);
       return null;
@@ -736,7 +733,7 @@ class CollectionController<T> with ChangeListenable {
   int sectionIndexOf(String key) {
     if (sectionIdOf(key) == null) return -1;
     final node = _sectionOfKey[key]!;
-    final item = _itemIndex[key] as T;
+    final item = _source[key] as T;
     // Tree levels keep their own order: scan.
     return structureIsTree ? _indexIn(node, item) : _sectionIndexOf(node, item);
   }
@@ -760,7 +757,7 @@ class CollectionController<T> with ChangeListenable {
   /// a per-section key index. [key] must be `keyOf(item)`.
   @internal
   int orderedIndexIn(Node<T> node, T item, String key) {
-    final rank = _sequence[key];
+    final rank = _source.rankOfKey(key);
     if (structureIsTree || rank == null) return -1;
     final sort = _sort;
     var low = 0;
@@ -771,7 +768,7 @@ class CollectionController<T> with ChangeListenable {
       var result = sort?.compareLocal(other, item) ?? 0;
       if (result == 0) {
         // A key that changed since the item was stored: not found so.
-        final otherRank = _sequence[keyOf(other)];
+        final otherRank = _source.rankOfKey(keyOf(other));
         if (otherRank == null) return -1;
         result = otherRank.compareTo(rank);
       }
@@ -792,15 +789,9 @@ class CollectionController<T> with ChangeListenable {
   /// results remain consistent while a sliced rebuild ([isRebuilding]) runs.
   @internal
   Node<T>? sectionCandidate(String key) {
-    final found = _itemIndex[key];
-    final T item;
-    if (found != null) {
-      item = found;
-    } else if (_storesNullAt(key)) {
-      item = null as T;
-    } else {
-      return null;
-    }
+    final found = _source.find(key);
+    if (found == null) return null;
+    final (item,) = found;
     final Node<T>? node;
     if (structureIsTree) {
       final parent = parentKeyOf(item);
@@ -887,7 +878,7 @@ class CollectionController<T> with ChangeListenable {
         _heldItems,
         except: [
           if (where != null)
-            for (final item in _items)
+            for (final item in _source.items)
               if (!where(item)) keyOf(item),
         ],
         scope: scope,
@@ -901,7 +892,7 @@ class CollectionController<T> with ChangeListenable {
   }
 
   // For the selection, which keeps "every item held but these" as these.
-  Map<String, T> _heldItems() => _itemIndex;
+  Map<String, T> _heldItems() => _source.byKey;
 
   /// The keys of the items held that [scope] of the [selection] does not
   /// select, where it keeps those instead of the selected ones; `null` where
@@ -945,40 +936,6 @@ class CollectionController<T> with ChangeListenable {
   // ===========================================================================
 
   DataLoader<T>? _dataLoader;
-  final List<T> _items = [];
-  Map<String, T> _itemIndex = {};
-
-  // Whether null is a T: a nullable T can store a null item, which a read
-  // by key returns as it returns an absent key.
-  final bool _nullItems = null is T;
-
-  // Whether the item stored with [key] is a nullable T's null item. Asked
-  // only after a read by [key] gave null, so a non-null T pays one field
-  // read on a miss and nothing on a hit.
-  bool _storesNullAt(String key) => _nullItems && _itemIndex.containsKey(key);
-
-  // The item [replacements] holds for [item]'s key, or [item] when it holds
-  // none (a null item of a nullable T is a replacement too).
-  T _replaced(Map<String, T> replacements, T item) {
-    final key = keyOf(item);
-    final replacement = replacements[key];
-    if (replacement != null) return replacement;
-    return _nullItems && replacements.containsKey(key) ? null as T : item;
-  }
-
-  // Source-order rank of every key: ties in sorted sections break by it,
-  // so single-item patches order items exactly like a rebuild.
-  Map<String, int> _sequence = {};
-
-  // How far apart neighbours are ranked: an item that goes between two takes a
-  // rank between theirs, and no stored item needs another one.
-  static const int _rankStep = 1 << 16;
-
-  // The rank of the next item appended.
-  int _nextSequence = 0;
-
-  // The lowest rank given.
-  int _firstSequence = 0;
 
   List<CollectionChange> _changes = const [];
 
@@ -1405,7 +1362,7 @@ class CollectionController<T> with ChangeListenable {
     }
     if (rebuild ||
         moves > _maxMergedMoves ||
-        (moves > 0 && moves * 4 > _items.length)) {
+        (moves > 0 && moves * 4 > _source.items.length)) {
       return _mergedRebuilt(lists);
     }
     if (moves > 0) {
@@ -1486,7 +1443,7 @@ class CollectionController<T> with ChangeListenable {
   final Set<String> _staleIds = {};
 
   /// Read-only live source order, independent of filtering/grouping.
-  List<T> get sourceItems => UnmodifiableListView(_items);
+  List<T> get sourceItems => UnmodifiableListView(_source.items);
 
   /// The items shown, in display order: the [items] without those of collapsed
   /// sections and branches.
@@ -1533,7 +1490,7 @@ class CollectionController<T> with ChangeListenable {
 
   String _prepareSingle(T item) {
     _requireOpen();
-    if (_items.isEmpty) onReplacing?.call();
+    if (_source.items.isEmpty) onReplacing?.call();
     final revision = _dataVersion;
     final key = keyOf(item);
     _requireOpen();
@@ -1545,7 +1502,7 @@ class CollectionController<T> with ChangeListenable {
 
   Map<String, T> _prepare(Iterable<T> input, {bool replaceDuplicates = true}) {
     _requireOpen();
-    if (_items.isEmpty) onReplacing?.call();
+    if (_source.items.isEmpty) onReplacing?.call();
     final revision = _dataVersion;
     final prepared = <String, T>{};
     for (final item in input) {
@@ -1567,7 +1524,7 @@ class CollectionController<T> with ChangeListenable {
     bool replaces = false,
   }) {
     _requireOpen();
-    if (flatten != null && _items.isEmpty) onReplacing?.call();
+    if (flatten != null && _source.items.isEmpty) onReplacing?.call();
     return _prepare(
       _flatten(input, replaces: replaces),
       replaceDuplicates: replaceDuplicates,
@@ -1673,17 +1630,8 @@ class CollectionController<T> with ChangeListenable {
   }) {
     _requireOpen();
     final revision = _dataVersion;
-    final keys = <String, T>{};
-    final ranks = <String, int>{};
-    for (var index = 0; index < next.length; index++) {
-      final item = next[index];
-      final key = keyOf(item);
-      if (keys.containsKey(key)) {
-        throw ArgumentError('Duplicate identity: $key');
-      }
-      keys[key] = item;
-      ranks[key] = index * _rankStep;
-    }
+    final indexed = _source.index(next);
+    final keys = indexed.byKey;
     _lastSorted = null;
     _buildKeys = keys;
     final Node<T> root;
@@ -1705,21 +1653,16 @@ class CollectionController<T> with ChangeListenable {
       throw StateError('Collection changed during preparation');
     }
     final removed = {
-      for (final MapEntry(:key, value: item) in _itemIndex.entries)
+      for (final MapEntry(:key, value: item) in _source.byKey.entries)
         if (!keys.containsKey(key)) key: item,
     };
-    final previousIndex = _itemIndex;
+    final previousIndex = _source.byKey;
     final previousRoot = _root;
-    _items
-      ..clear()
-      ..addAll(next);
-    _itemIndex = keys;
+    _source.replaceAll(next, indexed);
     _sectionOfKey.clear();
     _sortedItems = _lastSorted;
     _sortedBy = _sortedItems == null ? null : _localSortChain();
     _lastSorted = null;
-    _sequence = ranks;
-    _ranked();
     _cachedFilteredItems = filtered;
     _root = root;
     _structureBuilt();
@@ -1751,14 +1694,14 @@ class CollectionController<T> with ChangeListenable {
   /// patch cannot keep a rebuild's structure (as for [insertInSection]).
   bool insert(int index, T item) {
     _requireOpen();
-    RangeError.checkValueInInterval(index, 0, _items.length, 'index');
+    RangeError.checkValueInInterval(index, 0, _source.items.length, 'index');
     final key = _prepareSingle(item);
-    if (_itemIndex.containsKey(key)) return false;
+    if (_source.containsKey(key)) return false;
     final laid = _layOne(key, item);
     if (laid == null) return false;
     _withNested(item, () {
       if (_patchInsert(laid.item, at: index)) return;
-      _commitItems([..._items]..insert(index, laid.item), .added);
+      _commitItems([..._source.items]..insert(index, laid.item), .added);
     });
     return true;
   }
@@ -1796,7 +1739,7 @@ class CollectionController<T> with ChangeListenable {
       throw StateError('insertInSection needs a collection without a sort');
     }
     final key = _prepareSingle(item);
-    if (_itemIndex.containsKey(key)) return false;
+    if (_source.containsKey(key)) return false;
     final laid = _layOne(key, item);
     if (laid == null) return false;
     _withNested(item, () => _insertInSection(nodeId, index, laid.item));
@@ -1812,92 +1755,10 @@ class CollectionController<T> with ChangeListenable {
     }
     RangeError.checkValueInInterval(index, 0, node?.length ?? 0, 'index');
     if (node == null || index == node.length) return _append(item);
-    final position = _sourceIndexOf(node.at(index));
+    final position = _source.indexOf(node.at(index));
     if (!_patchInsert(item, at: position)) {
-      _commitItems([..._items]..insert(position, item), .added);
+      _commitItems([..._source.items]..insert(position, item), .added);
     }
-  }
-
-  // A free source rank for an item that goes at [position] of the source
-  // list (before the item there), between the ranks of its neighbours. Without
-  // one, the items around it are ranked anew: the fewest that can get ranks as
-  // far apart as they are many, so that the next inserts there find room. The
-  // cost of many inserts at one place grows with the logarithm of their number.
-  //
-  // With [skip], the source list holds at that index an item that is not
-  // counted (one that moves there: [_patchMove]); [position] counts the
-  // others.
-  int _rankBefore(int position, {int skip = -1}) {
-    final length = skip < 0 ? _items.length : _items.length - 1;
-    String keyAt(int index) =>
-        keyOf(_items[skip < 0 || index < skip ? index : index + 1]);
-    int rankAt(int index) => _sequence[keyAt(index)]!;
-    var low = position;
-    var high = position;
-    while (true) {
-      final count = high - low + 1;
-      final before = low == 0 ? null : rankAt(low - 1);
-      final after = high == length ? null : rankAt(high);
-      var step = _rankStep;
-      if (before != null && after != null) {
-        step = (after - before) ~/ (count + 1);
-        if (step < count) {
-          low = math.max(low - count, 0);
-          high = math.min(high + count, length);
-          continue;
-        }
-      }
-      final first = before != null
-          ? before + step
-          : after != null
-          ? after - count * step
-          : 0;
-      if (count > 1) {
-        // Stored items take new ranks: no kept first rank holds.
-        _rankEpoch++;
-        for (var i = low; i < high; i++) {
-          final place = i < position ? i - low : i - low + 1;
-          _sequence[keyAt(i)] = first + place * step;
-        }
-      }
-      _firstSequence = math.min(_firstSequence, first);
-      _nextSequence = math.max(_nextSequence, first + count * step);
-      return first + (position - low) * step;
-    }
-  }
-
-  // Free source ranks for items that go before the source positions [places],
-  // which ascend; null when there are too few between the ones there.
-  List<int>? _ranksBefore(List<int> places) {
-    final last = _items.length;
-    if (places.length == 1 && places.single < last) {
-      return [_rankBefore(places.single)];
-    }
-    int rankAt(int index) => _sequence[keyOf(_items[index])]!;
-    final ranks = <int>[];
-    while (ranks.length < places.length) {
-      final place = places[ranks.length];
-      final count = places
-          .skip(ranks.length)
-          .takeWhile((p) => p == place)
-          .length;
-      var step = _rankStep;
-      final int first;
-      if (place == last) {
-        first = _nextSequence;
-      } else if (place == 0) {
-        first = _firstSequence - count * step;
-      } else {
-        final previous = rankAt(place - 1);
-        step = (rankAt(place) - previous) ~/ (count + 1);
-        if (step == 0) return null;
-        first = previous + step;
-      }
-      for (var i = 0; i < count; i++) {
-        ranks.add(first + i * step);
-      }
-    }
-    return ranks;
   }
 
   /// Prepends new [items] (skipping existing keys) before existing source
@@ -1913,7 +1774,7 @@ class CollectionController<T> with ChangeListenable {
 
   void _prepend(List<T> fresh) {
     if (fresh.isEmpty && !_isNestedAnew || _patchPrepend(fresh)) return;
-    _commitItems([...fresh, ..._items], .added);
+    _commitItems([...fresh, ..._source.items], .added);
   }
 
   /// Moves a source-order item to its final index after removal.
@@ -1925,11 +1786,11 @@ class CollectionController<T> with ChangeListenable {
   /// keep a rebuild's structure (as for [insertInSection]).
   void move(int oldIndex, int newIndex) {
     _requireOpen();
-    RangeError.checkValidIndex(oldIndex, _items, 'oldIndex');
-    RangeError.checkValidIndex(newIndex, _items, 'newIndex');
+    RangeError.checkValidIndex(oldIndex, _source.items, 'oldIndex');
+    RangeError.checkValidIndex(newIndex, _source.items, 'newIndex');
     if (oldIndex == newIndex) return;
     if (_patchMove(oldIndex, newIndex)) return;
-    final next = [..._items];
+    final next = [..._source.items];
     final item = next.removeAt(oldIndex);
     next.insert(newIndex, item);
     _commitItems(next, .moved);
@@ -1943,9 +1804,9 @@ class CollectionController<T> with ChangeListenable {
   // needed.
   bool _patchMove(int from, int to) {
     if (!_canPatch) return false;
-    final item = _items[from];
+    final item = _source.items[from];
     final key = keyOf(item);
-    final rank = _sequence[key]!;
+    final rank = _source.rankOf(item);
     final shown = _shownIn(item);
     if (shown == null) return false;
     // The unsorted groups above it, with their first ranks: they go in the
@@ -1961,21 +1822,7 @@ class CollectionController<T> with ChangeListenable {
     final sortedIndex = sorted == null
         ? -1
         : _sortedIndexOf((i) => sorted[i], sorted.length, item);
-    int appended() {
-      final rank = _nextSequence;
-      _nextSequence += _rankStep;
-      return rank;
-    }
-
-    int put(int from, int to) {
-      moveWithin(_items, from, to, item);
-      _rankEpoch++;
-      return _sequence[key] = to == _items.length - 1
-          ? appended()
-          : _rankBefore(to, skip: to);
-    }
-
-    final moved = put(from, to);
+    final moved = _source.move(from, to);
     final edit = _Edit<T>();
     for (final (node, index) in shown) {
       edit.stay(node, index, item, item);
@@ -1984,7 +1831,7 @@ class CollectionController<T> with ChangeListenable {
     try {
       orders = _sortedOrdersAfter(edit);
     } catch (_) {
-      put(to, from);
+      _source.move(to, from);
       rethrow;
     }
     if (sorted != null) {
@@ -2040,10 +1887,7 @@ class CollectionController<T> with ChangeListenable {
     }
 
     find(_root);
-    final ranks = _sequence;
-    _sequence = {
-      for (final (i, item) in next.indexed) keyOf(item): i * _rankStep,
-    };
+    final restoreRanks = _source.rankAs(next);
     final edit = _Edit<T>();
     final _Orders<T> orders;
     try {
@@ -2073,24 +1917,16 @@ class CollectionController<T> with ChangeListenable {
         mergeOrdered(sorted, _sortBySection(again), _sectionCompare);
       }
     } catch (_) {
-      _sequence = ranks;
+      restoreRanks();
       _sortedItems = null;
       rethrow;
     }
-    _items.setAll(0, next);
-    _ranked();
+    _source.reorder(next);
     final changes = _applyEdit(edit, orders, const {}, isNew: (_) => false);
     _commitPatch(
       changes ?? const [CollectionRebuilt(cause: CollectionRebuildCause.moved)],
     );
     return true;
-  }
-
-  // The items took ranks of their own, in steps from zero.
-  void _ranked() {
-    _rankEpoch++;
-    _nextSequence = _items.length * _rankStep;
-    _firstSequence = 0;
   }
 
   /// Atomically replaces source order; last duplicate identity wins.
@@ -2165,19 +2001,19 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     final removed = [
       for (final key in removals)
-        if (_itemIndex.containsKey(key)) _itemIndex[key] as T,
+        if (_source.containsKey(key)) _source[key] as T,
     ];
     final fresh = <T>[];
     final updates = <(T, T)>[];
     var reenters = false;
     for (final MapEntry(:key, value: item) in upserts.entries) {
-      if (!_itemIndex.containsKey(key)) {
+      if (!_source.containsKey(key)) {
         fresh.add(item);
       } else if (removals.contains(key)) {
         // Comes back as the last item: leave it to a rebuild.
         reenters = true;
         fresh.add(item);
-      } else if (_itemIndex[key] as T case final stored
+      } else if (_source[key] as T case final stored
           when !identical(stored, item)) {
         updates.add((stored, item));
       }
@@ -2191,22 +2027,22 @@ class CollectionController<T> with ChangeListenable {
       return fresh.length;
     }
     final changed = {
-      for (final (_, item) in updates) _positionOf(keyOf(item))!: item,
+      for (final (_, item) in updates) _source.positionOf(keyOf(item))!: item,
     };
-    final gone = {for (final item in removed) _positionOf(keyOf(item))!};
+    final gone = {for (final item in removed) _source.positionOf(keyOf(item))!};
     final next = <T>[];
     var joined = 0;
-    for (var i = 0; i < _items.length; i++) {
+    for (var i = 0; i < _source.items.length; i++) {
       while (at != null && joined < at.length && at[joined] == i) {
         next.add(added[joined++]);
       }
       if (gone.contains(i)) continue;
-      next.add(changed.containsKey(i) ? changed[i] as T : _items[i]);
+      next.add(changed.containsKey(i) ? changed[i] as T : _source.items[i]);
     }
     next.addAll(added.skip(joined));
     _commitItems(
       next,
-      upserts.keys.every(_itemIndex.containsKey)
+      upserts.keys.every(_source.containsKey)
           ? removed.isEmpty
                 ? .updated
                 : .removed
@@ -2222,8 +2058,8 @@ class CollectionController<T> with ChangeListenable {
     final places = [
       for (final item in fresh)
         switch (_nextOf[keyOf(item)]) {
-          final next? when _itemIndex.containsKey(next) => sourceIndexOf(next),
-          _ => _items.length,
+          final next? when _source.containsKey(next) => sourceIndexOf(next),
+          _ => _source.items.length,
         },
     ];
     final order = List<int>.generate(fresh.length, (i) => i)
@@ -2254,7 +2090,7 @@ class CollectionController<T> with ChangeListenable {
   /// ```
   void setExpanded(String nodeId, {required bool expanded}) {
     _requireOpen();
-    if (nodeId == _root.id && !_itemIndex.containsKey(nodeId)) {
+    if (nodeId == _root.id && !_source.containsKey(nodeId)) {
       return; // The root is always open.
     } else if (_namesBranch(nodeId)) {
       setBranchExpanded(nodeId, expanded: expanded);
@@ -2316,10 +2152,10 @@ class CollectionController<T> with ChangeListenable {
     final keys = group_id.groupKeysOf(id);
     final options = [for (final o in groupOptionsOf(id)) _group?[o]];
     if (options.contains(null)) return true;
-    if (!_itemIndex.containsKey(id)) return false;
+    if (!_source.containsKey(id)) return false;
     if (!isGroupedTree) return true;
     return _groupAt(id) == null &&
-        !_items.any((item) {
+        !_source.items.any((item) {
           for (var i = 0; i < keys.length; i++) {
             if (!options[i]!.groupKeysFor(item).contains(keys[i])) return false;
           }
@@ -2380,7 +2216,7 @@ class CollectionController<T> with ChangeListenable {
   /// item has the id of a group as its key, [nodeId] names the group, as in
   /// [setExpanded].
   bool isExpanded(String nodeId) {
-    if (nodeId == _root.id && !_itemIndex.containsKey(nodeId)) return true;
+    if (nodeId == _root.id && !_source.containsKey(nodeId)) return true;
     if (_namesBranch(nodeId)) return isBranchExpanded(nodeId);
     if (_groupAt(nodeId) case final node?) return node.isExpanded;
     if (!isGroupId(nodeId)) return false;
@@ -2405,7 +2241,7 @@ class CollectionController<T> with ChangeListenable {
   /// for it, else `false`.
   bool isBranchExpanded(String key, {Node<T>? section}) {
     if (_branchAt(key) case final node?) return node.isExpanded;
-    final item = _itemIndex[key];
+    final item = _source[key];
     if (item == null || _parentKeyOf == null) {
       return _expansion.branchChoice(key) ?? false;
     }
@@ -2431,7 +2267,7 @@ class CollectionController<T> with ChangeListenable {
         _placesOf(other).any((path) => path.lastOrNull == place.lastOrNull);
     final above = _ancestorsOf(
       item,
-      (key) => switch (_stored(key)) {
+      (key) => switch (_source.find(key)) {
         final found? when isThere(found.$1) => found,
         _ => null,
       },
@@ -2523,7 +2359,7 @@ class CollectionController<T> with ChangeListenable {
   /// absent, filtered out, or already visible.
   bool expandToKey(String key) {
     _requireOpen();
-    if (!_itemIndex.containsKey(key)) return false;
+    if (!_source.containsKey(key)) return false;
     final node = _sectionHolding(key);
     if (node == null) return false;
 
@@ -2741,10 +2577,10 @@ class CollectionController<T> with ChangeListenable {
   bool get isNotEmpty => !isEmpty;
 
   /// Returns the item with [key], or `null` if absent.
-  T? operator [](String key) => _itemIndex[key];
+  T? operator [](String key) => _source[key];
 
   /// Returns whether an item with [key] exists in this collection.
-  bool containsKey(String key) => _itemIndex.containsKey(key);
+  bool containsKey(String key) => _source.containsKey(key);
 
   /// Default page size for pagination, used by the loads that start from then
   /// on.
@@ -3058,7 +2894,7 @@ class CollectionController<T> with ChangeListenable {
       } else {
         // Source-rank order first, so equal sort keys keep rank order.
         final ranks = [
-          for (var i = 0; i < node.length; i++) _sequence[keyOf(node.at(i))]!,
+          for (var i = 0; i < node.length; i++) _source.rankOf(node.at(i)),
         ];
         final order = List<int>.generate(node.length, (i) => i)
           ..sort((a, b) => ranks[a] - ranks[b]);
@@ -3224,7 +3060,7 @@ class CollectionController<T> with ChangeListenable {
   /// Adds an item to the collection.
   bool add(T item) {
     final key = _prepareSingle(item);
-    if (_itemIndex.containsKey(key)) return false;
+    if (_source.containsKey(key)) return false;
     final laid = _layOne(key, item);
     if (laid == null) return false;
     _withNested(item, () => _append(laid.item));
@@ -3232,7 +3068,7 @@ class CollectionController<T> with ChangeListenable {
   }
 
   void _append(T item) {
-    if (!_patchInsert(item)) _commitItems([..._items, item], .added);
+    if (!_patchInsert(item)) _commitItems([..._source.items, item], .added);
   }
 
   /// Adds multiple items to the collection.
@@ -3242,38 +3078,15 @@ class CollectionController<T> with ChangeListenable {
   Map<String, T> _layNew(Iterable<T> items) {
     final prepared = _prepareGiven(
       // What is nested in one that is not stored is not stored either.
-      flatten == null || _items.isEmpty
+      flatten == null || _source.items.isEmpty
           ? items
-          : items.where((item) => !_itemIndex.containsKey(keyOf(item))),
+          : items.where((item) => !_source.containsKey(keyOf(item))),
       replaceDuplicates: false,
     );
-    if (_items.isNotEmpty) {
-      prepared.removeWhere((key, _) => _itemIndex.containsKey(key));
+    if (_source.items.isNotEmpty) {
+      prepared.removeWhere((key, _) => _source.containsKey(key));
     }
     return _lay(prepared);
-  }
-
-  int? _positionOf(String key) {
-    final found = _itemIndex[key];
-    final T item;
-    if (found != null) {
-      item = found;
-    } else if (_storesNullAt(key)) {
-      item = null as T;
-    } else {
-      return null;
-    }
-    // Source order is rank order: binary search by rank.
-    if (_sequence.containsKey(key)) {
-      final index = _sourceIndexOf(item);
-      if (index < _items.length && identical(_items[index], item)) {
-        return index;
-      }
-    }
-    for (var index = 0; index < _items.length; index++) {
-      if (identical(_items[index], item)) return index;
-    }
-    return null;
   }
 
   // An item that [edit] deletes takes along its tick, but for one the app gave
@@ -3281,12 +3094,12 @@ class CollectionController<T> with ChangeListenable {
   // nothing is deleted.
   R _deleting<R>(Set<String> keys, R Function() edit) {
     if (_selection.isEmpty && overlay == null) return edit();
-    final tells = keys.any(_itemIndex.containsKey);
+    final tells = keys.any(_source.containsKey);
     return batch(() {
       final result = edit();
       _selection.itemsDeleted([
         for (final key in keys)
-          if (!_itemIndex.containsKey(key)) key,
+          if (!_source.containsKey(key)) key,
       ], notify: !tells);
       overlay?.removed(keys);
       return result;
@@ -3301,11 +3114,11 @@ class CollectionController<T> with ChangeListenable {
   }
 
   T? _remove(String key) {
-    final index = _positionOf(key);
+    final index = _source.positionOf(key);
     if (index == null) return null;
-    final item = _items[index];
+    final item = _source.items[index];
     if (_patchRemove(item)) return item;
-    final next = [..._items]..removeAt(index);
+    final next = [..._source.items]..removeAt(index);
     _commitItems(next, .removed);
     return item;
   }
@@ -3318,10 +3131,10 @@ class CollectionController<T> with ChangeListenable {
   /// descendants (a parent cycle); the collection is unchanged then.
   void update(String key, T Function(T item) updater) {
     _requireOpen();
-    final index = _positionOf(key);
+    final index = _source.positionOf(key);
     if (index == null) return;
     final revision = _dataVersion;
-    final newItem = updater(_items[index]);
+    final newItem = updater(_source.items[index]);
     final newKey = keyOf(newItem);
     _requireOpen();
     if (revision != _dataVersion) {
@@ -3336,8 +3149,8 @@ class CollectionController<T> with ChangeListenable {
   }
 
   void _replace(int index, T item) {
-    if (_patchReplace(_items[index], item)) return;
-    _commitItems([..._items]..[index] = item, .updated);
+    if (_patchReplace(_source.items[index], item)) return;
+    _commitItems([..._source.items]..[index] = item, .updated);
   }
 
   /// Puts [item] in the place of the item keyed [key], which goes on under the
@@ -3361,12 +3174,12 @@ class CollectionController<T> with ChangeListenable {
       throw StateError('A key listener cannot give an item another key');
     }
     final newKey = _prepareSingle(item);
-    if (!_itemIndex.containsKey(key)) return false;
+    if (!_source.containsKey(key)) return false;
     if (newKey == key) {
       update(key, (_) => item);
       return true;
     }
-    final hasNew = _itemIndex.containsKey(newKey);
+    final hasNew = _source.containsKey(newKey);
     batch(() {
       final parent = _loadedParents[key];
       final isThere = _selection.rekey(key, newKey, item, hasNew: hasNew, () {
@@ -3432,7 +3245,7 @@ class CollectionController<T> with ChangeListenable {
     _loadedParents.clear();
     // Nothing is stored, whatever would be laid over no items.
     _lay({}, replaces: true);
-    if (_items.isNotEmpty) _commitItems([], .removed);
+    if (_source.items.isNotEmpty) _commitItems([], .removed);
   }
 
   /// Adds or updates an item in the collection.
@@ -3444,16 +3257,16 @@ class CollectionController<T> with ChangeListenable {
   bool upsert(T item) {
     final key = _prepareSingle(item);
     if (flatten != null) {
-      final isNew = !_itemIndex.containsKey(key);
+      final isNew = !_source.containsKey(key);
       upsertAll([item]);
-      return isNew && _itemIndex.containsKey(key);
+      return isNew && _source.containsKey(key);
     }
     final laid = _layOne(key, item);
     return laid != null && _upsert(key, laid.item);
   }
 
   bool _upsert(String key, T item) {
-    final index = _positionOf(key);
+    final index = _source.positionOf(key);
     if (index != null) {
       _replace(index, item);
       return false;
@@ -3484,22 +3297,24 @@ class CollectionController<T> with ChangeListenable {
   }
 
   List<T> _removeAll(Set<String> removedKeys) {
-    if (removedKeys.isEmpty || _items.isEmpty) return <T>[];
+    if (removedKeys.isEmpty || _source.items.isEmpty) return <T>[];
     final presentKeys = <String>[];
     for (final key in removedKeys) {
-      if (_itemIndex.containsKey(key)) presentKeys.add(key);
+      if (_source.containsKey(key)) presentKeys.add(key);
     }
     if (presentKeys.isEmpty) return <T>[];
     if (presentKeys.length > 1) {
-      presentKeys.sort((a, b) => _sequence[a]!.compareTo(_sequence[b]!));
+      presentKeys.sort(
+        (a, b) => _source.rankOfKey(a)!.compareTo(_source.rankOfKey(b)!),
+      );
     }
     final removed = <T>[
       for (final key in presentKeys)
-        if (_itemIndex[key] case final item?) item else null as T,
+        if (_source[key] case final item?) item else null as T,
     ];
     if (_patchRemoveMany(removed)) return removed;
     final next = <T>[
-      for (final item in _items)
+      for (final item in _source.items)
         if (!removedKeys.contains(keyOf(item))) item,
     ];
     _commitItems(next, .removed);
@@ -3514,8 +3329,8 @@ class CollectionController<T> with ChangeListenable {
     final revision = _dataVersion;
     final next = <T>[];
     final removed = <T>[];
-    for (var i = 0; i < _items.length; i++) {
-      final item = _items[i];
+    for (var i = 0; i < _source.items.length; i++) {
+      final item = _source.items[i];
       (test(item) ? removed : next).add(item);
       _requireOpen();
       if (revision != _dataVersion) {
@@ -3536,12 +3351,7 @@ class CollectionController<T> with ChangeListenable {
   List<T> getAll(Iterable<String> keys) {
     final result = <T>[];
     for (final key in keys) {
-      final item = _itemIndex[key];
-      if (item != null) {
-        result.add(item);
-      } else if (_storesNullAt(key)) {
-        result.add(null as T);
-      }
+      if (_source.find(key) case (final item,)) result.add(item);
     }
     return result;
   }
@@ -3671,15 +3481,9 @@ class CollectionController<T> with ChangeListenable {
       Map<String, T>? replaced;
       batch(() {
         for (final MapEntry(:key, value: queuedItem) in queued.entries) {
-          final found = _itemIndex[key];
-          final T stored;
-          if (found != null) {
-            stored = found;
-          } else if (_storesNullAt(key)) {
-            stored = null as T;
-          } else {
-            continue;
-          }
+          final found = _source.find(key);
+          if (found == null) continue;
+          final (stored,) = found;
           if (identical(stored, queuedItem)) continue;
           if (revision != null &&
               revision(queuedItem).compareTo(revision(stored)) < 0) {
@@ -3699,7 +3503,8 @@ class CollectionController<T> with ChangeListenable {
         }
         if (replaced case final replaced? when replaced.isNotEmpty) {
           _commitItems([
-            for (final item in _items) _replaced(replaced, item),
+            for (final item in _source.items)
+              _source.replacedBy(replaced, item),
           ], .updated);
         }
       });
@@ -3834,7 +3639,7 @@ class CollectionController<T> with ChangeListenable {
     var landed = _pagination.getState(edge.id);
     bool goesOn() =>
         !_isDisposed &&
-        _items.isEmpty &&
+        _source.items.isEmpty &&
         identical(_pagination.getState(edge.id), landed) &&
         _pagination.canLoad(edge.id) &&
         !_pagination.hasError(edge.id);
@@ -3952,7 +3757,7 @@ class CollectionController<T> with ChangeListenable {
           if (nodeId != null &&
               isTree &&
               nodeId != 'root' &&
-              !_itemIndex.containsKey(nodeId)) {
+              !_source.containsKey(nodeId)) {
             // The node left the collection while its page was loading:
             // drop the page and its hints, and start its paging again.
             _nodeAdapters[stateId]?.reset();
@@ -4000,13 +3805,15 @@ class CollectionController<T> with ChangeListenable {
               final additions = _lay(
                 _prepareGiven(response.items, replaceDuplicates: false),
               );
-              if (!additions.keys.any(_itemIndex.containsKey)) {
+              if (!additions.keys.any(_source.containsKey)) {
                 _prepend(additions.values.toList());
                 return;
               }
               _commitItems([
                 ...additions.values,
-                ..._items.where((item) => !additions.containsKey(keyOf(item))),
+                ..._source.items.where(
+                  (item) => !additions.containsKey(keyOf(item)),
+                ),
               ], .added);
             case PageApplication.append:
               _addItemsInternal(response.items);
@@ -4202,12 +4009,12 @@ class CollectionController<T> with ChangeListenable {
   }
 
   SelectionSnapshot _knownSelection(SelectionSnapshot snapshot) {
-    if (_dataLoader != null || _items.isEmpty || snapshot.inverted) {
+    if (_dataLoader != null || _source.items.isEmpty || snapshot.inverted) {
       return snapshot;
     }
     return SelectionSnapshot.fromKeys({
       for (final key in snapshot.keys)
-        if (_itemIndex.containsKey(key)) key,
+        if (_source.containsKey(key)) key,
     });
   }
 
@@ -4257,7 +4064,7 @@ class CollectionController<T> with ChangeListenable {
   int _sectionCompare(T a, T b) {
     final result = _sort?.compareLocal(a, b) ?? 0;
     if (result != 0) return result;
-    return _sequence[keyOf(a)]!.compareTo(_sequence[keyOf(b)]!);
+    return _source.rankOf(a).compareTo(_source.rankOf(b));
   }
 
   // Sorts [items] (stored items) in place in [_sectionCompare] order,
@@ -4272,7 +4079,7 @@ class CollectionController<T> with ChangeListenable {
   // The positions of [items] (stored items) in [_sectionCompare] order.
   List<int> _sectionOrder(List<T> items) {
     // Source order first: the sort keeps the order of equal items.
-    final ranks = [for (final item in items) _sequence[keyOf(item)]!];
+    final ranks = [for (final item in items) _source.rankOf(item)];
     final byRank = List<int>.generate(items.length, (i) => i)
       ..sort((a, b) => ranks[a].compareTo(ranks[b]));
     final sort = _sort;
@@ -4316,7 +4123,7 @@ class CollectionController<T> with ChangeListenable {
     while (true) {
       final parent = parentKeyOf(current);
       if (parent == null) break;
-      final found = find == null ? _stored(parent) : find(parent);
+      final found = find == null ? _source.find(parent) : find(parent);
       if (found == null) break;
       if (!seen.add(parent)) return null;
       above.add(parent);
@@ -4324,11 +4131,6 @@ class CollectionController<T> with ChangeListenable {
     }
     return above.reversed.toList(growable: false);
   }
-
-  (T,)? _stored(String key) => switch (_itemIndex[key]) {
-    final item? => (item,),
-    null => _storesNullAt(key) ? (null as T,) : null,
-  };
 
   // The node at [place], or null when there is none.
   Node<T>? _nodeAtPlace(List<String> place) {
@@ -4415,11 +4217,11 @@ class CollectionController<T> with ChangeListenable {
     } else {
       result = a.rank.compareTo(b.rank);
     }
-    if (result != 0 || !option.isMultiValue || a.rank == _nextSequence) {
+    if (result != 0 || !option.isMultiValue || a.rank == _source.nextRank) {
       return result;
     }
     final opener = a.first == null
-        ? _items[_sourceIndexOfRank(a.rank)]
+        ? _source.items[_source.indexOfRank(a.rank)]
         : a.first!.$1;
     for (final key in option.groupKeysFor(opener)) {
       final id = groupNodeId(parent, option, key);
@@ -4727,11 +4529,11 @@ class CollectionController<T> with ChangeListenable {
 
   // Smallest source rank among the items under [node].
   int _firstRank(Node<T> node) {
-    var first = _nextSequence;
+    var first = _source.nextRank;
     if (_sort?.isEmpty ?? true) {
       // Without a sort (patches run only with local ones) items are in rank
       // order: each section's first item is its smallest.
-      if (node.isNotEmpty) first = _sequence[keyOf(node.at(0))]!;
+      if (node.isNotEmpty) first = _source.rankOf(node.at(0));
       for (final child in node.children) {
         final rank = _firstRank(child);
         if (rank < first) first = rank;
@@ -4752,29 +4554,25 @@ class CollectionController<T> with ChangeListenable {
   // ([_keepFirstRank]); null until [_firstRank] first needs one.
   Expando<_FirstRank>? _firstRanks;
 
-  // Changes whenever the ranks of stored items change, which drops every
-  // [_firstRanks] entry.
-  int _rankEpoch = 0;
-
   // Smallest source rank among [node]'s own items (not its children's),
   // under a local sort: read once, then kept by the patches.
   int _ownFirstRank(Node<T> node) {
     // After every item, which is another rank once there are more of them.
-    if (node.isEmpty) return _nextSequence;
+    if (node.isEmpty) return _source.nextRank;
     final ranks = _firstRanks ??= Expando<_FirstRank>('first rank');
     final entry = ranks[node];
     if (entry != null &&
         entry.version == node.version &&
-        entry.epoch == _rankEpoch) {
+        entry.epoch == _source.rankEpoch) {
       return entry.rank;
     }
     final first = _sourceFirstRank(node) ?? _readFirstRank(node);
     if (entry == null) {
-      ranks[node] = _FirstRank(node.version, _rankEpoch, first);
+      ranks[node] = _FirstRank(node.version, _source.rankEpoch, first);
     } else {
       entry
         ..version = node.version
-        ..epoch = _rankEpoch
+        ..epoch = _source.rankEpoch
         ..rank = first;
     }
     return first;
@@ -4785,12 +4583,12 @@ class CollectionController<T> with ChangeListenable {
   // n items about n / k reads, not k. Null when it is not among as many
   // source items as [node] holds ([_readFirstRank] then costs no more).
   int? _sourceFirstRank(Node<T> node) {
-    final limit = math.min(node.length, _items.length);
+    final limit = math.min(node.length, _source.items.length);
     for (var i = 0; i < limit; i++) {
-      final key = keyOf(_items[i]);
+      final key = keyOf(_source.items[i]);
       if (node.containsKey(key)) {
         debugCountScans(i + 1);
-        return _sequence[key];
+        return _source.rankOfKey(key);
       }
     }
     debugCountScans(limit);
@@ -4799,9 +4597,9 @@ class CollectionController<T> with ChangeListenable {
 
   // The smallest rank among [node]'s own items, read from all of them.
   int _readFirstRank(Node<T> node) {
-    var first = _nextSequence;
+    var first = _source.nextRank;
     for (var i = 0; i < node.length; i++) {
-      final rank = _sequence[keyOf(node.at(i))]!;
+      final rank = _source.rankOf(node.at(i));
       if (rank < first) first = rank;
     }
     debugCountScans(node.length);
@@ -4815,7 +4613,7 @@ class CollectionController<T> with ChangeListenable {
     final entry = _firstRanks?[node];
     if (entry == null ||
         entry.version != node.version ||
-        entry.epoch != _rankEpoch) {
+        entry.epoch != _source.rankEpoch) {
       return null;
     }
     return entry;
@@ -4888,7 +4686,7 @@ class CollectionController<T> with ChangeListenable {
   /// controller.addAll([a, b]);
   /// controller.sourceRankOf(a.id)! < controller.sourceRankOf(b.id)!; // true
   /// ```
-  int? sourceRankOf(String key) => _sequence[key];
+  int? sourceRankOf(String key) => _source.rankOfKey(key);
 
   /// Returns the zero-based position of the item keyed [key] in [sourceItems],
   /// or `-1` when absent.
@@ -4896,26 +4694,8 @@ class CollectionController<T> with ChangeListenable {
   /// Runs in O(log n) via binary search over [sourceRankOf].
   int sourceIndexOf(String key) {
     // By rank, not by item: a nullable T's null item is stored too.
-    final rank = _sequence[key];
-    return rank == null ? -1 : _sourceIndexOfRank(rank);
-  }
-
-  // Index of [item] in the source list (ordered by source rank).
-  int _sourceIndexOf(T item) => _sourceIndexOfRank(_sequence[keyOf(item)]!);
-
-  // Index of the item with source rank [rank] in the source list.
-  int _sourceIndexOfRank(int rank) {
-    var low = 0;
-    var high = _items.length;
-    while (low < high) {
-      final mid = (low + high) >> 1;
-      if (_sequence[keyOf(_items[mid])]! < rank) {
-        low = mid + 1;
-      } else {
-        high = mid;
-      }
-    }
-    return low;
+    final rank = _source.rankOfKey(key);
+    return rank == null ? -1 : _source.indexOfRank(rank);
   }
 
   void _commitPatch(List<CollectionChange> changes) {
@@ -4971,11 +4751,12 @@ class CollectionController<T> with ChangeListenable {
   }) {
     if (!_canPatch) return null;
     final changedAt = [
-      for (final (stored, _) in updates) _sourceIndexOf(stored),
+      for (final (stored, _) in updates) _source.indexOf(stored),
     ];
     for (var i = 0; i < updates.length; i++) {
       final index = changedAt[i];
-      if (index == _items.length || !identical(_items[index], updates[i].$1)) {
+      if (index == _source.items.length ||
+          !identical(_source.items[index], updates[i].$1)) {
         return null;
       }
     }
@@ -4984,12 +4765,10 @@ class CollectionController<T> with ChangeListenable {
         : _groupEdit(removed, updates, added);
     if (edit == null) return null;
     final fresh = [for (final item in added) keyOf(item)];
-    final places = at ?? List.filled(added.length, _items.length);
-    final joining = _ranksBefore(places);
+    final places = at ?? List.filled(added.length, _source.items.length);
+    final joining = _source.ranksBefore(places);
     if (joining == null) return null;
-    for (var i = 0; i < fresh.length; i++) {
-      _sequence[fresh[i]] = joining[i];
-    }
+    _source.rank(fresh, joining);
     final _Orders<T> sorted;
     try {
       _checkOrder(edit);
@@ -4997,36 +4776,23 @@ class CollectionController<T> with ChangeListenable {
       sorted = _sortedOrdersAfter(edit);
     } catch (_) {
       _sortedItems = null;
-      fresh.forEach(_sequence.remove);
+      _source.unrank(fresh);
       rethrow;
     }
     final ranks = isTree
         ? const <Never, int>{}
         : _firstRanksAround(edit, {
             for (var i = 0; i < fresh.length; i++)
-              if (places[i] == _items.length) fresh[i],
+              if (places[i] == _source.items.length) fresh[i],
           });
     for (var i = 0; i < updates.length; i++) {
-      final item = updates[i].$2;
-      _items[changedAt[i]] = item;
-      _itemIndex[keyOf(item)] = item;
+      _source.replaceAt(changedAt[i], updates[i].$2);
     }
-    for (var i = 0; i < fresh.length; i++) {
-      _itemIndex[fresh[i]] = added[i];
-    }
-    insertEach(_items, places, added);
-    if (removed.isNotEmpty) {
-      compactRemove(
-        _items,
-        [for (final item in removed) _sourceIndexOf(item)]..sort(),
-      );
-    }
+    _source
+      ..insert(places, fresh, joining, added)
+      ..takeOut(removed);
     if (_knownWaiting case final waiting?) edit.waits.forEach(waiting.put);
-    if (fresh.isNotEmpty) {
-      _selection.itemsJoined(_heldItems, fresh);
-      _firstSequence = math.min(_firstSequence, joining.first);
-      _nextSequence = math.max(_nextSequence, joining.last + _rankStep);
-    }
+    if (fresh.isNotEmpty) _selection.itemsJoined(_heldItems, fresh);
     final changes = _applyEdit(
       edit,
       sorted,
@@ -5035,12 +4801,9 @@ class CollectionController<T> with ChangeListenable {
     );
     if (removed.isNotEmpty) {
       final left = {for (final item in removed) keyOf(item): item};
-      for (final key in left.keys) {
-        _itemIndex.remove(key);
-        _loadedParents.remove(key);
-        _sectionOfKey.remove(key);
-        _sequence.remove(key);
-      }
+      _source.forget(left.keys);
+      left.keys.forEach(_loadedParents.remove);
+      left.keys.forEach(_sectionOfKey.remove);
       _selection.itemsLeft(_heldItems, left);
     }
     return changes ??
@@ -5181,7 +4944,7 @@ class CollectionController<T> with ChangeListenable {
         ? (next[key] as T,)
         : gone.contains(key)
         ? null
-        : _stored(key);
+        : _source.find(key);
 
     // Only an item that is added ends the wait of another one.
     final waiting = added.isNotEmpty ? _readWaiting() : _knownWaiting;
@@ -5439,7 +5202,7 @@ class CollectionController<T> with ChangeListenable {
       final firstRank = _firstRankBefore(node);
       final keepsFirst =
           firstRank != null &&
-          !items.any((e) => _sequence[keyOf(e.$2)] == firstRank.rank);
+          !items.any((e) => _source.rankOf(e.$2) == firstRank.rank);
       node.removeIndicesUnique([for (final (index, _) in items) index]);
       if (keepsFirst) _keepFirstRank(node, firstRank);
       if (rebuilt && !isTree) continue;
@@ -5470,7 +5233,7 @@ class CollectionController<T> with ChangeListenable {
       final firstRank = _firstRankBefore(node);
       node.mergeUnique(items, _sectionCompare);
       if (firstRank != null) {
-        final ranks = [for (final item in items) _sequence[keyOf(item)]!];
+        final ranks = [for (final item in items) _source.rankOf(item)];
         _keepFirstRank(node, firstRank, joined: ranks.reduce(math.min));
       }
     }
@@ -5661,7 +5424,7 @@ class CollectionController<T> with ChangeListenable {
     List<int>? at,
   }) {
     final count = removed.length + updates.length + added.length;
-    return count * 4 <= _items.length &&
+    return count * 4 <= _source.items.length &&
         _commitEdit(
           _patch(removed: removed, updates: updates, added: added, at: at),
         );
@@ -5705,7 +5468,7 @@ class CollectionController<T> with ChangeListenable {
       return;
     }
 
-    final filteredItems = _structureItems(_items);
+    final filteredItems = _structureItems(_source.items);
     final filteredList = filteredItems is List<T>
         ? filteredItems
         : filteredItems.toList();
@@ -5717,7 +5480,7 @@ class CollectionController<T> with ChangeListenable {
   }
 
   Node<T> _buildWithRanks(List<T> items) {
-    _buildSource = _items;
+    _buildSource = _source.items;
     try {
       return _buildNodeStructure(items);
     } finally {
@@ -5748,7 +5511,7 @@ class CollectionController<T> with ChangeListenable {
   Iterable<T> _structureItems(Iterable<T> items) {
     if (isTree) return _treeKept(items);
     final list = items is List<T> ? items : items.toList();
-    var sorted = identical(list, _items) ? _sortedItems : null;
+    var sorted = identical(list, _source.items) ? _sortedItems : null;
     if (sorted == null) {
       sorted = _sortItems(list);
       // Without a local sort the source list is the order: keep no copy
@@ -5757,7 +5520,7 @@ class CollectionController<T> with ChangeListenable {
         _lastSorted = null;
         return _applyLocalFilter(list);
       }
-      if (identical(list, _items)) {
+      if (identical(list, _source.items)) {
         _sortedItems = sorted;
         _sortedBy = _localSortChain();
       }
@@ -5882,7 +5645,7 @@ class CollectionController<T> with ChangeListenable {
       return _root.findNode(nodeId)?.flattenedKeys.toSet() ?? <String>{};
     }
     final children = <String, List<String>>{};
-    for (final item in _items) {
+    for (final item in _source.items) {
       if (parentKeyOf(item) case final parent?) {
         (children[parent] ??= []).add(keyOf(item));
       }
@@ -5922,11 +5685,11 @@ class CollectionController<T> with ChangeListenable {
     // order; rows stored elsewhere are updated where they are.
     final block = <T>[
       for (final MapEntry(:key, :value) in additions.entries)
-        if (dropped.contains(key) || !_itemIndex.containsKey(key)) value,
+        if (dropped.contains(key) || !_source.containsKey(key)) value,
     ];
     var blockPlaced = false;
     final next = <T>[];
-    for (final item in _items) {
+    for (final item in _source.items) {
       final key = keyOf(item);
       if (dropped.contains(key)) {
         if (!blockPlaced) {
@@ -5935,7 +5698,7 @@ class CollectionController<T> with ChangeListenable {
         }
         continue;
       }
-      next.add(_replaced(additions, item));
+      next.add(_source.replacedBy(additions, item));
     }
     if (!blockPlaced) next.addAll(block);
     try {
@@ -6063,14 +5826,12 @@ class CollectionController<T> with ChangeListenable {
     _root.dispose();
     _root = Node<T>(id: 'root', keyOf: _disposedKey)..close();
     _dataLoader = null;
-    _keyOf = null;
     _parentKeyOf = null;
     _builtAsTree = false;
     _loadedParents.clear();
     _declared.clear();
 
-    _items.clear();
-    _itemIndex.clear();
+    _source.release();
     _sectionOfKey.clear();
     // Derived lists hold domain objects too: drop them with the source.
     _sortedItems = null;
@@ -6079,7 +5840,6 @@ class CollectionController<T> with ChangeListenable {
     _buildSource = null;
     _pendingTree?.dispose();
     _pendingTree = null;
-    _sequence.clear();
 
     super.dispose();
     close();
@@ -6116,21 +5876,21 @@ class CollectionController<T> with ChangeListenable {
     }
     final upsertsByKey = <String, T>{};
     for (final MapEntry(:key, value: item) in deduped.entries) {
-      if (_itemIndex.containsKey(key)) {
-        final previous = _itemIndex[key] as T;
+      if (_source.containsKey(key)) {
+        final previous = _source[key] as T;
         final same = equals != null ? equals(previous, item) : previous == item;
         if (same) continue;
       }
       upsertsByKey[key] = item;
     }
     final toRemove = <String>[
-      for (final key in _itemIndex.keys)
+      for (final key in _source.byKey.keys)
         if (!deduped.containsKey(key)) key,
     ];
     if (_followSnapshot(deduped, upsertsByKey, toRemove)) return;
     _commitItems(
       deduped.values.toList(growable: false),
-      upsertsByKey.keys.any((k) => !_itemIndex.containsKey(k))
+      upsertsByKey.keys.any((k) => !_source.containsKey(k))
           ? .added
           : toRemove.isNotEmpty
           ? .removed
@@ -6149,7 +5909,8 @@ class CollectionController<T> with ChangeListenable {
     final keys = snapshot.keys.toList(growable: false);
     // New items join as the last ones, in the order of the snapshot.
     final stays = longestIncreasing([
-      for (final (i, key) in keys.indexed) _sequence[key] ?? _nextSequence + i,
+      for (final (i, key) in keys.indexed)
+        _source.rankOfKey(key) ?? _source.nextRank + i,
     ]);
     final misplaced = {
       for (final (i, key) in keys.indexed)
@@ -6170,7 +5931,9 @@ class CollectionController<T> with ChangeListenable {
       return true;
     }
     final count = changed.length + gone.length + misplaced.length;
-    if (!_canPatch || (count > 1 && count * 4 > _items.length)) return false;
+    if (!_canPatch || (count > 1 && count * 4 > _source.items.length)) {
+      return false;
+    }
     batch(() {
       apply();
       // One row shifts only the rows it passes: no need to read them all.
@@ -6178,7 +5941,7 @@ class CollectionController<T> with ChangeListenable {
         final key = misplaced.single;
         return move(sourceIndexOf(key), keys.indexOf(key));
       }
-      final next = [for (final key in keys) _itemIndex[key] as T];
+      final next = [for (final key in keys) _source[key] as T];
       if (!_patchOrder(next, misplaced)) _commitItems(next, .moved);
     });
     return true;
