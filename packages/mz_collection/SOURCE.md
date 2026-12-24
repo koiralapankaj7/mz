@@ -1,7 +1,7 @@
 # Source
 
-Original: `/Users/Pankaj/Development/mz/packages/mz_collection` (read-only
-reference). File names, `UI_FEATURES.md`, `architecture.md`, `plan.md`,
+Original: `packages/mz_collection` of the mz repository as it was before this
+work (read-only reference). File names, `UI_FEATURES.md`, `architecture.md`, `plan.md`,
 `todo.md`, `CHANGELOG.md` and `test/benchmark/` come from there unchanged or
 nearly so. Formatter-only differences are not listed.
 

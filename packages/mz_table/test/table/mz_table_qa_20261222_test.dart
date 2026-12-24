@@ -81,15 +81,17 @@ int _diffPixels(Uint8List a, Uint8List b) {
   return n;
 }
 
+/// The fonts of the Flutter that runs the tests.
+final _fonts =
+    '${Directory(Platform.resolvedExecutable).parent.parent.parent.path}'
+    '/material_fonts';
+
 Future<void> _loadRoboto() async {
-  const base =
-      '/Users/Pankaj/fvm/versions/3.47.2/bin/cache/artifacts/material_fonts';
-  if (!File('$base/Roboto-Regular.ttf').existsSync()) return;
   Future<ByteData> read(String p) async =>
       ByteData.sublistView(File(p).readAsBytesSync());
   final roboto = FontLoader('Roboto')
-    ..addFont(read('$base/Roboto-Regular.ttf'))
-    ..addFont(read('$base/Roboto-Bold.ttf'));
+    ..addFont(read('$_fonts/Roboto-Regular.ttf'))
+    ..addFont(read('$_fonts/Roboto-Bold.ttf'));
   await roboto.load();
 }
 
@@ -1115,9 +1117,6 @@ void main() {
     });
 
     testWidgets('OLD-h: fit column updates width after fontsChange', (t) async {
-      const fontPath =
-          '/Users/Pankaj/fvm/versions/3.47.2/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf';
-      if (!File(fontPath).existsSync()) return;
       const family = 'LateAuditFont';
       final c = MzTableController();
       addTearDown(c.dispose);
@@ -1150,7 +1149,7 @@ void main() {
       double widthOf() => c.client!.cellRect(0, 'a')!.width;
       final before = widthOf();
       await t.runAsync(() async {
-        final f = File(fontPath).readAsBytesSync();
+        final f = File('$_fonts/Roboto-Regular.ttf').readAsBytesSync();
         await (FontLoader(
           family,
         )..addFont(Future.value(f.buffer.asByteData()))).load();
