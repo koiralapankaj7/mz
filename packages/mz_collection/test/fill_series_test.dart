@@ -64,6 +64,28 @@ void main() {
     }
   });
 
+  test('a time that the clocks skip on a day is the one behind it, in dates '
+      'of any class', () {
+    // The clocks go from 18:00 to 19:00 on 31 March.
+    final skipped = DateTime.utc(2026, 4, 1, 0, 30);
+    for (final source in [
+      [
+        _Zoned.at(skipped.subtract(const Duration(days: 2))),
+        _Zoned.at(skipped.subtract(const Duration(days: 1))),
+      ],
+      [
+        _Zoned.at(skipped.add(const Duration(days: 2, hours: -1))),
+        _Zoned.at(skipped.add(const Duration(days: 1, hours: -1))),
+      ],
+    ]) {
+      expect({for (final date in source) (date.hour, date.minute)}, {(18, 30)});
+      final [next, after] = fillSeries<_Zoned>(source, 2);
+      expect(next.instant, skipped);
+      expect((next.day, next.hour, next.minute), (31, 19, 30));
+      expect((after.hour, after.minute), (18, 30));
+    }
+  });
+
   test('dates of a class that cannot make another repeat', () {
     final source = [_Holiday(2026, 12, 25), _Holiday(2026, 12, 26)];
     final repeated = [source.first, source.last, source.first];
