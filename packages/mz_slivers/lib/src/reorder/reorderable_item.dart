@@ -116,6 +116,13 @@ class MzDragSession extends Drag {
   /// the picked row and is not a section; null otherwise.
   List<Key?>? dragSetKeys;
 
+  /// Goes on with the keys that [newKeyOf] gives for those of the rows.
+  void rekey(Key Function(Key key) newKeyOf) {
+    Key? renamed(Key? key) => key == null ? null : newKeyOf(key);
+    sourceKey = renamed(sourceKey);
+    dragSetKeys = dragSetKeys?.map(renamed).toList();
+  }
+
   /// The drop reported once the slide home ends: set on release, null
   /// when the drop moves nothing.
   MzReorderDrop? pendingDrop;

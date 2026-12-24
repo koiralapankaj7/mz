@@ -1677,6 +1677,49 @@ void _runSection4() {
     expect(calls, [(2, 3)]);
   });
 
+  for (final tells in [true, false]) {
+    testWidgets('rows that get other keys in a drag stay in it when the list '
+        'is told: $tells', (tester) async {
+      final drops = <MzReorderDrop>[];
+      final list = GlobalKey<MzSliverState>();
+      Widget host(List<String> ids) => MaterialApp(
+        home: CustomScrollView(
+          slivers: [
+            MzSliver(
+              key: list,
+              delegate: _s4Data(ids),
+              reorder: MzReorderConfig(
+                dragSetOf: (i) => [i, i + 1],
+                onReorder: drops.add,
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(host(['a', 'b', 'c', 'd', 'e']));
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('b')),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.moveBy(const Offset(0, 60));
+      await tester.pump(const Duration(milliseconds: 16));
+
+      final names = {
+        const ValueKey('b'): const ValueKey('b2'),
+        const ValueKey('c'): const ValueKey('c2'),
+      };
+      if (tells) list.currentState!.rekeyItems((key) => names[key] ?? key);
+      await tester.pumpWidget(host(['f', 'a', 'b2', 'c2', 'd', 'e']));
+      await tester.pump();
+      expect(list.currentState!.isDragging, tells);
+      await gesture.moveBy(const Offset(0, 160));
+      await tester.pump(const Duration(milliseconds: 16));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      if (tells) expect(drops.single.indices, [2, 3]);
+    });
+  }
+
   testWidgets('shrinking the list never asks canDrag about stale indices', (
     tester,
   ) async {

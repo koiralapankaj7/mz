@@ -731,6 +731,15 @@ class MzSliverState extends State<MzSliver>
   /// [MzReorderConfig.onReorderEnd], and [MzReorderConfig.onReorder].
   bool get isDragging => _engine?.isDragging ?? false;
 
+  /// Keeps a drag on its items when they go on under other keys: [newKeyOf]
+  /// returns the key an item has from now on for the one it had.
+  ///
+  /// Call it before the list builds with the new keys. To a list that is not
+  /// told, an item with another key is another item, and a drag of the one
+  /// before ends.
+  void rekeyItems(Key Function(Key key) newKeyOf) =>
+      _engine?.session?.rekey(newKeyOf);
+
   /// Index of the item currently being dragged, or `null` when idle.
   int? get sourceIndex => _engine?.session?.index;
 
