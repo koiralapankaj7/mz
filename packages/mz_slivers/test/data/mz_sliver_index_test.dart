@@ -120,6 +120,19 @@ TestRowsDelegate _nested(List<String> trace, {String? failingSelector}) =>
       itemBuilder: (_, _) => throw StateError('compilation built widget'),
     );
 
+/// The errors [run] reports.
+List<Object> _reportedBy(VoidCallback run) {
+  final errors = <Object>[];
+  final before = FlutterError.onError;
+  FlutterError.onError = (details) => errors.add(details.exception);
+  try {
+    run();
+  } finally {
+    FlutterError.onError = before;
+  }
+  return errors;
+}
+
 void main() {
   test('indexed compilation preserves complete nested metadata and order', () {
     final oldTrace = <String>[];
@@ -141,21 +154,19 @@ void main() {
   });
 
   for (final selector in ['id', 'kind', 'section', 'extent']) {
-    test('$selector callback errors preserve order and prior snapshot', () {
-      final prior = MzSliverIndex.of(_nested([]));
-      final flags = List.of(prior.flags);
-      final oldTrace = <String>[];
-      final old = _nested(oldTrace, failingSelector: selector);
-      expect(
-        () => testCompile(itemCount: old.itemCount, itemAt: old.itemAt),
-        throwsStateError,
+    test('a $selector callback that throws costs that row its answer', () {
+      final index = MzSliverIndex.of(_nested([]));
+      late MzSliverIndex failed;
+      final errors = _reportedBy(
+        () => failed = MzSliverIndex.of(_nested([], failingSelector: selector)),
       );
-      expect(
-        () => MzSliverIndex.of(_nested([], failingSelector: selector)),
-        throwsStateError,
-      );
-      expect(prior.flags, orderedEquals(flags));
-      expect(prior.flags.first, 1);
+      expect(errors, everyElement(isStateError));
+      expect(errors, isNotEmpty);
+      expect(failed.itemCount, index.itemCount);
+      for (var i = 0; i < index.itemCount; i++) {
+        if (i == 3) continue;
+        expect(failed.declaredAt(i), index.declaredAt(i), reason: 'row $i');
+      }
     });
   }
 
@@ -548,7 +559,7 @@ void main() {
     });
 
     test(
-      'extent validation asserts on negative, NaN, and infinite extents',
+      'a negative, NaN or infinite extent is reported and measures its row',
       () {
         for (final bad in [
           -1.0,
@@ -562,10 +573,11 @@ void main() {
             builder: (_, _) => const SizedBox(),
           );
           expect(() => delegate.extentOf(1), throwsAssertionError);
-          expect(
-            () => testIndex(itemCount: 3, extentAt: (i) => i == 1 ? bad : 40),
-            throwsAssertionError,
-          );
+          late MzSliverIndex index;
+          expect(_reportedBy(() => index = MzSliverIndex.of(delegate)), [
+            isAssertionError,
+          ]);
+          expect(index.declared, [40, isNaN, 40]);
         }
       },
     );

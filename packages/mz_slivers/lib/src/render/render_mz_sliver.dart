@@ -673,12 +673,12 @@ class RenderMzSliver extends RenderMzSliverBase
     // rows on every build: one call each, O(rows shown). Those that join them
     // later are asked as they do ([_checkDeclared]).
     bool kindChanged(int i) {
-      final next = value.kindOf(i);
+      final next = mzKindOf(value, i);
       final prev = index.kindAt(i);
       if (next == prev) return false;
       // The index stores no level for plain items (itemAt(level)); compare
       // against the previous delegate when both sides are plain items.
-      if (next.isItem && prev.isItem) return next != old.kindOf(i);
+      if (next.isItem && prev.isItem) return next != mzKindOf(old, i);
       return true;
     }
 
@@ -715,8 +715,9 @@ class RenderMzSliver extends RenderMzSliverBase
   // Whether [data] declares another extent for item [i] than [compiledIndex]
   // holds.
   bool _declaresAnew(MzSliverChildDelegate data, int i) {
+    final now = mzDeclaredExtentOf(data, i);
     final held = compiledIndex.runExtentAt(i);
-    return (data.extentOf(i) ?? -1) != (held.isNaN ? -1 : held);
+    return now != held && !(now.isNaN && held.isNaN);
   }
 
   // Whether [_data] took the place of data of its version, which

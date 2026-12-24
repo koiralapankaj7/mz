@@ -117,12 +117,12 @@ class MzSliverIndex {
     final itemExtent = delegate.itemExtent;
     final compiler = _IndexCompiler();
     for (var i = 0; i < count; i++) {
-      final kind = delegate.kindOf(i);
+      final kind = mzKindOf(delegate, i);
       final extent = itemExtent == null
-          ? delegate.extentOf(i)
+          ? mzDeclaredExtentOf(delegate, i)
           // With an item extent, headers and footers measure.
-          : (kind.isItem ? itemExtent : null);
-      compiler.place(i, 1, kind, _validExtent(i, extent));
+          : (kind.isItem ? _validExtent(i, itemExtent) : double.nan);
+      compiler.place(i, 1, kind, extent);
     }
     return compiler.finish();
   }
@@ -599,6 +599,44 @@ int mzLowerBound(List<int> sorted, int target, [int start = 0, int? end]) {
 
 // Validates a declared extent from a delegate; returns `double.nan` to
 // self-measure when null or invalid in release mode.
+/// The kind [delegate] gives item [index].
+///
+/// An app's callback that throws costs the list that row's answer, reported, as
+/// an item builder that throws costs a [SliverChildBuilderDelegate] that row:
+/// the list reads its rows as the element tree updates, where an error would
+/// take the list out of it.
+MzSliverItemKind mzKindOf(MzSliverChildDelegate delegate, int index) {
+  try {
+    return delegate.kindOf(index);
+  } on Object catch (exception, stack) {
+    _reportRowError(exception, stack, 'kind', index);
+    return MzSliverItemKind.item;
+  }
+}
+
+/// The extent [delegate] declares for item [index], NaN for a row that measures
+/// itself: one that declares none, or whose answer is an error, as in
+/// [mzKindOf], or no extent.
+double mzDeclaredExtentOf(MzSliverChildDelegate delegate, int index) {
+  try {
+    return _validExtent(index, delegate.extentOf(index));
+  } on Object catch (exception, stack) {
+    _reportRowError(exception, stack, 'extent', index);
+    return double.nan;
+  }
+}
+
+void _reportRowError(Object exception, StackTrace stack, String of, int index) {
+  FlutterError.reportError(
+    FlutterErrorDetails(
+      exception: exception,
+      stack: stack,
+      library: 'mz_slivers',
+      context: ErrorDescription('reading the $of of the row at index $index'),
+    ),
+  );
+}
+
 double _validExtent(int index, double? value) {
   if (value == null) return double.nan;
   assert(
