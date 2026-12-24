@@ -163,7 +163,8 @@ final class MzEditCellIntent extends MzTableIntent {
 ///
 /// When there is nothing to cancel, the key event is left unhandled so
 /// enclosing [Shortcuts] (such as closing a dialog on Escape) can handle it
-/// without moving the cursor. Bound by default to Escape.
+/// without moving the cursor. Bound by default to Escape, whose repeats do
+/// nothing while the key is held.
 final class MzCancelIntent extends MzTableIntent {
   /// Creates an [MzCancelIntent].
   const MzCancelIntent();
@@ -520,6 +521,7 @@ Map<ShortcutActivator, Intent> _buildShortcuts({required bool apple}) {
           shift: mods.hasShift,
           control: mods.hasCommand && !apple,
           meta: mods.hasCommand && apple,
+          includeRepeats: key != LogicalKeyboardKey.escape,
         )] =
         intent;
   }

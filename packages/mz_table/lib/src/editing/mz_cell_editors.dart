@@ -81,7 +81,7 @@ Map<ShortcutActivator, Intent> _editorShortcuts({
     ])
       SingleActivator(key, shift: true): MzExtendRangeIntent(move),
   },
-  const SingleActivator(.escape): const MzCancelIntent(),
+  const SingleActivator(.escape, includeRepeats: false): const MzCancelIntent(),
   const SingleActivator(.f2): const MzEditCellIntent(),
 };
 

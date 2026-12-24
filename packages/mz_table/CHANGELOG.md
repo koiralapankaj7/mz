@@ -57,9 +57,9 @@
 - `Escape` asks what is open beside the table to close (`MzDismissIntent`) before
   it drops the selected cells. A menu that a cell opened comes first, then a control
   of a cell gives the keyboard back to the table, also one away from the focused
-  cell. `Escape`
-  that ends a drag (a row, a column, the fill handle or a timeline bar) does
-  nothing else, also while the key is held.
+  cell. However long the key is held, it does one of these, or ends a drag (a row, a
+  column, the fill handle or a timeline bar), and nothing around the table hears the
+  rest.
 - **Breaking:** `MzTableController.range` holds the selected cells as one list,
   `ranges`, which every command reads. A cell is a range of one cell, a column a
   range over all rows:

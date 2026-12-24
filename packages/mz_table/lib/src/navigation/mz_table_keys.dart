@@ -1586,11 +1586,16 @@ class MzTableKeysState extends State<MzTableKeys>
     Widget keys = Actions(actions: _actions, child: table);
     if (navigation != null) {
       // Escape in a control of a widget cell (the rows are not under the
-      // table's Shortcuts) brings the focus back to the cell.
-      final leaves = _MzLeaveCellIntent(this);
+      // table's Shortcuts) brings the focus back to the cell. While it is held
+      // the rest of the press is for nothing in the table or around it, also
+      // when a menu closed by it that the table does not know of.
       keys = Shortcuts(
         includeSemantics: false,
-        shortcuts: {const SingleActivator(LogicalKeyboardKey.escape): leaves},
+        shortcuts: {
+          const SingleActivator(.escape, includeRepeats: false):
+              _MzLeaveCellIntent(this),
+          const SingleActivator(.escape): const DoNothingIntent(),
+        },
         child: keys,
       );
     }

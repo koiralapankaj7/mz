@@ -1147,6 +1147,96 @@ void main() {
       });
     }
 
+    testWidgets('Escape held down does one thing, and the app around hears '
+        'nothing of the rest', (tester) async {
+      final controller = _s2Controller();
+      final beside = _Beside();
+      final (table, control) = (FocusNode(), FocusNode());
+      addTearDown(table.dispose);
+      addTearDown(control.dispose);
+      var left = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.escape): () => left++,
+              },
+              child: Actions(
+                actions: {MzDismissIntent: beside},
+                child: MzTable.builder(
+                  rowCount: 4,
+                  rowKey: (i) => i,
+                  controller: controller,
+                  focusNode: table,
+                  columns: [
+                    ..._s2Columns,
+                    MzColumn(
+                      id: 'choice',
+                      width: const MzColumnWidth.fixed(150),
+                      type: MzColumnType.choice<String>(
+                        value: (_) => 'open',
+                        options: const ['open', 'closed'],
+                        editable: true,
+                      ),
+                    ),
+                    MzColumn(
+                      id: 'control',
+                      width: const MzColumnWidth.fixed(100),
+                      cellBuilder: (_, cell) => TextButton(
+                        focusNode: cell.row == 3 ? control : null,
+                        onPressed: () {},
+                        child: Text('do ${cell.row}'),
+                      ),
+                    ),
+                  ],
+                  navigation: const MzTableNavigation.cells(),
+                  selection: const MzTableSelection.cells(),
+                  editing: const MzTableEditing(mode: MzEditMode.row),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> press(String column) async {
+        await tester.tapAt(cellRect(tester, dataRow(1), column)!.center);
+        await tester.pump(kDoubleTapTimeout);
+      }
+
+      beside.isOpen = true;
+      control.requestFocus();
+      await tester.pump();
+      await _s2HoldEscape(tester);
+      expect((table.hasPrimaryFocus, beside.isOpen, left), (true, true, 0));
+
+      await press('choice');
+      await _s2Key(tester, LogicalKeyboardKey.f2);
+      await tester.pumpAndSettle();
+      expect(find.text('closed'), findsOneWidget);
+      await _s2HoldEscape(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('closed'), findsNothing);
+      expect(controller.cursor.value?.active, isTrue);
+
+      await _s2HoldEscape(tester);
+      expect(controller.cursor.value?.active, isFalse);
+      expect((beside.isOpen, left), (true, 0));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await _s2Key(tester, LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      final ranges = controller.range.ranges;
+      await _s2HoldEscape(tester);
+      expect((beside.isOpen, left), (false, 0));
+      expect(controller.range.ranges, ranges);
+      await _s2HoldEscape(tester);
+      expect(controller.range.ranges, isNot(ranges));
+      expect(left, 0);
+      await _s2HoldEscape(tester);
+      expect(left, 1);
+    });
+
     testWidgets('Escape that ends the drag of a row does nothing else', (
       tester,
     ) async {
