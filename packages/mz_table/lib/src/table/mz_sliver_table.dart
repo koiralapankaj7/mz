@@ -753,19 +753,18 @@ class _MzSliverTableState extends State<MzSliverTable>
   // Lazy screen-only hover & glow state for tree guides when enabled.
   MzTreeGuideHoverState? _guideHover;
   AnimationController? _guideGlow;
-  int? _lastGuideHoverIndex;
-  int? _lastGuideHoverLevel;
-  int? _lastGuideActiveIndex;
-  int? _lastGuideActiveLevel;
-  Duration? _lastGuideDuration;
-  bool _lastGuideRepeat = false;
-  bool _lastGuideTraceHover = false;
-  bool _lastGuideTraceActive = false;
-  int _lastGuideEffect = -1;
-  int _lastGuideDirection = -1;
-  int? _lastGuideGlowColor;
-  double _lastGuideBlur = -1;
-  double _lastGuidePulse = -1;
+  // What [_syncGuideGlow] saw last: the hovered line, the active one, and all
+  // of the highlight that starts a sweep anew when it changes.
+  ({
+    (int?, int?) hover,
+    (int?, int?) active,
+    (Duration, bool, bool, bool, int, int, int?, double, double)? look,
+  })
+  _guideGlowSeen = const (
+    hover: (null, null),
+    active: (null, null),
+    look: null,
+  );
   bool _guideGlowRepeating = false;
   bool _suppressingGuideGlowTick = false;
   bool _guideVisible = true;
@@ -893,50 +892,23 @@ class _MzSliverTableState extends State<MzSliverTable>
     }
 
     final hl = guides?.highlight;
-    final hoverIdx = _guideHover?.index;
-    final hoverLvl = _guideHover?.level;
-    final activeIdx = guides?.activeIndex;
-    final activeLvl = guides?.activeLevel;
-    final hoverChanged =
-        (hoverIdx != _lastGuideHoverIndex ||
-            hoverLvl != _lastGuideHoverLevel) &&
-        hoverIdx != null;
-    final activeChanged =
-        (activeIdx != _lastGuideActiveIndex ||
-            activeLvl != _lastGuideActiveLevel) &&
-        activeIdx != null;
-    final nextDuration = hl?.duration;
-    final nextRepeat = hl?.repeat ?? false;
-    final nextTraceHover = hl?.traceOnHover ?? false;
-    final nextTraceActive = hl?.traceOnActive ?? false;
-    final nextEffect = hl?.effect.index ?? -1;
-    final nextDirection = hl?.direction.index ?? -1;
-    final nextGlowColor = hl?.glowColor?.toARGB32();
-    final nextBlur = hl?.blurRadius ?? -1;
-    final nextPulse = hl?.pulseLength ?? -1;
-    final hlChanged =
-        nextDuration != _lastGuideDuration ||
-        nextRepeat != _lastGuideRepeat ||
-        nextTraceHover != _lastGuideTraceHover ||
-        nextTraceActive != _lastGuideTraceActive ||
-        nextEffect != _lastGuideEffect ||
-        nextDirection != _lastGuideDirection ||
-        nextGlowColor != _lastGuideGlowColor ||
-        nextBlur != _lastGuideBlur ||
-        nextPulse != _lastGuidePulse;
-    _lastGuideHoverIndex = hoverIdx;
-    _lastGuideHoverLevel = hoverLvl;
-    _lastGuideActiveIndex = activeIdx;
-    _lastGuideActiveLevel = activeLvl;
-    _lastGuideDuration = nextDuration;
-    _lastGuideRepeat = nextRepeat;
-    _lastGuideTraceHover = nextTraceHover;
-    _lastGuideTraceActive = nextTraceActive;
-    _lastGuideEffect = nextEffect;
-    _lastGuideDirection = nextDirection;
-    _lastGuideGlowColor = nextGlowColor;
-    _lastGuideBlur = nextBlur;
-    _lastGuidePulse = nextPulse;
+    final hover = (_guideHover?.index, _guideHover?.level);
+    final active = (guides?.activeIndex, guides?.activeLevel);
+    final look = hl == null
+        ? null
+        : (
+            hl.duration,
+            hl.repeat,
+            hl.traceOnHover,
+            hl.traceOnActive,
+            hl.effect.index,
+            hl.direction.index,
+            hl.glowColor?.toARGB32(),
+            hl.blurRadius,
+            hl.pulseLength,
+          );
+    final seen = _guideGlowSeen;
+    _guideGlowSeen = (hover: hover, active: active, look: look);
 
     if (hl == null || hl.duration <= Duration.zero) {
       _hasCondGuideGlow = false;
@@ -972,8 +944,8 @@ class _MzSliverTableState extends State<MzSliverTable>
     }
     final hasAlways = _hasCondGuideGlow;
     final hasInteraction =
-        (hl.traceOnHover && hoverIdx != null) ||
-        (hl.traceOnActive && activeIdx != null);
+        (hl.traceOnHover && hover.$1 != null) ||
+        (hl.traceOnActive && active.$1 != null);
     if (!hasAlways && !hasInteraction) {
       ctrl.stop();
       _guideGlowRepeating = false;
@@ -990,9 +962,9 @@ class _MzSliverTableState extends State<MzSliverTable>
       final restartSweep =
           wasRepeating ||
           durationChanged ||
-          hlChanged ||
-          (hl.traceOnHover && hoverChanged) ||
-          (hl.traceOnActive && activeChanged);
+          look != seen.look ||
+          (hl.traceOnHover && hover.$1 != null && hover != seen.hover) ||
+          (hl.traceOnActive && active.$1 != null && active != seen.active);
       if (restartSweep) {
         ctrl.forward(from: 0);
       } else if (!ctrl.isCompleted && !ctrl.isAnimating) {
