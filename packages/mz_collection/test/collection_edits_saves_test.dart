@@ -1086,7 +1086,25 @@ void main() {
       saves.accept();
       shown.add(saves.rows['0']!.a);
     }
-    expect(shown, [2, 0]);
+    expect(shown, [2, 1, 0]);
+  });
+
+  test('a value that was stored before an undo of it is no step when the redo '
+      'and the same value entered again are refused', () async {
+    final saves = _Saves()..set('0', _a, 1);
+    final first = saves.underWay.single;
+    await saves.edits.undo();
+    saves
+      ..giveUpOlder(saves.underWay.last, isSent: true)
+      ..accept();
+    await saves.edits.redo();
+    // It does not change the cell any more.
+    saves.edits.settle([first], isStored: true);
+    saves
+      ..retry(FieldChange('0', _a, 1))
+      ..refuse();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.canUndo, isFalse);
   });
 
   test('an edit back to a stored value is no step once the one in between is '

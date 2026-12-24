@@ -320,9 +320,10 @@ class CollectionEdits<T> with ChangeListenable {
         _editedByCallbacks.addAll([for (final change in written) change.key]);
       } else {
         for (final (index, change) in written.indexed) {
+          final (value: previous, :isAgain) = before[index];
+          if (isAgain) _takeBackUndoTo(change);
           final lastTurn = _lastTurnOf(change.key, change.field.id);
           final last = lastTurn?.leadsTo;
-          final (value: previous, :isAgain) = before[index];
           final edit = step.add(
             change,
             before: previous,
@@ -352,6 +353,16 @@ class CollectionEdits<T> with ChangeListenable {
       _settleTold();
     });
     return true;
+  }
+
+  // The value of [change] was refused before. When it was an undo that led to
+  // it, the edit that this one was to undo is done.
+  void _takeBackUndoTo(FieldChange<T> change) {
+    final FieldChange(:key, :field, :value) = change;
+    final turn = _lastTurnOf(key, field.id);
+    if (turn == null || !turn.isUndo || !_sameValue(turn.after, value)) return;
+    turn.end(_TurnState.givenUp);
+    _takeBackLast((key, field.id));
   }
 
   // The row keyed [key], or `null` when there is none. A nullable T can hold a
@@ -649,9 +660,7 @@ class CollectionEdits<T> with ChangeListenable {
       if (isFinal) _giveUp(cell, turn);
       if (unsettled != null) {
         unsettled.hasLost = true;
-        for (final turn in unsettled.takeBack()) {
-          _takeBack(cell, turn);
-        }
+        _takeBackLast(cell);
       }
       if (turn.leadsTo case final edit? when !edit.isPossible) {
         if (!_undone.contains(edit.step)) _drop(cell, edit);
@@ -682,15 +691,20 @@ class CollectionEdits<T> with ChangeListenable {
     if (fields.isEmpty) _unsettled.remove(key);
   }
 
+  // Takes back the last turns of [cell] that were refused or given up.
+  void _takeBackLast((String, Object) cell) {
+    for (final turn in _unsettled[cell.$1]![cell.$2]!.takeBack()) {
+      _takeBack(cell, turn);
+    }
+  }
+
   // Does the opposite of [turn], the last one of [cell].
   void _takeBack((String, Object) cell, _Turn<T> turn) {
     final edit = turn.edit!;
     if (!identical(edit.step.fields[cell], edit)) return;
     if (turn.isEdit) {
       // One that made it before can have stored it, or can still show.
-      final isThere =
-          edit.isStored ||
-          identical(_lastTurnOf(cell.$1, cell.$2)?.leadsTo, edit);
+      final isThere = identical(_unsettled[cell.$1]?[cell.$2]?.leadsTo, edit);
       if (!isThere) _drop(cell, edit);
     } else if (turn.isUndo && !edit.isPossible) {
       _drop(cell, edit);
@@ -1700,6 +1714,10 @@ final class _Unsettled<T> {
   /// that is done then, when that one can still be refused.
   Object? before;
   _FieldEdit<T>? previous;
+
+  /// The last edit that is done, when one of [turns] or [previous] made it.
+  _FieldEdit<T>? get leadsTo =>
+      turns.isEmpty ? previous?.now : turns.last.leadsTo;
 
   /// Without [turns] the history leads to [value] now, which [edit] made. When
   /// that one was dropped, it leads to what was there before it.
