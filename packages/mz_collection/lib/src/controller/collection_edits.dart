@@ -700,7 +700,16 @@ class CollectionEdits<T> with ChangeListenable {
 
   // Does the opposite of [turn], the last one of [cell].
   void _takeBack((String, Object) cell, _Turn<T> turn) {
-    final edit = turn.edit!;
+    for (final edit in turn.edits) {
+      _takeBackEdit(cell, turn, edit);
+    }
+  }
+
+  void _takeBackEdit(
+    (String, Object) cell,
+    _Turn<T> turn,
+    _FieldEdit<T> edit,
+  ) {
     if (!identical(edit.step.fields[cell], edit)) return;
     if (turn.isEdit) {
       // One that made it before can have stored it, or can still show.
@@ -778,7 +787,9 @@ class CollectionEdits<T> with ChangeListenable {
         neighbour?.after = edit.after;
       }
     }
-    _drop(cell, edit);
+    for (final edit in turn.edits) {
+      _drop(cell, edit);
+    }
   }
 
   void _drop((String, Object) cell, _FieldEdit<T> edit) {
@@ -992,9 +1003,10 @@ class CollectionEdits<T> with ChangeListenable {
     _unsettled[newKey] = unsettled;
     for (final MapEntry(key: field, value: ofField) in unsettled.entries) {
       ofField.key = newKey;
-      for (final turn in ofField.turns) {
-        // An edit that a newer one pushed out of the history can come back.
-        final fields = turn.edit!.step.fields;
+      for (final edit in ofField.turns.expand((turn) => turn.edits)) {
+        // One that a newer one pushed out of the history can come back, or that
+        // was reverted.
+        final fields = edit.step.fields;
         if (fields.remove((key, field)) case final edit?) {
           fields[(newKey, field)] = edit;
         }
@@ -1344,6 +1356,9 @@ class CollectionEdits<T> with ChangeListenable {
   /// Restores the last accepted state (edited fields, added and removed
   /// rows) by undoing (or redoing) the steps since then, then clears the
   /// history. [controller] notifies once.
+  ///
+  /// When a field cannot be put back, as [forget] is told, the edits of it
+  /// since the accepted state are steps again.
   Future<void> revert() {
     ensureActive();
     return _run(() {
@@ -1368,8 +1383,8 @@ class CollectionEdits<T> with ChangeListenable {
       _undoToAccepted();
     }
     if (_disposed) return;
+    // What is refused of it can be undone, so the turns stay.
     _history.clear();
-    _unsettled.clear();
     _editedByCallbacks.clear();
     _sinceAccept = 0;
     _toBaseline.clear();
@@ -1386,10 +1401,31 @@ class CollectionEdits<T> with ChangeListenable {
       _toBaseline.followedBy(_history.steps).expand(_customSteps<T>).isEmpty;
 
   // The field that was edited first is written last, as undoing would.
-  void _writeAcceptedFields({Set<String>? only}) => _write([
-    for (final MapEntry(:key, value: fields) in _originals.entries)
-      if (only?.contains(key) ?? true) ...fields.values.toList().reversed,
-  ]);
+  void _writeAcceptedFields({Set<String>? only}) {
+    final done = _history.steps.take(_history.undoCount).toList();
+    final since = <(String, Object), List<_FieldEdit<T>>>{};
+    if (_toBaseline.isEmpty) {
+      final steps = done.skip(math.max(0, done.length - _sinceAccept));
+      for (final step in steps.expand(_fieldsEditsIn)) {
+        for (final MapEntry(key: cell, value: edit) in step.fields.entries) {
+          (since[cell] ??= []).add(edit);
+        }
+      }
+    }
+    final changes = <_StepChange<T>>[];
+    for (final MapEntry(:key, value: fields) in _originals.entries) {
+      if (!(only?.contains(key) ?? true)) continue;
+      for (final FieldChange(:field, :value)
+          in fields.values.toList().reversed) {
+        final edits = since[(key, field.id)];
+        final turn = edits == null ? null : _Turn.revert(edits);
+        // Without the edits that led here nothing can be given back.
+        if (turn == null) _unsettled[key]?.remove(field.id);
+        changes.add(_StepChange(key, field, value, turn: turn));
+      }
+    }
+    _expect(changes, _write(changes));
+  }
 
   void _undoToAccepted() {
     while (_sinceAccept > 0 && canUndo) {
@@ -1433,7 +1469,10 @@ class CollectionEdits<T> with ChangeListenable {
   // them only, and none knows what a callback edited. A row that a callback
   // added or removed also makes the places that later steps know wrong.
   void _restoreTracked() {
-    _added.forEach(controller.remove);
+    for (final key in _added) {
+      _unsettled.remove(key);
+      controller.remove(key);
+    }
     if (_acceptedOrder case final order?) _restoreRows(order);
     _writeAcceptedFields(only: _sinceAccept == 0 ? _editedByCallbacks : null);
   }
@@ -1448,6 +1487,7 @@ class CollectionEdits<T> with ChangeListenable {
       final accepted = _removed[key] ?? _replaced[key];
       if (accepted != null ||
           _returned.contains(key) && controller.sourceIndexOf(key) != place()) {
+        _unsettled.remove(key);
         final current = controller.remove(key);
         final item = accepted == null
             ? current as T
@@ -1640,18 +1680,30 @@ final class _Turn<T> {
     : isEdit = false,
       _leadsTo = isRedo ? edit : edit.previous;
 
+  /// Undoes [edits] at once, the oldest one first.
+  _Turn.revert(List<_FieldEdit<T>> edits)
+    : isEdit = false,
+      isRedo = false,
+      edit = edits.first,
+      _later = edits.sublist(1),
+      _leadsTo = edits.first.previous;
+
   final bool isEdit;
   final bool isRedo;
   bool get isUndo => !isEdit && !isRedo;
   _FieldEdit<T>? edit;
+  List<_FieldEdit<T>> _later = const [];
   _FieldEdit<T>? _leadsTo;
+
+  /// All that it makes, undoes or redoes, the oldest one first.
+  Iterable<_FieldEdit<T>> get edits => [?edit, ..._later];
 
   /// The last edit that is done after it, when that can still be refused.
   _FieldEdit<T>? get leadsTo => _leadsTo?.now;
   set leadsTo(_FieldEdit<T>? edit) => _leadsTo = edit;
 
   /// The value that the field has before it, and after it.
-  Object? get before => isUndo ? edit!.after : edit!.before;
+  Object? get before => isUndo ? edits.last.after : edit!.before;
   Object? get after => isUndo ? edit!.before : edit!.after;
 
   _TurnState _state = _TurnState.made;

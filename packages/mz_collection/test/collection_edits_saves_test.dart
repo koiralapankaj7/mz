@@ -1107,6 +1107,80 @@ void main() {
     expect(saves.edits.canUndo, isFalse);
   });
 
+  group('what is refused of a revert', () {
+    test('can be undone, one step after the other', () async {
+      final saves = _Saves()
+        ..edits.setFields([FieldChange('0', _a, 1), FieldChange('1', _a, 5)])
+        ..set('0', _a, 2)
+        ..accept();
+      await saves.edits.revert();
+      expect(saves.edits.canUndo, isFalse);
+      saves
+        ..refuse([saves.underWay.singleWhere((it) => it.key == '0')])
+        ..accept();
+      expect((saves.rows['0']!.a, saves.rows['1']!.a), (2, 1));
+      expect(saves.edits.undoCount, 2);
+      expect(saves.edits.dirtyKeys, {'0'});
+      await saves.edits.undo();
+      expect(saves.rows['0']!.a, 1);
+      await saves.edits.undo();
+      expect(saves.rows['0']!.a, 0);
+      expect(saves.edits.isDirty, isFalse);
+      expect(saves.edits.canUndo, isFalse);
+    });
+
+    test('is no step when the edit is refused, too', () async {
+      final saves = _Saves()..set('0', _a, 1);
+      await saves.edits.revert();
+      saves.refuse();
+      expect(saves.rows['0']!.a, 0);
+      expect(saves.edits.canUndo, isFalse);
+      expect(saves.edits.isDirty, isFalse);
+    });
+
+    test('is no step when the row is gone, although the step that added it was '
+        'dropped', () async {
+      final saves = _Saves(maxEntries: 1)..edits.add((id: 'new', a: 0, b: 0));
+      saves
+        ..set('new', _a, 1)
+        ..accept();
+      await saves.edits.revert();
+      expect(saves.rows.containsKey('new'), isFalse);
+      saves.edits.forget([saves.underWay.single], restore: () {});
+      expect(saves.edits.canUndo, isFalse);
+    });
+
+    test('can be undone when the row has another key by then', () async {
+      final saves = _Saves()
+        ..set('0', _a, 1)
+        ..set('0', _a, 2)
+        ..accept();
+      await saves.edits.revert();
+      final change = saves.underWay.single;
+      saves.rows.rekey('0', (id: 'new', a: 0, b: 0));
+      saves.edits.forget(
+        [change],
+        restore: () => saves.rows.update('new', (row) => _a.write(row, 2)),
+      );
+      await saves.edits.undo();
+      expect(saves.calls.last, 'newa=1');
+      await saves.edits.undo();
+      expect(saves.calls.last, 'newa=0');
+    });
+  });
+
+  test('an edit that timed out before a revert is a step once it is stored '
+      'after that', () async {
+    final saves = _Saves()..set('0', _a, 1);
+    final change = saves.underWay.single;
+    saves.timeOut(change);
+    await saves.edits.revert();
+    saves.answerGivenUp(change, isStored: true);
+    expect(saves.edits.undoCount, 1);
+    await saves.edits.undo();
+    expect(saves.rows['0']!.a, 0);
+  });
+
   test('an edit back to a stored value is no step once the one in between is '
       'refused, whatever becomes of it', () async {
     final saves = _Saves()
