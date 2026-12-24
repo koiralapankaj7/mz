@@ -119,7 +119,7 @@ const _editsPerSeed = 4;
 
 /// The ways out that go on in a row's edit, unless the user typed onto the
 /// cell.
-const _goOn = {
+const Set<WayOut> _goOn = {
   WayOut.tab,
   WayOut.shiftTab,
   WayOut.appSwitchThenTab,

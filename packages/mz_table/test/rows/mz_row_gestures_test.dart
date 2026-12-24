@@ -1585,7 +1585,7 @@ class _MountedState extends State<_Mounted> {
 }
 
 // --- Helpers from mz_row_gestures_callbacks_test.dart ---
-final _columns = [
+final List<MzColumn> _columns = [
   for (final id in ['a', 'b', 'c', 'd', 'e', 'f'])
     MzColumn(
       id: id,
@@ -1659,7 +1659,7 @@ List<GestureRecognizer> _recognizers(WidgetTester tester) => [
 
 // --- Helpers from mz_row_gestures_cost_test.dart ---
 /// The rows on screen in the big view, and one.
-final _visibleRows = (viewSize.height / rowH).ceil() + 1;
+final int _visibleRows = (viewSize.height / rowH).ceil() + 1;
 
 /// Rows that count the table's reads of them; a new one per build.
 class _CountedRows extends MzTableDelegate {

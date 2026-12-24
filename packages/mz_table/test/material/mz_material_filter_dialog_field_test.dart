@@ -832,7 +832,7 @@ void main() {
   });
 }
 
-const _kinds = {
+const Map<String, MzFilterInputKind> _kinds = {
   'none': MzFilterInputKind.none,
   'text': MzFilterInputKind.text,
   'number': MzFilterInputKind.number,

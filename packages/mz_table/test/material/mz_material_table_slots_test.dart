@@ -1220,7 +1220,7 @@ void main() {
   });
 }
 
-final _columns = [
+final List<MzColumn> _columns = [
   for (final id in ['a', 'b', 'c'])
     MzColumn(
       id: id,
@@ -1275,7 +1275,7 @@ Future<BuildContext> _context(WidgetTester tester) async {
 }
 
 // --- Helpers from mz_material_table_slots_scrollbar_test.dart ---
-final _m2Columns = [
+final List<MzColumn> _m2Columns = [
   for (var c = 0; c < 8; c++)
     MzColumn(
       id: 'c$c',

@@ -21,7 +21,7 @@ class _Task {
   final DateTime end;
 }
 
-final _tasks = [
+final List<_Task> _tasks = [
   for (var i = 0; i < 200; i++)
     _Task(i, DateTime(2026, 1, 5 + i % 30), DateTime(2026, 1, 11 + i % 30)),
 ];

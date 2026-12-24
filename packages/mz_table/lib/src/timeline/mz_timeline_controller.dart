@@ -1093,7 +1093,7 @@ class MzTimelineController extends MzTableController implements Listenable {
 }
 
 final class _MzValue<T> extends ValueNotifier<T> {
-  _MzValue(super.value);
+  _MzValue(super._value);
   bool disposed = false;
 
   void notify() {

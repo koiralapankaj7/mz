@@ -81,7 +81,7 @@ void main() {
             );
           }
           if (Platform.environment['FUZZ_COVERAGE'] != null) {
-            // ignore: avoid_print
+            // ignore: avoid_print, the numbers are the result
             print('REACHED $profile: $_reached');
           }
           _reached.clear();
@@ -90,7 +90,7 @@ void main() {
               for (final MapEntry(:key, :value) in failures.entries)
                 '$key: ${value.length} of ${seeds.length} seeds ($value)',
             ];
-            // ignore: avoid_print
+            // ignore: avoid_print, the numbers are the result
             print(
               'CONTRACT FUZZ $profile\n${summary.join('\n')}\n'
               '${reports.join('\n')}',
@@ -264,7 +264,7 @@ void main() {
 const _rowHeight = 30.0;
 
 /// The table's own view: the box table, or the sliver form's scroll view.
-const _viewKey = ValueKey('fuzz table');
+const ValueKey<String> _viewKey = ValueKey('fuzz table');
 
 /// Steps per seed.
 const _stepCount = 24;
@@ -742,7 +742,7 @@ class _App {
 
   // Columns: the app's truth, and the list it keeps (in a field) when it
   // keeps one.
-  final order = [..._colIds];
+  final List<String> order = [..._colIds];
   final hidden = <String>{};
   final minimized = <String>{};
   final removed = <String>{};
@@ -1096,7 +1096,7 @@ enum _Op {
   headerSort,
 }
 
-const _columnOps = {
+const Set<_Op> _columnOps = {
   _Op.hide,
   _Op.show,
   _Op.reorder,
@@ -1507,7 +1507,7 @@ class _Screen {
         });
     }
 
-    kept = (Element e) {
+    kept = (e) {
       if (e.widget case RawMzTableRow(
         role: MzTableRowRole.data,
         :final index,

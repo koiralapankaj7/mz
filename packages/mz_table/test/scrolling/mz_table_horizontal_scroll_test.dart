@@ -425,12 +425,11 @@ void main() {
         await tester.pump();
         final seen = <double>[];
         scroll.addListener(() => seen.add(scroll.offset));
-        unawaited(
-          scroll.animateTo(
-            -2000,
-            duration: const Duration(milliseconds: 100),
-            curve: Curves.linear,
-          ),
+
+        scroll.animateTo(
+          -2000,
+          duration: const Duration(milliseconds: 100),
+          curve: Curves.linear,
         );
         await tester.pumpAndSettle();
         expect(seen.where((v) => v < 0), isEmpty);
@@ -457,14 +456,13 @@ void main() {
           );
         }
 
-        scroll.addListener(chain);
-        unawaited(
-          scroll.animateTo(
+        scroll
+          ..addListener(chain)
+          ..animateTo(
             200,
             duration: const Duration(milliseconds: 100),
             curve: Curves.linear,
-          ),
-        );
+          );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         expect(chained, isTrue);
@@ -1790,8 +1788,8 @@ Widget _m1Host(
   );
 }
 
-final _scroll = find.byType(MzTableHorizontalScroll);
-final _bar = find.descendant(
+final Finder _scroll = find.byType(MzTableHorizontalScroll);
+final Finder _bar = find.descendant(
   of: _scroll,
   matching: find.byWidgetPredicate((w) => w is RawScrollbar),
 );

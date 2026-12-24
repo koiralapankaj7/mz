@@ -237,9 +237,9 @@ Future<void> _s2HoldEscape(WidgetTester tester) async {
   await tester.pump();
 }
 
-const _s3Before = ValueKey('before');
+const ValueKey<String> _s3Before = ValueKey('before');
 
-const _s3After = ValueKey('after');
+const ValueKey<String> _s3After = ValueKey('after');
 
 /// Control+Tab leaves on every platform, also where the command key is
 /// Command.

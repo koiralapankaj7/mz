@@ -12,7 +12,7 @@ import 'package:mz_table_example/pages/showcase/showcase_widgets.dart';
 
 import '../page_test_utils.dart';
 
-final _search = find.descendant(
+final Finder _search = find.descendant(
   of: find.byType(ShowcaseSearchBar),
   matching: find.byType(TextField),
 );

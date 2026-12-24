@@ -558,7 +558,7 @@ void main() {
       await tapCell(tester, 2, 'a');
       await sendKey(tester, LogicalKeyboardKey.f2);
       expect(editorField, findsOneWidget);
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(
         () => host.ids = [for (var i = 0; i < 1000; i++) -1 - i, ...host.ids],
       );
@@ -774,7 +774,7 @@ int _mounted() => find
     .length;
 
 // --- Helpers from mz_sliver_table_frame_cost_test.dart ---
-final _cols = bigTableColumns();
+final List<MzColumnNode> _cols = bigTableColumns();
 
 Widget _table(
   DelegateCalls calls, {
@@ -808,7 +808,7 @@ class _KindCount extends MatrixRows {
 }
 
 // --- Helpers from mz_sliver_table_grouped_changes_cost_test.dart ---
-final _m3Cols = bigTableColumns();
+final List<MzColumnNode> _m3Cols = bigTableColumns();
 
 MzTableGroup _group(int g, {required bool collapsed}) => MzTableGroup(
   key: 'g$g',

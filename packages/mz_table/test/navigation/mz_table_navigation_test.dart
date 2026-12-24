@@ -965,7 +965,7 @@ void main() {
     /// Whether the app's focus manager calls listeners on a focus change:
     /// the table's, the only one in these tests.
     bool heard() =>
-        // ignore: invalid_use_of_protected_member
+        // ignore: invalid_use_of_protected_member, the test calls it as the class does
         FocusManager.instance.hasListeners;
 
     testWidgets('focus changes outside the table run none of its code', (

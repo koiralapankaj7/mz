@@ -25,7 +25,7 @@ class ShowcaseTags extends StatelessWidget {
   static const double _spacing = 8;
   static const double _chipHeight = 32;
   static const double _chipPadding = 16;
-  static const _style = ShowcaseText.label;
+  static const TextStyle _style = ShowcaseText.label;
 
   String _label(String tag) => tag.length <= maxLabel
       ? tag

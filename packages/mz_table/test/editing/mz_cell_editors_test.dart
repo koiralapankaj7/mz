@@ -1315,7 +1315,7 @@ void main() {
                   type: MzColumnType.boolean(
                     value: (_) => false,
                     editable: true,
-                    validate: (_, v) => v == true ? 'Cannot enable flag' : null,
+                    validate: (_, v) => v ? 'Cannot enable flag' : null,
                   ),
                 ),
               ],

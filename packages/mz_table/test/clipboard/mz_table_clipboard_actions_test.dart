@@ -79,7 +79,7 @@ class _S2HostState extends State<_S2Host> {
   );
 }
 
-final _s4Columns = clipColumns();
+final List<MzColumnNode> _s4Columns = clipColumns();
 
 void main() {
   group('mz_table_clipboard_actions_test', () {
@@ -728,7 +728,7 @@ void main() {
         pastes: pastes,
         gate: gate.future,
       );
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.rows = host.rows.reversed.toList());
       await tester.pump();
       gate.complete();
@@ -749,7 +749,7 @@ void main() {
         pastes: pastes,
         gate: gate.future,
       );
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.rows = [...host.rows]..remove('k2'));
       await tester.pump();
       gate.complete();

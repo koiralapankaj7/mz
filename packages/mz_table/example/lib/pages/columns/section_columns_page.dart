@@ -19,7 +19,7 @@ class SectionColumnsPage extends StatefulWidget {
 
 class _SectionColumnsPageState extends State<SectionColumnsPage>
     with EmployeeTableData {
-  static const _pin = MzColumnPin.leading;
+  static const MzColumnPin _pin = MzColumnPin.leading;
   static const _fields = ['department', 'role', 'city', 'email'];
 
   MzResizeBehavior _behavior = MzResizeBehavior.cascade;

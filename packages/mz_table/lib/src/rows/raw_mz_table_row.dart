@@ -551,9 +551,7 @@ class MzTableRowElement extends RenderObjectElement
         if (!nextAsked.containsKey(id)) (dropped ??= <Object>[]).add(id);
       }
       if (dropped != null) {
-        for (final id in dropped) {
-          _drop(id);
-        }
+        dropped.forEach(_drop);
       }
       for (final cell in cells) {
         final asked = before?[cell.column.id];

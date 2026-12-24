@@ -3748,7 +3748,7 @@ void main() {
       final controller = await _s18Pump(tester);
       expect(_S18Counter.created, 2);
       final state = _s18First(tester)
-        // ignore: invalid_use_of_protected_member
+        // ignore: invalid_use_of_protected_member, the test calls it as the class does
         ..setState(() {})
         ..n = 5;
       await tester.pump();

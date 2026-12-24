@@ -1822,8 +1822,7 @@ class RenderMzTableRow extends RenderBox
   /// `RenderParagraph.text`).
   @visibleForTesting
   Map<Object, String> get debugCellTexts => {
-    for (final cell in _cells)
-      if (cell.shown case final shown?) cell.column.id: shown,
+    for (final cell in _cells) cell.column.id: ?cell.shown,
   };
 
   /// The laid-out paragraphs the row holds now: for tests, as a test

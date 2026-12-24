@@ -22,7 +22,7 @@ class _Task {
   final DateTime end;
 }
 
-final _tasks = [
+final List<_Task> _tasks = [
   for (var i = 0; i < 10; i++)
     _Task(
       i,

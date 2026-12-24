@@ -2420,7 +2420,7 @@ class _Host extends StatefulWidget {
 }
 
 class _HostState extends State<_Host> {
-  final ids = [for (var i = 0; i < 6; i++) i];
+  final List<int> ids = [for (var i = 0; i < 6; i++) i];
 
   // The app keeps one list and edits it in place.
   late final List<MzColumnNode> columns = [
@@ -2485,7 +2485,7 @@ List<MzColumnNode> _columns({
     ),
 ];
 
-final _tenColumns = _columns();
+final List<MzColumnNode> _tenColumns = _columns();
 
 /// A table over [rows] (the legacy list form), keyed by value.
 Widget _list(List<int> rows, {MzTableHeader? header = const MzTableHeader()}) =>
@@ -2541,7 +2541,7 @@ const _selected = Color(0xFF00FF00);
 const _focused = Color(0xFF0000FF);
 
 // --- Helpers from mz_sliver_table_in_scroll_view_test.dart ---
-final _names = [for (var i = 0; i < 50; i++) 'row$i'];
+final List<String> _names = [for (var i = 0; i < 50; i++) 'row$i'];
 
 final _m5Columns = <MzColumnNode>[
   MzColumn(
@@ -2613,7 +2613,7 @@ List<MzColumnNode> _m6Columns([int count = 10, int leading = 0]) => [
     ),
 ];
 
-final _m6TenColumns = _m6Columns();
+final List<MzColumnNode> _m6TenColumns = _m6Columns();
 
 Future<void> _m6Pump(WidgetTester tester, Widget table) async {
   tester.view

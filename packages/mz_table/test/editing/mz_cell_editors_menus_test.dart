@@ -271,7 +271,6 @@ void main() {
           if (find.text('beta').hitTestable().evaluate().isEmpty) {
             await tester.tapAt(
               // Only used to aim.
-              // ignore: invalid_use_of_internal_member
               table.client!.cellRect(1, 'x')!.center,
               kind: kind,
             );

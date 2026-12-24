@@ -1945,9 +1945,11 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (off == _browserMenuOff) return;
     _browserMenuOff = off;
     if (off) {
-      if (_browserMenuOffCount++ == 0) BrowserContextMenu.disableContextMenu();
+      if (_browserMenuOffCount++ == 0) {
+        unawaited(BrowserContextMenu.disableContextMenu());
+      }
     } else if (--_browserMenuOffCount == 0) {
-      BrowserContextMenu.enableContextMenu();
+      unawaited(BrowserContextMenu.enableContextMenu());
     }
   }
 

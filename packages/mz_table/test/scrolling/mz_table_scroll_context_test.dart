@@ -835,7 +835,18 @@ String _t6(int r) => 'r$r c6';
 String _t7(int r) => 'r$r c7';
 String _t8(int r) => 'r$r c8';
 String _t9(int r) => 'r$r c9';
-const _texts = [_t0, _t1, _t2, _t3, _t4, _t5, _t6, _t7, _t8, _t9];
+const List<String Function(int r)> _texts = [
+  _t0,
+  _t1,
+  _t2,
+  _t3,
+  _t4,
+  _t5,
+  _t6,
+  _t7,
+  _t8,
+  _t9,
+];
 
 Object _keyOf(int i) => i;
 

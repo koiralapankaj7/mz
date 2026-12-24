@@ -16,7 +16,7 @@ import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/filtering/mz_value_checklist.dart'
     show mzIsBlankFilterValue;
 
-const _cities = ['Oslo', 'Oslo', 'Rome', 'Paris', null, ''];
+const List<String?> _cities = ['Oslo', 'Oslo', 'Rome', 'Paris', null, ''];
 
 /// The rows' cities, counted as an app counts them.
 Map<Object?, int> _counts(Iterable<Object?> values) {

@@ -916,7 +916,7 @@ void actionCostTests(
                   elements: visible.elements,
                 )
               : visible;
-          // ignore: avoid_print
+          // ignore: avoid_print, the numbers are the result
           print(
             'ACTION COST ${action.name} @ $actionCase: $cost (shown $shown)',
           );

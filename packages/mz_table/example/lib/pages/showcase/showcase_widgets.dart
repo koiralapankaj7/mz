@@ -1814,7 +1814,7 @@ MzGroupDecoration showcaseGroupCard(
 /// Header cells of end-aligned columns (Figma: Size, amounts) keep the
 /// label and its sort arrow together at the end: their
 /// [MzColumn.sortIconPosition]. Other columns keep the table's arrangement.
-const showcaseEndSortIcon = MzSortIconPosition.afterLabel;
+const MzSortIconPosition showcaseEndSortIcon = MzSortIconPosition.afterLabel;
 
 /// The design's breadcrumbs in a page bar: earlier folders as primary
 /// links, " / " between, the current folder last (title/large).

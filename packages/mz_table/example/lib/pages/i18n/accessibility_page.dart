@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
@@ -211,7 +213,7 @@ class _AccessibilityPageState extends State<AccessibilityPage>
 
   void _toPage(int page) {
     setState(() => _page = page);
-    controller.revealCell(page * _pageSize, 'name', alignment: 0);
+    unawaited(controller.revealCell(page * _pageSize, 'name', alignment: 0));
   }
 
   @override

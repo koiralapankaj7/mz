@@ -968,7 +968,7 @@ int _capturedStrokeContours(RenderBox box) {
 class _RecordingPaintingContext extends PaintingContext {
   _RecordingPaintingContext(
     this._canvas,
-    super.containerLayer,
+    super._containerLayer,
     super.estimatedBounds,
   );
 

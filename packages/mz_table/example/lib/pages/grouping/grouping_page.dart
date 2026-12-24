@@ -21,7 +21,7 @@ enum _Agg { none, sum, avg, min, max, count }
 
 class _GroupingPageState extends State<GroupingPage> with EmployeeTableData {
   static const _none = '';
-  static const _groupable = {
+  static const Map<String, String> _groupable = {
     _none: '(none)',
     'department': 'Department',
     'level': 'Level',

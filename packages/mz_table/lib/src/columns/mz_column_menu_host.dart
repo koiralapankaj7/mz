@@ -347,7 +347,9 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
           menuKeys?.openColumnDialog((column: id));
         }
       case .custom:
-        item.onSelected?.call();
+        if (item.onSelected?.call() case final Future<void> done) {
+          unawaited(done);
+        }
     }
   }
 

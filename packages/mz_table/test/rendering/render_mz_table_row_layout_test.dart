@@ -13,7 +13,6 @@ import '../support/row_counters.dart';
 import '../support/table_harness.dart';
 
 // ---- layout (render_mz_table_row_layout_test.dart) ----
-// ignore_for_file: cascade_invocations
 // A row's cells: their widths (fixed, flex, fraction, span, a width type
 // switched at run time), the pinned regions at the edges and the body
 // between them at the sideways offset, left to right and right to left,
@@ -175,7 +174,7 @@ double _end(WidgetTester tester, Object id) =>
 // takes back at a wider view (same column, same width) moves its cell to
 // the pin, also while the body is scrolled.
 
-final _columns = [
+final List<MzColumn> _columns = [
   for (var c = 0; c < 10; c++)
     MzColumn(
       id: 'c$c',

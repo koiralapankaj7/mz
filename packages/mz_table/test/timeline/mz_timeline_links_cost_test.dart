@@ -8,7 +8,7 @@ import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/timeline.dart';
 
 const _links = 5000;
-const _rows = _links + 1;
+const int _rows = _links + 1;
 
 class _Host extends StatefulWidget {
   const _Host({

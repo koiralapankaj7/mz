@@ -693,8 +693,9 @@ void _run1() {
       final plan = planOf(tester);
       final solution = solutionOf(tester);
       final shown = plan.displayLeavesAt(800);
-      return (Object id) =>
+      ({List<MzColumn> before, List<MzColumn> after}) chain(Object id) =>
           mzResizeChainOf(plan, solution, shown, id, (_) => true);
+      return chain;
     }
 
     List<Object> ids(List<MzColumn> columns) => [for (final c in columns) c.id];

@@ -2510,7 +2510,7 @@ class _RecordingCanvas implements Canvas {
 
 class _RecordingPaintingContext extends PaintingContext {
   _RecordingPaintingContext(
-    super.containerLayer,
+    super._containerLayer,
     this._canvas,
     super.estimatedBounds,
   );

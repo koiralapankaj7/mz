@@ -240,7 +240,7 @@ void main() {
           );
           expect(columnTexts(tester, 'name'), ['c', 'a', 'b']);
           final host = tester.state<_HostState>(find.byType(_Host));
-          // ignore: invalid_use_of_protected_member
+          // ignore: invalid_use_of_protected_member, the test calls it as the class does
           host.setState(() => host.names = [...host.names]..sort());
           await tester.pump();
           expect(columnTexts(tester, 'name'), ['a', 'b', 'c']);
@@ -252,7 +252,7 @@ void main() {
         'out again', (tester) async {
       await tester.pumpWidget(const _Host(columnsInField: true, keyed: false));
       final host = tester.state<_HostState>(find.byType(_Host));
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.names[1] = 'z');
       await tester.pump();
       expect(columnTexts(tester, 'name'), ['c', 'z', 'b']);
@@ -265,7 +265,7 @@ void main() {
       );
       expect(find.text('cell c'), findsOneWidget);
       final host = tester.state<_HostState>(find.byType(_Host));
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.names = [...host.names]..sort());
       await tester.pump();
       expect(find.text('cell c'), findsOneWidget);
@@ -282,7 +282,7 @@ void main() {
       final host = tester.state<_CustomRowHostState>(
         find.byType(_CustomRowHost),
       );
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.banner = 'after');
       await tester.pump();
       expect(find.text('after'), findsOneWidget);
@@ -841,7 +841,7 @@ bool _paintsLine(WidgetTester tester, int row, {required bool top}) {
 }
 
 // --- Helpers from mz_table_builder_cost_test.dart ---
-final _cols = bigTableColumns();
+final List<MzColumnNode> _cols = bigTableColumns();
 
 /// [bigTableColumns] reading the list [rows] gives as it is now.
 List<MzColumnNode> _colsOf(List<PRow> Function() rows) => [
@@ -1008,7 +1008,7 @@ class _FieldState extends State<_Field> {
 typedef _Item = ({String id, String label});
 
 // --- Helpers from mz_table_builder_unversioned_changes_test.dart ---
-final _m5Cols = bigTableColumns();
+final List<MzColumnNode> _m5Cols = bigTableColumns();
 
 Widget _groupRow(BuildContext context, int index, MzTableGroup group) =>
     SizedBox(height: rowH, child: Text('${group.value}'));

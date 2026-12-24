@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mz_table/material.dart';
@@ -132,7 +134,9 @@ class _ContextMenuPageState extends State<ContextMenuPage>
       if (_defaults)
         [
           _item(details, 'Copy row', () {
-            Clipboard.setData(ClipboardData(text: _rowText(details.index)));
+            unawaited(
+              Clipboard.setData(ClipboardData(text: _rowText(details.index))),
+            );
             _log.add('Copied row ${e.id}');
           }),
         ],

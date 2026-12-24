@@ -982,17 +982,17 @@ MzCellStyle mzCellStyleFromInputDecoration(
     background: fill == null && hoverFill == null && disabledFill == null
         ? null
         : WidgetStateProperty<Color?>.fromMap({
-            if (disabledFill != null) WidgetState.disabled: disabledFill,
-            if (hoverFill != null) WidgetState.hovered: hoverFill,
+            WidgetState.disabled: ?disabledFill,
+            WidgetState.hovered: ?hoverFill,
             WidgetState.any: fill,
           }),
     border: enabledBox == null && focusedBox == null && disabledBox == null
         ? null
         : WidgetStateProperty<BoxBorder?>.fromMap({
-            if (disabledBox != null) WidgetState.disabled: disabledBox,
-            if (focusedBox != null) WidgetState.focused: focusedBox,
-            if (focusedBox != null) WidgetState.hovered: focusedBox,
-            if (enabledBox != null) WidgetState.any: enabledBox,
+            WidgetState.disabled: ?disabledBox,
+            WidgetState.focused: ?focusedBox,
+            WidgetState.hovered: ?focusedBox,
+            WidgetState.any: ?enabledBox,
           }),
     borderRadius: borderRadius,
     padding: effective.contentPadding,

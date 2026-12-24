@@ -6,16 +6,18 @@
 // mz_table's (its support/theme_fuzz.dart).
 
 import 'dart:math';
+import 'dart:ui';
 
+import 'package:flutter/src/painting/text_style.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_table/timeline.dart';
 
 import '../support/fuzz_seeds.dart';
 import '../support/theme_fuzz.dart';
 
-const _color = fuzzColor;
-const _double = fuzzDouble;
-const _textStyle = fuzzTextStyle;
+const Color Function(Random r) _color = fuzzColor;
+const double Function(Random r) _double = fuzzDouble;
+const TextStyle Function(Random r) _textStyle = fuzzTextStyle;
 
 Map<Symbol, Object?> _argsMzTimelineStyle(Random r, {bool full = false}) => {
   #gridColor: full || r.nextInt(3) != 0 ? _color(r) : null,

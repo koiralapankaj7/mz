@@ -1,4 +1,4 @@
-// ignore_for_file: avoid_print
+// ignore_for_file: avoid_print, the numbers are the result
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -309,11 +309,11 @@ void main() {
       await tapCell(tester, 1, 'a');
       c.cursor.value = const MzCellPosition(row: 50, rowKey: 50, column: 'a');
       await tester.pump();
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, as the class calls it
       host.setState(() => host.ids = [...host.ids]..remove(50));
       await tester.pump();
       expect(c.cursor.value?.rowKey, 51, reason: 'the row in its place');
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, as the class calls it
       host.setState(() => host.ids = [...host.ids]..insert(90, 50));
       await tester.pump();
       expect(c.cursor.value?.rowKey, 51);

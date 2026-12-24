@@ -198,8 +198,7 @@ class _HighlightRulesPageState extends State<HighlightRulesPage>
       final id = rule.columnId;
       if (!rule.enabled || id == null) continue;
       final values = [
-        for (final e in items)
-          if (_numberOf(id, e) case final v?) v,
+        for (final e in items) ?_numberOf(id, e),
       ]..sort();
       if (values.isEmpty) continue;
       _maxima[id] = values.fold(0, (a, v) => v.abs() > a ? v.abs() : a);
@@ -533,7 +532,7 @@ class _RuleStyle {
     if (textColor case final c?) 'textColor': c.toJson(),
     if (bold) 'bold': true,
     if (italic) 'italic': true,
-    if (icon case final i?) 'icon': i,
+    'icon': ?icon,
     if (iconColor case final c?) 'iconColor': c.toJson(),
     if (bar case final c?) 'bar': c.toJson(),
   };
@@ -639,10 +638,10 @@ class _Rule {
 
   Map<String, Object?> toJson() => {
     'kind': kind.name,
-    if (columnId case final id?) 'column': id,
+    'column': ?columnId,
     'operands': operands,
     'style': style.toJson(),
-    if (label case final l?) 'label': l,
+    'label': ?label,
     if (stopIfTrue) 'stopIfTrue': true,
     if (!enabled) 'enabled': false,
   };

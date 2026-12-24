@@ -290,7 +290,7 @@ MzCellMove? mzMoveCell(
 
 // The moves toward the table's end, the ones a move past the last row
 // (`MzCursorPastEnd`) is made by.
-const _towardEnd = {
+const Set<MzTableMove> _towardEnd = {
   MzTableMove.down,
   MzTableMove.pageDown,
   MzTableMove.lastRow,

@@ -484,7 +484,9 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
     final group = widget.delegate.groupAt(index);
     if (changed == null || group == null) return;
     if (!group.collapsed) {
-      if (rowSlotOf(index) case final slot?) rowList?.revealIndex(slot);
+      if (rowSlotOf(index) case final slot?) {
+        unawaited(rowList?.revealIndex(slot));
+      }
     }
     _foldAsked = group.key;
     changed(MzExpansionChange(group.key, expanded: group.collapsed));

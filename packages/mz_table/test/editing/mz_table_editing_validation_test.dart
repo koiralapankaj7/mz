@@ -1345,7 +1345,7 @@ void main() {
                     type: MzColumnType.boolean(
                       value: (_) => accepted,
                       editable: true,
-                      validate: (_, v) => v == true && locked ? 'Locked' : null,
+                      validate: (_, v) => v && locked ? 'Locked' : null,
                     ),
                   ),
                 ],

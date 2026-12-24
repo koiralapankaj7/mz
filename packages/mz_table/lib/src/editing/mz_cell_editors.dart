@@ -85,12 +85,19 @@ Map<ShortcutActivator, Intent> _editorShortcuts({
   const SingleActivator(.f2): const MzEditCellIntent(),
 };
 
-final _editingKeys = _editorShortcuts(entering: false);
-final _enteringKeys = _editorShortcuts(entering: true);
+final Map<ShortcutActivator, Intent> _editingKeys = _editorShortcuts(
+  entering: false,
+);
+final Map<ShortcutActivator, Intent> _enteringKeys = _editorShortcuts(
+  entering: true,
+);
 
 // Shortcuts for editors without a text caret (such as checkboxes): Left and
 // Right move to adjacent cells just like Enter mode.
-final _sidewaysKeys = _editorShortcuts(entering: false, sideways: true);
+final Map<ShortcutActivator, Intent> _sidewaysKeys = _editorShortcuts(
+  entering: false,
+  sideways: true,
+);
 
 /// Inline text editor widget for an active cell in an [MzTable].
 ///

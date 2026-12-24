@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mz_table/mz_table.dart';
@@ -158,7 +160,7 @@ class _FindPageState extends State<FindPage> with EmployeeTableData {
       match.columnId,
       rowKey: match.rowKey,
     );
-    controller.revealCell(match.index, match.columnId);
+    unawaited(controller.revealCell(match.index, match.columnId));
   }
 
   @override

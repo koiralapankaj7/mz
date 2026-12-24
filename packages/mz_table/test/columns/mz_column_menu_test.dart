@@ -800,7 +800,7 @@ Future<void> _openMenu_1(WidgetTester tester, Object id) async {
   await tester.pumpAndSettle();
 }
 
-final _menuShown = find.text('Sort ascending');
+final Finder _menuShown = find.text('Sort ascending');
 
 void _run1() {
   group('on a touch screen', () {

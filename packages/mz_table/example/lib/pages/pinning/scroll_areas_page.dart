@@ -18,9 +18,9 @@ class ScrollAreasPage extends StatefulWidget {
 
 class _ScrollAreasPageState extends State<ScrollAreasPage>
     with EmployeeTableData {
-  static const _leading = MzColumnPin.leading;
-  static const _leadingScrollArea = MzColumnPin.leadingScrollArea;
-  static const _trailingScrollArea = MzColumnPin.trailingScrollArea;
+  static const MzColumnPin _leading = MzColumnPin.leading;
+  static const MzColumnPin _leadingScrollArea = MzColumnPin.leadingScrollArea;
+  static const MzColumnPin _trailingScrollArea = MzColumnPin.trailingScrollArea;
 
   bool _leadingCapped = true;
   double _leadingCap = 180;

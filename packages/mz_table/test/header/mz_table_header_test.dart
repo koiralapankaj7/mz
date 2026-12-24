@@ -452,8 +452,6 @@ void _run1() {
 // (the focused cell's tooltip, stage 3, cells/mz_cell_tooltips_test.dart
 // lists it).
 
-// ignore: implementation_imports
-
 const _names = ['one', 'two', 'three'];
 
 MzColumn _col(String id) => MzColumn(
@@ -1347,8 +1345,8 @@ String _t(int i) => '$i';
 // carry it (`RenderMzTableRow.debugCells`), as the legacy test counted its
 // `Text`s.
 
-const _leading = MzColumnPin.leading;
-const _alsoLeading = _leading;
+const MzColumnPin _leading = MzColumnPin.leading;
+const MzColumnPin _alsoLeading = _leading;
 
 MzColumn _col_5(String id, MzColumnPin pin) => MzColumn(
   id: id,
@@ -1880,7 +1878,8 @@ void _run10() {
         ),
       ),
     );
-    return (double width) => setState(() => current = width);
+    void resize(double width) => setState(() => current = width);
+    return resize;
   }
 
   Widget label(BuildContext context, MzColumn column) {

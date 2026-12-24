@@ -16,7 +16,7 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart'
 
 import '../support/table_harness.dart';
 
-final _columns = [
+final List<MzColumn> _columns = [
   for (var c = 0; c < 3; c++)
     MzColumn(
       id: 'c$c',

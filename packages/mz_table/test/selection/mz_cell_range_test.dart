@@ -17,7 +17,7 @@ import '../support/table_harness.dart';
 
 const _leaves = [MzColumn(id: 'a'), MzColumn(id: 'b'), MzColumn(id: 'c')];
 
-final _s1Columns = [
+final List<MzColumn> _s1Columns = [
   for (final id in ['a', 'b', 'c', 'd'])
     MzColumn(
       id: id,

@@ -29,7 +29,7 @@ MzTableNavigation _s1Navigation(MzCellFocusMode? cells) => cells == null
     ? const MzTableNavigation.rows()
     : MzTableNavigation.cells(focusMode: cells);
 
-final _s1Columns = [
+final List<MzColumn> _s1Columns = [
   for (final id in ['a', 'b'])
     MzColumn(
       id: id,

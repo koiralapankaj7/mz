@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzLazySemanticsMixin;
+import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
+import 'package:mz_table/src/rendering/mz_cursor_range_marks.dart';
 import 'package:mz_table/src/rendering/mz_row_cell.dart';
 import 'package:mz_table/src/rendering/mz_table_node.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
@@ -612,7 +614,7 @@ final class _CellPass {
       ? row.table
       : null;
 
-  late final cellPosition = _table?.rowWords?.cellPosition;
+  late final MzCellPositionLabel? cellPosition = _table?.rowWords?.cellPosition;
 
   /// The words of the table around a data or group row.
   MzTableLocalizations get words =>
@@ -653,7 +655,13 @@ final class _CellPass {
   }
 
   // The selected ranges of the row, as it paints them.
-  late final _ranges = switch ((row.markLeaves, row.cursorMarks)) {
+  late final ({
+    Map<Object, int> indexById,
+    List<MzColumn> leaves,
+    MzCursorRangeMarks marks,
+    List<(int, int, int, int)> rects,
+  })?
+  _ranges = switch ((row.markLeaves, row.cursorMarks)) {
     (final leaves?, final marks?) => () {
       final indexById = row.leafIndexOf(leaves);
       return (

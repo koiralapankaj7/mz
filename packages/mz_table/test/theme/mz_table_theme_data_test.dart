@@ -106,7 +106,7 @@ final _tokens = MzTableTokens(
 /// The colour of the marks that must show at 3:1 (the fill handle, a
 /// checked box): the brand, darkened toward the text colour in tenths
 /// until it shows on every row fill. This teal needs it on a selected row.
-final _brandMark = () {
+final Color _brandMark = () {
   final colors = _tokens.colors;
   final selected = Color.alphaBlend(colors.selection, colors.surface);
   final focusedSelected = Color.alphaBlend(colors.focus, selected);

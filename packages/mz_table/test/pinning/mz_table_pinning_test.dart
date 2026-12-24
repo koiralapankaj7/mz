@@ -159,7 +159,7 @@ void _run2() {
             pinning: app.pinning,
           ),
         ),
-        if (beside != null) beside,
+        ?beside,
       ],
     ),
   );
@@ -289,7 +289,10 @@ void _run3() {
 // test/legacy/pinning/mz_table_pinning_test.dart (rows by
 // index).
 
-const _rows = [(id: 1, name: 'Ada'), (id: 2, name: 'Bo')];
+const List<({int id, String name})> _rows = [
+  (id: 1, name: 'Ada'),
+  (id: 2, name: 'Bo'),
+];
 
 const _fill = Color(0xFF00FF00);
 

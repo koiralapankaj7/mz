@@ -1628,7 +1628,7 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
     }
     if (ticker != null && ticker.isActive) return;
     _lastEdgeTick = Duration.zero;
-    unawaited((_edgeTicker ??= createTicker(_edgeTick)).start());
+    (_edgeTicker ??= createTicker(_edgeTick)).start();
   }
 
   /// How far into the edge zone of the timeline's part on screen the
@@ -2111,7 +2111,7 @@ class _MzHoverCardLayoutDelegate extends SingleChildLayoutDelegate {
 /// gesture recognizer factories or maps unless `touchDrag` changes.
 class _MzBarFactoryGestureRecognizer<T extends GestureRecognizer>
     extends GestureRecognizerFactoryWithHandlers<T> {
-  _MzBarFactoryGestureRecognizer(super.constructor, super.initializer);
+  _MzBarFactoryGestureRecognizer(super._constructor, super._initializer);
 }
 
 /// A horizontal drag that only starts on a bar (or an empty row).

@@ -13,7 +13,7 @@ import 'package:mz_table/timeline.dart';
 
 import '../support/table_harness.dart' show columnsOf;
 
-const _boundaryKey = ValueKey('qa_audit_boundary');
+const ValueKey<String> _boundaryKey = ValueKey('qa_audit_boundary');
 
 Widget _plainHost(
   Widget child, {
@@ -146,14 +146,12 @@ class _HostState extends State<_Host> {
 _HostState _host(WidgetTester t) => t.state<_HostState>(find.byType(_Host));
 
 Offset _cellAt(MzTableController c, int row, String col) {
-  // ignore: invalid_use_of_internal_member
   final rect = c.client!.cellRect(row, col);
   if (rect == null) throw StateError('cell $row/$col not on screen');
   return rect.center;
 }
 
 Offset _headerAt(MzTableController c, String col) {
-  // ignore: invalid_use_of_internal_member
   final rect = c.client!.cellRect(0, col)!;
   return Offset(rect.center.dx, rect.top - 12);
 }
@@ -1144,7 +1142,6 @@ void main() {
       );
       await t.pumpWidget(table());
       await t.pumpAndSettle();
-      // ignore: invalid_use_of_internal_member
       double widthOf() => c.client!.cellRect(0, 'a')!.width;
       final before = widthOf();
       await t.runAsync(() async {

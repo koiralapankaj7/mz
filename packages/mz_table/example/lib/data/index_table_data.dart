@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -1565,12 +1566,14 @@ class IndexTableData<T> extends ChangeNotifier {
         !context.mounted) {
       return;
     }
-    SemanticsService.sendAnnouncement(
-      View.of(context),
-      refused.length == 1 && event.values.length == 1
-          ? refused.single
-          : MzTableLocalizations.of(context).pasteRejected(refused.length),
-      Directionality.of(context),
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        refused.length == 1 && event.values.length == 1
+            ? refused.single
+            : MzTableLocalizations.of(context).pasteRejected(refused.length),
+        Directionality.of(context),
+      ),
     );
   };
 

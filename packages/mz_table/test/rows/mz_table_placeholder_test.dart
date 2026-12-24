@@ -314,7 +314,7 @@ void main() {
     // Non-const invocation exercises constructor body at runtime.
     // ignore: prefer_const_constructors
     final a = MzTablePlaceholder();
-    // ignore: prefer_const_constructors
+    // ignore: prefer_const_constructors, a new instance on purpose
     final b = MzTablePlaceholder();
     expect(a, b);
     expect(a.hashCode, b.hashCode);

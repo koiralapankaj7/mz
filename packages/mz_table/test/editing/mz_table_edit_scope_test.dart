@@ -22,7 +22,7 @@ class _S1Host extends StatefulWidget {
 }
 
 class _S1HostState extends State<_S1Host> {
-  final ids = [for (var i = 0; i < 4; i++) i];
+  final List<int> ids = [for (var i = 0; i < 4; i++) i];
   // One map for the app's life, changed in place.
   final Map<Object, Map<Object, Object?>> pending = {};
 
@@ -485,7 +485,7 @@ void main() {
           '($settings)', (tester) async {
         await tester.pumpWidget(_S1Host(keptSettings: kept));
         final host = tester.state<_S1HostState>(find.byType(_S1Host));
-        // ignore: invalid_use_of_protected_member
+        // ignore: invalid_use_of_protected_member, the test calls it as the class does
         host.setState(() => host.pending.putIfAbsent(2, () => {})['a'] = 'APP');
         await tester.pump();
         expect(columnTexts(tester, 'a')[2], 'APP');

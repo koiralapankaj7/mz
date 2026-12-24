@@ -31,7 +31,7 @@ import '../support/table_harness.dart';
 
 const _ids = [1, 2, 3];
 const _names = ['ab', 'a very long name', 'cd'];
-const _notes = ['Check the total', null, ''];
+const List<String?> _notes = ['Check the total', null, ''];
 
 const _marker = Color(0xffff8800);
 

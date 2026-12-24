@@ -864,11 +864,23 @@ Future<void> _s6PumpEqual(WidgetTester tester, Widget table) =>
 /// or equatable models.
 typedef _S6Person = ({int id, String name, String city});
 
-const _s6Blank = (id: 0, name: '', city: '');
+const ({String city, int id, String name}) _s6Blank = (
+  id: 0,
+  name: '',
+  city: '',
+);
 
-const _s6Ann = (id: 1, name: 'Ann', city: 'Oslo');
+const ({String city, int id, String name}) _s6Ann = (
+  id: 1,
+  name: 'Ann',
+  city: 'Oslo',
+);
 
-const _s6Bob = (id: 2, name: 'Bob', city: 'Rome');
+const ({String city, int id, String name}) _s6Bob = (
+  id: 2,
+  name: 'Bob',
+  city: 'Rome',
+);
 
 /// Rows of records keyed by their index (`k0`, `k1`, ...), not by their
 /// values, so equal records are different rows; the app writes an edit as

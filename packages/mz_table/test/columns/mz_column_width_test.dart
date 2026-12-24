@@ -233,7 +233,7 @@ void _run1() {
     await tester.pumpWidget(const _Host());
     final before = solutionOf(tester).widthById['name']!;
     final host = tester.state<_HostState>(find.byType(_Host));
-    // ignore: invalid_use_of_protected_member
+    // ignore: invalid_use_of_protected_member, the test calls it as the class does
     host.setState(
       () => host.names = [...host.names]..[1] = 'a much much longer name',
     );
@@ -396,7 +396,7 @@ double _fitWidth(WidgetTester tester, [Object id = 'fit']) =>
     solutionOf(tester).widthById[id]!;
 
 /// The sideways scrollbar strip's bar.
-final _strip = find.descendant(
+final Finder _strip = find.descendant(
   of: find.byType(MzTableScrollbarStrip),
   matching: find.byWidgetPredicate((w) => w is RawScrollbar),
 );

@@ -910,7 +910,7 @@ const _chipColors = [
   Color(0xFFC62828),
 ];
 
-const _icons = [
+const List<IconData> _icons = [
   Icons.check_circle,
   Icons.fiber_new,
   Icons.pause_circle,
@@ -1482,7 +1482,7 @@ const _afterMountFrames = 3;
 /// The scenes that scroll from where they mounted for
 /// [_afterMountFrames] frames before they start in the middle: those whose
 /// step is a scroll down or sideways (the mount twins too).
-const _scrollsAfterMount = {
+const Set<TableScene> _scrollsAfterMount = {
   TableScene.scroll,
   TableScene.sideways,
   TableScene.slivSideways,
@@ -1509,7 +1509,7 @@ const _scrollsAfterMount = {
 };
 
 /// The sideways scenes' Flutter frame twins ([_SidewaysTwin]).
-const _sidewaysTwins = {
+const Set<TableScene> _sidewaysTwins = {
   TableScene.widgetTextSidewaysTwin,
   TableScene.heavySidewaysTwin,
 };
@@ -1567,7 +1567,7 @@ MzTreeNode _gateTreeNodeAt(int index) {
 }
 
 /// The mount twins ([TableScene.mountTwin]).
-const _mountTwins = {
+const Set<TableScene> _mountTwins = {
   TableScene.mountTwin,
   TableScene.mountTwinText,
   TableScene.mountTwinHeavy,

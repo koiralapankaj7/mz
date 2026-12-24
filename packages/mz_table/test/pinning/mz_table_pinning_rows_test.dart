@@ -433,10 +433,12 @@ Future<(int, int) Function(int)> _pixels(
     image.dispose();
   });
   final mid = (50 * dpr).floor();
-  return (int main) {
+  (int, int) pixelAt(int main) {
     final i = (main * width + mid) * 4;
     return (bytes.getUint8(i), bytes.getUint8(i + 1));
-  };
+  }
+
+  return pixelAt;
 }
 
 // ---- pinning/mz_table_pinning_rows_test.dart ----
@@ -473,7 +475,7 @@ List<int?> _sectionsOf(
     for (var i = 0; i < entries.length; i++) {
       add(1, kind: kinds.of(i));
     }
-    // ignore: invalid_use_of_internal_member
+    // ignore: invalid_use_of_internal_member, the test looks inside the package
   }).index;
   return [
     for (var i = 0; i < entries.length; i++)
@@ -818,7 +820,7 @@ void _run1() {
         for (var i = 0; i < entries.length; i++) {
           add(1, kind: kinds.of(i));
         }
-        // ignore: invalid_use_of_internal_member
+        // ignore: invalid_use_of_internal_member, the test looks inside the package
       }).index;
       for (var i = 0; i < entries.length; i++) {
         var section = index.sectionOf(i);

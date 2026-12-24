@@ -7,7 +7,7 @@ typedef _P = ({String id, String team, int score, String? parent});
 _P _p(String id, String team, int score, [String? parent]) =>
     (id: id, team: team, score: score, parent: parent);
 
-final _people = [
+final List<_P> _people = [
   _p('a', 'red', 3),
   _p('b', 'blue', 1),
   _p('c', 'red', 2),

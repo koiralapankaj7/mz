@@ -40,7 +40,7 @@ Future<void> _pump(
 );
 
 /// The side sheet's surface.
-final _sheet = find.byWidgetPredicate(
+final Finder _sheet = find.byWidgetPredicate(
   (widget) => widget is Material && widget.elevation == 8,
 );
 

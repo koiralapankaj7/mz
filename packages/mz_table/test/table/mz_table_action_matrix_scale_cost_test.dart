@@ -1,4 +1,4 @@
-// ignore_for_file: implementation_imports, invalid_use_of_internal_member
+// ignore_for_file: invalid_use_of_internal_member, a test of internals
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart'
@@ -141,8 +141,8 @@ ActionTarget _counted(ActionTarget target, int rowCount) => ActionTarget(
       _countFrame(rowCount, tester, action, rows: rows),
 );
 
-final _small = _counted(matrixTarget, rowCountBig);
-final _large = _counted(matrixTargetHuge, rowCountHuge);
+final ActionTarget _small = _counted(matrixTarget, rowCountBig);
+final ActionTarget _large = _counted(matrixTargetHuge, rowCountHuge);
 
 /// Every key, row and form kind, each in some case.
 const _cases = [

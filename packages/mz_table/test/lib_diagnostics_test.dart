@@ -21,7 +21,7 @@ const _childOnly = {'MzMaterialTableTheme', 'MzMaterialTimelineTheme'};
 
 /// The sources (lib/src), by path, in path order: the order a directory
 /// lists in differs between platforms.
-final _sources = {
+final Map<String, String> _sources = {
   for (final f
       in Directory('lib/src')
           .listSync(recursive: true)

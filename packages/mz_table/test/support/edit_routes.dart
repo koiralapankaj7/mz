@@ -272,7 +272,7 @@ enum WayOut {
 }
 
 /// The ways out that give the field above the table the focus.
-const toField = {WayOut.tapField, WayOut.focusOutside};
+const Set<WayOut> toField = {WayOut.tapField, WayOut.focusOutside};
 
 /// What the app does with the values a row or batch edit reports before its
 /// end.
@@ -354,7 +354,7 @@ class EditPage {
   final controller = MzTableController();
   final _scroll = ScrollController();
   final _outside = FocusNode();
-  var _trigger = MzEditTrigger.focusedTap;
+  MzEditTrigger _trigger = MzEditTrigger.focusedTap;
   var _edits = true;
   var _hasX = true;
   late StateSetter _setState;
@@ -558,7 +558,6 @@ class EditPage {
 
   Offset cellAt(int row, Object column) =>
       // The table's client gives the cell's rect: only used to aim.
-      // ignore: invalid_use_of_internal_member
       controller.client!.cellRect(row, column)!.center;
 
   Future<void> tap(int row, Object column, {int times = 1}) async {

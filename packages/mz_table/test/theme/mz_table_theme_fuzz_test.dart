@@ -31,7 +31,6 @@
 //   by editorBoxBuilder). MzSwipeActionsStrip is gone (the plain strip is
 //   the table's own when swipeActionsBuilder is null).
 //
-// ignore_for_file: prefer_const_constructors, unnecessary_lambdas
 
 import 'dart:math';
 
@@ -49,12 +48,12 @@ const _cursors = <MouseCursor>[
   SystemMouseCursors.grab,
 ];
 
-const _color = fuzzColor;
-const _double = fuzzDouble;
+const Color Function(Random r) _color = fuzzColor;
+const double Function(Random r) _double = fuzzDouble;
 
 double _unit(Random r) => (r.nextInt(9) - 4) / 4;
 
-const _textStyle = fuzzTextStyle;
+const TextStyle Function(Random r) _textStyle = fuzzTextStyle;
 
 BorderSide _side(Random r) => BorderSide(color: _color(r), width: _double(r));
 

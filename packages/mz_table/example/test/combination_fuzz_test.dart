@@ -11,9 +11,7 @@ import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 // A gone row's focus shows on the row in its place, read as mz_table's
 // own fuzz reads it.
-// ignore: implementation_imports
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart' show mzStandInRow;
-// ignore: implementation_imports
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table_example/data/index_table_data.dart';
 

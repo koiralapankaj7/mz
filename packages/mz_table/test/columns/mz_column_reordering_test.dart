@@ -1288,7 +1288,7 @@ const _looks = [
   _Look('right to left', rtl: true),
 ];
 
-final _boundary = GlobalKey();
+final GlobalKey<State<StatefulWidget>> _boundary = GlobalKey();
 
 List<MzColumn> _leaves(_Look look) => [
   for (var c = 0; c < 10; c++)

@@ -474,7 +474,7 @@ void _planningTests() {
 const _column = Color(0xFF0000FF);
 const _pin = Color(0xFF00FF00);
 const _band = Color(0xFFFF0000);
-const _shot = ValueKey('shot');
+const ValueKey<String> _shot = ValueKey('shot');
 
 MzColumn _leaf(
   String id,
@@ -1320,7 +1320,7 @@ void _run6() {
 // giving up the room (MzColumnResizeReason.restore). Ported from
 // test/legacy/columns/mz_column_plan_test.dart.
 
-const _pin_7 = MzColumnPin.leading;
+const MzColumnPin _pin_7 = MzColumnPin.leading;
 
 const _budget = MzPinBudget(
   maxLeading: MzPinExtent.pixels(500),
@@ -1617,7 +1617,7 @@ void _run7() {
     final out = Float64List(3)..fillRange(0, 3, double.nan);
     mzResolveFlex(out, (i) => flexes[i], 100);
     expect(out, [100.0, 0.0, 0.0]);
-    expect(out.every((double w) => w.isFinite), isTrue);
+    expect(out.every((w) => w.isFinite), isTrue);
 
     // skip callback leaves skipped slot untouched and splits remaining space.
     final zero = Float64List.fromList([0, double.nan]);
@@ -1706,7 +1706,7 @@ void _run7() {
       final planning =
           tester.state(find.byType(MzSliverTable)) as MzColumnPlanning;
       final beforeThrow = planning.columnPlan;
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       planning.invalidateFitWidths();
       throwNow = true;
       expect(planning.resolveColumnPlan, throwsStateError);

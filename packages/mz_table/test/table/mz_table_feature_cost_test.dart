@@ -1,4 +1,4 @@
-// ignore_for_file: avoid_print, library_private_types_in_public_api, lines_longer_than_80_chars
+// ignore_for_file: avoid_print, library_private_types_in_public_api, lines_longer_than_80_chars, the numbers are the result
 
 import 'dart:convert' show jsonEncode;
 import 'dart:io' show Platform;
@@ -674,14 +674,16 @@ List<MzColumnNode> cols({
     ),
 ];
 
-final _plain = cols();
-final _wide = cols(width: const MzColumnWidth.fixed(200));
-final _tooltips = cols(tooltip: _tip);
-final _noMenu = cols(showMenu: false);
-final _resizable = cols(width: const MzColumnWidth.resizable(120));
-final _editors = cols(editable: true);
-final _widgetCells = cols(cellBuilder: true);
-final _fit = cols(fit: const MzColumnWidth.fit());
+final List<MzColumnNode> _plain = cols();
+final List<MzColumnNode> _wide = cols(width: const MzColumnWidth.fixed(200));
+final List<MzColumnNode> _tooltips = cols(tooltip: _tip);
+final List<MzColumnNode> _noMenu = cols(showMenu: false);
+final List<MzColumnNode> _resizable = cols(
+  width: const MzColumnWidth.resizable(120),
+);
+final List<MzColumnNode> _editors = cols(editable: true);
+final List<MzColumnNode> _widgetCells = cols(cellBuilder: true);
+final List<MzColumnNode> _fit = cols(fit: const MzColumnWidth.fit());
 
 class _Variant {
   _Variant(this.name, this.build, {this.horizontal = false});

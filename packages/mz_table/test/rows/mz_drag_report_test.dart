@@ -40,7 +40,7 @@ class _App {
   bool on = true;
   bool shown = true;
   bool wrapped = false;
-  final _key = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _key = GlobalKey();
   final log = <String>[];
 
   void _hear(Object event) {

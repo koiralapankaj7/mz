@@ -144,9 +144,9 @@ Future<void> _tapAt(WidgetTester tester, Offset at) async {
 }
 
 /// The rows on screen in the big view, and one.
-final _s1VisibleRows = (viewSize.height / rowH).ceil() + 1;
+final int _s1VisibleRows = (viewSize.height / rowH).ceil() + 1;
 
-final _s1Budget = _s1VisibleRows * 8;
+final int _s1Budget = _s1VisibleRows * 8;
 
 /// [rows] that count the table's reads of them.
 class _S1CountedRows extends MzTableDelegate {
@@ -204,7 +204,7 @@ final Map<Object, int> _s1Index = {
     if (_s1Entries[i] case final PRow r) r.id: i,
 };
 
-final _s1Runs = matrixRunsOf(_s1Entries);
+final MzTableRowRuns _s1Runs = matrixRunsOf(_s1Entries);
 
 /// The rows, flat or [grouped], counting the table's reads in [calls].
 MzTableDelegate _s1Rows(DelegateCalls calls, {required bool grouped}) => grouped

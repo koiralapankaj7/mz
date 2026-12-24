@@ -141,7 +141,7 @@ class _Grouped extends CountingDelegate {
       index % (_size + 1) == 0 ? null : index - index % (_size + 1);
 }
 
-final _columns = bigTableColumns();
+final List<MzColumnNode> _columns = bigTableColumns();
 
 void _run1() {
   for (final (versioned, grouped) in [

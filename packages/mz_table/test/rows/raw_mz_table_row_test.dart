@@ -1167,7 +1167,7 @@ class _Remember extends StatefulWidget {
 }
 
 class _RememberState extends State<_Remember> {
-  late final original = widget.id;
+  late final Object original = widget.id;
   @override
   Widget build(BuildContext context) => Text('${original.hashCode}');
 }
@@ -1323,7 +1323,7 @@ const _chipColors = [
   Color(0xFFEF6C00),
   Color(0xFFC62828),
 ];
-const _icons = [
+const List<IconData> _icons = [
   Icons.check_circle,
   Icons.fiber_new,
   Icons.pause_circle,

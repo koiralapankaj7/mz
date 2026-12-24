@@ -732,8 +732,8 @@ List<Object?> _grouped(Set<String> collapsed) => [
 // --- Helpers from mz_table_grouping_semantics_test.dart ---
 typedef _Row = ({String id, String name, int qty});
 
-const _a = (id: 'a', name: 'Ann', qty: 1);
-const _b = (id: 'b', name: 'Bob', qty: 2);
+const ({String id, String name, int qty}) _a = (id: 'a', name: 'Ann', qty: 1);
+const ({String id, String name, int qty}) _b = (id: 'b', name: 'Bob', qty: 2);
 
 MzTableGroup _group(String key, {required bool collapsed}) => MzTableGroup(
   key: key,

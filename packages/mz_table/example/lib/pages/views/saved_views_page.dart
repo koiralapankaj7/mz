@@ -133,7 +133,7 @@ class _SavedViewsPageState extends State<SavedViewsPage>
   void _saveNow() {
     _pendingSave?.cancel();
     _pendingSave = null;
-    _store.write(_viewKey, jsonEncode(_view().toJson()));
+    unawaited(_store.write(_viewKey, jsonEncode(_view().toJson())));
   }
 
   /// The view now.

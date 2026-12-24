@@ -588,7 +588,7 @@ void main() {
         return frames + await tester.pumpAndSettle();
       });
       expect(rowTopLeft(tester, 1).dx, -160);
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print('open: $frames frames, $strips strip builds, $cells cell builds');
       expect(strips, 1, reason: 'built when the strip first shows');
       expect(frames, lessThanOrEqualTo(15), reason: 'the drag and the settle');
@@ -601,7 +601,7 @@ void main() {
         return tester.pumpAndSettle();
       });
       expect(rowTopLeft(tester, 1).dx, 0);
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print('close: $frames frames, $strips strip builds, $cells cell builds');
       expect(frames, lessThanOrEqualTo(3), reason: 'the slide back');
       expect(strips, 0);

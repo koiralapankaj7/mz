@@ -236,7 +236,7 @@ void main() {
       final host = tester.state<_HostState>(find.byType(_Host));
       host.asked.clear();
       host.badText.clear();
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.entries = ['a', 'b', 'c', 0, 'd']);
       await tester.pump();
       expect(tester.takeException(), isNull);

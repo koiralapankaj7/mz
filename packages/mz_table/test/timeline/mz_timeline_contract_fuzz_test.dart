@@ -34,7 +34,7 @@ import '../support/fuzz_seeds.dart';
 
 const _steps = 16;
 const _rowExtent = 40.0;
-final _jan1 = mzDayOf(DateTime(2026));
+final int _jan1 = mzDayOf(DateTime(2026));
 
 class _Task {
   const _Task(this.id, this.start, this.end);

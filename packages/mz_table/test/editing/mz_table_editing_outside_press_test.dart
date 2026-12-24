@@ -2,8 +2,6 @@
 // with one end told, and what was pressed has its press. What the app opens
 // from its own list belongs to the list.
 
-import 'dart:async';
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,7 +41,10 @@ final _editors = <String, EditColumn>{
   ),
 };
 
-const _groups = {'a tap region': 'group', 'a text field': EditableText};
+const Map<String, Object> _groups = {
+  'a tap region': 'group',
+  'a text field': EditableText,
+};
 
 /// Two tables side by side, under a bar with two text fields (one takes no
 /// focus), two buttons (one opens a dialog), and a member of each of the
@@ -85,7 +86,6 @@ class _Page {
 
   Offset cell(MzTableController controller, int row, Object column) =>
       // The table's client gives the cell's rect: only used to aim.
-      // ignore: invalid_use_of_internal_member
       controller.client!.cellRect(row, column)!.center;
 
   MzColumn _text(String id) => MzColumn(
@@ -168,11 +168,9 @@ class _Page {
                 ),
                 Builder(
                   builder: (context) => TextButton(
-                    onPressed: () => unawaited(
-                      showDialog<void>(
-                        context: context,
-                        builder: (_) => const Dialog(child: Text('Sure?')),
-                      ),
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => const Dialog(child: Text('Sure?')),
                     ),
                     child: const Text('Ask'),
                   ),
@@ -236,11 +234,9 @@ class _Page {
               ),
               Builder(
                 builder: (context) => Listener(
-                  onPointerDown: (_) => unawaited(
-                    showDialog<void>(
-                      context: context,
-                      builder: (_) => const Dialog(child: Text('Sure?')),
-                    ),
+                  onPointerDown: (_) => showDialog<void>(
+                    context: context,
+                    builder: (_) => const Dialog(child: Text('Sure?')),
                   ),
                   child: const Text('Now'),
                 ),
@@ -431,11 +427,9 @@ final _opened =
     <String, (MzChoicePickerBuilder, Future<void> Function(_Page page))>{
       'a dialog': (
         (context, _) => TextButton(
-          onPressed: () => unawaited(
-            showDialog<void>(
-              context: context,
-              builder: (_) => const Dialog(child: TextField(autofocus: true)),
-            ),
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => const Dialog(child: TextField(autofocus: true)),
           ),
           child: const Text('More'),
         ),

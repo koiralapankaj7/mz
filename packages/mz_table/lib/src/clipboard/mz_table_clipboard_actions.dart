@@ -27,8 +27,8 @@ typedef _CopiedGrid = ({List<List<String>> texts, List<_CopiedLine> lines});
 /// wait: the rows of each block and the ids of its columns.
 typedef _HeldCells = List<(List<MzScreenPointer>, Set<Object>)>;
 
-const _textOnly = _Mark.text;
-const _hole = _Mark.hole;
+const _Mark _textOnly = _Mark.text;
+const _Mark _hole = _Mark.hole;
 
 enum _Mark { text, hole }
 

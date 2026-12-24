@@ -93,7 +93,7 @@ class _ShowcaseMeetingAgendaPageState extends State<MeetingAgendaPage> {
         item.title.toLowerCase().contains(_query);
     _data.keepEmptyGroup = _query.isEmpty
         ? null
-        : (Object? id) => _topic(id).name.toLowerCase().contains(_query);
+        : (id) => _topic(id).name.toLowerCase().contains(_query);
   }
 
   void _removeItem(AgendaItem item) => _data.remove(_data.keyOf(item));

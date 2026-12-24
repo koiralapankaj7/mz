@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -111,7 +113,7 @@ class MzHeaderDraggable extends Draggable<Object> {
         final wrapped = _MzHeaderDrag(drag, onCancel);
         onDragHandle?.call(wrapped);
         onPickedUp(position);
-        if (delayed) HapticFeedback.selectionClick();
+        if (delayed) unawaited(HapticFeedback.selectionClick());
         return wrapped;
       };
   }

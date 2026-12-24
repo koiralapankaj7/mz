@@ -27,7 +27,7 @@ class _CellColumnSelectionPageState extends State<CellColumnSelectionPage>
   bool _headerSelects = true;
   _CellLook _look = _CellLook.tokens;
 
-  static const _modes = {
+  static const Map<MzSelectionMode, String> _modes = {
     MzSelectionMode.none: 'none',
     MzSelectionMode.single: 'single',
     MzSelectionMode.multi: 'multiple',

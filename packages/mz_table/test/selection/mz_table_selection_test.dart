@@ -199,7 +199,7 @@ const _s5Header = Offset(20, 20);
 int _s5Count(MzSelectedRows rows, int total) =>
     rows.all ? total - rows.keys.length : rows.keys.length;
 
-final _s7Cols = bigTableColumns();
+final List<MzColumnNode> _s7Cols = bigTableColumns();
 
 /// The row style's reads (audit 7 P7-1: the loaded scope read all
 /// 100,000 rows' styles to leave the disabled ones out).
@@ -254,7 +254,7 @@ Future<(DelegateCalls, MzSelectedRows)> _s7SelectAll(
   return (calls, selected);
 }
 
-final _s8Cols = bigTableColumns();
+final List<MzColumnNode> _s8Cols = bigTableColumns();
 
 /// Where a tap lands on data row [index]: 300 px in, half way down.
 Offset _s8OnRow(WidgetTester tester, int index, {double dx = 300}) {
@@ -308,7 +308,7 @@ Future<void> _s8CtrlClick(WidgetTester tester, Offset at) async {
   await tester.pump(kDoubleTapTimeout);
 }
 
-final _s9Cols = bigTableColumns();
+final List<MzColumnNode> _s9Cols = bigTableColumns();
 
 /// A group row every 100 rows.
 final List<Object> _s9Entries = [
@@ -331,9 +331,9 @@ final Map<Object, int> _s9Index = {
     if (_s9Entries[i] case final PRow r) r.id: i,
 };
 
-final _s9Runs = matrixRunsOf(_s9Entries);
+final MzTableRowRuns _s9Runs = matrixRunsOf(_s9Entries);
 
-final _s10Cols = bigTableColumns();
+final List<MzColumnNode> _s10Cols = bigTableColumns();
 
 Future<(DelegateCalls, MzSelectedRows Function())> _s10Pump(
   WidgetTester tester, {

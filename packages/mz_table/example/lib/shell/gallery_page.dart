@@ -56,11 +56,11 @@ class GalleryPage extends StatefulWidget {
 class _GalleryPageState extends State<GalleryPage> {
   /// Moves the table between the wide and the narrow layout instead of
   /// mounting a new one.
-  final _bodyKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _bodyKey = GlobalKey();
 
   /// Keeps the table's frame (and the table) when a low window gives it a
   /// height of its own ([_short]).
-  final _tableKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _tableKey = GlobalKey();
 
   /// Below this height (a phone on its side) the bars above and below the
   /// table scroll with the page, and the table alone has the window's

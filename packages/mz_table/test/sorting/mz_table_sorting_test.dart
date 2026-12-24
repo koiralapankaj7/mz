@@ -40,7 +40,7 @@ List<MzColumnNode> _columns() => [
     ),
 ];
 
-final _cols = _columns();
+final List<MzColumnNode> _cols = _columns();
 
 // Name and city under one column group, a band above their headers.
 final _grouped = <MzColumnNode>[

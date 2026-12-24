@@ -2139,13 +2139,9 @@ class _RenderMzTimelineLinks extends RenderBox
     for (var b = (_seenTop / _kBucket).floor(); b <= last; b++) {
       final bucket = _buckets[b];
       if (bucket == null) continue;
-      for (final i in bucket) {
-        _consider(i);
-      }
+      bucket.forEach(_consider);
     }
-    for (final i in _long) {
-      _consider(i);
-    }
+    _long.forEach(_consider);
     if (_shownCount == 0) return;
 
     final style = _style;
@@ -2470,13 +2466,9 @@ class _RenderMzTimelineLinks extends RenderBox
     for (var b = (_seenTop / _kBucket).floor(); b <= last; b++) {
       final bucket = _buckets[b];
       if (bucket == null) continue;
-      for (final i in bucket) {
-        _consider(i);
-      }
+      bucket.forEach(_consider);
     }
-    for (final i in _long) {
-      _consider(i);
-    }
+    _long.forEach(_consider);
   }
 
   @override

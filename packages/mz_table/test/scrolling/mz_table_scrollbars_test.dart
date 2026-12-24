@@ -1407,7 +1407,7 @@ final _desktop = TargetPlatformVariant.only(TargetPlatform.macOS);
 /// (ScrollBehavior.buildScrollbar builds no horizontal bar); the legacy
 /// Material looks made both Material ones, which come with material.dart
 /// (stage 7).
-final _scrollbars = find.byWidgetPredicate((w) => w is RawScrollbar);
+final Finder _scrollbars = find.byWidgetPredicate((w) => w is RawScrollbar);
 
 List<MzColumnNode> _wide({bool trailingPin = false}) => [
   for (var i = 0; i < 20; i++)
@@ -1493,7 +1493,7 @@ Future<ScrollController> _pumpWide(
 }
 
 // --- Helpers from mz_table_scrollbars_look_test.dart ---
-final _columns = [
+final List<MzColumn> _columns = [
   for (var c = 0; c < 8; c++)
     MzColumn(
       id: 'c$c',
@@ -1568,7 +1568,7 @@ List<MzColumnNode> _columnsOf(
     ),
 ];
 
-final _m3Columns = _columnsOf(20);
+final List<MzColumnNode> _m3Columns = _columnsOf(20);
 
 Object _keyOf(int i) => i;
 

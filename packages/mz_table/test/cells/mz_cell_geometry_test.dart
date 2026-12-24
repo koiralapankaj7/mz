@@ -930,7 +930,7 @@ void main() {
         ];
         expect(shows(), [true, false, false, true, false, true]);
         final host = tester.state<_HostState>(find.byType(_Host));
-        // ignore: invalid_use_of_protected_member
+        // ignore: invalid_use_of_protected_member, the test calls it as the class does
         host.setState(() => host.values = [1, 1, 1, 1, 2, 3]);
         await tester.pump();
         // Row 3 now continues row 2; row 4 starts a run of its own.

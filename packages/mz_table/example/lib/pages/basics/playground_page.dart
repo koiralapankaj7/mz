@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -421,17 +422,19 @@ class _PlaygroundPageState extends State<PlaygroundPage>
   }
 
   void _openColumnPanel() {
-    showMzColumnPanel(
-      context: context,
-      builder: (context, close) => ListenableBuilder(
-        listenable: data,
-        builder: (context, _) => MzColumnPanel(
-          columns: data.columns,
-          hiding: columnHiding,
-          pinning: tablePinning,
-          reordering: columnReordering(),
-          grouping: data.grouping(),
-          onClose: close,
+    unawaited(
+      showMzColumnPanel(
+        context: context,
+        builder: (context, close) => ListenableBuilder(
+          listenable: data,
+          builder: (context, _) => MzColumnPanel(
+            columns: data.columns,
+            hiding: columnHiding,
+            pinning: tablePinning,
+            reordering: columnReordering(),
+            grouping: data.grouping(),
+            onClose: close,
+          ),
         ),
       ),
     );

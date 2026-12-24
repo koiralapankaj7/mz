@@ -235,7 +235,7 @@ Future<void> _s1Start(
 
 const _s2Count = 30;
 
-final _s2Columns = [
+final List<MzColumn> _s2Columns = [
   for (final id in ['a', 'b', 'c', 'd'])
     MzColumn(
       id: id,
@@ -308,7 +308,7 @@ Future<void> _s2TapCell(WidgetTester tester, int row, int column) async {
   await tester.pump();
 }
 
-final _s3Cols = bigTableColumns();
+final List<MzColumnNode> _s3Cols = bigTableColumns();
 
 /// A group row every 100 rows.
 final List<Object> _s3Grouped = [
@@ -1414,7 +1414,7 @@ void main() {
       calls.reset();
       host.update();
       await tester.pump();
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print('new list object: $calls');
       expect(controller.cursor.value, at);
       expect(calls.total, lessThan(budget));
@@ -1448,7 +1448,7 @@ void main() {
       calls.reset();
       host.update(() => rows = [PRow(-1), ...bigRows]);
       await tester.pump();
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print('insert at top: $calls');
       expect(calls.total, lessThan(budget));
       // The focused row moved by one: found by a search of the rows beside
@@ -1475,7 +1475,7 @@ void main() {
       calls.reset();
       await tester.tapAt(const Offset(300, 255));
       await tester.pump();
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print('unkeyed click: $calls');
       // No search and no lookup: the clicked row and its neighbours are
       // asked who they are (a null key: the row is its index), a few reads
@@ -1507,7 +1507,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
       await tester.pump();
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print('Ctrl+End: $calls');
       expect(controller.cursor.value?.row, bigRows.length - 1);
       expect(calls.total, lessThan(budget));

@@ -19,7 +19,7 @@ class CrewHoursPage extends StatefulWidget {
 }
 
 class _ShowcaseCrewHoursPageState extends State<CrewHoursPage> {
-  final _rows = CrewRow.generate();
+  final List<CrewRow> _rows = CrewRow.generate();
 
   /// The "Units" row pinned under the header (the delegate's first row,
   /// MzTablePinning.leadingRowCount: 1).

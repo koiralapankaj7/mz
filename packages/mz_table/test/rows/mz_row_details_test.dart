@@ -330,7 +330,7 @@ void main() {
 const _rows = ['a', 'b', 'c'];
 
 // --- Helpers from mz_row_details_keys_test.dart ---
-final _columns = [
+final List<MzColumn> _columns = [
   for (final id in ['a', 'b'])
     MzColumn(
       id: id,

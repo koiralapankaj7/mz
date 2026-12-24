@@ -87,7 +87,7 @@ final class TableHeapFixture {
     _registrations[family] = _registrations[family]! + 1;
   }
 
-  static const _profiles = TableHeapProfile.values;
+  static const List<TableHeapProfile> _profiles = TableHeapProfile.values;
 
   Future<void> _cycle() async {
     final profile = _profiles[_cycles % _profiles.length];

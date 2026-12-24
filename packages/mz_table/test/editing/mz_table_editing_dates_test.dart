@@ -101,7 +101,7 @@ enum _Style {
 
 /// The days a cell held and is given: over the changes of the clocks, and for a
 /// text that names no day over the ends of months.
-final _days = _dates([
+final List<(DateTime, DateTime)> _days = _dates([
   ('2026-03-05', '2026-03-05'),
   ('2026-03-05', '2026-03-10'),
   ('2026-03-06', '2026-03-08'),
@@ -111,7 +111,7 @@ final _days = _dates([
   ('2026-04-03', '2026-04-05'),
   ('2026-09-04', '2026-09-06'),
 ]);
-final _months = _dates([
+final List<(DateTime, DateTime)> _months = _dates([
   ('2026-03-05', '2026-03-10'),
   ('2026-03-02', '2026-04-01'),
   ('2026-03-02', '2026-04-30'),

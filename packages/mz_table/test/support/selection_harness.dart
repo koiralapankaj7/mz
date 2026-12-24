@@ -10,8 +10,8 @@ import 'table_harness.dart';
 
 /// The selected rows an app holds.
 class AppRows extends ValueNotifier<MzSelectedRows> {
-  /// Starts with [initial].
-  AppRows([super.initial = MzSelectedRows.none]);
+  /// Starts with no row selected, or with the given ones.
+  AppRows([super._value = MzSelectedRows.none]);
 
   /// The selected row keys; with [MzSelectedRows.all] the excluded ones.
   Set<Object?> get rows => value.keys;

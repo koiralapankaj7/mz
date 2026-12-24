@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mz_table/material.dart';
@@ -95,7 +97,7 @@ class _LocalizationPageState extends State<LocalizationPage>
   void _goTo(int page) {
     setState(() => _page = page);
     // Name is pinned: only the rows scroll.
-    controller.revealCell(page * _pageSize, 'name');
+    unawaited(controller.revealCell(page * _pageSize, 'name'));
   }
 
   Widget _contextMenuOf(
@@ -108,12 +110,14 @@ class _LocalizationPageState extends State<LocalizationPage>
         label: _language.strings.copyRow,
         onPressed: () {
           details.hide();
-          Clipboard.setData(
-            ClipboardData(
-              text: [
-                for (final c in data.shownColumns)
-                  TableText.cell(c, details.index),
-              ].join('\t'),
+          unawaited(
+            Clipboard.setData(
+              ClipboardData(
+                text: [
+                  for (final c in data.shownColumns)
+                    TableText.cell(c, details.index),
+                ].join('\t'),
+              ),
             ),
           );
         },

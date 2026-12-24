@@ -1329,7 +1329,7 @@ final _customRows = MzTableBuilderDelegate(
   specialRowBuilder: _customRow,
 );
 
-final _cols = _m3Columns();
+final List<MzColumnNode> _cols = _m3Columns();
 
 const _grouping = MzTableGrouping(groupRowBuilder: _groupRow, pinned: false);
 

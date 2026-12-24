@@ -196,8 +196,8 @@ class MzTableEditScope extends InheritedModel<Object> {
     final format = _formatOf(column);
     // A cell's own text (MzColumn.text) tells of the date it holds alone.
     final write = format(held) == text ? format : null;
-    final entry = typed && column.editValue != null
-        ? (Object? value) => _editText(column, value)
+    final String? Function(Object?)? entry = typed && column.editValue != null
+        ? (value) => _editText(column, value)
         : write;
     final midnight = mzCalendarDay(held);
     // Of three times of a day, 8 hours apart, two are on one day in any zone.

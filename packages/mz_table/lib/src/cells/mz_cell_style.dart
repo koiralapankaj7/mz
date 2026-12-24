@@ -93,12 +93,10 @@ class MzCellStyle with Diagnosticable {
             null
         ? null
         : WidgetStateProperty<Color?>.fromMap({
-            if (disabledBackground != null)
-              WidgetState.disabled: disabledBackground,
+            WidgetState.disabled: ?disabledBackground,
             WidgetState.selected: selectedBackground,
             WidgetState.focused: focusedBackground,
-            if (hoveredBackground != null)
-              WidgetState.hovered: hoveredBackground,
+            WidgetState.hovered: ?hoveredBackground,
             WidgetState.any: background,
           }),
     gradient: gradient,
@@ -147,9 +145,8 @@ class MzCellStyle with Diagnosticable {
               disabledFillColor == null
           ? null
           : WidgetStateProperty<Color?>.fromMap({
-              if (disabledFillColor != null)
-                WidgetState.disabled: disabledFillColor,
-              if (hoverFillColor != null) WidgetState.hovered: hoverFillColor,
+              WidgetState.disabled: ?disabledFillColor,
+              WidgetState.hovered: ?hoverFillColor,
               WidgetState.any: fillColor,
             }),
       border:

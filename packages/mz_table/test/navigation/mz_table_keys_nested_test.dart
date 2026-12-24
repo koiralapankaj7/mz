@@ -200,13 +200,11 @@ class _Page {
 
   Offset at(MzTableController table, int row, Object column) =>
       // Only used to aim.
-      // ignore: invalid_use_of_internal_member
       table.client!.cellRect(row, column)!.center;
 
   /// Puts the cursor of the table around on another row, when there is one.
   void leaveCursorOutside() {
     // Only to know that it is there.
-    // ignore: invalid_use_of_internal_member
     if (outer.client == null) return;
     outer.cursor.value = const MzCellPosition(row: 0, rowKey: 0, column: 'b');
     outerLog.said.clear();
@@ -258,7 +256,10 @@ String _name(SingleActivator keys) => [
 ].join('+');
 
 /// The keys that lead out of a table which has no use for them.
-final _leaving = {LogicalKeyboardKey.tab, LogicalKeyboardKey.escape};
+final Set<LogicalKeyboardKey> _leaving = {
+  LogicalKeyboardKey.tab,
+  LogicalKeyboardKey.escape,
+};
 
 /// Where the user is as the key comes.
 final _before = <String, Future<void> Function(_Page page)>{
@@ -276,7 +277,7 @@ final _before = <String, Future<void> Function(_Page page)>{
 };
 
 /// One key for each thing that the keys of a table do.
-final _keys = [
+final List<SingleActivator> _keys = [
   ...{
     for (final MapEntry(key: keys, value: intent)
         in MzTable.defaultShortcutsFor(TargetPlatform.linux).entries)

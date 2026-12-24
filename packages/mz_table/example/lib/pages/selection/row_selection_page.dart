@@ -151,8 +151,7 @@ class _RowSelectionPageState extends State<RowSelectionPage>
           selection: _mode == MzSelectionMode.none
               ? null
               : data.rowSelection(
-                  log: (MzRowSelectionChange change) =>
-                      _log.add('onChanged: $change'),
+                  log: (change) => _log.add('onChanged: $change'),
                   mode: _mode,
                   checkboxColumn: _checkboxes
                       ? MzCheckboxColumn(

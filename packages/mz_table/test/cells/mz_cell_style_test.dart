@@ -178,7 +178,7 @@ bool _isAt(MzTableController c, Object key, Object column) =>
 //    found by its type where legacy asked the edit scope for the active
 //    editor.
 
-final _items = [for (var i = 0; i < 4; i++) i];
+final List<int> _items = [for (var i = 0; i < 4; i++) i];
 
 final _paintedTabEditColumns = <MzColumnNode>[
   MzColumn(id: 'id', width: const MzColumnWidth.fixed(60), text: (i) => '$i'),

@@ -621,7 +621,7 @@ void _legacyBudgetTests() {
       expect(mzPinnedGrowthRoom(plan, sol, 't'), closeTo(0, 0.01));
       // Non-const leadingFirst constructor coverage.
       expect(
-        // ignore: prefer_const_constructors
+        // ignore: prefer_const_constructors, a new instance on purpose
         MzPinReleaseOrder.leadingFirst(),
         const MzPinReleaseOrder.leadingFirst(),
       );

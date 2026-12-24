@@ -419,7 +419,7 @@ void main() {
       await tester.pumpWidget(const _Host());
       expect(_groupRow(tester).label, contains('Bob'));
       final host = tester.state<_HostState>(find.byType(_Host));
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.owner = 'Robert');
       await tester.pump();
       expect(_groupRow(tester).label, contains('Robert'));
@@ -431,7 +431,7 @@ void main() {
       await tester.pumpWidget(const _Host());
       expect(_groupRow(tester).selected, false);
       final host = tester.state<_HostState>(find.byType(_Host));
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.selected = {'k1', 'k2'});
       await tester.pump();
       expect(rowsOf(tester, role: MzTableRowRole.data).first.selected, true);

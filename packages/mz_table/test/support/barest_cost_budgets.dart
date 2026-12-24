@@ -1,5 +1,3 @@
-// ignore_for_file: lines_longer_than_80_chars
-
 // The budgets of table/mz_table_barest_cost_test.dart: the most each case
 // may cost, the legacy table's counts (test/legacy/support/
 // barest_cost_budgets.dart), which the new table may not exceed. Lower a

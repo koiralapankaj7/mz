@@ -36,7 +36,7 @@ class _App {
   final MzEditMode mode;
 
   final MzTableController controller = MzTableController();
-  final rows = [
+  final List<({int id, Map<String, String> texts})> rows = [
     for (var id = 0; id < 8; id++)
       (id: id, texts: {for (final column in _columns) column: '$column$id'}),
   ];

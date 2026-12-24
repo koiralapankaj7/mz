@@ -512,7 +512,7 @@ final a = 1; // trailing
       final lines = folders
           .map((f) => _linesOf('src/$f'))
           .fold(0, (a, b) => a + b);
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print('SIZE $name: $lines of $gate');
       if (_knownOver[name] case (final why, final listed)) {
         expect(
@@ -531,7 +531,7 @@ final a = 1; // trailing
 
   test('all of lib stays within its cap of $_libCap code lines', () {
     final lines = _linesOf('');
-    // ignore: avoid_print
+    // ignore: avoid_print, the numbers are the result
     print('SIZE lib: $lines of $_libCap');
     expect(lines, lessThanOrEqualTo(_libCap), reason: 'lib: $lines lines');
   });

@@ -27,7 +27,7 @@ class _S1DisabledAction extends Action<MzActivateIntent> {
   Object? invoke(MzActivateIntent intent) => null;
 }
 
-final _s2Columns = [
+final List<MzColumn> _s2Columns = [
   for (final id in ['a', 'b', 'c'])
     MzColumn(
       id: id,

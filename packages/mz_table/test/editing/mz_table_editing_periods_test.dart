@@ -33,7 +33,7 @@ final _periods =
 
 /// The zones from Hawaii to New Zealand in its summer, by their distance to
 /// UTC.
-final _zones = [
+final List<Duration> _zones = [
   for (var hours = -10; hours <= 13; hours++) Duration(hours: hours),
   const Duration(hours: -3, minutes: -30),
   const Duration(hours: 5, minutes: 45),

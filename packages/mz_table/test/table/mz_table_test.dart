@@ -2459,7 +2459,7 @@ Future<void> withSemantics(
 }
 
 // --- Helpers from mz_table_foreground_test.dart ---
-const _key = ValueKey('foreground');
+const ValueKey<String> _key = ValueKey('foreground');
 
 Widget _m6Table({
   bool header = true,
@@ -2504,7 +2504,7 @@ Widget _m6Table({
 );
 
 // --- Helpers from mz_table_heights_test.dart ---
-final _items = [for (var i = 0; i < 20; i++) i];
+final List<int> _items = [for (var i = 0; i < 20; i++) i];
 
 final _m7Columns = <MzColumnNode>[
   MzColumn(
@@ -2519,7 +2519,7 @@ final _m7Columns = <MzColumnNode>[
 double _rowExtent(int index) => 50;
 
 // --- Helpers from mz_table_opt_in_test.dart ---
-final _m8Columns = [
+final List<MzColumn> _m8Columns = [
   for (final id in ['a', 'b', 'c'])
     MzColumn(
       id: id,
@@ -2703,7 +2703,7 @@ MzColumn _label({String? Function(int row)? tooltip}) => MzColumn(
 final _plain = <MzColumnNode>[_label()];
 
 /// The rows' scroll view (the rows themselves scroll sideways).
-final _m11Vertical = find.byWidgetPredicate(
+final Finder _m11Vertical = find.byWidgetPredicate(
   (widget) =>
       widget is Scrollable && widget.axisDirection == AxisDirection.down,
 );

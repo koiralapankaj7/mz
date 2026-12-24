@@ -10,7 +10,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_table/mz_table.dart';
 // The table's rows, as mz_table's own tests read them.
-// ignore: implementation_imports
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/data/index_table_data.dart';

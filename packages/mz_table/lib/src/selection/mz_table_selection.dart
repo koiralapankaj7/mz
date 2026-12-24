@@ -439,8 +439,8 @@ typedef MzSelectionRows = ({
 /// checkbox states for row selection.
 @internal
 abstract final class MzRowSelect {
-  static const _tap = SelectionChangedCause.tap;
-  static const _keys = SelectionChangedCause.keyboard;
+  static const SelectionChangedCause _tap = SelectionChangedCause.tap;
+  static const SelectionChangedCause _keys = SelectionChangedCause.keyboard;
 
   /// Returns whether the data row at [i] renders as selected (its key is
   /// selected and the row is enabled).
@@ -975,7 +975,10 @@ class MzRowSelectionInput {
   // every one of them is ticked.
   Object? _allOpen;
 
-  static const _noBox = (value: false, enabled: false);
+  static const ({bool enabled, bool value}) _noBox = (
+    value: false,
+    enabled: false,
+  );
 
   /// Returns the header checkbox: its tri-state value, and whether it has a row
   /// to select. The rows off screen are read again when [stamp] moves, as the

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -730,12 +732,14 @@ void main() {
                     Builder(
                       builder: (context) => ElevatedButton(
                         onPressed: () {
-                          showMzColumnPanel(
-                            context: context,
-                            builder: (_, close) => MzColumnPanel(
-                              columns: columns,
-                              hiding: MzColumnHiding(onChanged: (_) {}),
-                              onClose: close,
+                          unawaited(
+                            showMzColumnPanel(
+                              context: context,
+                              builder: (_, close) => MzColumnPanel(
+                                columns: columns,
+                                hiding: MzColumnHiding(onChanged: (_) {}),
+                                onClose: close,
+                              ),
                             ),
                           );
                         },

@@ -18,7 +18,7 @@ class ChecklistsPage extends StatefulWidget {
 
 class _ShowcaseChecklistsPageState extends State<ChecklistsPage> {
   final _sizers = ShowcaseSizers();
-  final _items = ChecklistItem.generate(60);
+  final List<ChecklistItem> _items = ChecklistItem.generate(60);
 
   /// The table's rows: one per item, which the cells read.
   late final _rows = ListRows<ChecklistItem>(_items, keyOf: (c) => c.id);

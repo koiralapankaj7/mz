@@ -92,7 +92,9 @@ const _chart = [
 ];
 
 /// The categories in statement order.
-final _categories = [for (final (category, _, _) in _chart) category];
+final List<String> _categories = [
+  for (final (category, _, _) in _chart) category,
+];
 
 List<_Account> _accounts() {
   final random = math.Random(7);
