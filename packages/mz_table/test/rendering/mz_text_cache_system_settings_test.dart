@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+import 'package:mz_table/timeline.dart';
 
 import '../support/fuzz_seeds.dart';
 import '../support/table_harness.dart';
@@ -200,6 +201,76 @@ void main() {
       );
       expect(await shot('en', column), english);
     }
+  });
+
+  testWidgets('a timeline paints its header and its bars in bold text', (
+    tester,
+  ) async {
+    const shown = ValueKey('shown');
+    final timeline = MzTimelineController(
+      start: DateTime(2026),
+      end: DateTime(2026, 3),
+      today: DateTime(2025),
+      initialDate: DateTime(2026),
+    );
+    addTearDown(timeline.dispose);
+    final table = MzTimeline(
+      controller: timeline,
+      child: MzTable.builder(
+        rowCount: 1,
+        controller: timeline,
+        columns: [
+          MzTimeline.column(
+            controller: timeline,
+            barOf: (_) => MzTimelineBar(
+              start: DateTime(2026, 1, 2),
+              end: DateTime(2026, 1, 20),
+              label: _text,
+            ),
+          ),
+        ],
+      ),
+    );
+    Future<Uint8List> shot(Widget child, {required bool bold}) async {
+      await _show(
+        tester,
+        MediaQueryData(size: const Size(2400, 400), boldText: bold),
+        RepaintBoundary(key: shown, child: child),
+      );
+      return (await tester.runAsync(() async {
+        final image = await tester
+            .renderObject<RenderRepaintBoundary>(find.byKey(shown))
+            .toImage();
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes!.buffer.asUint8List();
+      }))!;
+    }
+
+    // The header fills the first 72 pixels, the bar the rest.
+    const header = 72 * 2400 * 4;
+    final regular = await shot(table, bold: false);
+    final bold = await shot(table, bold: true);
+    for (final (part, from, to) in [
+      ('header', 0, header),
+      ('bar', header, regular.length),
+    ]) {
+      expect(
+        listEquals(bold.sublist(from, to), regular.sublist(from, to)),
+        isFalse,
+        reason: part,
+      );
+    }
+    expect(await shot(table, bold: false), regular);
+
+    // Outside a table the header lays its labels out itself.
+    final alone = MzTimelineHeader(controller: timeline);
+    final aloneRegular = await shot(alone, bold: false);
+    expect(
+      listEquals(await shot(alone, bold: true), aloneRegular),
+      isFalse,
+      reason: 'a header outside a table',
+    );
   });
 
   testWidgets('a fit column is measured again for bold text', (tester) async {
