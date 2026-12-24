@@ -117,8 +117,17 @@ class _Operation extends _Save {
 
 /// A save that cannot say what its values are.
 class _Unreadable extends _Save {
-  _Unreadable(_Page page, KeyConflictPolicy policy)
-    : super(page, const {}, conflictPolicy: policy);
+  _Unreadable(_Page page, {super.conflictPolicy, super.concurrencyKey})
+    : super(page, const {});
+
+  /// Whether the page lets it run.
+  bool isAllowed = true;
+
+  @override
+  bool isEnabled(EventManager<void> manager) => isAllowed;
+
+  @override
+  _Unreadable cloneForRetry() => this;
 
   @override
   Map<_Cell, String> get values => throw const FormatException('No values');
@@ -863,7 +872,7 @@ void main() {
 
     for (final policy in KeyConflictPolicy.values) {
       _test('${policy.name} reports values that cannot be read', (page) {
-        page.add(_Unreadable(page, policy));
+        page.add(_Unreadable(page, conflictPolicy: policy));
         expect(page.errors.single.error, isFormatException);
         expect(page.calls, isEmpty);
       });
@@ -989,6 +998,52 @@ void main() {
         ..store(2)
         ..store(3);
       expect(page.screen, {_title: 't1', _hours: 'h1', _other: 'o1'});
+    });
+
+    for (final concurrent in [true, false]) {
+      _test('that is tried again, a canceled save stays canceled: '
+          '${concurrent ? 'all at once' : 'one by one'}', (page) {
+        final canceled = _Save(page, {_hours: 'h1'});
+        page
+          ..add(
+            BatchEvent<void, _Save>([
+              _Save(page, {_title: 't1'}),
+              canceled,
+              _Save(page, {_hours: 'h2'}),
+            ], concurrent: concurrent),
+          )
+          ..clock.elapse(Duration.zero);
+        canceled.cancel();
+        page.refuse(0);
+        final error = page.errors.single as BatchError<void, _Save>;
+        expect(error.events.map((event) => event.values), [
+          {_title: 't1'},
+          {_hours: 'h2'},
+        ]);
+        page
+          ..retry()
+          ..store(1)
+          ..store(2);
+        expect(page.sent.skip(1), [
+          {_title: 't1'},
+          {_hours: 'h2'},
+        ]);
+      });
+    }
+
+    _test('that fails names a save once, and none that had nothing to save', (
+      page,
+    ) {
+      final unreadable = _Unreadable(page);
+      page.add(
+        BatchEvent<void, _Save>([
+          _Save(page, {}),
+          unreadable,
+        ], concurrent: true),
+      );
+      final error = page.errors.single as BatchError<void, _Save>;
+      expect(error.pendingEvents.single.event, same(unreadable));
+      expect(error.pendingEvents.single.error, isNotNull);
     });
 
     _test('that has a waiting save twice, it is sent once', (page) {

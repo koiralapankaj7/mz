@@ -2171,12 +2171,15 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
           ? error
           : child.event.buildError(error, stackTrace, manager),
       batchFailure: (failed) {
+        final known = {for (final (:event, error: _) in failed) event};
         final pending = List<PendingEvent<T, E>>.unmodifiable([
-          for (final (:event, :error) in failed)
-            (event: event.event, error: error),
+          for (final (event: child, :error) in failed)
+            if (error != null || child.isDue)
+              (event: child.event, error: error),
           if (concurrent && eagerError)
             for (final child in run.children)
-              if (!child._isStarted) (event: child.event, error: null),
+              if (child.isDue && !known.contains(child))
+                (event: child.event, error: child.failure),
         ]);
         return BatchError<T, E>(
           pendingEvents: pending,
@@ -2333,6 +2336,13 @@ class _BatchChild<T, E extends BaseEvent<T>> {
 
   bool get isSettled => _admission?.isSettled ?? true;
 
+  /// Why [event] gave no result, once it has ended.
+  BaseError? get failure => _elsewhere?.failure ?? _admission?.failure;
+
+  /// Whether [event] has not run yet, and was not canceled either.
+  bool get isDue =>
+      !_isStarted && (failure != null || !(_admission?.isTerminated ?? false));
+
   /// Readies [event] or, when it is under way elsewhere, joins that run.
   void accept(EventManager<T> manager) {
     _isStarted = false;
@@ -2356,8 +2366,7 @@ class _BatchChild<T, E extends BaseEvent<T>> {
   /// Runs [event], unless an earlier attempt of the batch has done so or it
   /// was under way already.
   FutureOr<Object?> run(EventManager<T> manager) {
-    final hasFailed = (_elsewhere?.failure ?? _admission?.failure) != null;
-    if (_isStarted && hasFailed) {
+    if (_isStarted && failure != null) {
       event._runsAgain();
       accept(manager);
     }
