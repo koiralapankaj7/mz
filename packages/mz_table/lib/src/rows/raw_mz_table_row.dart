@@ -851,10 +851,12 @@ mixin _MzCellBuild on Element {
     return _built!;
   }
 
+  // Whoever marks a cell asks for what its builder gives now, as with any
+  // widget: an inherited widget, or the app through the builder's context.
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  void markNeedsBuild() {
     _asks = true;
+    super.markNeedsBuild();
   }
 }
 
