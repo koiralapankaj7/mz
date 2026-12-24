@@ -94,6 +94,36 @@ void main() {
     edits.dispose();
   });
 
+  for (final knowsNewKey in [false, true]) {
+    test('a save of the row under its key before is refused, told of it by the '
+        '${knowsNewKey ? 'new' : 'old'} key', () {
+      final rows = list([_row('tmp', 1)]);
+      late List<FieldChange<_Row>> saved;
+      final edits = CollectionEdits(
+        rows,
+        write: (changes) {
+          saved = [...changes];
+          rows.upsertAll([
+            for (final change in changes)
+              change.field.write(rows[change.key]!, change.value),
+          ]);
+        },
+      );
+      addTearDown(edits.dispose);
+      edits.setFields([FieldChange('tmp', _qty, 5)]);
+      rows.rekey('tmp', _row('3', 5));
+      edits.forget(
+        [
+          for (final change in saved)
+            if (knowsNewKey) change.withKey('3') else change,
+        ],
+        restore: () => rows.upsert(_row('3', 1)),
+      );
+      expect(edits.canUndo, isFalse);
+      expect(edits.isDirty, isFalse);
+    });
+  }
+
   test('a key listener that throws does not keep the key from others', () {
     final rows = list([_row('1'), _row('tmp')]);
     rows.addKeyListener((_, _) => throw StateError('app'));

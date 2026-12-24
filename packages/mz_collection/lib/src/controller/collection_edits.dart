@@ -465,7 +465,7 @@ class CollectionEdits<T> with ChangeListenable {
     bool isFinal = false,
   }) {
     ensureActive();
-    final refused = [...changes];
+    final refused = [for (final change in changes) _ofRowNow(change)];
     final cells = {
       for (final change in refused) (change.key, change.field.id): change,
     }.values.toList();
@@ -546,6 +546,15 @@ class CollectionEdits<T> with ChangeListenable {
   _FieldEdit<T>? _lastEditOf(String key, Object field) =>
       _unsettled[key]?[field]?.turns.last.leadsTo;
 
+  // [change] with the key that its row has now. Who saves it can hold it for
+  // longer than the row has the one it was made with.
+  FieldChange<T> _ofRowNow(FieldChange<T> change) => switch (change) {
+    _StepChange<T>(turn: _Turn(isOf: _Unsettled(:final key)))
+        when key != change.key =>
+      change.withKey(key),
+    _ => change,
+  };
+
   // Returns whether the history may have changed.
   bool _settle(
     FieldChange<T> change, {
@@ -554,7 +563,8 @@ class CollectionEdits<T> with ChangeListenable {
     bool isFinal = false,
   }) {
     if (change is! _StepChange<T> || change.turn.edit == null) return false;
-    final _StepChange(:key, :field, :turn) = change;
+    final _StepChange(:field, :turn) = change;
+    final FieldChange(:key) = _ofRowNow(change);
     final cell = (key, field.id);
     final unsettled = _unsettled[key]?[field.id];
     if (isStored) {
@@ -564,7 +574,7 @@ class CollectionEdits<T> with ChangeListenable {
           unsettled.late.add(change);
           return false;
         }
-        _track((change: change, before: turn.isOf!.shown));
+        _track((change: _ofRowNow(change), before: turn.isOf!.shown));
         _doAgain(cell, change);
         return true;
       }
@@ -1460,11 +1470,6 @@ final class _StepChange<T> extends FieldChange<T> {
     : turn = turn ?? _Turn();
 
   final _Turn<T> turn;
-
-  /// The one that the row has now. Who saves the change can hold it for longer
-  /// than the row has the key it was made with.
-  @override
-  String get key => turn.isOf?.key ?? super.key;
 
   @override
   _StepChange<T> withKey(String key) =>
