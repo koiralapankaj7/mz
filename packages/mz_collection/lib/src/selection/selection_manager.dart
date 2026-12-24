@@ -1239,6 +1239,19 @@ class SelectionSnapshot {
   /// `true`.
   Set<String> get keys => _keys;
 
+  /// This snapshot with the keys that were selected or cleared between [from]
+  /// and [to]; all of [to] where either way of selecting is [inverted].
+  @internal
+  SelectionSnapshot withChanges(SelectionSnapshot from, SelectionSnapshot to) {
+    if (from == to) return this;
+    if (inverted || from.inverted || to.inverted) return to;
+    return SelectionSnapshot.fromKeys(
+      _keys
+          .union(to._keys.difference(from._keys))
+          .difference(from._keys.difference(to._keys)),
+    );
+  }
+
   /// Whether this snapshot contains no selections.
   bool get isEmpty => _keys.isEmpty && !inverted;
 

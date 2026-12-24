@@ -223,6 +223,34 @@ class CollapseSnapshot {
   // Whether [groups] and [branches] were told apart.
   final bool _versioned;
 
+  /// This snapshot with the nodes that were opened or closed between [from]
+  /// and [to]; all of [to] where all nodes were opened or closed at once.
+  @internal
+  CollapseSnapshot withChanges(CollapseSnapshot from, CollapseSnapshot to) {
+    if (from == to) return this;
+    if (from.base != to.base) return to;
+    Map<String, bool> changed(
+      Map<String, bool> mine,
+      Map<String, bool> from,
+      Map<String, bool> to,
+    ) => {
+      for (final MapEntry(:key, :value) in mine.entries)
+        if (to.containsKey(key) || !from.containsKey(key)) key: value,
+      for (final MapEntry(:key, :value) in to.entries)
+        if (from[key] != value) key: value,
+    };
+    return CollapseSnapshot.recorded(
+      base: base,
+      groups: changed(groups, from.groups, to.groups),
+      branches: changed(branches, from.branches, to.branches),
+      unversioned: changed(unversioned, from.unversioned, to.unversioned),
+      unversionedGrouping: unversionedGrouping,
+      decidedInFilter: _sameKeys(from.decidedInFilter, to.decidedInFilter)
+          ? decidedInFilter
+          : to.decidedInFilter,
+    );
+  }
+
   Iterable<MapEntry<String, bool>> get _entries => groups.entries
       .followedBy(branches.entries)
       .followedBy(

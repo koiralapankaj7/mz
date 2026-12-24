@@ -6971,6 +6971,31 @@ class CollectionSnapshot {
     return parts.join('&');
   }
 
+  /// This snapshot with what changed between two others: [from], and the later
+  /// [to].
+  ///
+  /// Selected keys and opened or closed nodes are compared one by one; the
+  /// filters, the sorts, the groups and the page offsets each as a whole. So a
+  /// stored state that arrives late is restored without undoing what a user
+  /// did meanwhile.
+  CollectionSnapshot withChanges({
+    required CollectionSnapshot from,
+    required CollectionSnapshot to,
+  }) => CollectionSnapshot(
+    filter: from.filter == to.filter ? filter : to.filter,
+    sort: from.sort == to.sort ? sort : to.sort,
+    group: from.group == to.group ? group : to.group,
+    selection: switch ((selection, from.selection, to.selection)) {
+      (final mine?, final from?, final to?) => mine.withChanges(from, to),
+      (_, final from, final to) => from == to ? selection : to,
+    },
+    collapse: switch ((collapse, from.collapse, to.collapse)) {
+      (final mine?, final from?, final to?) => mine.withChanges(from, to),
+      (_, final from, final to) => from == to ? collapse : to,
+    },
+    pagination: from.pagination == to.pagination ? pagination : to.pagination,
+  );
+
   /// Creates a copy with modified components.
   ///
   /// Pass `null` explicitly for any component to clear it; omit it to preserve
