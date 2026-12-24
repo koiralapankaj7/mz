@@ -2068,12 +2068,11 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// Patched in place like [add] (O(log n) to find the position, plus the
   /// shift of the source list): the item takes a source rank between its
-  /// neighbors' ([sourceRankOf]); when they are consecutive, the shorter
-  /// run of consecutive ranks next to it moves up or down by one (ranks
-  /// keep their order). Rebuilt when a patch cannot keep a rebuild's
-  /// structure (remote filters or sorts, declared sections it would
-  /// reorder). An unsorted group the item now appears first in moves among its
-  /// siblings.
+  /// neighbors' ([sourceRankOf]); without one between them, a few items around
+  /// it are ranked anew (ranks keep their order). Rebuilt when a patch cannot
+  /// keep a rebuild's structure (remote filters or sorts, declared sections it
+  /// would reorder). An unsorted group the item now appears first in moves
+  /// among its siblings.
   ///
   /// ```dart
   /// // Sections by status; insert a task second among the open ones.
@@ -2111,50 +2110,50 @@ class CollectionController<T> with ChangeListenable {
   }
 
   // A free source rank for an item that goes at [position] of the source
-  // list (before the item there): between its neighbours' ranks; when
-  // they are consecutive, the shorter run of consecutive ranks on either
-  // side moves outward by one to make room.
+  // list (before the item there), between the ranks of its neighbours. Without
+  // one, the items around it are ranked anew: the fewest that can get ranks as
+  // far apart as they are many, so that the next inserts there find room. The
+  // cost of many inserts at one place grows with the logarithm of their number.
   //
   // With [skip], the source list holds at that index an item that is not
   // counted (one that moves there: [_patchMove]); [position] counts the
   // others.
   int _rankBefore(int position, {int skip = -1}) {
     final length = skip < 0 ? _items.length : _items.length - 1;
-    T itemAt(int index) => _items[skip < 0 || index < skip ? index : index + 1];
-    int rankAt(int index) => _sequence[keyOf(itemAt(index))]!;
-    final next = rankAt(position);
-    if (position == 0) {
-      final rank = next - _rankStep;
-      if (rank < _firstSequence) _firstSequence = rank;
-      return rank;
-    }
-    final previous = rankAt(position - 1);
-    if (next - previous > 1) return previous + (next - previous) ~/ 2;
-    var up = position;
-    var down = position - 1;
-    // Stored items take new ranks: no kept first rank holds.
-    _rankEpoch++;
+    String keyAt(int index) =>
+        keyOf(_items[skip < 0 || index < skip ? index : index + 1]);
+    int rankAt(int index) => _sequence[keyAt(index)]!;
+    var low = position;
+    var high = position;
     while (true) {
-      if (up + 1 >= length || rankAt(up + 1) - rankAt(up) > 1) {
-        for (var i = up; i >= position; i--) {
-          final shifted = keyOf(itemAt(i));
-          _sequence[shifted] = _sequence[shifted]! + 1;
+      final count = high - low + 1;
+      final before = low == 0 ? null : rankAt(low - 1);
+      final after = high == length ? null : rankAt(high);
+      var step = _rankStep;
+      if (before != null && after != null) {
+        step = (after - before) ~/ (count + 1);
+        if (step < count) {
+          low = math.max(low - count, 0);
+          high = math.min(high + count, length);
+          continue;
         }
-        final last = rankAt(up);
-        if (last >= _nextSequence) _nextSequence = last + _rankStep;
-        return next;
       }
-      if (down == 0 || rankAt(down) - rankAt(down - 1) > 1) {
-        for (var i = down; i < position; i++) {
-          final shifted = keyOf(itemAt(i));
-          _sequence[shifted] = _sequence[shifted]! - 1;
+      final first = before != null
+          ? before + step
+          : after != null
+          ? after - count * step
+          : 0;
+      if (count > 1) {
+        // Stored items take new ranks: no kept first rank holds.
+        _rankEpoch++;
+        for (var i = low; i < high; i++) {
+          final place = i < position ? i - low : i - low + 1;
+          _sequence[keyAt(i)] = first + place * step;
         }
-        final first = rankAt(down);
-        if (first < _firstSequence) _firstSequence = first;
-        return previous;
       }
-      up++;
-      down--;
+      _firstSequence = math.min(_firstSequence, first);
+      _nextSequence = math.max(_nextSequence, first + count * step);
+      return first + (position - low) * step;
     }
   }
 
@@ -5101,7 +5100,7 @@ class CollectionController<T> with ChangeListenable {
   /// ranks below every other item's (negative ones), and a removal leaves a
   /// gap until a rebuild ranks every item anew. Neighbors are ranked apart, so
   /// that an item put between two takes a rank between theirs; after many at
-  /// one place a few neighbors' ranks shift, keeping their order. For the
+  /// one place a few neighbors are ranked anew, in their order. For the
   /// zero-based position, see [sourceIndexOf]. Runs in O(1).
   ///
   /// ```dart
