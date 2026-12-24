@@ -816,6 +816,19 @@ void main() {
       expect(operations.failedOperations.single.key, 'a');
     }, mode: const Keyed());
 
+    _test('leaves the refused value of an earlier one that shows', (page) {
+      final operations = page.manager.operations;
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..refuse(0)
+        ..add(_Save(page, {_title: 't2'}, concurrencyKey: 'b'))
+        ..refuse(1);
+      expect(page.screen, containsPair(_title, 't1'));
+      expect(operations.dismissKey('b'), isTrue);
+      expect(page.screen, containsPair(_title, 't1'));
+      expect(operations.failedOperations.single.key, 'a');
+    }, mode: const Keyed());
+
     _test('gives way to the value on its way when it is dismissed', (page) {
       page.add(
         BatchEvent<void, _Save>([

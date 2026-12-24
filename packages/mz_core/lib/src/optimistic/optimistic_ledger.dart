@@ -598,15 +598,15 @@ final class OptimisticLedger<K, V> {
 
   /// Drops the failed writes of [key], so its confirmed value is shown.
   ///
-  /// With [upTo] those that were accepted after that write stay.
-  Map<K, V> revert(K key, {OptimisticWrite<K, V>? upTo}) {
+  /// With [only] the others stay, and the one before it can show again.
+  Map<K, V> revert(K key, {OptimisticWrite<K, V>? only}) {
     final scope = _scopes[_scopeOf(key)];
     final record = scope?.records[key];
     if (record == null) return const {};
     record._writes.removeWhere(
       (write) =>
           write._status == OptimisticWriteStatus.failed &&
-          (upTo == null || write.sequence <= upTo.sequence),
+          (only == null || identical(write, only)),
     );
     return _show(scope!, [record]);
   }

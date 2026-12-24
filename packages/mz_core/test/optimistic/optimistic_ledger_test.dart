@@ -574,9 +574,25 @@ void main() {
     expect(ledger.failedValuesOf(first), isEmpty);
     expect(ledger.failedValuesOf(second), {_title: 't2'});
     expect(ledger[_title]!.failedWrites, [second]);
-    expect(ledger.revert(_title, upTo: first), {_title: 't2'});
+    expect(ledger.revert(_title, only: first), {_title: 't2'});
     expect(ledger[_title]!.failedWrites, [second]);
-    expect(ledger.revert(_title, upTo: second), {_title: 't0'});
+    expect(ledger.revert(_title, only: second), {_title: 't0'});
+    expect(ledger.isEmpty, isTrue);
+  });
+
+  test('a failed write can be dropped without the one that shows', () {
+    final ledger = _ledger();
+    final kept = ledger.begin(
+      {_title: 't1'},
+      before: {_title: 't0'},
+      keepsFailure: true,
+    );
+    ledger.fail(kept, 'refused');
+    final later = ledger.begin({_title: 't2'}, before: {_title: 't1'});
+    ledger.fail(later, 'refused');
+    expect(ledger.revert(_title, only: later), {_title: 't1'});
+    expect(ledger[_title]!.failure, kept);
+    expect(ledger.revert(_title), {_title: 't0'});
     expect(ledger.isEmpty, isTrue);
   });
 

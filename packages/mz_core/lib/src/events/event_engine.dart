@@ -2914,7 +2914,7 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
     _changing(manager, refused, () {
       final values =
           {
-            for (final key in refused) ...ledger.revert(key, upTo: write),
+            for (final key in refused) ...ledger.revert(key, only: write),
           }..removeWhere(
             (key, value) =>
                 unmarked.containsKey(key) && identical(unmarked[key], value),
