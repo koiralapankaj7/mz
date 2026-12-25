@@ -1266,16 +1266,15 @@ void main() {
           // Priority lookup mutating queue throws StateError.
           final prioPump = EventQueuePump<_PumpWork>();
           addTearDown(prioPump.close);
-          late _PumpWork mutator;
-          mutator = _PumpWork(
-            workPriority: 1,
-            onPriority: () {
-              if (prioPump.queue.length == 1) prioPump.remove(mutator);
-            },
-          );
-          prioPump.add(mutator);
+          final other = _PumpWork(workPriority: 1);
+          prioPump.add(other);
           expect(
-            () => prioPump.add(_PumpWork(workPriority: 5)),
+            () => prioPump.add(
+              _PumpWork(
+                workPriority: 5,
+                onPriority: () => prioPump.remove(other),
+              ),
+            ),
             throwsStateError,
           );
 

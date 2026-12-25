@@ -324,16 +324,14 @@ void main() {
   test('priority lookup cannot resurrect a cleared queue', () {
     final pump = EventQueuePump<_Work>();
     addTearDown(pump.close);
-    var clear = false;
-    final existing = _Work(
+    final existing = _Work();
+    pump.add(existing);
+    final candidate = _Work(
       priority: () {
-        if (clear) pump.clearEvents();
-        return 0;
+        pump.clearEvents();
+        return 1;
       },
     );
-    pump.add(existing);
-    clear = true;
-    final candidate = _Work(priority: () => 1);
     expect(() => pump.add(candidate), throwsStateError);
     expect(pump.queue, isEmpty);
     expect(existing.cancellations, 1);
@@ -345,7 +343,6 @@ void main() {
     () {
       final pump = EventQueuePump<_Work>();
       addTearDown(pump.close);
-      var replace = false;
       final replacements = [
         _Work(priority: () => 3),
         _Work(priority: () => 2),
@@ -353,22 +350,18 @@ void main() {
       ];
       final first = _Work(priority: () => 3);
       final middle = _Work(priority: () => 2);
-      final last = _Work(
-        priority: () {
-          if (replace) {
-            replace = false;
-            pump.clearEvents();
-            replacements.forEach(pump.add);
-          }
-          return 0;
-        },
-      );
+      final last = _Work();
       pump
         ..add(first)
         ..add(middle)
         ..add(last);
-      replace = true;
-      final candidate = _Work(priority: () => 1);
+      final candidate = _Work(
+        priority: () {
+          pump.clearEvents();
+          replacements.forEach(pump.add);
+          return 1;
+        },
+      );
       expect(() => pump.add(candidate), throwsStateError);
       final actual = pump.queue.toList();
       expect(actual.length, replacements.length);
