@@ -4,9 +4,12 @@
 // change instead of read again over every row (review M5).
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
+
+import '_fuzz/fuzz_seeds.dart';
 
 typedef _Row = ({String id, int? amount, DateTime? due, String note});
 
@@ -305,6 +308,55 @@ void main() {
       expect(isTop('r1000'), isTrue);
       expect(_reads, 1, reason: "the one cell's value");
     });
+  });
+
+  test('the average forgets a number that was put right', () {
+    for (final seed in fuzzSeeds(200)) {
+      final random = Random(seed);
+      final values = <int, num>{
+        for (var i = 0; i < 8; i++) i: random.nextInt(20),
+      };
+      final collection = CollectionController<int>(keyOf: (i) => '$i')
+        ..addAll(values.keys);
+      final rules = HighlightRules<int, String>.collection(
+        collection,
+        valueOf: (i, _) => values[i],
+        rules: const [
+          HighlightRule(
+            field: 'value',
+            condition: HighlightCondition.aboveAverage(),
+            style: 'high',
+          ),
+        ],
+      );
+      addTearDown(() {
+        rules.dispose();
+        collection.dispose();
+      });
+      List<int> high() => [
+        for (final i in collection.items)
+          if (rules.rulesAt(i, 'value').isNotEmpty) i,
+      ];
+      expect(high(), isNotNull);
+      // Items are their own keys here, so a change removes and adds one.
+      void type(int i, num value) {
+        collection.remove('$i');
+        values[i] = value;
+        collection.add(i);
+        high();
+      }
+
+      for (var step = 0; step < 20; step++) {
+        final i = random.nextInt(8);
+        type(i, [1e22, -1e300, 1e16, double.maxFinite][random.nextInt(4)]);
+        type(i, random.nextInt(20));
+        final average = values.values.reduce((a, b) => a + b) / 8;
+        expect(high().toSet(), {
+          for (final MapEntry(:key, :value) in values.entries)
+            if (value > average) key,
+        }, reason: 'seed $seed');
+      }
+    }
   });
 
   test('JSON round trip, and the JSON mz_table wrote', () {

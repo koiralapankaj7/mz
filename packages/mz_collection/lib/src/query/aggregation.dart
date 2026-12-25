@@ -23,6 +23,7 @@ library;
 import 'package:meta/meta.dart';
 
 import '../core/core.dart';
+import 'running_sum.dart';
 
 /// {@template mz_collection.aggregate_function}
 /// A function that computes an aggregate value from a list of items.
@@ -463,39 +464,12 @@ final class _CountAccumulator<T> extends AggregateAccumulator<T, int> {
   }
 }
 
-// A running sum that carries the rounding error of every addition (Neumaier).
-final class _RunningSum {
-  double _sum = 0;
-  double _error = 0;
-
-  // An infinite or NaN sum has no rounding error to correct.
-  double get value => _sum.isFinite ? _sum + _error : _sum;
-
-  void add(double delta) {
-    final next = _sum + delta;
-    if (_sum.abs() >= delta.abs()) {
-      _error += (_sum - next) + delta;
-    } else {
-      _error += (delta - next) + _sum;
-    }
-    _sum = next;
-  }
-
-  // Takes [delta] out again; false when only a fresh sum is exact.
-  bool remove(double delta) {
-    if (!delta.isFinite || !_sum.isFinite) return false;
-    add(-delta);
-    final current = value;
-    return current.isFinite && delta.abs() <= 1e8 * (current.abs() + 1.0);
-  }
-}
-
 final class _SumAccumulator<T> extends AggregateAccumulator<T, double> {
   _SumAccumulator(this._valueOf);
 
   final NumericValueGetter<T> _valueOf;
 
-  final _sum = _RunningSum();
+  final _sum = RunningSum();
 
   @override
   double get value => _sum.value;
@@ -511,7 +485,7 @@ final class _AverageAccumulator<T> extends AggregateAccumulator<T, double?> {
   _AverageAccumulator(this._valueOf);
 
   final NumericValueGetter<T> _valueOf;
-  final _sum = _RunningSum();
+  final _sum = RunningSum();
   int _count = 0;
 
   @override
