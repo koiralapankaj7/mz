@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
 
@@ -230,9 +231,7 @@ List<CollectionChange> mergeChanges(
       }
     }
   }
-  if (rebuild ||
-      moves > _maxMergedMoves ||
-      (moves > 0 && moves * 4 > itemCount)) {
+  if (rebuild || moves > maxMergedMoves(itemCount)) {
     return _mergedRebuilt(lists);
   }
   if (moves > 0) {
@@ -290,10 +289,11 @@ List<CollectionChange> mergeChanges(
   return [...merged, if (paging) const CollectionPagingChanged()];
 }
 
-// Most items a batch's merged notification moves (inserts, removes or
-// moves sections) one by one; a batch that moves more reports a
-// rebuild, which a reader handles in one pass.
-const _maxMergedMoves = 256;
+/// Most items the notification of a batch moves (inserts, removes or moves
+/// sections) one by one in a collection of [itemCount]; a batch that moves more
+/// reports a rebuild, which a reader handles in one pass.
+@internal
+int maxMergedMoves(int itemCount) => math.min(256, itemCount ~/ 4);
 
 // The rebuilds that stand for a batch's change [lists]: one per cause
 // of the changes they merge, in the order the causes came. An item the

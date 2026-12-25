@@ -2,7 +2,11 @@
 // that arrive faster than they can be shown (live prices, sensor feeds)
 // merge by key and apply together as one change.
 
+import 'dart:math' as math;
+
 import 'package:mz_collection/mz_collection.dart';
+// The shift counter is internal to the package.
+import 'package:mz_collection/src/utils/list_utils.dart';
 import 'package:test/test.dart';
 
 /// A quote: `seq` is the feed's sequence number, newer is greater.
@@ -312,6 +316,112 @@ void main() {
       expect(c.flushUpdates, throwsStateError);
       expect(() => c.addFlushRequestListener(listener), throwsStateError);
       c.removeFlushRequestListener(listener);
+    });
+  });
+
+  group('a sorted list', () {
+    test('a flush of many moves the others about once, not once each', () {
+      const count = 5000;
+      final c = _controller(count: count, sorted: true);
+      final seen = _record(c);
+      c.queueUpdates([
+        for (var i = 0; i < 100; i++)
+          _quote(i * 37, price: (i * 7919) % count, seq: 1),
+      ]);
+      debugShiftedElements = 0;
+      expect(c.flushUpdates(), 100);
+      // One hundred that each go a third of the list shift over 300,000.
+      expect(debugShiftedElements, lessThan(6 * count));
+      expect(
+        seen.single,
+        isNot(contains(isA<CollectionRebuilt>())),
+        reason: 'a view builds the replaced rows only',
+      );
+    });
+
+    test('one update of a few items reports itself', () {
+      final c = _controller(count: 3, sorted: true);
+      final seen = _record(c);
+      c
+        ..queueUpdate(_quote(0, price: 9))
+        ..flushUpdates();
+      expect(seen.single, [
+        isA<CollectionItemRemoved>().having((e) => e.index, 'index', 0),
+        isA<CollectionItemInserted>().having((e) => e.index, 'index', 2),
+      ]);
+    });
+
+    test('a price that cannot be read applies none, and is reported', () {
+      final sort = SortManager<_Quote>(
+        options: [
+          ValueSortOption<_Quote, int>(
+            id: 'price',
+            sortIdentifier: (q) =>
+                q.price < 0 ? throw StateError('no price') : q.price,
+          ),
+        ],
+      );
+      final c = CollectionController<_Quote>(keyOf: (q) => q.id, sort: sort)
+        ..addAll([_quote(1), _quote(2), _quote(3)]);
+      addTearDown(() {
+        c.dispose();
+        sort.close();
+      });
+      c.queueUpdates([_quote(1, price: 9), _quote(2, price: -1)]);
+      expect(c.flushUpdates, throwsStateError);
+      expect(c.queuedUpdateCount, 0);
+      expect([for (final q in c.items) q.price], [1, 2, 3]);
+    });
+
+    test('random flushes: the changes lead from the old rows to the new', () {
+      for (var seed = 0; seed < 300; seed++) {
+        final random = math.Random(seed);
+        final count = 1 + random.nextInt(80);
+        final prices = 1 + random.nextInt(100);
+        final c = _controller(count: count, sorted: true);
+        final rows = [...c.items];
+        final seen = _record(c);
+        for (var round = 0; round < 6; round++) {
+          final before = [...rows];
+          c.queueUpdates([
+            for (var i = random.nextInt(count + 1); i > 0; i--)
+              _quote(
+                random.nextInt(count),
+                price: random.nextInt(prices),
+                seq: round + 1,
+              ),
+          ]);
+          seen.clear();
+          c.flushUpdates();
+          final reason = 'seed $seed, round $round';
+          final ranks = {for (final (i, q) in c.sourceItems.indexed) q.id: i};
+          expect(
+            c.items,
+            [...c.sourceItems]..sort(
+              (a, b) => a.price == b.price
+                  ? ranks[a.id]! - ranks[b.id]!
+                  : a.price - b.price,
+            ),
+            reason: reason,
+          );
+          for (final change in seen.expand((changes) => changes)) {
+            switch (change) {
+              case CollectionItemRemoved(:final index, :final key):
+                expect(rows.removeAt(index).id, key, reason: reason);
+              case CollectionItemInserted(:final index, :final entry):
+                rows.insert(index, entry!.$1! as _Quote);
+              case CollectionItemUpdated(:final index, :final replacement):
+                expect(rows[index], replacement!.$1, reason: reason);
+                rows[index] = replacement.$2! as _Quote;
+              default:
+                rows
+                  ..clear()
+                  ..addAll(c.items);
+            }
+          }
+          expect(rows, c.items, reason: '$reason, from $before');
+        }
+      }
     });
   });
 
