@@ -1483,19 +1483,22 @@ final class MzReorderEngine {
   //
   // The base also reaches [_autoScrollPointerReach] past the pointer on
   // both sides of the scroll axis, so a thin item (a header, an empty
-  // section) starts scrolling as near the edge as a row does.
+  // section) starts scrolling as near the edge as a row does. For an item
+  // that the viewport cannot hold the pointer alone counts: both of its edges
+  // can be past the viewport's, whichever way it is held.
   Rect get _dragTargetRect {
     final s = session!;
-    const reach = _autoScrollPointerReach;
-    final v = s.scrollDirection == .vertical;
-    final base = (s.proxyOrigin & s.itemSize).expandToInclude(
-      Rect.fromCenter(
-        center: s.dragPosition,
-        width: v ? 0 : 2 * reach,
-        height: v ? 2 * reach : 0,
-      ),
-    );
     final (r, sc) = (renderer, _scrollable);
+    final view =
+        (sc?.context.findRenderObject() as RenderBox?)?.size ?? Size.infinite;
+    final v = s.scrollDirection == .vertical;
+    final around = Rect.fromCenter(
+      center: s.dragPosition,
+      width: v ? 0 : math.min(2 * _autoScrollPointerReach, view.width),
+      height: v ? math.min(2 * _autoScrollPointerReach, view.height) : 0,
+    );
+    var base = (s.proxyOrigin & s.itemSize).expandToInclude(around);
+    if (base.width > view.width || base.height > view.height) base = around;
     if (r == null || sc == null) return base;
     var (lead, trail) = (r.activeLeadingExtent, r.activeTrailingExtent);
     final sv = sc.position.axis == .vertical;
