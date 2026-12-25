@@ -2785,7 +2785,8 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// If the refresh fails, the items stay as they were and the next [load]
   /// of [edge] (defaults to [PaginationEdge.trailing]) or [loadChildren] of an
-  /// item tree node replaces them with its first page instead of appending.
+  /// item tree node replaces them with its first page instead of appending. So
+  /// does [loadChildren] of a group whose rows all came with its own pages.
   Future<void> refresh({
     PaginationEdge edge = PaginationEdge.trailing,
     Map<String, dynamic>? extra,
