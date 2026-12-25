@@ -1524,19 +1524,17 @@ class RenderMzTableRow extends RenderBox
 
   double get _effectiveColumnCache {
     final c = _scope.columnCacheExtent;
-    return _w.role == .data &&
-            _w.extent != null &&
-            _scope.plan.hasWidgetColumns &&
-            c > 0 &&
-            c.isFinite
-        ? (_verticallyVisible
-              ? (_w.index == 0
-                    ? c
-                    : _w.index.isOdd
-                    ? c * 0.25
-                    : c * 0.75)
-              : 0)
-        : c;
+    if (_w.role != .data ||
+        _w.extent == null ||
+        !_scope.plan.hasWidgetColumns ||
+        c <= 0 ||
+        !c.isFinite) {
+      return c;
+    }
+    if (!_verticallyVisible) return 0;
+    if (_w.index == 0) return c;
+    final dense = _scope.plan.denseWidgetColumns;
+    return _w.index.isOdd ? (dense ? 0 : c * 0.25) : c * (dense ? 0.25 : 0.75);
   }
 
   _PreMount? _pre;
