@@ -117,10 +117,11 @@ class MzRowGestureBuilder
     Key? key,
     EdgeInsetsGeometry? padding,
     Widget? detail,
+    bool? isEnabled,
   }) {
     final scope = _scope(context);
     final table = scope.table!;
-    final takes = kind.isRow && enabledAt(table, index);
+    final takes = kind.isRow && (isEnabled ?? enabledAt(table, index));
     final swiping = table.rowSwiping;
     final activeSwiping =
         !takes || swiping == null || !(swiping.canSwipe?.call(index) ?? true)
@@ -168,7 +169,7 @@ class MzRowGestureBuilder
       onLongPressCancel: l ? (row, _) => _rowLongPressCancel(row) : null,
       onEnter: kind.isRow ? _dataHover : null,
       onHover: kind.isRow ? _dataHover : null,
-      onExit: kind.isRow ? (row, e) => _dataExit(index, row, e) : null,
+      onExit: kind.isRow ? _dataExitRow : null,
       onPress: p
           ? (row, d) => rowPress(index, row, d)
           : kind.isGroup && table.grouping != null && table.navigation != null
@@ -393,41 +394,30 @@ class MzRowGestureBuilder
   /// A tap on a data row of the table around [context], a finger's or a
   /// screen reader's ([details]).
   void tapped(BuildContext context, MzRowTapDetails details) {
-    MzTableScope s() => _scope(context);
-    var scope = s();
+    var scope = _scope(context);
     final count = details.count;
     final checkbox = scope.table!.selection?.checkboxColumn;
-    final isCheckbox = checkbox != null && details.column == checkbox.id;
-    if (isCheckbox) {
+    if (checkbox != null && details.column == checkbox.id) {
       if (count == 1 || scope.table!.gestures?.onRowDoubleTap == null) {
         _select(scope, details);
       }
       return;
     }
+    bool run(MzGestureResult Function(MzRowTapDetails)? cb) {
+      if (cb?.call(details) == MzGestureResult.handled || !context.mounted) {
+        return false;
+      }
+      scope = _scope(context);
+      return details.index < scope.table!.delegate.rowCount;
+    }
+
     // User gesture callbacks run first with zero prior side effects.
     if (details.column case final id?
         when _cellEnabled(scope, id, details.index)) {
-      final result =
-          scope.table!.gestures?.onCellTap?.call(details) ??
-          MzGestureResult.forwarded;
-      if (!context.mounted || result == MzGestureResult.handled) return;
-      scope = s();
-      if (details.index >= scope.table!.delegate.rowCount) return;
+      if (!run(scope.table!.gestures?.onCellTap)) return;
     }
-    final rowResult =
-        scope.table!.gestures?.onRowTap?.call(details) ??
-        MzGestureResult.forwarded;
-    if (!context.mounted || rowResult == MzGestureResult.handled) return;
-    scope = s();
-    if (details.index >= scope.table!.delegate.rowCount) return;
-    if (count == 2) {
-      final doubleResult =
-          scope.table!.gestures?.onRowDoubleTap?.call(details) ??
-          MzGestureResult.forwarded;
-      if (!context.mounted || doubleResult == MzGestureResult.handled) return;
-      scope = s();
-      if (details.index >= scope.table!.delegate.rowCount) return;
-    }
+    if (!run(scope.table!.gestures?.onRowTap)) return;
+    if (count == 2 && !run(scope.table!.gestures?.onRowDoubleTap)) return;
     if (count == 1 || scope.table!.gestures?.onRowDoubleTap == null) {
       _select(scope, details);
     }
@@ -477,6 +467,15 @@ class MzRowGestureBuilder
     );
   }
 
+  void _openMenu(BuildContext row, int i, Object? k, Offset pos, Object? col) {
+    if (!row.mounted) return;
+    if (delegate.keys.currentState case final keys?) {
+      if (_liveRow(keys, i, k) case final live?) {
+        keys.openContextMenu(pos, live, column: col);
+      }
+    }
+  }
+
   void _rowSecondaryTap(int i, Object? k, BuildContext row, TapUpDetails d) {
     final details = _details(
       i,
@@ -486,23 +485,14 @@ class MzRowGestureBuilder
       d.localPosition,
       d.kind,
     );
-    final result =
-        _scope(row).table!.gestures?.onRowSecondaryTap?.call(details) ??
-        MzGestureResult.forwarded;
-    if (!row.mounted || result == MzGestureResult.handled) return;
-    final table = _scope(row).table!;
-    if (table.contextMenuBuilder == null) return;
-    _menuPress(row, i, details.column);
-    if (!row.mounted) return;
-    _openMenu(row, i, k, d.globalPosition, details.column);
-  }
-
-  void _openMenu(BuildContext row, int i, Object? k, Offset pos, Object? col) {
-    final keys = delegate.keys.currentState;
-    if (!row.mounted || keys == null) return;
-    if (_liveRow(keys, i, k) case final live?) {
-      keys.openContextMenu(pos, live, column: col);
+    if (_scope(row).table!.gestures?.onRowSecondaryTap?.call(details) ==
+            .handled ||
+        !row.mounted ||
+        _scope(row).table!.contextMenuBuilder == null) {
+      return;
     }
+    _menuPress(row, i, details.column);
+    _openMenu(row, i, k, d.globalPosition, details.column);
   }
 
   static int? _liveRow(MzTableKeysState keys, int index, Object? key) =>
@@ -527,18 +517,15 @@ class MzRowGestureBuilder
       start.localPosition,
       kind,
     );
-    final result =
-        scope.table!.gestures?.onRowLongPress?.call(details) ??
-        MzGestureResult.forwarded;
-    if (!row.mounted || result == MzGestureResult.handled) return;
-    final liveTable = _scope(row).table!;
-    final keys = liveTable.contextMenuBuilder != null && _menuHolds(kind)
-        ? delegate.keys.currentState
-        : null;
-    if (keys != null) {
+    if (scope.table!.gestures?.onRowLongPress?.call(details) == .handled ||
+        !row.mounted ||
+        _scope(row).table!.contextMenuBuilder == null ||
+        !_menuHolds(kind)) {
+      return;
+    }
+    if (delegate.keys.currentState case final keys?) {
       if (_liveRow(keys, i, k) case final live?) {
         _menuPress(row, live, details.column);
-        if (!row.mounted) return;
         _openMenu(row, live, k, start.globalPosition, details.column);
       }
     }
@@ -613,25 +600,27 @@ class MzRowGestureBuilder
     }
   }
 
+  void _dataExitRow(BuildContext row, PointerExitEvent e) =>
+      _dataExit(MzTableRowShape.indexOf(row), row, e);
+
   void _dataExit(int index, BuildContext row, PointerExitEvent e) {
     if (row.mounted ? shapeOf(row)?.row : null
         case final RenderMzTableRow box) {
       final scope = _scope(row);
       if (scope.hover!.value?.row == box.index) _setHover(row, null);
-      if (scope.treeGuideHover case final gh? when gh.index == box.index) {
-        if (gh.setHover(null, null)) {
-          scope.treeGuides?.onGuideHover?.call(null, null);
-        }
+      if (scope.treeGuideHover case final gh?
+          when gh.index == box.index && gh.setHover(null, null)) {
+        scope.treeGuides?.onGuideHover?.call(null, null);
       }
       _dropWaiting(box.index);
       if ((scope.table?.tooltips?.interactive ?? false) &&
           scope.tip?.value != null) {
         scheduleTipExit(scope.tip!, scope.table!.tooltips!.exitDuration);
       }
-    } else {
-      delegate.clearHover(index);
-      _dropWaiting(index);
+      return;
     }
+    delegate.clearHover(index);
+    _dropWaiting(index);
   }
 
   void _rowHover(int index, Object? key, BuildContext row, PointerEvent e) {

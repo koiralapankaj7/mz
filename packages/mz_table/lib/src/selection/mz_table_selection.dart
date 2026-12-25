@@ -261,7 +261,9 @@ class MzTableSelection with Diagnosticable {
   /// `mode: MzSelectionMode.multi`.
   ///
   /// Needs a table that moves from cell to cell: with
-  /// [MzTableNavigation.rows] no cell can be selected.
+  /// [MzTableNavigation.rows] no cell can be selected. Moving the cursor to the
+  /// header, a group row, or a non-selectable column leaves the existing cell
+  /// selection unchanged.
   const MzTableSelection.cells({
     this.range = true,
     this.columns = false,

@@ -54,8 +54,7 @@ final class MzRowText {
 
   /// The base text style of this row's cells.
   TextStyle rowTextStyle(MzRowStyle? rowStyle, Set<WidgetState> states) {
-    final base = row.textStyle;
-    final t = row.theme;
+    final (base, t) = (row.scope.textStyle, row.theme);
     final style = switch (row.role) {
       .data || .custom => base.merge(t.rowTextStyle?.resolve(states)),
       .header =>
@@ -77,7 +76,7 @@ final class MzRowText {
 
   /// The look of [cell]'s column in a data row (`MzTableStyle.column`).
   MzColumnStyle? columnStyleOf(MzRowCell cell) =>
-      row.role == .data ? row.style?.column?.call(cell.column.id) : null;
+      row.role == .data ? row.scope.style?.column?.call(cell.column.id) : null;
 
   /// Resolves [cell]'s styles for this row, as it lays out.
   void restyle(MzRowCell cell) => cell
@@ -106,15 +105,19 @@ final class MzRowText {
           ..laidOut = null;
       }
       if (cell.toggle != null && row.disclosesIn(cell)) {
-        cell.toggle?.release();
+        cell.toggle!.release();
         cell.toggle = null;
         layoutToggle(cell, style);
       }
-      if (cell.icon != null && row.role == .data) {
-        if (row.markKey case final key?
-            when row.marks!.markedColumns.contains(cell.column.id)) {
-          if (row.marks!.iconAt(key, cell.column.id) case final ic?) {
-            cell.icon?.release();
+      if (cell.icon != null && row.markKey != null) {
+        final (key, marks, id) = (
+          row.markKey!,
+          row.scope.marks!,
+          cell.column.id,
+        );
+        if (marks.markedColumns.contains(id)) {
+          if (marks.iconAt(key, id) case final ic?) {
+            cell.icon!.release();
             cell.icon = null;
             layoutIcon(cell, ic, style, cell.width);
           }
@@ -161,35 +164,34 @@ final class MzRowText {
     if (row.role != .data) {
       return _mergeStyle(style, row.cellText?.styleOf(column));
     }
-    final saving = row.edits?.saving;
-    if (saving != null && saving.contains(column.id)) {
-      cell.saving = true;
-    }
-    final tableCell = row.style?.cell;
-    final cellFormat = column.cellFormat;
-    final pending = row.edits?.pending;
-    final markKey = row.markKey;
+    final (edits, markKey) = (row.edits, row.markKey);
+    if (edits?.saving?.contains(column.id) ?? false) cell.saving = true;
+    final (tableCell, cellFormat, pending) = (
+      row.scope.style?.cell,
+      column.cellFormat,
+      edits?.pending,
+    );
     if (tableCell == null &&
         cellFormat == null &&
         pending == null &&
         markKey == null) {
       return style;
     }
-    style = _mergeStyle(style, tableCell?.call(column));
-    style = _mergeStyle(style, cellFormat?.call(row.index));
-    if (pending != null && pending.containsKey(column.id)) {
-      style = _mergeStyle(style, _dirtyStyle());
-    }
-    if (markKey != null && row.marks!.markedColumns.contains(column.id)) {
-      final marks = row.marks!;
-      style = _mergeStyle(style, marks.formatAt(markKey, column.id));
-      if (marks.isDirtyAt(markKey, column.id)) {
+    style = _mergeStyle(
+      _mergeStyle(style, tableCell?.call(column)),
+      cellFormat?.call(row.index),
+    );
+    final dirty = pending != null && pending.containsKey(column.id);
+    if (dirty) style = _mergeStyle(style, _dirtyStyle());
+    if (markKey != null && row.scope.marks!.markedColumns.contains(column.id)) {
+      final m = row.scope.marks!;
+      style = _mergeStyle(style, m.formatAt(markKey, column.id));
+      if (m.isDirtyAt(markKey, column.id)) {
         style = _mergeStyle(style, _dirtyStyle());
       }
-      cell.flashes = marks.flashesAt(markKey, column.id);
-      if (marks.isSavingAt(markKey, column.id)) {
-        cell.saving = true;
-      }
+      cell
+        ..flashes = m.flashesAt(markKey, column.id)
+        ..saving = cell.saving || m.isSavingAt(markKey, column.id);
     }
     return style;
   }
@@ -228,11 +230,10 @@ final class MzRowText {
     final text = plainTextOf(column);
     if (text is String) {
       if (row.markKey case final key?
-          when row.marks!.markedColumns.contains(column.id)) {
-        final marks = row.marks!.textMarksAt(key, column.id);
-        if (marks != null && marks.isNotEmpty) {
-          return row.marks!.spanOf(text, marks);
-        }
+          when row.scope.marks!.markedColumns.contains(column.id)) {
+        final m = row.scope.marks!;
+        final marks = m.textMarksAt(key, column.id);
+        if (marks != null && marks.isNotEmpty) return m.spanOf(text, marks);
       }
     }
     return text;
@@ -241,14 +242,11 @@ final class MzRowText {
   /// [textOf] without the marks' find spans: the label, the app row's or
   /// footer's text, a staged value, or the column's content.
   Object? plainTextOf(MzColumn column) {
-    if (row.role == .group && row.isLabel(column.id)) {
-      return row.label;
-    }
+    if (row.role == .group && row.isLabel(column.id)) return row.raw.label;
     if (row.role != .data) {
       final width = row.solution?.viewportWidth ?? double.infinity;
       return row.cellText?.textOf(row.plan, column, width);
     }
-    // The app's staged value, until it writes or drops it.
     if (row.edits?.pending case final pending?
         when pending.containsKey(column.id)) {
       final value = pending[column.id];
@@ -258,14 +256,20 @@ final class MzRowText {
       column,
       row.index,
       formatsValue: column.paint == null,
-      itemIndexOf: row.itemIndex == null ? null : _itemIndexOf,
+      itemIndexOf: row.raw.itemIndex == null ? null : _itemIndexOf,
     );
   }
 
-  int _itemIndexOf(int _) => row.itemIndex!;
+  int _itemIndexOf(int _) => row.raw.itemIndex!;
 
-  static TextAlign _textAlignOf(double x) =>
-      x < -0.5 ? .left : (x > 0.5 ? .right : .center);
+  /// Resolves [raw] into `(x, y)` in `-1..1` without allocating an `Alignment`.
+  (double, double) alignOf(AlignmentGeometry raw) => switch (raw) {
+    final Alignment a => (a.x, a.y),
+    final AlignmentDirectional a => (row.rtl ? -a.start : a.start, a.y),
+    _ => switch (raw.resolve(row.textDirection)) {
+      final a => (a.x, a.y),
+    },
+  };
 
   /// Has [cell] show [text] (a string or a span) in a row of [rowText] and
   /// [states]; [laidOut] lays it out.
@@ -281,7 +285,9 @@ final class MzRowText {
       final InlineSpan s => s.toPlainText(includeSemanticsLabels: false),
       _ => throw ArgumentError.value(text, 'text'),
     }
-    ..textStyle = widgetTextStyle(cell, rowText, states);
+    ..textStyle = cell.style == null
+        ? rowText
+        : widgetTextStyle(cell, rowText, states);
 
   /// The laid-out text of [cell]; null when it shows none.
   ///
@@ -289,8 +295,16 @@ final class MzRowText {
   /// asks in its layout; in any other row that is the paint, so the rows
   /// above and below the view, which are laid out but not painted, cost no
   /// text layout.
-  MzRowCellText? laidOut(MzRowCell cell, {bool hasIcon = false}) =>
-      cell.laidOut ??= _contentIn(cell, cell.textStyle, hasIcon: hasIcon);
+  MzRowCellText? laidOut(
+    MzRowCell cell, {
+    bool hasIcon = false,
+    MzTextStyleSlot? slot,
+  }) => cell.laidOut ??= _contentIn(
+    cell,
+    cell.textStyle,
+    hasIcon: hasIcon,
+    slot: slot,
+  );
 
   /// The text [cell] was painted in last, else [laidOut].
   MzRowCellText? lastPainted(MzRowCell cell) =>
@@ -307,6 +321,7 @@ final class MzRowText {
     MzRowCell cell,
     TextStyle? style, {
     bool hasIcon = false,
+    MzTextStyleSlot? slot,
   }) {
     final content = cell.content;
     if (content == null) return null;
@@ -317,7 +332,7 @@ final class MzRowText {
       return null;
     }
     try {
-      return _textIn(cell, content, style!, hasIcon: hasIcon);
+      return _textIn(cell, content, style!, hasIcon: hasIcon, slot: slot);
     } on Object catch (error, stack) {
       (_refused ??= {})[id] = (row.index, content);
       FlutterError.reportError(
@@ -343,10 +358,23 @@ final class MzRowText {
     required int? lines,
     required bool ellipsis,
     required TextAlign textAlign,
+    MzTextStyleSlot? slot,
   }) {
-    final cut = ellipsis && w.isFinite && lines != null;
-    final (c, dir, sc) = (row.textCache, row.textDirection, row.textScaler);
+    final (cut, c, dir, sc) = (
+      ellipsis && w.isFinite && lines != null,
+      row.scope.textCache,
+      row.textDirection,
+      row.scope.textScaler,
+    );
     return switch (text) {
+      final String s when cut && lines == 1 && textAlign == .start =>
+        c.lookUpPlainSlot(
+          s,
+          slot != null && identical(style, slot.style)
+              ? slot
+              : c.plainSlotOf(style, dir, sc),
+          w,
+        ),
       final String s => c.paragraph(
         s,
         style,
@@ -377,80 +405,74 @@ final class MzRowText {
     Object text,
     TextStyle style, {
     bool hasIcon = false,
+    MzTextStyleSlot? slot,
   }) {
-    final MzRowCell(:width, :room) = cell;
-    final column = cell.column;
-    final cellStyle = cell.style;
-    final header = row.role == .header;
-    final band = row.role == .band;
-    final isGroupLabel = row.role == .group && row.isLabel(column.id);
-    var padding = paddingOf(cell);
-    final startPad =
+    final MzRowCell(:width, :room, :column) = cell;
+    final (header, band) = (row.role == .header, row.role == .band);
+    final isGroup = row.role == .group && row.isLabel(column.id);
+    var pad = paddingOf(cell);
+    final lead =
         (cell.icon != null || hasIcon
             ? kMzCellIconSize + kMzCellIconGap
             : 0.0) +
         (row.disclosesIn(cell) ? _disclosureLead() : 0.0);
-    if (startPad > 0) {
-      padding += EdgeInsetsDirectional.only(start: startPad)
-          .resolve(row.textDirection);
+    if (lead > 0) {
+      pad += EdgeInsetsDirectional.only(start: lead).resolve(row.textDirection);
     }
-    final align =
-        (band
-                // The style of the column a band starts at places its cells,
-                // not the band.
-                ? row.theme.bandTheme?.cellStyle?.alignment ?? Alignment.center
-                : header
-                ? mzHeaderAlignmentOf(column, row.theme)
-                : isGroupLabel
-                ? AlignmentDirectional.centerStart
-                : cellStyle?.alignment ?? column.textAlignment)
-            .resolve(row.textDirection);
-    final inner = math.max<double>(0, width - padding.horizontal);
+    final (ax, ay) = alignOf(
+      band
+          ? row.theme.bandTheme?.cellStyle?.alignment ?? Alignment.center
+          : header
+          ? mzHeaderAlignmentOf(column, row.theme)
+          : isGroup
+          ? AlignmentDirectional.centerStart
+          : cell.style?.alignment ?? column.textAlignment,
+    );
+    final inner = math.max<double>(0, width - pad.horizontal);
     final maxLines = band
         ? (room != null ? 1 : null)
         : header
         ? column.headerMaxLines ?? 1
-        : isGroupLabel
+        : isGroup
         ? 1
         : column.maxLines;
     final ellipsis = band
         ? room != null
-        : header ||
-              isGroupLabel ||
-              column.textOverflow == TextOverflow.ellipsis;
-    final shown = cell.shown!;
-    final textAlign = _textAlignOf(align.x);
+        : header || isGroup || column.textOverflow == .ellipsis;
+    final (shown, textAlign) = (
+      cell.shown!,
+      ax < -0.5
+          ? TextAlign.left
+          : (ax > 0.5 ? TextAlign.right : TextAlign.center),
+    );
     final oneLine =
         maxLines == 1 && ellipsis && inner > 0 && !shown.contains('\n');
-    var paragraph = _layOutCached(
+    var p = _layOutCached(
       text,
       style,
-      w: oneLine ? inner : double.infinity,
+      w: oneLine ? inner : .infinity,
       lines: 1,
       ellipsis: ellipsis,
-      textAlign: TextAlign.start,
+      textAlign: .start,
+      slot: slot,
     );
-    var fitted = false;
+    var (fitted, blankCut) = (false, false);
     final wraps = maxLines != 1;
-    final breaks = wraps && (text is! String || text.contains('\n'));
-    final overflows = paragraph.width > inner || paragraph.exceeded;
-    final atStart =
-        textAlign ==
-        (row.textDirection == .ltr ? TextAlign.left : TextAlign.right);
-    if (((overflows || breaks) && inner > 0) &&
+    final atStart = textAlign == (row.rtl ? TextAlign.right : TextAlign.left);
+    if (inner > 0 &&
         (wraps || ellipsis) &&
-        !(oneLine && atStart)) {
+        (p.width > inner ||
+            p.exceeded ||
+            (wraps && (text is! String || text.contains('\n')))) &&
+        (!oneLine || (p.exceeded && !atStart))) {
       var lines = maxLines;
-      if (room != null && wraps && paragraph.height > 0) {
-        final fit = math.max(
-          1,
-          ((room - padding.vertical) / paragraph.height).floor(),
-        );
+      if (room != null && wraps && p.height > 0) {
+        final fit = math.max(1, ((room - pad.vertical) / p.height).floor());
         lines = lines == null ? fit : math.min(lines, fit);
       }
       if (lines != 1 || ellipsis || !atStart) {
-        paragraph.discard();
-        paragraph = _layOutCached(
+        p.discard();
+        p = _layOutCached(
           text,
           style,
           w: inner,
@@ -461,43 +483,36 @@ final class MzRowText {
         fitted = true;
       }
     }
-    var blankEllipsis = false;
-    if (ellipsis && paragraph.blank && inner > 0 && shown.trim().isNotEmpty) {
-      paragraph.discard();
-      paragraph = _layOutCached(
+    if (ellipsis && p.blank && inner > 0 && shown.trim().isNotEmpty) {
+      p.discard();
+      p = _layOutCached(
         '${shown.trimLeft().characters.first}\u2026',
         style,
-        w: double.infinity,
+        w: .infinity,
         lines: 1,
         ellipsis: false,
-        textAlign: TextAlign.start,
+        textAlign: .start,
       );
       fitted = false;
-      blankEllipsis = true;
+      blankCut = true;
     }
-    paragraph.retain();
-    final textWidth = fitted
-        ? inner
-        : band
-        ? math.min(inner, paragraph.paragraph.maxIntrinsicWidth)
-        : paragraph.exactWidth;
-    // A text wider than its room shows its start, whatever its alignment: a
-    // number that lost its first digits would read as a smaller one.
-    final free = inner - textWidth;
-    final x = free >= 0
-        ? (align.x + 1) / 2
-        : row.textDirection == .ltr
-        ? 0
-        : 1;
+    p.retain();
+    final free =
+        inner -
+        (fitted
+            ? inner
+            : band
+            ? math.min(inner, p.paragraph.maxIntrinsicWidth)
+            : p.exactWidth);
     return MzRowCellText(
-      paragraph,
-      padding.left + free * x,
-      padding,
-      align.y,
+      p,
+      pad.left + free * (free >= 0 ? (ax + 1) / 2 : (row.rtl ? 1 : 0)),
+      pad,
+      ay,
       cut:
-          blankEllipsis ||
-          paragraph.exceeded ||
-          (!fitted && !oneLine && paragraph.width > inner + 0.5),
+          blankCut ||
+          p.exceeded ||
+          (!fitted && !oneLine && p.width > inner + 0.5),
     );
   }
 
@@ -507,15 +522,12 @@ final class MzRowText {
   /// paints (the row's height does not follow it).
   MzRowCellText? paintedText(MzRowCell cell, TextStyle style) {
     if (cell.content == null || style == cell.textStyle) return laidOut(cell);
-    if (cell.restyled case (final restyle, final restyled)
-        when restyle == style) {
-      return restyled;
-    }
+    if (cell.restyled case (final rs, final t) when rs == style) return t;
     cell.restyled?.$2.paragraph.release();
     cell.restyled = null;
-    final restyled = _contentIn(cell, style);
-    if (restyled != null) cell.restyled = (style, restyled);
-    return restyled;
+    final t = _contentIn(cell, style);
+    if (t != null) cell.restyled = (style, t);
+    return t;
   }
 
   static const EdgeInsets _kTextPadding = EdgeInsets.symmetric(horizontal: 8);
@@ -525,18 +537,18 @@ final class MzRowText {
   ///
   /// A column's own [MzColumn.cellStyle] takes the theme's place, padding
   /// included.
-  EdgeInsets paddingOf(MzRowCell cell) =>
-      (row.role == .group && row.isLabel(cell.column.id)
-              ? row.theme.toggleTheme.labelPadding ?? _kTextPadding
-              : cell.style?.padding ??
-                    switch (row.role) {
-                      .band ||
-                      .header => row.theme.headerCellTheme.labelPadding,
-                      _ when cell.column.cellStyle != null => null,
-                      _ => row.theme.cellStyle?.padding,
-                    } ??
-                    _kTextPadding)
-          .resolve(row.textDirection);
+  EdgeInsets paddingOf(MzRowCell cell) {
+    final p = row.role == .group && row.isLabel(cell.column.id)
+        ? row.theme.toggleTheme.labelPadding ?? _kTextPadding
+        : cell.style?.padding ??
+              switch (row.role) {
+                .band || .header => row.theme.headerCellTheme.labelPadding,
+                _ when cell.column.cellStyle != null => null,
+                _ => row.theme.cellStyle?.padding,
+              } ??
+              _kTextPadding;
+    return p is EdgeInsets ? p : p.resolve(row.textDirection);
+  }
 
   /// The size of the expand / collapse marker.
   double get toggleSize => row.theme.toggleTheme.iconSize ?? kMzCellIconSize;
@@ -546,47 +558,30 @@ final class MzRowText {
     return d.lead + (d.expanded == null ? 0.0 : toggleSize + kMzToggleGap);
   }
 
-  /// Lays out the [RenderMzTableRow.disclosure]'s marker glyph in [cell]
-  /// ([text] is the cell's text style, for its color), as [layoutIcon]
-  /// lays out a mark's.
   void layoutToggle(MzRowCell cell, TextStyle text) {
-    final disclosure = row.disclosure!;
-    final data = disclosure.icon;
-    if (disclosure.expanded == null || data == null) return;
-    final size = toggleSize;
-    final padding = paddingOf(cell);
+    final d = row.disclosure!;
+    final data = d.icon;
+    if (d.expanded == null || data == null) return;
+    final (sz, pad) = (toggleSize, paddingOf(cell));
     cell
-      ..toggle = _glyph(
-        data,
-        size,
-        row.theme.toggleTheme.iconColor ?? text.color,
-      )
+      ..toggle = _glyph(data, sz, row.theme.toggleTheme.iconColor ?? text.color)
       ..toggleMirror = row.rtl && data.matchTextDirection
       ..toggleX = row.rtl
-          ? cell.width - padding.right - disclosure.lead - size
-          : padding.left + disclosure.lead;
+          ? cell.width - pad.right - d.lead - sz
+          : pad.left + d.lead;
   }
 
-  /// Lays out the glyph of [icon] at the start of [cell] ([width] wide),
-  /// in its color or the cell's text color, as `Icon` lays out its
-  /// glyph in the icon's font.
-  void layoutIcon(
-    MzRowCell cell,
-    MzCellIcon icon,
-    TextStyle text,
-    double width,
-  ) {
-    final data = icon.icon;
-    final padding = paddingOf(cell);
+  void layoutIcon(MzRowCell cell, MzCellIcon icon, TextStyle text, double w) {
+    final (data, pad) = (icon.icon, paddingOf(cell));
     final lead = row.disclosesIn(cell) ? _disclosureLead() : 0.0;
     cell
       ..icon = _glyph(data, kMzCellIconSize, icon.color ?? text.color)
       ..iconMirror = row.rtl && data.matchTextDirection
       ..iconX = row.rtl
-          ? width - padding.right - lead - kMzCellIconSize
-          : padding.left + lead;
+          ? w - pad.right - lead - kMzCellIconSize
+          : pad.left + lead;
   }
 
   MzCachedParagraph _glyph(IconData data, double size, Color? color) =>
-      row.textCache.glyph(data, size, color, row.textDirection)..retain();
+      row.scope.textCache.glyph(data, size, color, row.textDirection)..retain();
 }

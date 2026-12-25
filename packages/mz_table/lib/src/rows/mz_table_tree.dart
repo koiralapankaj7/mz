@@ -123,26 +123,25 @@ class MzTreeNode {
     connectsToNext: connectsToNext ?? this.connectsToNext,
   );
 
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is MzTreeNode &&
-          other.depth == depth &&
-          other.hasChildren == hasChildren &&
-          other.expanded == expanded &&
-          other.isLastSibling == isLastSibling &&
-          other.connectsToPrevious == connectsToPrevious &&
-          other.connectsToNext == connectsToNext &&
-          listEquals(other.ancestorLines, ancestorLines);
-
-  @override
-  int get hashCode => Object.hash(
+  Object get _fields => (
     depth,
     hasChildren,
     expanded,
     isLastSibling,
     connectsToPrevious,
     connectsToNext,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MzTreeNode &&
+          other._fields == _fields &&
+          listEquals(other.ancestorLines, ancestorLines);
+
+  @override
+  int get hashCode => Object.hash(
+    _fields,
     ancestorLines == null ? null : Object.hashAll(ancestorLines!),
   );
 
@@ -258,17 +257,12 @@ class MzTableTree with Diagnosticable {
 /// chevrons, text, and connector rails stay aligned.
 @internal
 double mzResolvedTreeIndent(MzTableTree tree, MzTableThemeData theme) {
-  final guideIndent = tree.guides?.indent ?? theme.toggleTheme.guides?.indent;
-  if (guideIndent != null && guideIndent.isFinite && guideIndent > 0) {
-    return guideIndent;
-  }
-  final explicitIndent = tree.indent;
-  if (explicitIndent != null && explicitIndent.isFinite && explicitIndent > 0) {
-    return explicitIndent;
-  }
-  final themeIndent = theme.toggleTheme.indent;
-  if (themeIndent != null && themeIndent.isFinite && themeIndent > 0) {
-    return themeIndent;
+  for (final v in [
+    tree.guides?.indent ?? theme.toggleTheme.guides?.indent,
+    tree.indent,
+    theme.toggleTheme.indent,
+  ]) {
+    if (v != null && v.isFinite && v > 0) return v;
   }
   return kMzTreeIndent;
 }

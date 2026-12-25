@@ -44,11 +44,13 @@ final class MzRowCellText {
   /// The height the text needs, with its padding.
   double get height => paragraph.height + padding.vertical;
 
+  /// Vertical offset of the text within a cell of [height].
+  double topOffset(double height) =>
+      padding.top +
+      (height - padding.vertical - paragraph.height) * (alignY + 1) * 0.5;
+
   /// Where the text starts in a cell of [height].
-  Offset at(double height) {
-    final room = height - padding.vertical - paragraph.height;
-    return Offset(x, padding.top + room * (alignY + 1) / 2);
-  }
+  Offset at(double height) => Offset(x, topOffset(height));
 }
 
 /// One cell of a row's window, as one layout placed it: the column, its
@@ -65,6 +67,7 @@ final class MzRowCell {
     this.ids = const [],
     this.group,
     this.minimized = false,
+    this.start,
   });
 
   /// The column the cell starts at (its key).
@@ -73,6 +76,10 @@ final class MzRowCell {
   /// The cell's width and, in a fixed row, its height, as laid out.
   final double width;
   final double? room;
+
+  /// Precomputed zero-scroll logical start offset for plain body or pinned
+  /// cells, avoiding per-cell solution map lookups during paint.
+  double? start;
 
   /// Where the cell shows: the plain pins, a scroll area or the body.
   final MzColumnPin region;
@@ -211,19 +218,9 @@ final class MzRowCell {
   void clear() {
     release();
     read = unread;
-    content = null;
-    shown = null;
-    textStyle = null;
-    laidOut = null;
-    restyled = null;
-    icon = null;
-    iconMirror = false;
-    toggle = null;
-    toggleMirror = false;
-    bar = null;
-    note = null;
-    tip = null;
-    spoken = null;
+    content = shown = textStyle = laidOut = restyled = icon = toggle = bar =
+        note = tip = spoken = null;
+    iconMirror = toggleMirror = false;
   }
 }
 
@@ -234,22 +231,16 @@ const double kMzCellIconSize = 16;
 const double kMzCellIconGap = 4;
 
 /// The room a data bar (`MzCellBar`) leaves inside its cell.
-const EdgeInsets kMzCellBarInset = EdgeInsets.symmetric(
-  horizontal: 2,
-  vertical: 3,
-);
+const EdgeInsets kMzCellBarInset = .symmetric(horizontal: 2, vertical: 3);
 
 /// How far [offset] is scrolled; 0 for none, or before it has pixels.
 double mzPixelsOf(ViewportOffset? offset) =>
     offset == null || !offset.hasPixels ? 0 : offset.pixels;
 
-/// Returns whether a cell in [region] shows in a row's body: a plain body cell
-/// or a scrolled-past one (stuck at the pins' edge, or at its own place).
+/// Returns whether a cell in [region] shows in a row's body.
 bool mzIsBody(MzColumnPin region) =>
-    region == MzColumnPin.none || mzIsScrolledPast(region);
+    region == .none || mzIsScrolledPast(region);
 
-/// Returns whether [region] is a scrolled-past pin's
-/// (`MzColumnPin.leadingWhenScrolledPast`, `trailingWhenScrolledPast`).
+/// Returns whether [region] is a scrolled-past pin's.
 bool mzIsScrolledPast(MzColumnPin region) =>
-    region == MzColumnPin.leadingWhenScrolledPast ||
-    region == MzColumnPin.trailingWhenScrolledPast;
+    region == .leadingWhenScrolledPast || region == .trailingWhenScrolledPast;

@@ -7,14 +7,11 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart'
     show
         MzDragSourceMode,
-        MzTreeGuidePaintOrder,
         MzTreeGuides,
         MzTreeItemInfo,
         RenderMzSemanticsAnnotation;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
-import 'package:mz_table/src/cells/mz_cell_marks.dart';
 import 'package:mz_table/src/cells/mz_cell_style.dart';
-import 'package:mz_table/src/cells/mz_cell_tooltips.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
@@ -33,7 +30,6 @@ import 'package:mz_table/src/rendering/render_mz_table_row_paint.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row_semantics.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row_show_on_screen.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row_text.dart';
-import 'package:mz_table/src/rows/mz_row_decoration.dart';
 import 'package:mz_table/src/rows/mz_row_style.dart';
 import 'package:mz_table/src/rows/mz_table_tree.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
@@ -72,7 +68,7 @@ enum MzTableRowRole {
 
   /// A row not loaded yet (`MzTablePlaceholder`): a skeleton bar in each
   /// of its cells, painted by the row (no widget per cell), and one
-  /// semantics row that says it is loading ([RenderMzTableRow.label]).
+  /// semantics row that says it is loading (`RenderMzTableRow.label`).
   placeholder,
 
   /// An app's row among the table's rows (`MzTableRow.cells` in a special or
@@ -180,7 +176,7 @@ typedef MzTableRowCell = ({
 });
 
 /// What a header cell's node says and does beyond its label
-/// ([RenderMzTableRow.headerWords]): the label of a widget cell the table
+/// (`RawMzTableRow.headerWords`): the label of a widget cell the table
 /// built itself (its own node says none), its sort state as its `value`,
 /// the hint of its tap (it sorts), the tap, the column menu's action (its
 /// button shows on hover only, so screen readers get it here) and, when
@@ -330,13 +326,10 @@ class RenderMzTableRow extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, MzCellParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, MzCellParentData>,
-        // Lays its text out again when the system's fonts change, as
-        // RenderParagraph does (the table clears its text cache then).
-        RelayoutWhenSystemFontsChangeMixin,
         // Builds its widget cells in its layout, as LayoutBuilder's
         // render object does (its element schedules the callback).
         RenderObjectWithLayoutCallbackMixin
-    implements RenderAbstractViewport {
+    implements RenderAbstractViewport, MzRowSignalTarget {
   /// Creates a [RenderMzTableRow]: a row of [_w] in [_scope] and
   /// [_textDirection].
   RenderMzTableRow(
@@ -360,14 +353,13 @@ class RenderMzTableRow extends RenderBox
   /// pinned bottom rows from the scrolling body rows above it.
   @internal
   bool get isFirstTrailingPinnedRow {
-    if (_w.role != .data) return false;
-    final pinning = _scope.plan.pinning;
-    if (pinning == null || pinning.trailingRowCount <= 0) return false;
-    final count = _scope.table?.delegate.rowCount ?? 0;
-    if (count <= 0) return false;
-    final lead = math.min(pinning.leadingRowCount, count);
-    final trail = math.min(pinning.trailingRowCount, count - lead);
-    return trail > 0 && _w.index == count - trail;
+    final p = _w.role == .data ? _scope.plan.pinning : null;
+    final n = (p?.trailingRowCount ?? 0) > 0
+        ? _scope.table?.delegate.rowCount ?? 0
+        : 0;
+    if (n <= 0) return false;
+    final t = math.min(p!.trailingRowCount, n - math.min(p.leadingRowCount, n));
+    return t > 0 && _w.index == n - t;
   }
 
   // ---- Properties -----------------------------------------------------------
@@ -375,6 +367,14 @@ class RenderMzTableRow extends RenderBox
   RawMzTableRow _w;
   MzTableScope _scope;
   TextDirection _textDirection;
+
+  /// The enclosing table scope.
+  @internal
+  MzTableScope get scope => _scope;
+
+  /// The backing row widget configuration.
+  @internal
+  RawMzTableRow get raw => _w;
 
   /// The table's columns.
   MzColumnPlan get plan => _scope.plan;
@@ -385,138 +385,48 @@ class RenderMzTableRow extends RenderBox
   /// The table's text cache.
   MzTextCache get textCache => _scope.textCache;
 
-  /// The base text style of the painted cells.
-  TextStyle get textStyle => _scope.textStyle;
-
-  /// The text scale of the painted cells.
-  TextScaler get textScaler => _scope.textScaler;
-
   /// The table's resolved theme.
   MzTableThemeData get theme => _scope.theme;
-
-  /// The app's row, column and cell styles.
-  MzTableStyle? get style => _scope.style;
 
   /// The cell under the mouse, the table's hover state.
   ValueListenable<MzTableVicinity?>? get hover => _scope.hover;
 
-  /// The table's cell tooltips.
-  MzCellTooltips? get tooltips => _scope.tooltips;
-
-  /// The cells' marks from data (`MzSliverTable.cellMarks`).
-  MzCellMarks? get marks => _scope.marks;
-
-  /// The table's flash animation.
-  Animation<double>? get flash => _scope.flash;
-
-  /// Shared paint-only saving indicator animation.
-  Animation<double>? get saving => _scope.saving;
-
-  /// Whether reduced motion suppresses animated saving indicators.
-  bool get savingReducedMotion => _scope.savingReducedMotion;
-
   /// Resolved paint-only tree connector guides for this table, or `null`.
   MzTreeGuides? get treeGuides => _scope.treeGuides;
-
-  /// Shared screen-only hover state for tree guide rails.
-  MzTreeGuideHoverState? get treeGuideHover => _scope.treeGuideHover;
 
   /// Shared glow animation controller value for highlighted branches.
   Animation<double>? get treeGuideGlow => _scope.treeGuideGlow;
 
-  /// Precomputed `[startIndex, endIndex]` branch span for the active guide
-  /// target, or null when inactive.
-  (int, int)? get activeGuideSpan => _scope.activeGuideSpan;
-
-  /// Notifies the owning table when this row evaluates `alwaysGlowWhen` to
-  /// `true` while the shared glow animation is paused.
-  void notifyConditionalGuideGlow() => _scope.onConditionalGuideGlow?.call();
-
   /// Cached resting tree-guide shader for testing scroll cache invariance.
   @visibleForTesting
   Shader? get debugCachedRestingGuideShader =>
-      _painter.debugCachedRestingShader;
+      _painterField?.debugCachedRestingShader;
 
   /// Cached resting tree-guide shader rect for testing gradient continuity.
   @visibleForTesting
-  Rect? get debugCachedRestingGuideRect => _painter.debugCachedRestingRect;
-
-  /// Computes the vertical bounds of branch [span] relative to this row's
-  /// [rect], respecting `MzSliverTable.itemExtentBuilder` when rows have
-  /// variable heights.
-  Rect guideSpanBounds((int, int) span, Rect rect) {
-    final extentBuilder = _scope.table?.itemExtentBuilder;
-    final h = rect.height;
-    if (extentBuilder == null) {
-      final top = rect.top - (index - span.$1) * h;
-      final bottom = rect.bottom + (span.$2 - index) * h;
-      return Rect.fromLTRB(rect.left, top, rect.right, bottom);
-    }
-    var above = 0.0;
-    for (var i = span.$1; i < index; i++) {
-      above += extentBuilder(i) ?? h;
-    }
-    var below = 0.0;
-    for (var i = index + 1; i <= span.$2; i++) {
-      below += extentBuilder(i) ?? h;
-    }
-    return Rect.fromLTRB(
-      rect.left,
-      rect.top - above,
-      rect.right,
-      rect.bottom + below,
-    );
-  }
+  Rect? get debugCachedRestingGuideRect =>
+      _painterField?.debugCachedRestingRect;
 
   /// Whether this row participated in the glowing branch on its last paint.
   bool inGlowingBranch = false;
 
-  /// Scroll offset of this row and its enclosing sliver's viewport extent,
-  /// used to align continuous resting tree-guide gradients across rows.
-  ({double scrollOffset, double viewportExtent})? get guideVerticalContext {
-    for (
-      RenderObject? n = this, up = parent;
-      up != null;
-      n = up, up = up.parent
-    ) {
-      if (up is RenderSliver) {
-        final p = up.constraints.viewportMainAxisExtent;
-        if (up.childScrollOffset(n!) case final off?) {
-          return (
-            scrollOffset: off,
-            viewportExtent: p.isFinite && p > 0 ? p : 600.0,
-          );
-        }
-        return null;
-      }
-    }
-    return null;
-  }
-
-  /// Total data row count for bounded branch scans.
-  int get treeItemCount => _scope.table?.delegate.rowCount ?? (index + 1);
-
   /// Indent step resolved from active tree guides, tree config, or theme.
   double get resolvedTreeIndent {
-    if (_scope.table?.tree case final tree?) {
-      return mzResolvedTreeIndent(tree, theme);
+    if (_scope.table?.tree case final t?) return mzResolvedTreeIndent(t, theme);
+    for (final v in [treeGuides?.indent, theme.toggleTheme.indent]) {
+      if (v != null && v.isFinite && v > 0) return v;
     }
-    final g = treeGuides?.indent;
-    if (g != null && g.isFinite && g > 0) return g;
-    final th = theme.toggleTheme.indent;
-    if (th != null && th.isFinite && th > 0) return th;
     return kMzTreeIndent;
   }
 
   /// Resolves [MzTreeItemInfo] for data row [rowIndex].
   MzTreeItemInfo? treeInfoAt(int rowIndex) {
-    final delegate = _scope.table?.delegate;
-    if (delegate != null) {
-      if (rowIndex < 0 || rowIndex >= delegate.rowCount) return null;
-      return delegate.treeAt(rowIndex)?.toTreeItemInfo();
+    if (_scope.table?.delegate case final d?) {
+      return rowIndex >= 0 && rowIndex < d.rowCount
+          ? d.treeAt(rowIndex)?.toTreeItemInfo()
+          : null;
     }
-    if (rowIndex != index) return null;
-    final d = disclosure;
+    final d = rowIndex == index ? disclosure : null;
     if (d == null) return null;
     final step = resolvedTreeIndent;
     return MzTreeItemInfo(
@@ -542,12 +452,6 @@ class RenderMzTableRow extends RenderBox
   /// The row's key (`MzTableVicinity.rowKey` of its cells).
   Object? get rowKey => _w.rowKey;
 
-  /// Optional group key for group rows or rows inside a group.
-  Object? get groupKey => _w.groupKey;
-
-  /// Zero-based tree or group nesting depth for this row.
-  int get rowDepth => _w.rowDepth;
-
   /// The row's fixed height, or null for the theme's.
   double? get extent => _w.extent;
 
@@ -560,31 +464,11 @@ class RenderMzTableRow extends RenderBox
   /// A group row's label, or a placeholder row's semantics label.
   String? get label => _w.label;
 
-  /// The row's place among the data rows (`MzTableDelegate.itemIndexOf`).
-  int? get itemIndex => _w.itemIndex;
-
   /// The row's expand / collapse marker; null for none.
   MzRowDisclosure? get disclosure => _w.disclosure;
 
-  /// Opens or closes the row (a tap on its [disclosure]).
-  VoidCallback? get onToggle => _w.onToggle;
-
-  /// A header row's words for each of its cells.
-  MzHeaderCellWords? Function(MzColumn column)? get headerWords =>
-      _w.headerWords;
-
-  /// A header or footer row's own decoration, over the theme's.
-  MzRowDecoration? get decoration => _w.decoration;
-
-  /// The row's own semantics actions (its swipe actions).
-  Map<CustomSemanticsAction, VoidCallback>? get semanticsActions =>
-      _w.semanticsActions;
-
   /// The table's merged cells (`MzSliverTable.mergedCells`).
   MzCellGeometry? get geometry => _w.geometry;
-
-  /// The id of the checkbox column (`MzCheckboxColumn`).
-  Object? get checkboxColumn => _w.checkboxColumn;
 
   /// Whether the row is selected (`DataRow.selected`).
   bool? get selected => _w.selected;
@@ -601,6 +485,13 @@ class RenderMzTableRow extends RenderBox
   // The row style the row last laid out with ([_rowStyle] then).
   MzRowStyle? _laidOutRowStyle;
 
+  static const int _fText = 1;
+  static const int _fLay = 2;
+  static const int _fPaint = 4;
+  static const int _fSem = 8;
+  static const int _fH = 16;
+  static const int _fSig = 32;
+
   /// Updates the row from [next] and [scope] in one pass.
   void update(
     RawMzTableRow next,
@@ -612,291 +503,255 @@ class RenderMzTableRow extends RenderBox
     MzRowEdits? edits,
   }) {
     final heightBefore = _ownHeight;
-    final changes = _RowChanges();
-    if (!identical(scope, _scope)) _updateScope(scope, changes);
+    _pre = null;
+    var f = identical(scope, _scope) ? 0 : _updateScope(scope);
     final old = _w;
     _w = next;
     _syncSemanticsListener();
     if (textDirection != _textDirection) {
       _textDirection = textDirection;
-      changes.textLayout = true;
+      f |= _fText;
     }
-    _updateIdentity(old, changes);
+    if (next.role != old.role) f |= _fSig | _fText | _fH | _fSem;
+    if (next.index != old.index) {
+      _readHover();
+      f |= _fSig | _fText | _fSem;
+    }
+    if (next.rowKey != old.rowKey) f |= _fSig | _fPaint | _fSem;
+    if (next.groupKey != old.groupKey || next.rowDepth != old.rowDepth) {
+      f |= _fSem;
+    }
+    if ((next.index != old.index || next.rowKey != old.rowKey) &&
+        owner?.semanticsOwner != null) {
+      _markDescendantSemanticsSlotsDirty();
+    }
     if (!identical(next.cellText, old.cellText)) {
-      _updateCellText(old.cellText, changes);
+      f |= _updateCellText(old.cellText);
     }
     if (editingColumn != _editingColumn) {
       _editingColumn = editingColumn;
-      changes.textLayout = changes.semantics = true;
+      f |= _fText | _fSem;
     }
-    _updateLook(old, changes);
+    f |= _updateLook(old);
     if (!identical(moveActions, _moveActions)) {
       if (attached) _listen(_moveActions, markNeedsSemanticsUpdate, add: false);
       _moveActions = moveActions;
       if (attached) _listen(moveActions, markNeedsSemanticsUpdate, add: true);
-      changes.semantics = true;
+      f |= _fSem;
     }
     if (edits != _edits || edits?.canActivate != _edits?.canActivate) {
-      _updateEdits(edits, changes);
+      f |= _updateEdits(edits);
     }
     if (cursorMarks != _cursorMarks) {
-      _updateCursorMarks(cursorMarks, changes);
-    } else if (changes.signature) {
+      f |= _updateCursorMarks(cursorMarks);
+    } else if (f & _fSig != 0) {
       _updateSignature();
     }
     final firstTrail = isFirstTrailingPinnedRow;
     if (firstTrail != _wasFirstTrailingPinned) {
       _wasFirstTrailingPinned = firstTrail;
-      changes.repaint = true;
+      f |= _fPaint;
     }
-
-    if (changes.textLayout) {
+    if (f & _fText != 0) {
       _markNeedsTextLayout();
-    } else if (changes.layout) {
+    } else if (f & _fLay != 0) {
       markNeedsLayout();
-    } else if (changes.repaint) {
+    } else if (f & _fPaint != 0) {
       markNeedsPaint();
     }
-    if (changes.checkHeight) _ownHeightChanged(heightBefore);
-    if (changes.semantics) markNeedsSemanticsUpdate();
+    if (f & _fH != 0 && _ownHeight != heightBefore) {
+      markNeedsLayoutForSizedByParentChange();
+    }
+    if (f & _fSem != 0) markNeedsSemanticsUpdate();
   }
 
-  void _updateScope(MzTableScope scope, _RowChanges changes) {
-    final old = _scope;
-    final planChanged = !identical(scope.plan, old.plan);
-    final (nh, oh) = (scope.horizontal, old.horizontal);
-    final horizChanged =
-        !identical(nh.body, oh.body) ||
-        !identical(nh.leading, oh.leading) ||
-        !identical(nh.trailing, oh.trailing);
-    // What the row listens to, with what a tick of it does.
-    final listened = [
-      if (!identical(scope.hover, old.hover))
-        (old.hover, scope.hover, _hoverChanged),
-      if (!identical(scope.marks, old.marks))
-        (old.marks, scope.marks, _marksChanged),
-      if (!identical(scope.flash, old.flash))
-        (old.flash, scope.flash, _flashTick),
-      if (!identical(scope.saving, old.saving))
-        (old.saving, scope.saving, _savingTick),
-      if (!identical(scope.treeGuideHover, old.treeGuideHover))
-        (old.treeGuideHover, scope.treeGuideHover, _guideRepaintTick),
-      if (!identical(scope.treeGuideGlow, old.treeGuideGlow))
-        (old.treeGuideGlow, scope.treeGuideGlow, _guideGlowTick),
-      if (!identical(scope.treeGuides?.repaint, old.treeGuides?.repaint))
-        (old.treeGuides?.repaint, scope.treeGuides?.repaint, _guideRepaintTick),
-    ];
-    if (attached) {
-      if (planChanged) _bindPlan(add: false);
-      if (horizChanged) _bindHorizontal(add: false);
-      for (final (before, _, tick) in listened) {
-        _listen(before, tick, add: false);
+  List<(Listenable?, VoidCallback)> _scopeListens(MzTableScope s) => [
+    (s.marks, _marksChanged),
+    (s.flash, _flashTick),
+    (s.saving, _savingTick),
+    (s.treeGuideHover, _guideRepaintTick),
+    (s.treeGuideGlow, _guideGlowTick),
+    (s.treeGuides?.repaint, _guideRepaintTick),
+  ];
+
+  int _updateScope(MzTableScope s) {
+    final (o, planCh) = (_scope, !identical(s.plan, _scope.plan));
+    final (h, ho) = (s.horizontal, o.horizontal);
+    final hCh =
+        !identical(h.body, ho.body) ||
+        !identical(h.leading, ho.leading) ||
+        !identical(h.trailing, ho.trailing);
+    final hovCh = !identical(s.hover, o.hover);
+    final coreCh =
+        planCh || hCh || hovCh || !identical(s.textCache, o.textCache);
+    final (oldL, newL) = (_scopeListens(o), _scopeListens(s));
+    var extraCh = false;
+    void bind({required bool add}) {
+      if (coreCh) _bindCore(add: add);
+      for (var i = 0; i < oldL.length; i++) {
+        if (identical(oldL[i].$1, newL[i].$1)) continue;
+        extraCh = true;
+        final (l, fn) = add ? newL[i] : oldL[i];
+        _listen(l, fn, add: add);
       }
     }
-    _scope = scope;
-    if (attached) {
-      if (planChanged) _bindPlan(add: true);
-      if (horizChanged) _bindHorizontal(add: true);
-      for (final (_, after, tick) in listened) {
-        _listen(after, tick, add: true);
-      }
+
+    if (attached) bind(add: false);
+    _scope = s;
+    if (attached) bind(add: true);
+    var f = planCh ? (_fText | _fH) : 0;
+    if (hCh || s.columnCacheExtent != o.columnCacheExtent) f |= _fLay;
+    if (!identical(s.textCache, o.textCache) ||
+        s.textStyle != o.textStyle ||
+        s.textScaler != o.textScaler ||
+        !identical(s.marks, o.marks)) {
+      f |= _fText;
     }
-    if (planChanged) changes.textLayout = changes.checkHeight = true;
-    if (horizChanged || scope.columnCacheExtent != old.columnCacheExtent) {
-      changes.layout = true;
+    if (!identical(s.theme, o.theme)) f |= _updateTheme(o.theme);
+    if (!identical(s.style, o.style)) f |= _updateStyle(o.style);
+    if (hovCh) _readHover();
+    if (hovCh ||
+        extraCh ||
+        s.savingReducedMotion != o.savingReducedMotion ||
+        s.treeGuides != o.treeGuides ||
+        s.activeGuideSpan != o.activeGuideSpan) {
+      f |= _fPaint;
     }
-    if (!identical(scope.textCache, old.textCache) ||
-        scope.textStyle != old.textStyle ||
-        scope.textScaler != old.textScaler ||
-        !identical(scope.marks, old.marks)) {
-      changes.textLayout = true;
-    }
-    if (!identical(scope.theme, old.theme)) _updateTheme(old.theme, changes);
-    if (!identical(scope.style, old.style)) _updateStyle(old.style, changes);
-    if (!identical(scope.hover, old.hover)) _readHover();
-    if (listened.isNotEmpty ||
-        scope.savingReducedMotion != old.savingReducedMotion ||
-        scope.treeGuides != old.treeGuides ||
-        scope.activeGuideSpan != old.activeGuideSpan) {
-      changes.repaint = true;
-    }
-    if (scope.tooltips != old.tooltips) {
-      changes.textLayout = changes.semantics = true;
-    }
+    return s.tooltips != o.tooltips ? (f | _fText | _fSem) : f;
   }
 
-  void _updateTheme(MzTableThemeData old, _RowChanges changes) {
+  int _updateTheme(MzTableThemeData old) {
     final theme = _scope.theme;
-    if (!theme.equalsLayoutForRows(old)) {
-      changes.textLayout = changes.checkHeight = true;
-      return;
-    }
+    if (!theme.equalsLayoutForRows(old)) return _fText | _fH;
     if (theme.equalsPaintTextForRows(old)) {
       _cells.forEach(_text.restyle);
     } else {
       _rowText = _text.rowTextStyle(_rowStyle, _rowStates);
       _text.recolor(_cells, _rowText, _rowStates);
+      _hasUnlaid = true;
       if (_restyledCells case final cells?) {
         _childManager?.restyleCells(_askedCells = cells);
       }
     }
-    changes.repaint = true;
+    return _fPaint;
   }
 
-  void _updateStyle(MzTableStyle? old, _RowChanges changes) {
+  int _updateStyle(MzTableStyle? old) {
     if (_rowStyle != _laidOutRowStyle ||
         _cells.any(
           (c) => !MzRowText.laysOutSame(c.style, _text.cellStyleOf(c)),
         )) {
-      changes.textLayout = true;
-      return;
+      return _fText;
     }
-    if (old?.painter != null || _scope.style?.painter != null) {
-      changes.repaint = true;
+    var f = old?.painter != null || _scope.style?.painter != null ? _fPaint : 0;
+    for (final c in _cells) {
+      final (s, cs) = (_text.cellStyleOf(c), _text.columnStyleOf(c));
+      if (s == c.style && cs == c.columnStyle) continue;
+      c
+        ..style = s
+        ..columnStyle = cs;
+      f |= _fPaint;
     }
-    for (final cell in _cells) {
-      final style = _text.cellStyleOf(cell);
-      final columnStyle = _text.columnStyleOf(cell);
-      if (style != cell.style || columnStyle != cell.columnStyle) {
-        cell
-          ..style = style
-          ..columnStyle = columnStyle;
-        changes.repaint = true;
-      }
-    }
+    return f;
   }
 
-  // Which row of the table this is.
-  void _updateIdentity(RawMzTableRow old, _RowChanges changes) {
-    if (_w.role != old.role) {
-      changes
-        ..signature = true
-        ..textLayout = true
-        ..checkHeight = true
-        ..semantics = true;
-    }
-    if (_w.index != old.index) {
-      _readHover();
-      changes
-        ..signature = true
-        ..textLayout = true
-        ..semantics = true;
-    }
-    if (_w.rowKey != old.rowKey) {
-      changes
-        ..signature = true
-        ..repaint = true
-        ..semantics = true;
-    }
-    if (_w.groupKey != old.groupKey || _w.rowDepth != old.rowDepth) {
-      changes.semantics = true;
-    }
-    if ((_w.index != old.index || _w.rowKey != old.rowKey) &&
-        owner?.semanticsOwner != null) {
-      _markDescendantSemanticsSlotsDirty();
-    }
-  }
-
-  void _updateCellText(MzTableRowCellText? old, _RowChanges changes) {
-    final text = _w.cellText;
-    if (text == null ||
+  int _updateCellText(MzTableRowCellText? old) {
+    final t = _w.cellText;
+    if (t == null ||
         old == null ||
-        text.runtimeType != old.runtimeType ||
-        text.spans != old.spans ||
-        (text.spans &&
+        t.runtimeType != old.runtimeType ||
+        t.spans != old.spans ||
+        (t.spans &&
             !listEquals(
-              _ownStartsOf(text, _solution),
+              _ownStartsOf(t, _solution),
               _ownStartsOf(old, _solution),
             ))) {
-      changes.textLayout = changes.semantics = true;
-    } else if (SemanticsBinding.instance.semanticsEnabled &&
-        _cells.any((c) => text.semanticsOf(c.column) != c.heard)) {
-      changes.semantics = true;
+      return _fText | _fSem;
     }
+    return SemanticsBinding.instance.semanticsEnabled &&
+            _cells.any((x) => t.semanticsOf(x.column) != x.heard)
+        ? _fSem
+        : 0;
   }
 
-  // The row's own size, words and paint.
-  void _updateLook(RawMzTableRow old, _RowChanges changes) {
-    if (_w.extent != old.extent || _w.autoHeight != old.autoHeight) {
-      changes.layout = changes.checkHeight = true;
-    }
-    if (!setEquals(_w.keepMounted, old.keepMounted)) changes.layout = true;
-    if (_w.label != old.label || _w.itemIndex != old.itemIndex) {
-      changes.textLayout = changes.semantics = true;
-    }
-    if (_w.disclosure != old.disclosure || _w.geometry != old.geometry) {
-      changes.textLayout = true;
-    }
-    if ((_w.onToggle == null) != (old.onToggle == null) ||
-        !identical(_w.headerWords, old.headerWords) ||
-        !identical(_w.semanticsActions, old.semanticsActions) ||
-        _w.checkboxColumn != old.checkboxColumn) {
-      changes.semantics = true;
-    }
-    if (_w.decoration != old.decoration ||
-        _w.decorationInset != old.decorationInset ||
-        _w.decorationRadius != old.decorationRadius ||
-        _w.lines != old.lines) {
-      changes.repaint = true;
-    }
+  int _updateLook(RawMzTableRow old) {
+    var f =
+        (_w.extent != old.extent || _w.autoHeight != old.autoHeight
+            ? _fLay | _fH
+            : 0) |
+        (setEquals(_w.keepMounted, old.keepMounted) ? 0 : _fLay) |
+        (_w.label != old.label || _w.itemIndex != old.itemIndex
+            ? _fText | _fSem
+            : 0) |
+        (_w.disclosure != old.disclosure || _w.geometry != old.geometry
+            ? _fText
+            : 0) |
+        ((_w.onToggle == null) != (old.onToggle == null) ||
+                !identical(_w.headerWords, old.headerWords) ||
+                !identical(_w.semanticsActions, old.semanticsActions) ||
+                _w.checkboxColumn != old.checkboxColumn
+            ? _fSem
+            : 0) |
+        (_w.decoration != old.decoration ||
+                _w.decorationInset != old.decorationInset ||
+                _w.decorationRadius != old.decorationRadius ||
+                _w.lines != old.lines
+            ? _fPaint
+            : 0);
     if (_w.selected != old.selected) {
       final style = _rowStyle;
-      if (_text.rowTextStyle(style, _states(style)) != _rowText) {
-        changes.textLayout = true;
-      } else {
-        changes.repaint = true;
-      }
-      changes.semantics = true;
+      f |=
+          _fSem |
+          (_text.rowTextStyle(style, _states(style)) != _rowText
+              ? _fText
+              : _fPaint);
     }
+    return f;
   }
 
-  void _updateEdits(MzRowEdits? edits, _RowChanges changes) {
-    final old = _edits;
-    _edits = edits;
-    bool isPainted(Object id) =>
-        _scope.plan.columnById(id)?.cellBuilder == null;
-    final pending = _changedKeys(old?.pending, edits?.pending);
-    if (old?.editing != edits?.editing ||
-        old?.allEditors != edits?.allEditors ||
-        !setEquals(old?.editors, edits?.editors) ||
-        (edits?.allEditors ?? false) &&
-            old?.canActivate != edits?.canActivate ||
-        pending.any(isPainted)) {
-      changes.textLayout = true;
-    } else if (pending.isNotEmpty) {
+  int _updateEdits(MzRowEdits? e) {
+    final o = _edits;
+    _edits = e;
+    bool painted(Object id) => _scope.plan.columnById(id)?.cellBuilder == null;
+    final pend = _changedKeys(o?.pending, e?.pending);
+    var f = _fSem;
+    if (o?.editing != e?.editing ||
+        o?.allEditors != e?.allEditors ||
+        !setEquals(o?.editors, e?.editors) ||
+        ((e?.allEditors ?? false) && o?.canActivate != e?.canActivate) ||
+        pend.any(painted)) {
+      f |= _fText;
+    } else if (pend.isNotEmpty) {
       _cells.forEach(_text.restyle);
-      changes.repaint = true;
-    } else if (_changedKeys(old?.errors, edits?.errors).any(isPainted)) {
-      changes.repaint = true;
+      f |= _fPaint;
+    } else if (_changedKeys(o?.errors, e?.errors).any(painted)) {
+      f |= _fPaint;
     }
-    if (!setEquals(old?.saving, edits?.saving) ||
-        old?.savingStyle != edits?.savingStyle ||
-        old?.savingPainter != edits?.savingPainter) {
+    if (!setEquals(o?.saving, e?.saving) ||
+        o?.savingStyle != e?.savingStyle ||
+        o?.savingPainter != e?.savingPainter) {
       _syncSavingCells();
-      changes.repaint = true;
+      f |= _fPaint;
     }
-    changes.semantics = true;
+    return f;
   }
 
-  void _updateCursorMarks(MzCursorRangeMarks? marks, _RowChanges changes) {
-    final old = _cursorMarks;
-    final listens = !identical(marks?.listenable, old?.listenable);
-    if (attached && listens) {
-      _listen(old?.listenable, _cursorMarksChanged, add: false);
+  int _updateCursorMarks(MzCursorRangeMarks? m) {
+    final o = _cursorMarks;
+    final (sig, rf) = (_signature, _rowFocused);
+    if (attached && !identical(m?.listenable, o?.listenable)) {
+      _listen(o?.listenable, _cursorMarksChanged, add: false);
+      _listen(m?.listenable, _cursorMarksChanged, add: true);
     }
-    _cursorMarks = marks;
-    if (attached && listens) {
-      _listen(marks?.listenable, _cursorMarksChanged, add: true);
-    }
-    final (signature, rowFocused) = (_signature, _rowFocused);
+    _cursorMarks = m;
     _updateSignature();
-    if (old == null ||
-        marks == null ||
-        !marks.paintsLike(old) ||
-        _signature != signature ||
-        _rowFocused != rowFocused) {
-      changes.repaint = true;
-    }
+    return o == null ||
+            m == null ||
+            !m.paintsLike(o) ||
+            _signature != sig ||
+            _rowFocused != rf
+        ? _fPaint
+        : 0;
   }
 
   /// Reads the laid-out painted cells again and compares them, as
@@ -909,64 +764,56 @@ class RenderMzTableRow extends RenderBox
     if (_rowStyle != _laidOutRowStyle || !_mergesHold()) {
       return _markNeedsTextLayout();
     }
-    // The spoken words, compared with the ones the row's node says.
     var spoken = false;
-    for (final cell in _askedSpoken) {
-      final words = spokenOf?.call(cell.column, _w.index);
-      if (words == cell.spoken) continue;
-      cell.spoken = words;
+    for (final c in _askedSpoken) {
+      final w = spokenOf?.call(c.column, _w.index);
+      if (w == c.spoken) continue;
+      c.spoken = w;
       spoken = true;
     }
     if (spoken) markNeedsSemanticsUpdate();
-    // The app's painters (a row style's, a column's) paint data rows only;
-    // what they read cannot be compared, so such a row paints again.
     final data = _w.role == .data;
     var repaint = data && _scope.style?.painter != null;
     var relayout = false;
-    final hasTips = _scope.tooltips != null;
-    for (final cell in _laidOut) {
-      if (cell.minimized || cell.child != null) continue;
-      final col = cell.column;
+    final tips = _scope.tooltips != null;
+    for (final c in _laidOut) {
+      if (c.minimized || c.child != null) continue;
+      final col = c.column;
       repaint |= data && col.paint != null && col.id != _w.checkboxColumn;
-      final (style, colStyle, enabled) = (
-        _text.cellStyleOf(cell),
-        _text.columnStyleOf(cell),
-        cellEnabled(cell),
+      final (st, cs, en) = (
+        _text.cellStyleOf(c),
+        _text.columnStyleOf(c),
+        cellEnabled(c),
       );
-      final note = hasTips ? col.noteOf?.call(_w.index) : null;
+      final note = tips ? col.noteOf?.call(_w.index) : null;
       final text = _text.textOf(col);
-      final now = text == '' ? null : text;
-      final was = cell.content == '' ? null : cell.content;
-      if (cell.dirtyText ||
-          !MzRowText.laysOutSame(cell.style, style) ||
+      final (now, was) = (
+        text == '' ? null : text,
+        c.content == '' ? null : c.content,
+      );
+      if (c.dirtyText ||
+          !MzRowText.laysOutSame(c.style, st) ||
           was != now ||
-          (hasTips &&
-              ((note == '' ? null : note) != cell.note ||
-                  col.tooltip?.call(_w.index) != cell.tip))) {
-        cell
+          (tips &&
+              ((note == '' ? null : note) != c.note ||
+                  col.tooltip?.call(_w.index) != c.tip))) {
+        c
           ..read = text
           ..dirtyText = true
-          ..style = style
-          ..columnStyle = colStyle
-          ..enabled = enabled;
+          ..style = st
+          ..columnStyle = cs
+          ..enabled = en;
         relayout = true;
-        continue;
+      } else if (st != c.style || cs != c.columnStyle || en != c.enabled) {
+        if (en != c.enabled) markNeedsSemanticsUpdate();
+        c
+          ..style = st
+          ..columnStyle = cs
+          ..enabled = en;
+        repaint = true;
       }
-      if (style == cell.style &&
-          colStyle == cell.columnStyle &&
-          enabled == cell.enabled) {
-        continue;
-      }
-      final enabledChanged = enabled != cell.enabled;
-      cell
-        ..style = style
-        ..columnStyle = colStyle
-        ..enabled = enabled;
-      repaint = true;
-      if (enabledChanged) markNeedsSemanticsUpdate();
     }
-    relayout = relayout || _textMeasured.any(_measuresAnew);
-    if (relayout) {
+    if (relayout || (_textMeasured?.any(_measuresAnew) ?? false)) {
       markNeedsLayout();
       markNeedsSemanticsUpdate();
       _repaintSpanNode();
@@ -998,10 +845,10 @@ class RenderMzTableRow extends RenderBox
   MzHeaderBandRow? _band;
   set band(MzHeaderBandRow? value) {
     if (identical(value, _band)) return;
-    final height = _ownHeight;
+    final before = _ownHeight;
     _band = value;
     _markNeedsTextLayout();
-    _ownHeightChanged(height);
+    if (_ownHeight != before) markNeedsLayoutForSizedByParentChange();
   }
 
   /// The tops of the header rows above this one and its own.
@@ -1030,40 +877,39 @@ class RenderMzTableRow extends RenderBox
   /// The column currently hovered anywhere in the table's data rows, or null.
   Object? get hoveredTableColumn => _hoveredTableColumn;
 
-  Object? _tableColOf(MzTableVicinity? at) =>
-      _w.role == .data && at != null && at.row >= 0 ? at.column : null;
-
   void _readHover() {
     final at = _scope.hover?.value;
     _hovered = _hoverHere(at);
     _hoveredColumn = _hovered ? at!.column : null;
-    _hoveredTableColumn = _tableColOf(at);
+    _hoveredTableColumn = _w.role == .data && at != null && at.row >= 0
+        ? at.column
+        : null;
   }
 
   void _hoverChanged() {
     final at = _scope.hover?.value;
-    final now = _hoverHere(at);
+    final (now, tableCol) = (
+      _hoverHere(at),
+      _w.role == .data && at != null && at.row >= 0 ? at.column : null,
+    );
     final col = now ? at!.column : null;
-    final tableCol = _tableColOf(at);
-    final colChanged = tableCol != _hoveredTableColumn;
-    _hoveredTableColumn = tableCol;
-    if (now == _hovered) {
-      final cellChanged = col != _hoveredColumn;
-      _hoveredColumn = col;
-      if ((cellChanged &&
-              (_cells.any((c) => c.style?.followsHover ?? false) ||
-                  (_edits != null &&
-                      (_scope.theme.cellTheme.editableCellStyle?.followsHover ??
-                          false)))) ||
-          (colChanged &&
-              _cells.any((c) => c.columnStyle?.decoration != null))) {
-        markNeedsPaint();
-      }
-      return;
-    }
+    final (was, wasCol, colCh) = (
+      _hovered,
+      _hoveredColumn,
+      tableCol != _hoveredTableColumn,
+    );
     _hovered = now;
     _hoveredColumn = col;
-    markNeedsPaint();
+    _hoveredTableColumn = tableCol;
+    if (now != was ||
+        (col != wasCol &&
+            (_cells.any((c) => c.style?.followsHover ?? false) ||
+                (_edits != null &&
+                    (_scope.theme.cellTheme.editableCellStyle?.followsHover ??
+                        false)))) ||
+        (colCh && _cells.any((c) => c.columnStyle?.decoration != null))) {
+      markNeedsPaint();
+    }
   }
 
   /// [cell]'s states in a row of [rowStates]: hovered only under the
@@ -1232,22 +1078,20 @@ class RenderMzTableRow extends RenderBox
   }
 
   void _syncSavingCells() {
-    final editSaving = _edits?.saving;
-    final key = markKey;
+    final (editSaving, key) = (_edits?.saving, markKey);
     final marks = key == null ? null : _scope.marks;
-    var anySaving = false;
-    for (final cell in _cells) {
-      final id = cell.column.id;
-      final isSaving =
-          (editSaving != null && editSaving.contains(id)) ||
+    _saving = false;
+    for (final c in _cells) {
+      final id = c.column.id;
+      if (c.saving =
+          (editSaving?.contains(id) ?? false) ||
           (marks != null &&
               marks.markedColumns.contains(id) &&
-              marks.isSavingAt(key!, id));
-      cell.saving = isSaving;
-      if (isSaving) anySaving = true;
+              marks.isSavingAt(key!, id))) {
+        _saving = true;
+      }
     }
-    _saving = anySaving;
-    if (anySaving) _scope.onSavingCellSeen?.call();
+    if (_saving) _scope.onSavingCellSeen?.call();
   }
 
   void _guideRepaintTick() {
@@ -1380,37 +1224,38 @@ class RenderMzTableRow extends RenderBox
   // The cursor, the range or the focus changed: a paint when what this
   // row shows of them did (a layout when the row's focus restyles it).
   void _cursorMarksChanged() {
-    if (_w.role == .group) {
-      if (_holdsRowFocus == _rowFocused) return;
-      _rowFocused = !_rowFocused;
-      markNeedsSemanticsUpdate();
-      return markNeedsPaint();
-    }
-    if (_w.role == .header) {
-      final col = _cursorMarks?.headerColumn;
-      if (col == _signature) return;
-      _signature = col;
+    if (_w.role == .group || _w.role == .header) {
+      final changed = _w.role == .group
+          ? _holdsRowFocus != _rowFocused
+          : _cursorMarks?.headerColumn != _signature;
+      if (!changed) return;
+      if (_w.role == .group) {
+        _rowFocused = !_rowFocused;
+      } else {
+        _signature = _cursorMarks?.headerColumn;
+      }
       markNeedsPaint();
       return markNeedsSemanticsUpdate();
     }
     if (_w.role != .data) return;
-    final sig = _cursorMarks?.signatureOf(_w.index, _w.rowKey, _solution);
-    final rf = _holdsRowFocus;
-    if (rf != _rowFocused) {
-      _rowFocused = rf;
-      _signature = sig;
-      if (_scope.theme.rowTextStyle != null || _scope.style?.row != null) {
-        _markNeedsTextLayout();
-      } else {
-        markNeedsPaint();
-      }
-      return markNeedsSemanticsUpdate();
-    }
-    if (sig == _signature) return;
+    final (sig, rf) = (
+      _cursorMarks?.signatureOf(_w.index, _w.rowKey, _solution),
+      _holdsRowFocus,
+    );
+    if (rf == _rowFocused && sig == _signature) return;
+    final rfCh = rf != _rowFocused;
+    _rowFocused = rf;
     _signature = sig;
-    markNeedsPaint();
-    if (_restyledCells case final cells?) {
-      _childManager?.restyleCells(_askedCells = cells);
+    if (rfCh &&
+        (_scope.theme.rowTextStyle != null || _scope.style?.row != null)) {
+      _markNeedsTextLayout();
+    } else {
+      markNeedsPaint();
+      if (!rfCh) {
+        if (_restyledCells case final c?) {
+          _childManager?.restyleCells(_askedCells = c);
+        }
+      }
     }
     markNeedsSemanticsUpdate();
   }
@@ -1435,32 +1280,42 @@ class RenderMzTableRow extends RenderBox
     }
   }
 
-  void _bindPlan({required bool add}) {
-    if (add) _lastPreview = _scope.plan.preview?.value;
-    _listen(_scope.plan.preview, _previewChanged, add: add);
-    _listen(_scope.plan.slide, _slideChanged, add: add);
-  }
+  MzRowSignals get _coreSignals => (
+    _scope.horizontal.body,
+    _scope.horizontal.leading,
+    _scope.horizontal.trailing,
+    _scope.hover,
+    _scope.plan.preview,
+    _scope.plan.slide,
+  );
 
-  void _bindHorizontal({required bool add}) {
-    final h = _scope.horizontal;
-    _listen(h.body, _offsetChanged, add: add);
-    _listen(h.leading, _offsetChanged, add: add);
-    _listen(h.trailing, _offsetChanged, add: add);
+  void _bindCore({required bool add}) {
+    if (add) {
+      _lastPreview = _scope.plan.preview?.value;
+      _scope.textCache.rowHub.attach(this, _coreSignals);
+    } else {
+      _scope.textCache.rowHub.detach(this, _coreSignals);
+    }
   }
 
   void _bind({required bool add}) {
-    _bindPlan(add: add);
-    _bindHorizontal(add: add);
-    _listen(_cursorMarks?.listenable, _cursorMarksChanged, add: add);
-    _listen(_scope.hover, _hoverChanged, add: add);
-    _listen(_scope.marks, _marksChanged, add: add);
-    _listen(_scope.flash, _flashTick, add: add);
-    _listen(_scope.saving, _savingTick, add: add);
-    _listen(_scope.treeGuideHover, _guideRepaintTick, add: add);
-    _listen(_scope.treeGuideGlow, _guideGlowTick, add: add);
-    _listen(_scope.treeGuides?.repaint, _guideRepaintTick, add: add);
-    _listen(_moveActions, markNeedsSemanticsUpdate, add: add);
+    _bindCore(add: add);
+    for (final (l, fn) in [
+      (_cursorMarks?.listenable, _cursorMarksChanged),
+      ..._scopeListens(_scope),
+      (_moveActions, markNeedsSemanticsUpdate),
+    ]) {
+      _listen(l, fn, add: add);
+    }
   }
+
+  @override
+  void onRowSignal(int kind) => switch (kind) {
+    1 => _offsetChanged(),
+    2 => _hoverChanged(),
+    3 => _previewChanged(),
+    _ => _slideChanged(),
+  };
 
   // A sideways scroll: a layout when a column comes into or leaves the
   // window (its text is read and laid out, and its semantics built
@@ -1534,30 +1389,30 @@ class RenderMzTableRow extends RenderBox
 
   @override
   void detach() {
+    _pre = null;
     _bind(add: false);
     _syncSemanticsListener(active: false);
     _presses?.clear();
     _guideTapLevel = null;
     _guideTapPointer = null;
     _mouseOver = false;
-    _semantics.clear();
+    _semanticsField?.clear();
     super.detach();
   }
 
   void _releasePaintState() {
-    if (_clipLayers case final layers?) {
-      for (final h in layers) {
-        h.layer = null;
-      }
-      _clipLayers = null;
+    for (final h in _clipLayers ?? const <LayerHandle<ClipRectLayer>>[]) {
+      h.layer = null;
     }
-    _painter.clearStripClips();
-    _pinBuckets = null;
+    _clipLayers = null;
+    _painterField?.clearStripClips();
   }
 
   @override
   void dispose() {
-    _releaseTexts();
+    for (final c in _cells) {
+      c.release();
+    }
     _releasePaintState();
     _paintRects.clear();
     _leafIndexFor = _leafIndex = null;
@@ -1594,7 +1449,7 @@ class RenderMzTableRow extends RenderBox
   List<MzRowCell> _measured = const [];
 
   // Those of them whose text the last layout measured.
-  final _textMeasured = <MzRowCell>[];
+  List<MzRowCell>? _textMeasured;
 
   // The cells whose layout the next layout may keep: [_cells], until a
   // change of what the cells show lets go of them (as a new
@@ -1613,8 +1468,11 @@ class RenderMzTableRow extends RenderBox
   MzRowText get texts => _text;
 
   // The painting of the row's decorations, lines and painted cells
-  // ([MzRowCellPainter]).
-  late final MzRowCellPainter _painter = MzRowCellPainter(this);
+  // ([MzRowCellPainter]), created lazily so plain widget rows allocate none.
+  MzRowCellPainter? _painterField;
+  MzRowCellPainter get _painter => _painterField ??= MzRowCellPainter(this);
+
+  bool _hasUnlaid = false;
 
   // Lays the row out again, its cells' text included.
   void _markNeedsTextLayout() {
@@ -1626,7 +1484,7 @@ class RenderMzTableRow extends RenderBox
   @override
   void systemFontsDidChange() {
     _laidOut = const [];
-    super.systemFontsDidChange();
+    markNeedsLayout();
   }
 
   // The ids of [_cells], for telling whether a scroll moves the window.
@@ -1651,53 +1509,84 @@ class RenderMzTableRow extends RenderBox
     for (RenderObject? n = this; n != null; n = n.parent) {
       final up = n.parent;
       if (up is RenderFlex) return true;
-      if (up is RenderSliver) {
-        final c = up.constraints;
-        final p = c.remainingPaintExtent;
-        if (!p.isFinite || p <= 0) return true;
-        if (up.childScrollOffset(n) case final off?) {
-          final top = off - c.scrollOffset;
-          return top + (hasSize ? size.height : _w.extent!) > 0 && top < p;
-        }
-        return true;
-      }
+      if (up is! RenderSliver) continue;
+      final (c, off) = (up.constraints, up.childScrollOffset(n));
+      final p = c.remainingPaintExtent;
+      if (!p.isFinite || p <= 0 || off == null) return true;
+      final (top, h) = (off - c.scrollOffset, _scope.table?.header);
+      final pin = h != null && h.pinned && !h.autoHeight
+          ? (h.height ?? _scope.theme.headerHeight)
+          : 0.0;
+      return top + (_w.extent ?? size.height) > 0 && top < p - pin;
     }
     return true;
   }
 
   double get _effectiveColumnCache {
     final c = _scope.columnCacheExtent;
-    return _w.role != .data ||
-            _w.extent == null ||
-            !_scope.plan.hasWidgetColumns ||
-            c <= 0 ||
-            !c.isFinite ||
-            _verticallyVisible
-        ? c
-        : 0;
+    return _w.role == .filter
+        ? 0
+        : _w.role == .data &&
+              _w.extent != null &&
+              _scope.plan.hasWidgetColumns &&
+              c > 0 &&
+              c.isFinite
+        ? (_verticallyVisible
+              ? (_w.index == 0
+                    ? c
+                    : leadingPixels != 0 || trailingPixels != 0
+                    ? (_w.index.isOdd ? c * 0.25 : c)
+                    : _w.index.isOdd
+                    ? math.min(c * 0.25, bodyPixels * 0.5)
+                    : math.min(c, c * 0.25 + bodyPixels * 0.5))
+              : 0)
+        : c;
   }
+
+  _PreMount? _pre;
 
   /// Pre-computes widget cells during initial element mount when a solved
   /// column plan is already available; null falls back to layout.
   @internal
   List<MzTableRowCell>? preMountCells() {
-    final sol = _scope.plan.lastSolution;
-    final tStyle = _scope.theme.cellStyle;
+    final (sol, tStyle) = (_scope.plan.lastSolution, _scope.theme.cellStyle);
     if (sol == null ||
         _w.role != .data ||
         _w.extent == null ||
         _w.geometry != null ||
         _w.disclosure != null ||
         _editingColumn != null ||
-        (_edits?.editing ?? false) ||
+        _edits != null ||
         _scope.style != null ||
         _scope.theme.rowTextStyle != null ||
         tStyle?.textStyle != null ||
         !_scope.plan.hasWidgetColumns) {
       return null;
     }
+    final key = (
+      bodyPixels,
+      leadingPixels,
+      trailingPixels,
+      _effectiveColumnCache,
+    );
+    final ids = sol.windowAt(
+      scroll: key.$1,
+      leadingScrollAreaScroll: key.$2,
+      trailingScrollAreaScroll: key.$3,
+      cacheExtent: key.$4,
+    );
+    final cache = _scope.textCache;
+    if (cache.preMountMemo case final _PreMemo m
+        when identical(m.$1, sol) &&
+            identical(m.$2, ids) &&
+            m.$3 == _textDirection &&
+            identical(m.$4, tStyle)) {
+      if (m.$6 != null) _pre = (sol, key, ids, m.$5, m.$6!);
+      return m.$6;
+    }
+    final slots = _scope.plan.windowSlotsOf(sol, ids);
     List<MzTableRowCell>? out;
-    for (final s in _scope.plan.windowSlotsOf(sol, _windowOf(sol))) {
+    for (final s in slots) {
       final col = s.column;
       if (s.minimized || col.cellBuilder == null) continue;
       if (col.cellFormat != null || col.cellStyle?.textStyle != null) {
@@ -1709,14 +1598,16 @@ class RenderMzTableRow extends RenderBox
         end: null,
         minimized: false,
         textStyle: null,
-        alignment: (col.cellStyle ?? tStyle)?.alignment,
+        alignment: (col.cellStyle ?? tStyle)?.alignment?.resolve(
+          _textDirection,
+        ),
       ));
     }
+    cache.preMountMemo = (sol, ids, _textDirection, tStyle, slots, out);
+    if (out != null) _pre = (sol, key, ids, slots, out);
     return out;
   }
 
-  // The ids the window shows at the current offsets, in display order
-  // ([MzColumnSolution.windowAt]).
   List<Object> _windowOf(MzColumnSolution solution) => solution.windowAt(
     scroll: bodyPixels,
     leadingScrollAreaScroll: leadingPixels,
@@ -1724,37 +1615,25 @@ class RenderMzTableRow extends RenderBox
     cacheExtent: _effectiveColumnCache,
   );
 
-  void _releaseTexts() {
-    for (final cell in _cells) {
-      cell.release();
-    }
-  }
-
-  // The row's states, for resolving its styles.
-  MzTableStates _states(MzRowStyle? rowStyle) {
-    final disabled =
-        !_delegateRowEnabled || (rowStyle != null && !rowStyle.enabled);
-    final selected = (_w.selected ?? false) && !disabled;
-    final highlighted = rowStyle?.highlighted ?? false;
-    final editing = _edits?.editing ?? false;
-    final pressed = _presses?.isNotEmpty ?? false;
-    if (!(selected ||
-        _hovered ||
-        pressed ||
-        _rowFocused ||
-        disabled ||
-        highlighted ||
-        editing)) {
+  MzTableStates _states(MzRowStyle? rs) {
+    final dis = !_delegateRowEnabled || (rs != null && !rs.enabled);
+    final (sel, hl, ed, pr) = (
+      (_w.selected ?? false) && !dis,
+      rs?.highlighted ?? false,
+      _edits?.editing ?? false,
+      _presses?.isNotEmpty ?? false,
+    );
+    if (!(sel || _hovered || pr || _rowFocused || dis || hl || ed)) {
       return MzTableStates.none;
     }
     return MzTableStates({
-      if (selected) WidgetState.selected,
+      if (sel) WidgetState.selected,
       if (_hovered) WidgetState.hovered,
-      if (pressed) WidgetState.pressed,
+      if (pr) WidgetState.pressed,
       if (_rowFocused) WidgetState.focused,
-      if (disabled) WidgetState.disabled,
-      if (highlighted) MzTableState.highlighted,
-      if (editing) MzTableState.editing,
+      if (dis) WidgetState.disabled,
+      if (hl) MzTableState.highlighted,
+      if (ed) MzTableState.editing,
     });
   }
 
@@ -1762,10 +1641,8 @@ class RenderMzTableRow extends RenderBox
   bool get isRowEnabled => _delegateRowEnabled && (_rowStyle?.enabled ?? true);
 
   bool get _delegateRowEnabled {
-    if (_w.role != .data || _w.index < 0) return true;
-    final table = _scope.table;
-    if (table == null || _w.index >= table.delegate.rowCount) return true;
-    return table.delegate.isRowEnabled(_w.index);
+    final d = _w.role == .data && _w.index >= 0 ? _scope.table?.delegate : null;
+    return d == null || _w.index >= d.rowCount || d.isRowEnabled(_w.index);
   }
 
   /// The app's style of this data row (`MzTableStyle.row`), read now;
@@ -1774,47 +1651,37 @@ class RenderMzTableRow extends RenderBox
 
   MzRowStyle? get _rowStyle {
     if (_w.role != .data || _w.index < 0) return null;
-    if (_scope.table case final table?
-        when _w.index >= table.delegate.rowCount) {
-      return null;
-    }
-    return _scope.style?.row?.call(_w.index);
+    final d = _scope.table?.delegate;
+    return d != null && _w.index >= d.rowCount
+        ? null
+        : _scope.style?.row?.call(_w.index);
   }
 
-  /// The mouse cursor over the cell of [column] (null: over no cell), as
-  /// the 1.x table's rows chose it as the mouse tracker asked: the cell style's
-  /// for the cell's states with the pointer on it (an enabled row), else
-  /// the row style's (`MzRowStyle.cursor`), else [MouseCursor.defer].
+  /// The mouse cursor over the cell of [column] (null: over no cell).
   MouseCursor cursorOver(MzColumn? column) {
-    final rowStyle = _rowStyle;
-    if (column != null && _delegateRowEnabled && (rowStyle?.enabled ?? true)) {
-      final row = _states(rowStyle);
-      final states = MzTableStates([
-        ...row,
-        ...row.tableStates,
+    final rs = _w.role == .data && _w.index >= 0 ? _rowStyle : null;
+    if (column != null && _delegateRowEnabled && (rs?.enabled ?? true)) {
+      final r = _states(rs);
+      final st = MzTableStates([
+        ...r,
+        ...r.tableStates,
         WidgetState.hovered,
         MzTableState.rowHovered,
       ]);
       final cell = _cellById(column.id);
-      final own = cell?.style?.cursor?.resolve(states);
-      if (own != null && own != MouseCursor.defer) return own;
-      if (cell != null && isEditableCell(cell) && !showsEditor(column.id)) {
-        final editCursor = _scope.theme.cellTheme.editableCellStyle?.cursor
-            ?.resolve(states);
-        if (editCursor != null && editCursor != MouseCursor.defer) {
-          return editCursor;
-        }
+      for (final c in [
+        cell?.style?.cursor?.resolve(st),
+        if (cell != null && isEditableCell(cell) && !showsEditor(column.id))
+          _scope.theme.cellTheme.editableCellStyle?.cursor?.resolve(st),
+      ]) {
+        if (c != null && c != MouseCursor.defer) return c;
       }
     }
-    return rowStyle?.cursor ?? MouseCursor.defer;
+    return rs?.cursor ?? MouseCursor.defer;
   }
 
-  MzRowCell? _cellById(Object id) {
-    for (final cell in _cells) {
-      if (cell.column.id == id) return cell;
-    }
-    return null;
-  }
+  MzRowCell? _cellById(Object id) =>
+      _cells.where((c) => c.column.id == id).firstOrNull;
 
   /// Whether the row shows the keyboard focus as a row (row focus, or a
   /// group row that holds the cursor), for tests.
@@ -1841,60 +1708,57 @@ class RenderMzTableRow extends RenderBox
   /// as a test reads `RenderParagraph.text`'s style.
   @visibleForTesting
   Map<Object, TextStyle> get debugTextStyles {
-    final leaves = markLeaves;
-    final rects = _resolveMarkRects(leaves);
+    final (l, r) = (markLeaves, _resolveMarkRects(markLeaves));
     return {
-      for (final cell in _cells)
-        if (cell.textStyle case final style?)
-          cell.column.id: cell.style?.textStyle == null
-              ? style
+      for (final c in _cells)
+        if (c.textStyle case final st?)
+          c.column.id: c.style?.textStyle == null
+              ? st
               : _text.widgetTextStyle(
-                  cell,
+                  c,
                   _rowText,
-                  marksOn(cell, _states(_rowStyle), leaves, rects).states,
+                  marksOn(c, _states(_rowStyle), l, r).states,
                 ),
     };
   }
 
-  /// The paragraph each painted text of the window paints now, by column
-  /// id: the layout's, or the one laid out again at paint in the style of
-  /// the cell's own states; for tests.
+  /// The paragraph each painted text of the window paints now, by column id.
   @visibleForTesting
   Map<Object, MzCachedParagraph> get debugPaintedParagraphs {
     final styles = debugTextStyles;
     return {
-      for (final cell in _cells)
-        if (styles[cell.column.id] case final style?)
-          cell.column.id: ?_text.paintedText(cell, style)?.paragraph,
+      for (final c in _cells)
+        if (styles[c.column.id] case final st?)
+          c.column.id: ?_text.paintedText(c, st)?.paragraph,
     };
   }
 
-  /// Where each cell of the window shows in the row, at the current
-  /// offsets, by column id (cells scrolled out of their region left out):
-  /// for tests, as a test of `Text` reads `tester.getRect`.
+  /// Where each cell of the window shows in the row, at the current offsets.
   @visibleForTesting
   Map<Object, Rect> get debugCellRects => {
-    for (final cell in _cells)
-      if (cellPlaceOf(cell) case (final left, final width))
-        cell.column.id: Rect.fromLTWH(left, 0, width, size.height),
+    for (final c in _cells)
+      if (cellPlaceOf(c) case (final l, final w))
+        c.column.id: .fromLTWH(l, 0, w, size.height),
   };
 
-  /// Where each painted text sits in the row, by column id: for tests, as
-  /// a test of `Text` reads `tester.getRect` of its paragraph.
+  Rect? _textRectOf(MzRowCell c, double l, double top, double h) =>
+      switch (_text.laidOut(c)) {
+        final t? =>
+          (Offset(l, top) + t.at(h)) &
+              Size(t.paragraph.exactWidth, t.paragraph.height),
+        null => null,
+      };
+
+  /// Where each painted text sits in the row, by column id.
   @visibleForTesting
   Map<Object, Rect> get debugTextRects => {
-    for (final cell in _cells)
-      if ((cellPlaceOf(cell), _text.laidOut(cell))
-          case ((final left, _), final text?) when !cell.joinsUp)
-        cell.column.id:
-            (Offset(left, 0) + text.at(size.height)) &
-            Size(text.paragraph.exactWidth, text.paragraph.height),
+    for (final c in _cells)
+      if (!c.joinsUp)
+        if (cellPlaceOf(c) case (final l, _))
+          c.column.id: ?_textRectOf(c, l, 0, size.height),
   };
 
-  /// The cells the row laid out, in display order: the column each starts
-  /// at, the group a band cell shows, its text, its row-local rect (over
-  /// the rows above for a rising cell) and its text's, where the offsets
-  /// show them: for tests, as a test reads `RenderParagraph.text`.
+  /// The cells the row laid out, in display order.
   @visibleForTesting
   List<MzTableRowDebugCell> get debugCells => [
     for (final c in _cells)
@@ -1903,56 +1767,51 @@ class RenderMzTableRow extends RenderBox
           column: c.column.id,
           group: c.group?.id,
           text: c.shown,
-          rect: Rect.fromLTWH(l, -c.rise, w, size.height + c.rise),
-          textRect: switch (_text.laidOut(c)) {
-            final t? =>
-              (Offset(l, -c.rise) + t.at(size.height + c.rise)) &
-                  Size(t.paragraph.exactWidth, t.paragraph.height),
-            null => null,
-          },
+          rect: .fromLTWH(l, -c.rise, w, size.height + c.rise),
+          textRect: _textRectOf(c, l, -c.rise, size.height + c.rise),
         ),
   ];
 
-  /// The ids of the columns the row lays out (its window), in display
-  /// order.
+  /// The ids of the columns the row lays out (its window), in display order.
   @visibleForTesting
   List<Object> get debugWindow => List.unmodifiable(_windowIds);
 
-  /// The ids of the laid-out cells the row paints selected (in a range, a
-  /// selected column or selected by themselves): for tests.
+  /// The ids of the laid-out cells the row paints selected: for tests.
   @visibleForTesting
-  Set<Object> get debugSelectedCells => switch (_debugMarkInputs) {
-    (final m?, final l?, final r?) when isRowEnabled => {
-      for (final c in _cells)
-        if (leafIndexOf(l)[c.column.id] case final at?
-            when m.isSelectedIn(_w.index, at, l, r, end: lastPlaceOf(c, at)))
-          c.column.id,
-    },
-    _ => const {},
-  };
+  Set<Object> get debugSelectedCells =>
+      _w.role == .data && isRowEnabled && _resolveMarkRects(markLeaves) != null
+      ? {
+          for (final c in _cells)
+            if (leafIndexOf(markLeaves!)[c.column.id] case final at?
+                when _cursorMarks!.isSelectedIn(
+                  _w.index,
+                  at,
+                  markLeaves!,
+                  _resolveMarkRects(markLeaves)!,
+                  end: lastPlaceOf(c, at),
+                ))
+              c.column.id,
+        }
+      : const {};
 
-  /// The selection outline's edges the row paints on each laid-out cell,
-  /// by column id (cells with none left out), in display order: for
-  /// tests.
+  /// The selection outline's edges the row paints on each laid-out cell.
   @visibleForTesting
   Map<Object, ({bool top, bool bottom, bool left, bool right})>
-  get debugRangeEdges => switch (_debugMarkInputs) {
-    (final m?, final l?, final r?) => {
-      for (final c in _cells)
-        if (leafIndexOf(l)[c.column.id] case final at?)
-          if (m.rangeEdgesIn(_w.index, at, r, end: lastPlaceOf(c, at))
-              case final e when e.top || e.bottom || e.left || e.right)
-            c.column.id: e,
-    },
-    _ => const {},
-  };
-
-  (MzCursorRangeMarks?, List<MzColumn>?, List<(int, int, int, int)>?)
-  get _debugMarkInputs {
-    final leaves = _w.role == .data ? markLeaves : null;
-    final rects = _resolveMarkRects(leaves);
-    return rects == null ? (null, null, null) : (_cursorMarks, leaves, rects);
-  }
+  get debugRangeEdges =>
+      _w.role == .data && _resolveMarkRects(markLeaves) != null
+      ? {
+          for (final c in _cells)
+            if (leafIndexOf(markLeaves!)[c.column.id] case final at?)
+              if (_cursorMarks!.rangeEdgesIn(
+                    _w.index,
+                    at,
+                    _resolveMarkRects(markLeaves)!,
+                    end: lastPlaceOf(c, at),
+                  )
+                  case final e when e.top || e.bottom || e.left || e.right)
+                c.column.id: e,
+        }
+      : const {};
 
   // The row's height before its cells: the role's theme height.
   double get _baseHeight => switch (_w.role) {
@@ -1973,36 +1832,15 @@ class RenderMzTableRow extends RenderBox
     .placeholder || .custom => _scope.theme.rowHeight,
   };
 
-  static MzRowCell? _findKept(
-    List<MzRowCell> laidOut,
-    Map<Object, MzRowCell>? keptMap,
-    Object id,
-    int hint,
-  ) {
-    if (keptMap != null) return keptMap[id];
-    if (hint < laidOut.length && laidOut[hint].column.id == id) {
-      return laidOut[hint];
-    }
-    for (final c in laidOut) {
-      if (c.column.id == id) return c;
-    }
-    return null;
-  }
-
-  // The cells the window shows at [solution], in display order: a band
-  // row's merged cell once, keyed by the leaf it starts at; a hollow one
-  // (left for a cell rising from a row below) not at all. A cell laid
-  // out before ([_laidOut]) at the same columns, width and [room] is
-  // kept, with its laid-out text.
   List<MzRowCell> _cellsOfWindow(
     MzColumnSolution solution,
     double? room,
-    List<Object> ids,
-  ) {
-    final band = _band;
-    final laidOut = _laidOut;
+    List<Object> ids, {
+    List<MzWindowSlot>? slots,
+  }) {
+    final (band, laidOut, isBand) = (_band, _laidOut, _w.role == .band);
     final keptMap = laidOut.length > 24
-        ? {for (final cell in laidOut) cell.column.id: cell}
+        ? {for (final c in laidOut) c.column.id: c}
         : null;
     final run = _w.role == .group
         ? _labelRun = _labelRunOf(solution)
@@ -2016,29 +1854,19 @@ class RenderMzTableRow extends RenderBox
     final spanJoins = joins && data.spansColumns;
     final joinLeaves = spanJoins ? data.leavesFor(solution) : null;
     final joinLeafIndex = joinLeaves != null ? leafIndexOf(joinLeaves) : null;
-    var hasPrevStarts = false;
-    List<int>? prevStarts;
-    List<int>? getPrevStarts() {
-      if (!hasPrevStarts) {
-        hasPrevStarts = true;
-        prevStarts = data!.startsOf(_w.index - 1, solution: solution);
-      }
-      return prevStarts;
+    List<int>? Function() lazyStarts(int r) {
+      var done = false;
+      List<int>? c;
+      return () => done
+          ? c
+          : (done = true, c = data!.startsOf(r, solution: solution)).$2;
     }
 
-    var hasNextStarts = false;
-    List<int>? nextStarts;
-    List<int>? getNextStarts() {
-      if (!hasNextStarts) {
-        hasNextStarts = true;
-        nextStarts = data!.startsOf(_w.index + 1, solution: solution);
-      }
-      return nextStarts;
-    }
-
-    List<int>? getOwnStarts() => starts;
-
-    final window = <MzRowCell>[];
+    final (prevStarts, nextStarts) = spanJoins
+        ? (lazyStarts(_w.index - 1), lazyStarts(_w.index + 1))
+        : (null, null);
+    List<int>? ownStarts() => starts;
+    var atIdx = 0;
     MzRowCell take(
       MzColumn col,
       MzColumnPin reg,
@@ -2047,8 +1875,16 @@ class RenderMzTableRow extends RenderBox
       List<Object> cIds = const [],
       MzColumnGroup? grp,
       double rise = 0,
+      double? start,
     }) {
-      final old = _findKept(laidOut, keptMap, col.id, window.length);
+      final old = laidOut.isEmpty
+          ? null
+          : keptMap != null
+          ? keptMap[col.id]
+          : (atIdx < laidOut.length && laidOut[atIdx].column.id == col.id
+                ? laidOut[atIdx]
+                : laidOut.where((c) => c.column.id == col.id).firstOrNull);
+      atIdx++;
       final cell =
           old != null &&
               identical(old.column, col) &&
@@ -2058,39 +1894,52 @@ class RenderMzTableRow extends RenderBox
               (identical(old.ids, cIds) || listEquals(old.ids, cIds)) &&
               old.width == w &&
               old.room == room
-          ? old
-          : MzRowCell(col, reg, w, room, ids: cIds, group: grp, minimized: min);
+          ? (old..start = start)
+          : MzRowCell(
+              col,
+              reg,
+              w,
+              room,
+              ids: cIds,
+              group: grp,
+              minimized: min,
+              start: start,
+            );
+      if (!joins) {
+        return cell
+          ..joinsUp = false
+          ..joinsDown = false
+          ..rise = rise;
+      }
+      bool m(int r, List<int>? Function()? up, List<int>? Function()? own) =>
+          data.mergesUp(
+            r,
+            col,
+            aboveStarts: up,
+            rowStarts: own,
+            resolvedLeaves: joinLeaves,
+            leafIndex: joinLeafIndex,
+          );
       return cell
-        ..joinsUp =
-            joins &&
-            data.mergesUp(
-              _w.index,
-              col,
-              aboveStarts: spanJoins ? getPrevStarts : null,
-              rowStarts: spanJoins ? getOwnStarts : null,
-              resolvedLeaves: joinLeaves,
-              leafIndex: joinLeafIndex,
-            )
-        ..joinsDown =
-            joins &&
-            data.mergesUp(
-              _w.index + 1,
-              col,
-              aboveStarts: spanJoins ? getOwnStarts : null,
-              rowStarts: spanJoins ? getNextStarts : null,
-              resolvedLeaves: joinLeaves,
-              leafIndex: joinLeafIndex,
-            )
+        ..joinsUp = m(_w.index, prevStarts, spanJoins ? ownStarts : null)
+        ..joinsDown = m(_w.index + 1, spanJoins ? ownStarts : null, nextStarts)
         ..rise = rise;
     }
 
-    final isBand = _w.role == .band;
     if (band == null && starts == null && run.isEmpty) {
+      final resolved = slots ?? _scope.plan.windowSlotsOf(solution, ids);
       return [
-        for (final s in _scope.plan.windowSlotsOf(solution, ids))
-          take(s.column, s.region, s.width, min: !isBand && s.minimized),
+        for (final s in resolved)
+          take(
+            s.column,
+            s.region,
+            s.width,
+            min: !isBand && s.minimized,
+            start: s.start,
+          ),
       ];
     }
+    final window = <MzRowCell>[];
     Map<Object, int>? leafAt;
     final seen = <Object>{};
     final leaves =
@@ -2107,29 +1956,28 @@ class RenderMzTableRow extends RenderBox
       if (!seen.add(start) || (band?.rowsAbove[start] ?? 0) < 0) continue;
       final column = _scope.plan.columnById(start);
       if (column == null) continue;
-      var cellIds = const <Object>[];
-      var width = solution.widthById[start] ?? 0;
       final count = band?.spans[start] ?? 1;
       final span = place == null
           ? null
           : _spanIds(starts!, leaves, starts[place]);
-      if (run.length > 1 && start == run.first) {
-        cellIds = run;
-      } else if (span != null && span.length > 1) {
-        cellIds = span;
-      } else if (count > 1) {
-        final dLeaves = _scope.plan.displayLeavesAt(solution.viewportWidth);
-        final at = (leafAt ??= leafIndexOf(dLeaves))[start]!;
-        cellIds = [for (var i = at; i < at + count; i++) dLeaves[i].id];
-      }
-      if (cellIds.isNotEmpty) {
-        width = cellIds.fold(0, (s, l) => s + (solution.widthById[l] ?? 0));
-      }
-      final rows = band?.rowsAbove[start] ?? 0;
-      final tops = _bandTops;
-      final rise = rows > 0 && tops != null && tops.isNotEmpty
-          ? tops.last - tops[math.max(0, tops.length - 1 - rows)]
-          : 0.0;
+      final cellIds = run.length > 1 && start == run.first
+          ? run
+          : span != null && span.length > 1
+          ? span
+          : count > 1
+          ? [
+              for (
+                var i = (leafAt ??= leafIndexOf(leaves))[start]!, k = 0;
+                k < count;
+                k++
+              )
+                leaves[i + k].id,
+            ]
+          : const <Object>[];
+      final width = cellIds.isNotEmpty
+          ? cellIds.fold<double>(0, (s, l) => s + (solution.widthById[l] ?? 0))
+          : solution.widthById[start] ?? 0;
+      final (rows, tops) = (band?.rowsAbove[start] ?? 0, _bandTops);
       window.add(
         take(
           column,
@@ -2138,7 +1986,9 @@ class RenderMzTableRow extends RenderBox
           min: !isBand && _isMinimized(solution, start),
           cIds: cellIds,
           grp: isBand ? band?.groups[start] : null,
-          rise: rise,
+          rise: rows > 0 && tops != null && tops.isNotEmpty
+              ? tops.last - tops[math.max(0, tops.length - 1 - rows)]
+              : 0,
         ),
       );
     }
@@ -2191,37 +2041,38 @@ class RenderMzTableRow extends RenderBox
     ...s.trailingIds,
   ];
 
-  List<Object> _labelRunOf(MzColumnSolution solution) {
-    final shown = _shownIds(solution);
+  List<Object> _labelRunOf(MzColumnSolution s) {
+    final shown = _shownIds(s);
     final runs = <List<Object>>[];
     List<Object>? open;
-    MzColumnPin? region;
+    MzColumnPin? reg;
     for (final id in shown) {
       if (_scope.plan.columnById(id)?.aggregate != null ||
           id == _w.checkboxColumn) {
         open = null;
         continue;
       }
-      final at = solution.regionOf(id);
-      if (open == null || at != region) runs.add(open = []);
-      region = at;
+      final at = s.regionOf(id);
+      if (open == null || at != reg) runs.add(open = []);
+      reg = at;
       open.add(id);
     }
     if (runs.isEmpty) {
-      if (shown.isEmpty) return const [];
-      return [
-        shown.firstWhere(
-          (id) => id != _w.checkboxColumn,
-          orElse: () => shown.first,
-        ),
-      ];
+      return shown.isEmpty
+          ? const []
+          : [
+              shown.firstWhere(
+                (id) => id != _w.checkboxColumn,
+                orElse: () => shown.first,
+              ),
+            ];
     }
     double wOf(List<Object> r) =>
-        r.fold(0, (sum, id) => sum + (solution.widthById[id] ?? 0));
-    for (final run in runs) {
-      if (wOf(run) >= _kMinLabelWidth) return run;
-    }
-    return runs.reduce((a, b) => wOf(b) > wOf(a) ? b : a);
+        r.fold(0, (sum, id) => sum + (s.widthById[id] ?? 0));
+    return runs.firstWhere(
+      (r) => wOf(r) >= _kMinLabelWidth,
+      orElse: () => runs.reduce((a, b) => wOf(b) > wOf(a) ? b : a),
+    );
   }
 
   /// Returns whether [cell] shows the row's [disclosure]: the disclosure's
@@ -2235,16 +2086,6 @@ class RenderMzTableRow extends RenderBox
   /// Returns whether [id] is the column of a group row's label cell (the first
   /// of its label run).
   bool isLabel(Object id) => _labelRun.isNotEmpty && id == _labelRun.first;
-
-  // The width of [cell]: its column's, or the sum of a merged cell's.
-  static double _widthOf(MzColumnSolution solution, MzRowCell cell) {
-    if (cell.ids.isEmpty) return solution.widthById[cell.column.id] ?? 0;
-    var width = 0.0;
-    for (final id in cell.ids) {
-      width += solution.widthById[id] ?? 0;
-    }
-    return width;
-  }
 
   // Whether [cell] grows a row that measures its cells: a data column
   // that drives the height; every cell of an [autoHeight] footer or app
@@ -2276,7 +2117,14 @@ class RenderMzTableRow extends RenderBox
     final width = constraints.maxWidth;
     final before = _solution;
     final solution = _solution = _scope.plan.solve(width);
-    final ids = _windowOf(solution);
+    final pre = _pre;
+    _pre = null;
+    final hit =
+        pre != null &&
+        identical(pre.$1, solution) &&
+        pre.$2 ==
+            (bodyPixels, leadingPixels, trailingPixels, _effectiveColumnCache);
+    final ids = hit ? pre.$3 : _windowOf(solution);
     final least = _w.extent ?? _baseHeight;
     final fixed = constraints.hasTightHeight
         ? constraints.maxHeight
@@ -2286,7 +2134,12 @@ class RenderMzTableRow extends RenderBox
 
     // The window's cells, in display order: the ones laid out before at
     // the same size kept.
-    final window = _cellsOfWindow(solution, fixed, ids);
+    final window = _cellsOfWindow(
+      solution,
+      fixed,
+      ids,
+      slots: hit ? pre.$4 : null,
+    );
     final measured =
         _keptMountedCells(
           solution,
@@ -2304,21 +2157,40 @@ class RenderMzTableRow extends RenderBox
       measured,
       carries: !labels || identical(solution, before),
     );
-    _askForWidgets(window, measured, width);
+    if (hit && !SemanticsBinding.instance.semanticsEnabled) {
+      _askedCells = pre.$5;
+      _askedSpoken = const [];
+    } else {
+      _askForWidgets(window, measured, width);
+    }
 
     var height = _showTexts(window, fixed, fixed ?? least);
-    _textMeasured.clear();
+    if (_layouts >= 2 &&
+        fixed != null &&
+        _isPlainColdRow &&
+        window.isNotEmpty &&
+        !window.any((c) => c.carriedIn == _layouts)) {
+      _warmPlainWindow(solution, window);
+    }
+    _hasUnlaid = window.any((c) => c.laidOut == null && c.content != null);
+    if (_hasUnlaid && _layouts == 1 && _isPlainColdRow) {
+      _scope.textCache.coldUnlaidRows++;
+    }
+    _textMeasured?.clear();
     if (fixed == null) height = _measureTexts(measured, height);
     _releaseAllBut(window, shown);
     if (firstChild != null) {
-      for (final cell in measured) {
-        cell.child = _childManager?.childOf(cell.column.id);
+      for (final c in measured) {
+        c.child = _childManager?.childOf(c.column.id);
       }
       if (fixed == null) {
         height = _measureBoxes(measured, _measureBoxes(window, height));
       }
-      _layoutBoxes(window, height);
-      _layoutBoxes(measured, height);
+      for (final c in measured.isEmpty ? window : window.followedBy(measured)) {
+        if (c.child case final ch?) {
+          _layoutChild(c, ch, c.width, height + c.rise);
+        }
+      }
     }
     _cells = _laidOut = window;
     _measured = measured;
@@ -2336,53 +2208,39 @@ class RenderMzTableRow extends RenderBox
     }
   }
 
-  // The cells out of the [window] that drive the height of a row without a
-  // fixed one (MzColumn.drivesHeight), or null without one: their text is
-  // measured from its metrics, their widgets mounted; only the window
-  // paints. A band row's cells are its groups': it measures the window's.
-  List<MzRowCell>? _measuredCells(
-    MzColumnSolution solution,
-    List<MzRowCell> window,
-  ) {
+  List<MzRowCell>? _measuredCells(MzColumnSolution s, List<MzRowCell> window) {
     if (_w.role == .band) return null;
-    // A merged cell's covered columns size nothing; a span out of the
-    // window measures at its width (MzMergedCells).
     final shown = {
-      for (final cell in window) ...[cell.column.id, ...cell.ids],
+      for (final c in window) ...[c.column.id, ...c.ids],
     };
     final spans = _w.role == .data ? _w.geometry : null;
-    final starts = spans != null
-        ? _laidOutStarts
-        : _ownStartsOf(cellText, solution);
+    final starts = spans != null ? _laidOutStarts : _ownStartsOf(cellText, s);
     final leaves =
-        spans?.leavesFor(solution) ??
-        _scope.plan.displayLeavesAt(solution.viewportWidth);
+        spans?.leavesFor(s) ?? _scope.plan.displayLeavesAt(s.viewportWidth);
     final placeOf = starts == null ? null : leafIndexOf(leaves);
     List<MzRowCell>? cells;
-    for (final id in _shownIds(solution)) {
+    for (final id in _shownIds(s)) {
       final col = _scope.plan.columnById(id);
-      if (col == null || shown.contains(id) || _isMinimized(solution, id)) {
+      final place = placeOf?[id];
+      if (col == null ||
+          shown.contains(id) ||
+          _isMinimized(s, id) ||
+          (place != null && starts![place] != place)) {
         continue;
       }
-      final place = placeOf?[id];
-      if (place != null && starts![place] != place) continue;
       final ids = place == null
           ? const <Object>[]
           : _spanIds(starts!, leaves, place);
-      final spansMore = ids.length > 1;
-      var width = spansMore ? 0.0 : solution.widthById[id]!;
-      if (spansMore) {
-        for (final id in ids) {
-          width += solution.widthById[id] ?? 0;
-        }
-      }
+      final w = ids.length > 1
+          ? ids.fold<double>(0, (sum, l) => sum + (s.widthById[l] ?? 0))
+          : s.widthById[id]!;
       final cell =
           MzRowCell(
               col,
-              solution.regionOf(id),
-              width,
+              s.regionOf(id),
+              w,
               null,
-              ids: spansMore ? ids : const [],
+              ids: ids.length > 1 ? ids : const [],
             )
             ..joinsUp =
                 _w.role == .data &&
@@ -2392,13 +2250,8 @@ class RenderMzTableRow extends RenderBox
     return cells;
   }
 
-  // The [measured] cells and the ones that stay mounted out of the [window],
-  // laid out where their columns are and not painted: a header cell its
-  // column keeps built (MzColumn.maintainHeaderState), the edited cell (its
-  // editor keeps its focus and text input) and the cells the row keeps
-  // mounted (a filter row's boxes).
   List<MzRowCell>? _keptMountedCells(
-    MzColumnSolution solution,
+    MzColumnSolution sol,
     List<MzRowCell> window,
     List<MzRowCell>? measured,
   ) {
@@ -2417,16 +2270,12 @@ class RenderMzTableRow extends RenderBox
     ]) {
       if (window.any((c) => c.column.id == id) ||
           (cells?.any((c) => c.column.id == id) ?? false) ||
-          _isMinimized(solution, id)) {
+          _isMinimized(sol, id)) {
         continue;
       }
-      if ((_scope.plan.columnById(id), solution.widthById[id]) case (
-        final column?,
-        final width?,
-      )) {
-        (cells ??= []).add(
-          MzRowCell(column, solution.regionOf(id), width, null),
-        );
+      final (c, w) = (_scope.plan.columnById(id), sol.widthById[id]);
+      if (c != null && w != null) {
+        (cells ??= []).add(MzRowCell(c, sol.regionOf(id), w, null));
       }
     }
     return cells;
@@ -2456,7 +2305,7 @@ class RenderMzTableRow extends RenderBox
       } else if (carries && (cell.content != null || cell.child != null)) {
         cell.carriedIn = _layouts;
       } else {
-        cell.clear();
+        if (cell.hasPainted) cell.clear();
         final col = cell.column;
         if (isPlain && col.cellFormat == null && col.enabledOf == null) {
           cell
@@ -2473,24 +2322,24 @@ class RenderMzTableRow extends RenderBox
     if (measured.isNotEmpty) measured.forEach(_text.restyle);
     final rowStyle = _laidOutRowStyle = _rowStyle;
     final states = _states(rowStyle);
-    _rowText = _text.rowTextStyle(rowStyle, states);
+    _rowText =
+        _w.role == .data &&
+            rowStyle == null &&
+            _scope.theme.rowTextStyle == null &&
+            states.isEmpty
+        ? _scope.textStyle
+        : _text.rowTextStyle(rowStyle, states);
     _rowStates = states;
   }
 
-  // Whether [cell] keeps what the last layout read: it is the object that
-  // layout kept, marked by this one.
-  bool _isCarried(MzRowCell cell) => cell.carriedIn == _layouts;
-
-  // Asks the child manager for the widget cells of [window] and [measured],
-  // which it builds now if they changed. A data row of texts has none.
   void _askForWidgets(
     List<MzRowCell> window,
     List<MzRowCell> measured,
     double width,
   ) {
-    final manager = _childManager;
+    final m = _childManager;
     List<MzTableRowCell>? asked;
-    if (manager != null &&
+    if (m != null &&
         (_w.role != .data ||
             _scope.plan.hasWidgetColumns ||
             _editingColumn != null ||
@@ -2499,59 +2348,38 @@ class RenderMzTableRow extends RenderBox
             _w.checkboxColumn != null ||
             _w.cellBuilder != null ||
             _hasMinimized)) {
-      // What the marks put on the cells, for their text styles.
       final leaves = _signature == null
           ? null
           : _scope.plan.displayLeavesAt(width);
       final rects = _resolveMarkRects(leaves);
-      for (final cell in window) {
-        if (_hasWidget(cell, manager)) {
-          (asked ??= []).add(_askedCell(cell, leaves, rects));
+      for (final c in measured.isEmpty ? window : window.followedBy(measured)) {
+        if ((_w.role == .custom || _w.role == .footer) &&
+            (c.carriedIn == _layouts
+                ? c.content != null
+                : (c.read = _text.plainTextOf(c.column)) != null)) {
+          continue;
         }
-      }
-      for (final cell in measured) {
-        if (_hasWidget(cell, manager)) {
-          (asked ??= []).add(_askedCell(cell, leaves, rects));
+        if (m.buildsCell(c.column, group: c.group, minimized: c.minimized)) {
+          (asked ??= []).add(_askedCell(c, leaves, rects));
         }
       }
     }
     _askedCells = asked ?? const [];
-    // While a screen reader is on, the painted cells' spoken words
-    // (`MzColumn.semanticsText`), read with the widget cells.
     _askedSpoken =
         _w.role == .data && SemanticsBinding.instance.semanticsEnabled
         ? [
-            for (final cell in window)
-              if (cell.column.semanticsText != null && !cell.minimized) cell,
+            for (final c in window)
+              if (c.column.semanticsText != null && !c.minimized) c,
           ]
         : const [];
-    if (manager != null &&
+    if (m != null &&
         (_askedSpoken.isNotEmpty ||
-            manager.needsCellUpdate(_askedCells) ||
-            (_askedCells.isEmpty &&
-                (firstChild != null || manager.hasAnyCells)))) {
+            m.needsCellUpdate(_askedCells) ||
+            (_askedCells.isEmpty && (firstChild != null || m.hasAnyCells)))) {
       runLayoutCallback();
     }
   }
 
-  // Whether [manager] builds [cell]; an app row's or a footer's cell with a
-  // text paints it.
-  bool _hasWidget(MzRowCell cell, MzTableRowChildManager manager) {
-    if (_w.role == .custom || _w.role == .footer) {
-      final hasText = _isCarried(cell)
-          ? cell.content != null
-          : (cell.read = _text.plainTextOf(cell.column)) != null;
-      if (hasText) return false;
-    }
-    return manager.buildsCell(
-      cell.column,
-      group: cell.group,
-      minimized: cell.minimized,
-    );
-  }
-
-  // The widget cell to build for [cell], in the text style of its states
-  // where that is not the table's.
   MzTableRowCell _askedCell(
     MzRowCell cell,
     List<MzColumn>? leaves,
@@ -2564,18 +2392,14 @@ class RenderMzTableRow extends RenderBox
     if (hasRowStyle ||
         ownText != null ||
         !identical(_rowText, _scope.textStyle)) {
-      final hasRowStates =
+      final states =
           leaves == null &&
-          !_hovered &&
-          !(cell.columnStyle?.highlighted ?? false) &&
-          cell.column.enabledOf == null;
-      textStyle = _text.widgetTextStyle(
-        cell,
-        _rowText,
-        hasRowStates
-            ? _rowStates
-            : marksOn(cell, _rowStates, leaves, rects).states,
-      );
+              !_hovered &&
+              !(cell.columnStyle?.highlighted ?? false) &&
+              cell.column.enabledOf == null
+          ? _rowStates
+          : marksOn(cell, _rowStates, leaves, rects).states;
+      textStyle = _text.widgetTextStyle(cell, _rowText, states);
       if (!hasRowStyle &&
           identical(textStyle, _scope.textStyle) &&
           (ownText == null || ownText is WidgetStatePropertyAll<TextStyle?>)) {
@@ -2592,25 +2416,65 @@ class RenderMzTableRow extends RenderBox
     );
   }
 
-  // Gives the [window]'s cells their children and the others their texts.
-  // Returns [least], or what the texts of a row without a [fixed] height need:
-  // only such a row lays them out here, any other when it paints.
   double _showTexts(List<MzRowCell> window, double? fixed, double least) {
     var height = least;
     final hasChildren = firstChild != null;
     var next = firstChild;
     _maxRise = 0;
+    final fastPlain =
+        fixed != null &&
+        !hasChildren &&
+        _w.role == .data &&
+        _scope.tooltips == null &&
+        markKey == null &&
+        _w.disclosure == null &&
+        _edits?.pending == null &&
+        _w.itemIndex == null;
+    final idx = _w.index;
     for (final cell in window) {
-      _maxRise = math.max(_maxRise, cell.rise);
-      final id = cell.column.id;
-      if (next != null &&
-          (next.parentData! as MzCellParentData).columnId == id) {
-        cell.child = next;
-        next = childAfter(next);
-      } else {
-        cell.child = hasChildren ? _childManager?.childOf(id) : null;
+      if (cell.rise > _maxRise) _maxRise = cell.rise;
+      if (fastPlain) {
+        cell.child = null;
+        if ((cell.carriedIn == _layouts && cell.content != null) ||
+            cell.minimized) {
+          continue;
+        }
+        if (cell.column.text case final fn?
+            when cell.column.richText == null &&
+                identical(cell.read, MzRowCell.unread) &&
+                !cell.hasPainted) {
+          final s = fn(idx);
+          if (s.isNotEmpty) {
+            cell
+              ..content = s
+              ..shown = s
+              ..textStyle = cell.style == null
+                  ? _rowText
+                  : _text.widgetTextStyle(cell, _rowText, _rowStates);
+          }
+          continue;
+        }
+        _showText(cell);
+        continue;
       }
-      _showText(cell);
+      final id = cell.column.id;
+      if (hasChildren) {
+        if (next != null &&
+            (next.parentData! as MzCellParentData).columnId == id) {
+          cell.child = next;
+          next = childAfter(next);
+        } else {
+          cell.child = _childManager?.childOf(id);
+        }
+      } else {
+        cell.child = null;
+      }
+      if (cell.child == null ||
+          _scope.tooltips != null ||
+          cell.hasPainted ||
+          cell.content != null) {
+        _showText(cell);
+      }
       if (fixed == null && _drives(cell)) {
         height = math.max(height, _text.laidOut(cell)?.height ?? 0);
       }
@@ -2618,97 +2482,86 @@ class RenderMzTableRow extends RenderBox
     return height;
   }
 
-  // Gives [cell] its text, its icon and its toggle, if it is not carried.
   void _showText(MzRowCell cell) {
     final hasWidget = cell.child != null;
-    if (hasWidget && cell.hasPainted) cell.clear();
-    // A carried widget cell whose builder now gives none paints its text:
-    // it is read now.
-    if (_isCarried(cell) && (cell.content != null || hasWidget)) return;
-    if (cell.minimized) return;
-    final column = cell.column;
+    if (hasWidget && (cell.hasPainted || cell.content != null)) cell.clear();
+    if ((cell.carriedIn == _layouts && (cell.content != null || hasWidget)) ||
+        cell.minimized) {
+      return;
+    }
+    final col = cell.column;
     Object? text;
     if (!hasWidget) {
       text = _w.role != .band
-          ? _readText(cell)
+          ? (identical(cell.read, MzRowCell.unread)
+                ? _text.textOf(col)
+                : cell.read)
           : cell.group == null
           ? null
           : _groupName(cell.group!);
-      if (cell.hasPainted) {
-        cell.clear();
-      } else {
-        cell.read = MzRowCell.unread;
-      }
+      cell.hasPainted ? cell.clear() : cell.read = MzRowCell.unread;
     }
     if (_scope.tooltips != null && _w.role == .data) {
-      final note = column.noteOf?.call(_w.index);
+      final note = col.noteOf?.call(_w.index);
       if (note != null && note.isNotEmpty) cell.note = note;
-      cell.tip = column.tooltip?.call(_w.index);
+      cell.tip = col.tooltip?.call(_w.index);
     }
     if (hasWidget) return;
+    TextStyle ownStyle() =>
+        _rowText.merge(cell.style?.textStyle?.resolve(_rowStates));
     if (markKey case final key?
-        when _scope.marks!.markedColumns.contains(column.id)) {
-      cell.bar = _scope.marks!.barAt(key, column.id);
-      if (_scope.marks!.iconAt(key, column.id) case final icon?) {
-        _text.layoutIcon(cell, icon, _ownTextStyle(cell), cell.width);
+        when _scope.marks!.markedColumns.contains(col.id)) {
+      cell.bar = _scope.marks!.barAt(key, col.id);
+      if (_scope.marks!.iconAt(key, col.id) case final ic?) {
+        _text.layoutIcon(cell, ic, ownStyle(), cell.width);
       }
     }
-    if (disclosesIn(cell)) _text.layoutToggle(cell, _ownTextStyle(cell));
+    if (disclosesIn(cell)) _text.layoutToggle(cell, ownStyle());
     if (text != null && text != '') {
       _text.show(cell, text, _rowText, _rowStates);
     }
   }
 
-  // The text of [cell], read before in this layout or now.
-  Object? _readText(MzRowCell cell) => identical(cell.read, MzRowCell.unread)
-      ? _text.textOf(cell.column)
-      : cell.read;
-
-  TextStyle _ownTextStyle(MzRowCell cell) =>
-      _rowText.merge(cell.style?.textStyle?.resolve(_rowStates));
-
-  // Whether [cell], whose text was measured out of the window, has another text
-  // or layout style now.
   bool _measuresAnew(MzRowCell cell) {
     final text = _text.textOf(cell.column);
     return (text == '' ? null : text) != cell.content ||
         !MzRowText.laysOutSame(cell.style, _text.cellStyleOf(cell));
   }
 
-  // Returns [least], or what the texts of the [measured] cells need.
   double _measureTexts(List<MzRowCell> measured, double least) {
     var height = least;
     for (final cell in measured) {
       final id = cell.column.id;
       if ((_childManager?.hasCell(id) ?? false) || !_drives(cell)) continue;
-      _textMeasured.add(cell);
-      final text = _readText(cell);
+      (_textMeasured ??= []).add(cell);
+      final text = identical(cell.read, MzRowCell.unread)
+          ? _text.textOf(cell.column)
+          : cell.read;
       if (text == null || text == '') continue;
       final key = markKey;
       _text.show(cell, text, _rowText, _rowStates);
-      final laidOut = _text.laidOut(
-        cell,
-        hasIcon:
-            key != null &&
-            _scope.marks!.markedColumns.contains(id) &&
-            _scope.marks!.iconAt(key, id) != null,
-      );
-      if (laidOut != null) {
-        height = math.max(height, laidOut.height);
-        laidOut.paragraph.release();
+      if (_text.laidOut(
+            cell,
+            hasIcon:
+                key != null &&
+                _scope.marks!.markedColumns.contains(id) &&
+                _scope.marks!.iconAt(key, id) != null,
+          )
+          case final lo?) {
+        height = math.max(height, lo.height);
+        lo.paragraph.release();
       }
       cell.laidOut = null;
     }
     return height;
   }
 
-  // Lets go of the cells [shown] before that are not in the [window].
   void _releaseAllBut(List<MzRowCell> window, List<MzRowCell> shown) {
     _flashing = _saving = false;
     for (final cell in window) {
       cell.shownIn = _layouts;
-      if (cell.flashes) _flashing = true;
-      if (cell.saving) _saving = true;
+      _flashing |= cell.flashes;
+      _saving |= cell.saving;
     }
     for (final cell in shown) {
       if (cell.shownIn != _layouts) cell.release();
@@ -2716,7 +2569,6 @@ class RenderMzTableRow extends RenderBox
     if (_saving) _scope.onSavingCellSeen?.call();
   }
 
-  // Returns [least], or what the children of [cells] need.
   double _measureBoxes(List<MzRowCell> cells, double least) {
     var height = least;
     for (final cell in cells) {
@@ -2725,25 +2577,18 @@ class RenderMzTableRow extends RenderBox
       final pad = showsEditor(cell.column.id)
           ? EdgeInsets.zero
           : cell.style?.padding?.resolve(_textDirection) ?? EdgeInsets.zero;
-      final width = math.max<double>(0, cell.width - pad.horizontal);
-      final double needed;
-      if (_needsBoxLayout(box)) {
-        box.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
-        needed = box.size.height;
-      } else {
-        needed = box.getMinIntrinsicHeight(width);
-      }
+      final w = math.max<double>(0, cell.width - pad.horizontal);
+      final needed = _needsBoxLayout(box)
+          ? (box..layout(
+                  BoxConstraints.tightFor(width: w),
+                  parentUsesSize: true,
+                ))
+                .size
+                .height
+          : box.getMinIntrinsicHeight(w);
       height = math.max(height, needed + pad.vertical);
     }
     return height;
-  }
-
-  void _layoutBoxes(List<MzRowCell> cells, double height) {
-    for (final cell in cells) {
-      if (cell.child case final box?) {
-        _layoutChild(cell, box, cell.width, height + cell.rise);
-      }
-    }
   }
 
   /// The table node above the row, or null.
@@ -2770,16 +2615,14 @@ class RenderMzTableRow extends RenderBox
   // Whether [node]'s subtree contains a render object that cannot report
   // intrinsic dimensions (such as `LayoutBuilder` or a viewport) and must
   // be measured via box layout instead.
-  static bool _needsBoxLayout(RenderObject node) {
+  bool _needsBoxLayout(RenderObject node) {
     if (node is RenderAbstractLayoutBuilderMixin ||
         node is RenderAbstractViewport ||
         node is RenderTwoDimensionalViewport) {
       return true;
     }
     var found = false;
-    node.visitChildren((child) {
-      if (!found && _needsBoxLayout(child)) found = true;
-    });
+    node.visitChildren((c) => found = found || _needsBoxLayout(c));
     return found;
   }
 
@@ -2797,8 +2640,8 @@ class RenderMzTableRow extends RenderBox
     final rects = _resolveMarkRects(leaves);
     return [
       for (final a in _askedCells)
-        switch (byId[a.column.id]) {
-          final c? when byState(c) => (
+        if (byId[a.column.id] case final c? when byState(c))
+          (
             column: a.column,
             group: a.group,
             end: a.end,
@@ -2809,9 +2652,9 @@ class RenderMzTableRow extends RenderBox
               marksOn(c, _rowStates, leaves, rects).states,
             ),
             alignment: a.alignment,
-          ),
-          _ => a,
-        },
+          )
+        else
+          a,
     ];
   }
 
@@ -2845,33 +2688,15 @@ class RenderMzTableRow extends RenderBox
   bool get sizedByParent => !_measures;
 
   @override
-  void performResize() {
-    size = computeDryLayout(constraints);
-  }
+  void performResize() => size = computeDryLayout(constraints);
 
-  // The height a row sized by its constraints takes ([sizedByParent]),
-  // or null for a row that grows to its cells.
   double? get _ownHeight => _measures ? null : _w.extent ?? _baseHeight;
 
-  // After a change of [sizedByParent] or of the height it gives (it was
-  // [before]), the row is sized again, as
-  // `RenderConstrainedOverflowBox.fit` does.
-  void _ownHeightChanged(double? before) {
-    if (_ownHeight != before) markNeedsLayoutForSizedByParentChange();
-  }
-
-  bool _hasWideBandCell(MzColumnSolution solution) {
-    final w = size.width;
-    for (final cell in _cells) {
-      if (cell.group == null || cell.child == null) continue;
-      final (clipLeft, clipRight) = _regionBounds(solution, cell.region, w);
-      final regionWidth = clipRight - clipLeft;
-      if (regionWidth > 0 && _widthOf(solution, cell) > regionWidth) {
-        return true;
-      }
-    }
-    return false;
-  }
+  bool _hasWideBandCell(MzColumnSolution s) => _cells.any((c) {
+    if (c.group == null || c.child == null) return false;
+    final (l, r) = _regionBounds(s, c.region, size.width);
+    return r > l && c.width > r - l;
+  });
 
   // Lays [box] out in its [width] x [height] cell, tight, as a
   // `ListView.builder` item fills its slot, inside the cell style's
@@ -2885,37 +2710,35 @@ class RenderMzTableRow extends RenderBox
     double width,
     double height,
   ) {
-    final padding = showsEditor(cell.column.id)
+    final pad = showsEditor(cell.column.id)
         ? EdgeInsets.zero
         : switch (cell.style?.padding) {
             null => EdgeInsets.zero,
             final EdgeInsets e => e,
             final g => g.resolve(_textDirection),
           };
-    var boxWidth = width;
-    var shiftX = 0.0;
+    var (bw, sx) = (width, 0.0);
     if (_w.role == .band && cell.group != null && _solution != null) {
-      final s = _solution!;
-      final w = constraints.maxWidth;
-      final (clipLeft, clipRight) = _regionBounds(s, cell.region, w);
-      final regionW = clipRight - clipLeft;
-      if (regionW > 0 && width > regionW) {
+      final (s, w) = (_solution!, constraints.maxWidth);
+      final (cl, cr) = _regionBounds(s, cell.region, w);
+      final rw = cr - cl;
+      if (rw > 0 && width > rw) {
         if (_cellLeftOf(s, cell, w, width) case final left?) {
-          boxWidth = regionW;
-          shiftX = (clipLeft - left).clamp(0.0, width - boxWidth);
+          bw = rw;
+          sx = (cl - left).clamp(0.0, width - bw);
         }
       }
     }
     box.layout(
       BoxConstraints.tightFor(
-        width: math.max(0, boxWidth - padding.horizontal),
-        height: math.max(0, height - padding.vertical),
+        width: math.max(0, bw - pad.horizontal),
+        height: math.max(0, height - pad.vertical),
       ),
     );
-    (box.parentData! as MzCellParentData).offset = Offset(
-      shiftX + padding.left,
-      padding.top,
-    );
+    (box.parentData! as MzCellParentData).offset =
+        sx == 0 && pad.left == 0 && pad.top == 0
+        ? Offset.zero
+        : Offset(sx + pad.left, pad.top);
   }
 
   // Whether the row grows to its cells (no fixed height): a data row
@@ -2953,21 +2776,32 @@ class RenderMzTableRow extends RenderBox
     double rowWidth,
     double width,
   ) {
-    final id = cell.column.id;
+    final region = cell.region;
     final inArea =
-        cell.region == .leadingScrollArea || cell.region == .trailingScrollArea;
-    final span = inArea
-        ? areaSpanOf(solution, id, cell.region)
-        : solution.shownSpanOf(
-            id,
-            scroll: bodyPixels,
-            leadingScrollAreaScroll: leadingPixels,
-            trailingScrollAreaScroll: trailingPixels,
-          );
-    if (span == null) return null;
-    final start = span.$1;
-    return (rtl ? rowWidth - start - width : start) +
-        (inArea ? 0 : _slideOf(cell));
+        region == .leadingScrollArea || region == .trailingScrollArea;
+    final double? start;
+    if (cell.start case final s?) {
+      start = region == .none
+          ? solution.leadingPinnedWidth - bodyPixels + s
+          : s;
+    } else {
+      final id = cell.column.id;
+      start =
+          (inArea
+                  ? areaSpanOf(solution, id, region)
+                  : solution.shownSpanOf(
+                      id,
+                      scroll: bodyPixels,
+                      leadingScrollAreaScroll: leadingPixels,
+                      trailingScrollAreaScroll: trailingPixels,
+                    ))
+              ?.$1;
+    }
+    if (start == null) return null;
+    final base = rtl ? rowWidth - start - width : start;
+    return inArea || _scope.plan.slide == null || _scope.plan.preview == null
+        ? base
+        : base + _slideOf(cell);
   }
 
   /// The physical left of [cell] in the row, and its width, where the
@@ -2975,7 +2809,7 @@ class RenderMzTableRow extends RenderBox
   (double, double)? cellPlaceOf(MzRowCell cell) {
     final s = _solution;
     if (s == null) return null;
-    final w = _widthOf(s, cell);
+    final w = cell.width;
     return switch (_cellLeftOf(s, cell, size.width, w)) {
       final left? => (left, w),
       null => null,
@@ -3038,9 +2872,7 @@ class RenderMzTableRow extends RenderBox
   bool get hasMinimized => _hasMinimized;
   bool _hasMinimized = false;
 
-  // Reusable cell buckets for pinned-row painting (bodyPlain, bodyStuck,
-  // leadArea, trailArea, pins); cleared when unpinned or disposed.
-  List<List<MzRowCell>>? _pinBuckets;
+  static const _pinBucket = [0, 5, 5, 1, 2, 3, 4];
 
   @override
   bool get isRepaintBoundary => false;
@@ -3054,8 +2886,11 @@ class RenderMzTableRow extends RenderBox
     _paintedTrailing = trailingPixels;
     final rowStyle = _rowStyle;
     final states = _states(rowStyle);
-    _painter.beginMarksPass(solution);
-    final radius = _w.decorationRadius;
+    if (_cursorMarks != null && _signature != null) {
+      _painter.beginMarksPass(solution);
+    }
+    final (radius, t) = (_w.decorationRadius, _scope.theme);
+    Canvas canvasOf() => context.canvas;
     void withRadius(VoidCallback fn) {
       if (radius != null) {
         context.canvas
@@ -3066,147 +2901,118 @@ class RenderMzTableRow extends RenderBox
       if (radius != null) context.canvas.restore();
     }
 
-    Canvas canvasOf() => context.canvas;
     withRadius(
       () => _painter.paintDecorations(canvasOf, offset, rowStyle, states),
     );
-    void paintPass(List<MzRowCell>? cells, Rect? clip, int layer) {
-      if (cells != null && cells.isNotEmpty) {
-        _paintCells(context, offset, states, cells, clip: clip, layer: layer);
-      } else {
-        _clipLayers?[layer].layer = null;
-      }
-    }
-
-    final bodyClip = clipOf(solution, .none);
-    var (Rect? c0, Rect? c1, Rect? c1b, Rect? c2, Rect? c3) = (
-      null,
-      null,
-      null,
-      null,
-      null,
-    );
-    final pinned = solution.hasAnyPinning;
-    if (!pinned) {
-      _pinBuckets = null;
-      c0 =
+    final hasMarks = _painterField?.hasMarksPass ?? false;
+    final clips = hasMarks ? List<Rect?>.filled(5, null) : null;
+    void pass(List<MzRowCell> cells, Rect? clip, int layer) => cells.isNotEmpty
+        ? _paintCells(context, offset, states, cells, clip: clip, layer: layer)
+        : _clipLayers?[layer].layer = null;
+    List<List<MzRowCell>>? buckets;
+    if (!solution.hasAnyPinning) {
+      final c0 =
           solution.bodyContentWidth <= size.width &&
               bodyPixels == 0 &&
               _maxRise == 0
           ? null
-          : bodyClip;
+          : clipOf(solution, .none);
+      clips?[0] = c0;
       if (c0 == null) _clipLayers?[0].layer = null;
-      paintPass(_cells.isEmpty ? null : _cells, c0, 0);
+      pass(_cells, c0, 0);
       for (var i = 1; i < 5; i++) {
         _clipLayers?[i].layer = null;
       }
     } else {
-      final b = _pinBuckets ??= [for (var i = 0; i < 6; i++) <MzRowCell>[]];
-      for (final list in b) {
-        list.clear();
+      final b = buckets = _scope.textCache.pinBuckets;
+      for (final l in b) {
+        l.clear();
       }
-      for (final cell in _cells) {
-        b[switch (cell.region) {
-              .none => 0,
-              .leadingWhenScrolledPast => 1,
-              .trailingWhenScrolledPast => 2,
-              .leadingScrollArea => 3,
-              .trailingScrollArea => 4,
-              .leading || .trailing => 5,
-            }]
-            .add(cell);
+      for (final c in _cells) {
+        b[_pinBucket[c.region.index]].add(c);
       }
-      final (stuckLead, stuckTrail) = solution.stuckWidths(bodyPixels);
+      final (sL, sT) = solution.stuckWidths(bodyPixels);
       final bodyW = math.max<double>(
         0,
         size.width - solution.leadingPinnedWidth - solution.trailingPinnedWidth,
       );
-      final leadCap = math.min(
-        stuckLead,
-        math.max<double>(0, bodyW - stuckTrail),
-      );
-      c0 = b[0].isEmpty
-          ? null
-          : _plainBodyClip(solution, stuckLead, stuckTrail);
-      c1 = b[1].isEmpty ? null : _plainBodyClip(solution, 0, stuckTrail);
-      c1b = b[2].isEmpty ? null : _plainBodyClip(solution, leadCap, 0);
-      c2 = b[3].isEmpty ? null : clipOf(solution, .leadingScrollArea);
-      c3 = b[4].isEmpty ? null : clipOf(solution, .trailingScrollArea);
-      paintPass(b[0], c0, 0);
-      paintPass(b[1], c1, 3);
-      paintPass(b[2], c1b, 4);
-      if (solution.leadingPinnedWidth > 0 || solution.trailingPinnedWidth > 0) {
-        _painter.paintPinnedFill(canvasOf, offset, solution, states);
+      void run(int idx, Rect clip, int layer) {
+        final c = b[idx].isEmpty ? null : clip;
+        clips?[idx] = c;
+        pass(b[idx], c, layer);
       }
-      paintPass(b[3], c2, 1);
-      paintPass(b[4], c3, 2);
+
+      run(0, _plainBodyClip(solution, sL, sT), 0);
+      run(1, _plainBodyClip(solution, 0, sT), 3);
+      run(
+        2,
+        _plainBodyClip(solution, math.min(sL, math.max(0, bodyW - sT)), 0),
+        4,
+      );
+      if (t.pinTheme.fill != null &&
+          (solution.leadingPinnedWidth > 0 ||
+              solution.trailingPinnedWidth > 0)) {
+        _painter.paintPinnedFill(context.canvas, offset, solution, states);
+      }
+      run(3, clipOf(solution, .leadingScrollArea), 1);
+      run(4, clipOf(solution, .trailingScrollArea), 2);
       if (b[5].isNotEmpty) _paintCells(context, offset, states, b[5]);
       _scope.textCache.pinEdges.paint(
         canvasOf,
         offset & size,
         solution,
-        shadow: _scope.theme.pinTheme.shadow ?? const MzPinShadow(),
-        line: _scope.theme.border?.pinned,
+        shadow: t.pinTheme.shadow ?? const MzPinShadow(),
+        line: t.border?.pinned,
         rtl: rtl,
         body: bodyPixels,
         leading: leadingPixels,
         trailing: trailingPixels,
       );
     }
-    withRadius(() {
-      _painter
-        ..paintRowLines(canvasOf, offset)
-        ..paintRunJoins(canvasOf, offset, solution, states);
-    });
-    if (_painter.hasMarksPass) {
-      _paintCellMarks(canvasOf, offset, pinned, c0, c1, c1b, c2, c3);
+    if (t.border != null) {
+      withRadius(() {
+        _painter.paintRowLinesDirect(context.canvas, offset);
+        if (_w.geometry != null) {
+          _painter.paintRunJoins(canvasOf, offset, solution, states);
+        }
+      });
     }
-    _painter.endMarksPass();
-    if (pinned) {
-      for (final list in _pinBuckets!) {
-        list.clear();
-      }
+    if (hasMarks) {
+      _paintCellMarks(context.canvas, offset, buckets, clips!);
+      _painterField!.endMarksPass();
     }
-    _painter.paintStrips(context, offset, solution);
+    if (_hasMinimized || (_painterField?.hasStripClips ?? false)) {
+      _painter.paintStrips(context, offset, solution);
+    }
   }
 
-  /// The visible clip rect of [region] at the current horizontal offset
+  /// The visible clip rect of [reg] at the current horizontal offset
   /// (accounting for stuck scrolled-past columns).
-  Rect visibleClipOf(MzColumnSolution solution, MzColumnPin region) {
-    var clip = clipOf(solution, region);
-    if (region == .none || mzIsScrolledPast(region)) {
-      final (lead, trail) = solution.stuckWidths(bodyPixels);
-      final bodyW = math.max<double>(
+  Rect visibleClipOf(MzColumnSolution s, MzColumnPin reg) {
+    final clip = clipOf(s, reg);
+    if (reg != .none && !mzIsScrolledPast(reg)) return clip;
+    final (lead, trail) = s.stuckWidths(bodyPixels);
+    final bw = math.max<double>(
+      0,
+      size.width - s.leadingPinnedWidth - s.trailingPinnedWidth,
+    );
+    final plain = switch (reg) {
+      .leadingWhenScrolledPast => _plainBodyClip(s, 0, trail),
+      .trailingWhenScrolledPast => _plainBodyClip(
+        s,
+        math.min(lead, math.max<double>(0, bw - trail)),
         0,
-        size.width - solution.leadingPinnedWidth - solution.trailingPinnedWidth,
-      );
-      final plain = switch (region) {
-        .leadingWhenScrolledPast => _plainBodyClip(solution, 0, trail),
-        .trailingWhenScrolledPast => _plainBodyClip(
-          solution,
-          math.min(lead, math.max<double>(0, bodyW - trail)),
-          0,
-        ),
-        _ => _plainBodyClip(solution, lead, trail),
-      };
-      clip = .fromLTRB(plain.left, clip.top, plain.right, clip.bottom);
-    }
-    return clip;
+      ),
+      _ => _plainBodyClip(s, lead, trail),
+    };
+    return .fromLTRB(plain.left, clip.top, plain.right, clip.bottom);
   }
 
-  // The clip of plain body cells: the body region with stuck scrolled-past
-  // strips cut out so body cells do not paint through scrolled-past pins.
-  Rect _plainBodyClip(
-    MzColumnSolution solution,
-    double stuckLead,
-    double stuckTrail,
-  ) {
-    if (stuckLead <= 0 && stuckTrail <= 0) {
-      return clipOf(solution, MzColumnPin.none);
-    }
+  Rect _plainBodyClip(MzColumnSolution s, double lead, double trail) {
+    if (lead <= 0 && trail <= 0) return clipOf(s, .none);
     final w = size.width;
-    final start = solution.leadingPinnedWidth + stuckLead;
-    final end = math.max(start, w - solution.trailingPinnedWidth - stuckTrail);
+    final start = s.leadingPinnedWidth + lead;
+    final end = math.max(start, w - s.trailingPinnedWidth - trail);
     final top = _maxRise > 0 && end > start ? -_maxRise : 0.0;
     return rtl
         ? Rect.fromLTRB(w - end, top, w - start, size.height)
@@ -3223,19 +3029,131 @@ class RenderMzTableRow extends RenderBox
   }
 
   List<LayerHandle<ClipRectLayer>>? _clipLayers;
-  LayerHandle<ClipRectLayer> _clipLayer(int index) => (_clipLayers ??= [
-    for (var i = 0; i < 5; i++) LayerHandle<ClipRectLayer>(),
-  ])[index];
+  LayerHandle<ClipRectLayer> _clipLayer(int index) => (_clipLayers ??=
+      List.generate(5, (_) => LayerHandle<ClipRectLayer>()))[index];
 
   /// Returns whether scrolled-past column [id] is stuck at the edge of the pins
   /// (the body scrolled past its own place), not at its own place.
   bool isStuck(Object id) {
-    final solution = _solution;
-    if (solution == null) return false;
-    final shown = solution.shownSpanOf(id, scroll: bodyPixels);
-    final own = solution.spanOf(id, scroll: bodyPixels);
-    return shown != null && own != null && shown.$1 != own.$1;
+    final s = _solution;
+    final a = s?.shownSpanOf(id, scroll: bodyPixels);
+    final b = s?.spanOf(id, scroll: bodyPixels);
+    return a != null && b != null && a.$1 != b.$1;
   }
+
+  static final _lineBreak = RegExp(r'[\n\r\x85\u2028\u2029]');
+
+  bool get _isPlainColdRow =>
+      _w.role == .data && !rtl && _w.disclosure == null && _w.geometry == null;
+
+  bool _cellVisible(MzColumnSolution sol, MzRowCell cell, double w, double px) {
+    final (bL, bR) = (sol.leadingPinnedWidth, w - sol.trailingPinnedWidth);
+    final left = cell.start != null
+        ? (cell.region == .none ? bL - px + cell.start! : cell.start!)
+        : _cellLeftOf(sol, cell, w, cell.width);
+    final (cL, cR) = cell.region == .none ? (bL, bR) : (0.0, w);
+    return left != null && left + cell.width > cL && left < cR;
+  }
+
+  /// Collects this row's uncached visible plain-text cells into [cache]'s
+  /// shared batch buffer when eligible for table-wide cold-burst batching,
+  /// returning the resolved style slot or `null` when skipped.
+  @internal
+  MzTextStyleSlot? collectColdPlainBatch(
+    MzTextCache cache,
+    MzTextStyleSlot? activeSlot,
+  ) {
+    final sol = _solution;
+    if (!_hasUnlaid ||
+        _layouts != 1 ||
+        !_isPlainColdRow ||
+        sol == null ||
+        sol.hasComplexPinning ||
+        _cells.length < 2) {
+      return null;
+    }
+    _hasUnlaid = false;
+    final slot =
+        activeSlot != null &&
+            identical(activeSlot.style, _rowText) &&
+            activeSlot.direction == _textDirection &&
+            activeSlot.scaler == _scope.textScaler
+        ? activeSlot
+        : cache.plainSlotOf(_rowText, _textDirection, _scope.textScaler);
+    if (activeSlot != null && !identical(slot, activeSlot)) {
+      cache
+        ..prewarmPlainBatch(activeSlot)
+        ..batchBuf.clear();
+    }
+    final (w, px) = (size.width, bodyPixels);
+    for (final cell in _cells) {
+      final (col, s) = (cell.column, cell.content);
+      if (cell.laidOut != null ||
+          cell.minimized ||
+          cell.icon != null ||
+          col.maxLines != 1 ||
+          col.textOverflow != .ellipsis ||
+          col.paint != null ||
+          s is! String ||
+          s.isEmpty ||
+          !identical(cell.textStyle, _rowText) ||
+          !_cellVisible(sol, cell, w, px)) {
+        continue;
+      }
+      final pad = _text.paddingOf(cell);
+      final inner = cell.width - pad.horizontal;
+      if (inner <= 0 || _lineBreak.hasMatch(s)) continue;
+      final (ax, ay) = _text.alignOf(
+        cell.style?.alignment ?? col.textAlignment,
+      );
+      if (cache.lookupPlainHit(s, slot, inner) case final hit?) {
+        cell.laidOut = MzRowCellText(
+          hit..retain(),
+          pad.left + (inner - hit.exactWidth) * (ax + 1) * 0.5,
+          pad,
+          ay,
+          cut: false,
+        );
+      } else {
+        cache.batchBuf.add((cell, s, inner, pad, ax, ay));
+      }
+    }
+    return slot;
+  }
+
+  void _warmPlainWindow(MzColumnSolution sol, List<MzRowCell> window) {
+    final c = _scope.textCache;
+    if (c.capacity == 0) return;
+    final slot = c.plainSlotOf(_rowText, _textDirection, _scope.textScaler);
+    final (w, px) = (sol.viewportWidth, bodyPixels);
+    for (final cell in window) {
+      if (cell.laidOut == null &&
+          _isPlainTextCell(cell) &&
+          _cellVisible(sol, cell, w, px)) {
+        _text.laidOut(cell, slot: slot);
+      }
+    }
+  }
+
+  static bool _isPlainCell(MzRowCell c) =>
+      !c.minimized &&
+      !c.joinsUp &&
+      !c.joinsDown &&
+      c.column.paint == null &&
+      c.column.divider == null &&
+      c.icon == null &&
+      c.toggle == null &&
+      c.bar == null;
+
+  static bool _isPlainTextCell(MzRowCell c) =>
+      _isPlainCell(c) && c.child == null && c.style == null && c.note == null;
+
+  static bool _isPlainWidgetCell(MzRowCell c) =>
+      _isPlainCell(c) &&
+      c.ids.isEmpty &&
+      !mzIsScrolledPast(c.region) &&
+      c.columnStyle == null &&
+      !(c.style?.paints ?? false);
 
   void _paintCells(
     PaintingContext context,
@@ -3246,37 +3164,95 @@ class RenderMzTableRow extends RenderBox
     int layer = 0,
   }) {
     if (cells.isEmpty || (clip != null && clip.isEmpty)) {
-      if (clip != null && _clipLayers != null) _clipLayers![layer].layer = null;
+      if (clip != null) _clipLayers?[layer].layer = null;
       return;
     }
     final shownIn = clip?.shift(offset);
     Canvas? clipped;
-    Canvas canvas() {
-      if (shownIn == null) return context.canvas;
-      return clipped ??= context.canvas
-        ..save()
-        ..clipRect(shownIn, doAntiAlias: false);
-    }
+    Canvas canvas() => shownIn == null
+        ? context.canvas
+        : (clipped ??= context.canvas
+            ..save()
+            ..clipRect(shownIn, doAntiAlias: false));
 
     final hasWidgets = firstChild != null;
-    final paintRects = _paintRects;
-    if (!hasWidgets) {
-      paintRects.clear();
-    } else if (paintRects.length < cells.length) {
-      paintRects.addAll(
-        List<Rect?>.filled(cells.length - paintRects.length, null),
-      );
-    } else {
-      paintRects.length = cells.length;
-    }
-    var hasChildren = false;
+    final paintRects = _paintRects..length = hasWidgets ? cells.length : 0;
+    final plainBase =
+        _w.role == .data &&
+        !_flashing &&
+        !(_painterField?.hasMarksPass ?? false) &&
+        _scope.style == null &&
+        _scope.treeGuides == null &&
+        !(_scope.theme.cellTheme.editableCellStyle?.paints ?? false) &&
+        _scope.plan.preview?.value == null &&
+        _scope.theme.border?.column == null;
+    final plainRow = hasWidgets && plainBase;
+    final plainText =
+        plainBase &&
+        !rtl &&
+        !_hovered &&
+        _scope.marks == null &&
+        _edits?.errors == null &&
+        !_saving;
+    final (leadW, bodyPx, rowH, cache) = (
+      _solution!.leadingPinnedWidth,
+      bodyPixels,
+      size.height,
+      _scope.textCache,
+    );
+    MzTextStyleSlot? plainSlot;
+    var (hasChildren, clipsChild) = (false, false);
     for (var i = 0; i < cells.length; i++) {
       final cell = cells[i];
+      if (plainText && cell.start != null && _isPlainTextCell(cell)) {
+        if (hasWidgets) paintRects[i] = null;
+        final left =
+            offset.dx +
+            (cell.region == .none ? leadW - bodyPx : 0.0) +
+            cell.start!;
+        if (shownIn == null ||
+            (left + cell.width > shownIn.left && left < shownIn.right)) {
+          if (cell.laidOut == null &&
+              plainSlot == null &&
+              _w.disclosure == null) {
+            plainSlot = cache.plainSlotOf(
+              _rowText,
+              _textDirection,
+              _scope.textScaler,
+            );
+          }
+          if (cell.laidOut ?? _text.laidOut(cell, slot: plainSlot)
+              case final t?) {
+            MzRowCellPainter.paintParagraph(
+              canvas(),
+              t.paragraph,
+              left,
+              offset.dy,
+              cell.width,
+              rowH,
+              left + t.x,
+              offset.dy + t.topOffset(rowH),
+            );
+          }
+        }
+        continue;
+      }
       if (cellRect(offset, cell) case final rect?
           when shownIn == null || rect.overlaps(shownIn)) {
         if (hasWidgets) paintRects[i] = rect;
-        _painter.paintCell(canvas, offset, rect, cell, states);
-        hasChildren |= hasWidgets && cell.child != null && !cell.minimized;
+        final child = hasWidgets && !cell.minimized ? cell.child : null;
+        if (!(plainRow && child != null && _isPlainWidgetCell(cell))) {
+          _painter.paintCell(canvas, offset, rect, cell, states);
+        }
+        if (child != null) {
+          hasChildren = true;
+          clipsChild |=
+              shownIn != null &&
+              (rect.left < shownIn.left ||
+                  rect.right > shownIn.right ||
+                  rect.top < shownIn.top ||
+                  rect.bottom > shownIn.bottom);
+        }
       } else if (hasWidgets) {
         paintRects[i] = null;
       }
@@ -3286,57 +3262,48 @@ class RenderMzTableRow extends RenderBox
       if (clip != null) _clipLayers?[layer].layer = null;
       return;
     }
-    void paintChildren(PaintingContext context, Offset offset) {
-      final draggedId = _w.role == .header
+    void paintChildren(PaintingContext ctx, Offset off) {
+      final dragId = _w.role == .header
           ? null
           : _scope.plan.preview?.value?.draggedId;
-      final dragMode =
-          _scope.table?.columnReordering?.sourceMode ?? MzDragSourceMode.ghost;
+      final mode = _scope.table?.columnReordering?.sourceMode ?? .ghost;
       for (var i = 0; i < cells.length; i++) {
-        final rect = paintRects[i];
-        final cell = cells[i];
-        if (rect == null || cell.minimized) continue;
-        if (cell.child case final child?) {
-          final isDragged = draggedId != null && cell.column.id == draggedId;
-          if (isDragged && dragMode == MzDragSourceMode.hidden) continue;
-          final childOffset =
-              rect.topLeft + (child.parentData! as MzCellParentData).offset;
-          if (isDragged && dragMode == MzDragSourceMode.ghost) {
-            context.pushOpacity(
-              Offset.zero,
-              90,
-              (c, o) => c.paintChild(child, o + childOffset),
-            );
-          } else {
-            context.paintChild(child, childOffset);
+        final (rect, cell) = (paintRects[i], cells[i]);
+        final child = rect == null || cell.minimized ? null : cell.child;
+        if (child == null) continue;
+        final dragged = dragId != null && cell.column.id == dragId;
+        if (dragged && mode == .hidden) continue;
+        final at =
+            rect!.topLeft + (child.parentData! as MzCellParentData).offset;
+        dragged && mode == .ghost
+            ? ctx.pushOpacity(.zero, 90, (c, o) => c.paintChild(child, o + at))
+            : ctx.paintChild(child, at);
+        if (treeGuides?.paintOrder == .aboveItems && disclosesIn(cell)) {
+          _painter.paintTreeGuides(ctx.canvas, off, rect, cell);
+          if (cell.toggle case final t?) {
+            _painter.paintToggleGlyph(ctx.canvas, rect, t, cell);
           }
-          if (treeGuides?.paintOrder == MzTreeGuidePaintOrder.aboveItems &&
-              disclosesIn(cell)) {
-            _painter.paintTreeGuides(context.canvas, offset, rect, cell);
-            if (cell.toggle case final toggle?) {
-              _painter.paintToggleGlyph(context.canvas, rect, toggle, cell);
-            }
-          }
-          if (cell.note != null && !cell.joinsUp) {
-            _painter.paintNoteMarker(() => context.canvas, rect);
-          }
-          if (cell.saving && !showsEditor(cell.column.id)) {
-            _painter.paintSaving(context.canvas, rect);
-          }
+        }
+        if (cell.note != null && !cell.joinsUp) {
+          _painter.paintNoteMarker(() => ctx.canvas, rect);
+        }
+        if (cell.saving && !showsEditor(cell.column.id)) {
+          _painter.paintSaving(ctx.canvas, rect);
         }
       }
     }
 
-    if (clip == null) {
+    if (clip == null || !clipsChild) {
+      if (clip != null) _clipLayers?[layer].layer = null;
       paintChildren(context, offset);
     } else {
-      final handle = _clipLayer(layer);
-      handle.layer = context.pushClipRect(
+      final h = _clipLayer(layer);
+      h.layer = context.pushClipRect(
         needsCompositing,
         offset,
         clip,
         paintChildren,
-        oldLayer: handle.layer,
+        oldLayer: h.layer,
       );
     }
   }
@@ -3344,27 +3311,19 @@ class RenderMzTableRow extends RenderBox
   // The marks ([MzRowCellPainter.paintMarks]) of each cell pass; a plain
   // body cell's leave out the rects of scrolled-past cells over it.
   void _paintCellMarks(
-    MzCanvasOf canvasOf,
+    Canvas canvas,
     Offset offset,
-    bool pinned,
-    Rect? c0,
-    Rect? c1,
-    Rect? c1b,
-    Rect? c2,
-    Rect? c3,
+    List<List<MzRowCell>>? b,
+    List<Rect?> clips,
   ) {
-    final marks = _cursorMarks!;
-    final canvas = canvasOf();
-    final cursor = _cursorColumn;
+    final (marks, cursor) = (_cursorMarks!, _cursorColumn);
     void pass(List<MzRowCell> cells, Rect? clip, [List<MzRowCell>? cutOut]) {
       if (cells.isEmpty || (clip != null && clip.isEmpty)) return;
       canvas.save();
       if (clip != null) canvas.clipRect(clip.shift(offset), doAntiAlias: false);
-      if (cutOut != null) {
-        for (final other in cutOut) {
-          if (cellRect(offset, other) case final rect?) {
-            canvas.clipRect(rect, clipOp: .difference, doAntiAlias: false);
-          }
+      for (final other in cutOut ?? const <MzRowCell>[]) {
+        if (cellRect(offset, other) case final rect?) {
+          canvas.clipRect(rect, clipOp: .difference, doAntiAlias: false);
         }
       }
       for (final cell in cells) {
@@ -3383,21 +3342,11 @@ class RenderMzTableRow extends RenderBox
       canvas.restore();
     }
 
-    if (!pinned) return pass(_cells, c0);
-    final b = _pinBuckets!;
-    final cutOut = b[1].isEmpty && b[2].isEmpty
-        ? null
-        : b[2].isEmpty
-        ? b[1]
-        : b[1].isEmpty
-        ? b[2]
-        : [...b[1], ...b[2]];
-    pass(b[0], c0, cutOut);
-    pass(b[1], c1);
-    pass(b[2], c1b);
-    pass(b[3], c2);
-    pass(b[4], c3);
-    pass(b[5], null);
+    if (b == null) return pass(_cells, clips[0]);
+    final cut = b[1].isEmpty && b[2].isEmpty ? null : [...b[1], ...b[2]];
+    for (var i = 0; i < 6; i++) {
+      pass(b[i], i < 5 ? clips[i] : null, i == 0 ? cut : null);
+    }
   }
 
   /// Where [cell] paints, or null for a cell out of sight.
@@ -3432,11 +3381,9 @@ class RenderMzTableRow extends RenderBox
 
   /// How far above this row's top edge the cell at row-local [x] rises
   /// (non-zero for a grown leaf header under `MzBandLayout.spanned`), or 0.
-  double cellRiseAtX(double x) {
-    if (_maxRise == 0) return 0;
-    final id = columnAtX(x);
-    return id == null ? 0 : _cellById(id)?.rise ?? 0;
-  }
+  double cellRiseAtX(double x) => _maxRise == 0
+      ? 0
+      : (columnAtX(x) == null ? 0 : _cellById(columnAtX(x)!)?.rise ?? 0);
 
   /// The row-local rect of column [id]'s cell where the current offsets
   /// show it, clipped to its region (the part that shows: a tooltip's
@@ -3446,39 +3393,25 @@ class RenderMzTableRow extends RenderBox
   /// With [clipped] false, the whole cell's rect, wherever it is (a
   /// reveal's target: a cell past the view's edge).
   Rect? cellRectOf(Object id, {bool clipped = true}) {
-    final solution = _solution;
-    if (solution == null) return null;
+    final s = _solution;
+    if (s == null) return null;
     for (final cell in _cells) {
       if (cell.column.id != id && !cell.ids.contains(id)) continue;
-      final place = cellPlaceOf(cell);
-      if (place == null) return null;
-      final rect = Rect.fromLTWH(
-        place.$1,
-        -cell.rise,
-        place.$2,
-        size.height + cell.rise,
+      final rect = cellRect(.zero, cell);
+      if (rect == null || !clipped) return rect;
+      final vis = visibleClipOf(s, cell.region);
+      if (vis.right <= vis.left) return null;
+      final visible = rect.intersect(
+        .fromLTRB(vis.left, -cell.rise, vis.right, vis.bottom),
       );
-      if (!clipped) return rect;
-      var clip = regionRect(solution, cell.region);
-      if (cell.rise > 0) {
-        clip = .fromLTRB(clip.left, -cell.rise, clip.right, clip.bottom);
-      }
-      if (cell.region == .none || mzIsScrolledPast(cell.region)) {
-        final vis = visibleClipOf(solution, cell.region);
-        if (vis.right <= vis.left) return null;
-        clip = .fromLTRB(vis.left, clip.top, vis.right, clip.bottom);
-      }
-      final visible = rect.intersect(clip);
       return visible.isEmpty ? null : visible;
     }
     return null;
   }
 
   /// Returns whether column [id]'s laid-out text is cut off.
-  bool isCutAt(Object id) => switch (_cellById(id)) {
-    final cell? => _text.laidOut(cell)?.cut ?? false,
-    null => false,
-  };
+  bool isCutAt(Object id) =>
+      _cellById(id) != null && (_text.laidOut(_cellById(id)!)?.cut ?? false);
 
   /// Returns whether column [id]'s cell is currently shown as a minimized
   /// strip.
@@ -3519,27 +3452,6 @@ class RenderMzTableRow extends RenderBox
   int? _guideTapLevel;
   int? _guideTapPointer;
 
-  void _toggled() => _w.onToggle?.call();
-
-  void _guideTapped() {
-    final level = _guideTapLevel;
-    _guideTapLevel = null;
-    _guideTapPointer = null;
-    if (level != null && attached) {
-      _scope.treeGuides?.onGuideTap?.call(index, level);
-    }
-  }
-
-  void _guideTapCanceled() {
-    _guideTapLevel = null;
-    _guideTapPointer = null;
-  }
-
-  // The pointers down on this data row: it paints its [WidgetState.pressed]
-  // look while one is (the 1.x table's pressed pointers), screen state of the
-  // row's own, as `InkWell` keeps its highlight, so a press builds nothing. A
-  // set, not a count: an up of a pointer the row dropped ([detach]) takes
-  // nothing away.
   Set<int>? _presses;
 
   // Reusable scratch rect slots for [_paintCells] (avoids per-frame
@@ -3549,7 +3461,8 @@ class RenderMzTableRow extends RenderBox
   // Where a pointer lands on the row ([MzRowHits]).
   late final MzRowHits _hits = MzRowHits(this);
 
-  void _press(PointerEvent event) {
+  @override
+  void handleEvent(PointerEvent event, HitTestEntry entry) {
     final was = _presses?.isNotEmpty ?? false;
     switch (event) {
       case PointerDownEvent() when _w.role == .data:
@@ -3558,62 +3471,55 @@ class RenderMzTableRow extends RenderBox
         _presses?.remove(event.pointer);
     }
     if ((_presses?.isNotEmpty ?? false) != was) markNeedsPaint();
-  }
-
-  @override
-  void handleEvent(PointerEvent event, HitTestEntry entry) {
-    _press(event);
-    if (event is PointerDownEvent) {
-      final hasGuideTap = _scope.treeGuides?.onGuideTap != null;
-      final isTouch = event.kind == .touch;
-      // When guide rails are tappable, give the disclosure chevron itself
-      // priority so clicking expand/collapse never triggers onGuideTap.
-      if (hasGuideTap &&
-          _w.onToggle != null &&
-          _hits.onDisclosure(
-            event.localPosition,
-            touch: isTouch,
-            excludeRails: true,
-          )) {
-        (_toggleTap ??= TapGestureRecognizer(
-          debugOwner: this,
-        )..onTap = _toggled).addPointer(event);
+    if (event is! PointerDownEvent) return;
+    final (hasGuide, touch) = (
+      _scope.treeGuides?.onGuideTap != null,
+      event.kind == .touch,
+    );
+    void toggle() => (_toggleTap ??= TapGestureRecognizer(
+      debugOwner: this,
+    )..onTap = () => _w.onToggle?.call()).addPointer(event);
+    if (hasGuide &&
+        _w.onToggle != null &&
+        _hits.onDisclosure(
+          event.localPosition,
+          touch: touch,
+          excludeRails: true,
+        )) {
+      return toggle();
+    }
+    if (hasGuide) {
+      if (_hits.onGuideLevel(event.localPosition) case final level?) {
+        if (_guideTapPointer == null || _guideTapPointer == event.pointer) {
+          _guideTapPointer = event.pointer;
+          _guideTapLevel = level;
+          (_guideTap ??= TapGestureRecognizer(debugOwner: this)
+                ..onTap = () {
+                  final l = _guideTapLevel;
+                  _guideTapLevel = _guideTapPointer = null;
+                  if (l != null && attached) {
+                    _scope.treeGuides?.onGuideTap?.call(index, l);
+                  }
+                }
+                ..onTapCancel = () => _guideTapLevel = _guideTapPointer = null)
+              .addPointer(event);
+        }
         return;
       }
-      if (hasGuideTap) {
-        if (_hits.onGuideLevel(event.localPosition) case final level?) {
-          if (_guideTapPointer == null || _guideTapPointer == event.pointer) {
-            _guideTapPointer = event.pointer;
-            _guideTapLevel = level;
-            (_guideTap ??= TapGestureRecognizer(debugOwner: this)
-                  ..onTap = _guideTapped
-                  ..onTapCancel = _guideTapCanceled)
-                .addPointer(event);
-          }
-          return;
-        }
-      }
-      if (_w.onToggle != null &&
-          _hits.onDisclosure(event.localPosition, touch: isTouch)) {
-        (_toggleTap ??= TapGestureRecognizer(
-          debugOwner: this,
-        )..onTap = _toggled).addPointer(event);
-      }
+    }
+    if (_w.onToggle != null &&
+        _hits.onDisclosure(event.localPosition, touch: touch)) {
+      toggle();
     }
   }
 
   /// Returns whether this row has no vertical column boundary at [id]'s
-  /// trailing edge — e.g. a horizontally merged cell spans past [id], or the
-  /// row is a non-cell custom row with no column grid.
-  bool mergesEdgeOf(Object id) {
-    if (_w.role == .custom && _cells.isEmpty) return true;
-    for (final cell in _cells) {
-      if (cell.ids.length > 1 && cell.ids.last != id && cell.ids.contains(id)) {
-        return true;
-      }
-    }
-    return false;
-  }
+  /// trailing edge.
+  bool mergesEdgeOf(Object id) =>
+      (_w.role == .custom && _cells.isEmpty) ||
+      _cells.any(
+        (c) => c.ids.length > 1 && c.ids.last != id && c.ids.contains(id),
+      );
 
   /// Returns whether the row keeps a press at the row-local [position] from a
   /// column's resize zone over it: its fill handle, or the active cell's widget
@@ -3629,12 +3535,11 @@ class RenderMzTableRow extends RenderBox
       return true;
     }
     final cursor = _cursorMarks?.cursor.value;
-    final col = cursor?.column;
     return cursor != null &&
         cursor.active &&
         cursor.isRow(_w.index, _w.rowKey) &&
-        hasWidget(col) &&
-        (cellRectOf(col!)?.contains(position) ?? false);
+        hasWidget(cursor.column) &&
+        (cellRectOf(cursor.column!)?.contains(position) ?? false);
   }
 
   @override
@@ -3652,20 +3557,16 @@ class RenderMzTableRow extends RenderBox
 
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    for (final cell in _cells) {
-      if (cell.child case final child?) visitor(child);
+    for (final c in _cells) {
+      if (c.child case final child?) visitor(child);
     }
   }
 
-  // ---- Semantics ------------------------------------------------------------
-
   void _markDescendantSemanticsSlotsDirty() {
-    void visit(RenderObject child) {
-      if (child is RenderMzTableNode) return;
-      if (child is RenderMzSemanticsAnnotation) {
-        child.markNeedsSemanticsUpdate();
-      }
-      child.visitChildren(visit);
+    void visit(RenderObject c) {
+      if (c is RenderMzTableNode) return;
+      if (c is RenderMzSemanticsAnnotation) c.markNeedsSemanticsUpdate();
+      c.visitChildren(visit);
     }
 
     visitChildren(visit);
@@ -3700,16 +3601,14 @@ class RenderMzTableRow extends RenderBox
 
   @override
   Rect? describeApproximatePaintClip(RenderObject child) {
-    final solution = _solution;
-    final cell = child is RenderBox ? cellOf(child) : null;
-    if (cell == null || solution == null) return null;
-    if (cell.region == .leading || cell.region == .trailing) {
+    final (s, c) = (_solution, child is RenderBox ? cellOf(child) : null);
+    if (c == null ||
+        s == null ||
+        c.region == .leading ||
+        c.region == .trailing) {
       return null;
     }
-    if (cellPlaceOf(cell) == null) return Rect.zero;
-    // In this row's coordinates, as RenderClipRect describes its clip (a
-    // rising band cell's reaches the rows above).
-    return clipOf(solution, cell.region);
+    return cellPlaceOf(c) == null ? Rect.zero : clipOf(s, c.region);
   }
 
   // ---- Sideways reveal ------------------------------------------------------
@@ -3737,15 +3636,15 @@ class RenderMzTableRow extends RenderBox
     Duration duration = Duration.zero,
     Curve curve = Curves.ease,
   }) {
-    final (:local, :region, :column) = _reveal.targetOf(descendant, rect);
+    final t = _reveal.targetOf(descendant, rect);
     _showInRegion(
-      local,
-      region,
-      column: column,
+      t.local,
+      t.region,
+      duration,
+      curve,
+      column: t.column,
       descendant: descendant,
       rect: rect,
-      duration: duration,
-      curve: curve,
     );
   }
 
@@ -3760,45 +3659,39 @@ class RenderMzTableRow extends RenderBox
     Duration duration = Duration.zero,
     Curve curve = Curves.ease,
   }) {
-    if (_reveal.cellTargetOf(id) case (
-      :final local,
-      :final rect,
-      :final region,
-    )) {
+    if (_reveal.cellTargetOf(id) case final t?) {
       _showInRegion(
-        local,
-        region,
+        t.local,
+        t.region,
+        duration,
+        curve,
         column: id,
-        rect: rect,
-        duration: duration,
-        curve: curve,
+        rect: t.rect,
       );
     }
   }
 
-  // Scrolls [region] to show [local] (row-local), then passes the rect
-  // where it then shows on to the ancestors; without a region scroll,
-  // passes [descendant] and [rect] on as they are.
   void _showInRegion(
     Rect? local,
-    MzColumnPin region, {
-    required Duration duration,
-    required Curve curve,
+    MzColumnPin region,
+    Duration duration,
+    Curve curve, {
     Object? column,
     RenderObject? descendant,
     Rect? rect,
   }) {
     final scroll = _reveal.scrollOf(region);
     if (local != null && scroll != null && scroll.hasPixels) {
-      final to = _reveal.offsetToShow(local, region, column: column);
-      final from = mzPixelsOf(scroll);
+      final (to, from) = (
+        _reveal.offsetToShow(local, region, column: column),
+        mzPixelsOf(scroll),
+      );
       if (to != from) {
-        final delta = to - from;
-        duration == Duration.zero
+        duration == .zero
             ? scroll.jumpTo(to)
             : scroll.animateTo(to, duration: duration, curve: curve);
         return super.showOnScreen(
-          rect: local.shift(Offset(rtl ? delta : -delta, 0)),
+          rect: local.shift(Offset(rtl ? to - from : from - to, 0)),
           duration: duration,
           curve: curve,
         );
@@ -3840,33 +3733,37 @@ RenderMzTableRow? mzDataRowWhere(
     entered = n is RenderMzTableNode;
   }
   RenderMzTableRow? found;
-  void visit(RenderObject child) {
+  void visit(RenderObject c) {
     if (found != null) return;
-    if (child is RenderMzTableNode) {
+    if (c is RenderMzTableNode) {
       if (entered) return;
       entered = true;
-      child.visitChildren(visit);
+      c.visitChildren(visit);
       entered = false;
-      return;
+    } else if (c is! RenderMzTableRow) {
+      c.visitChildren(visit);
+    } else if (c.role == role && test(c)) {
+      found = c;
     }
-    if (child is! RenderMzTableRow) return child.visitChildren(visit);
-    if (child.role == role && test(child)) found = child;
   }
 
   root?.visitChildren(visit);
   return found;
 }
 
-// What an update of a row changes.
-final class _RowChanges {
-  bool textLayout = false;
-  bool layout = false;
-  bool repaint = false;
-  bool semantics = false;
+typedef _PreMount = (
+  MzColumnSolution,
+  (double, double, double, double),
+  List<Object>,
+  List<MzWindowSlot>,
+  List<MzTableRowCell>,
+);
 
-  /// Whether the row's own height can be another one.
-  bool checkHeight = false;
-
-  /// Whether the marks of the row are to be read again.
-  bool signature = false;
-}
+typedef _PreMemo = (
+  MzColumnSolution,
+  List<Object>,
+  TextDirection,
+  MzCellStyle?,
+  List<MzWindowSlot>,
+  List<MzTableRowCell>?,
+);

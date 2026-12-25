@@ -492,6 +492,13 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
       ranges.put([
         MzCellRange(rows.first, targets.first, rows.last, targets.last),
       ], on: widget.view);
+      if (cursorAt() case (final r, final c)
+          when !rows.contains(r) || !columns.contains(c)) {
+        widget.controller.cursor.put(
+          .new(row: rows.first, rowKey: paste.rowKey, column: targets.first),
+          widget.view,
+        );
+      }
       if (!mounted) return;
       reportRange(before);
     }

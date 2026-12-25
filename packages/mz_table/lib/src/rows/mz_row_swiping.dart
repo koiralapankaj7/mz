@@ -193,11 +193,15 @@ class MzRowSwiping with Diagnosticable {
   /// occurrence count so screen readers can distinguish actions by label.
   String semanticsLabel(MzSwipeSide side, int index) {
     final label = actionsOn(side)[index].label;
-    final prior = [
-      ...start.take(side == MzSwipeSide.start ? index : start.length),
-      if (side == MzSwipeSide.end) ...end.take(index),
-    ];
-    final n = 1 + prior.where((a) => a.label == label).length;
+    final n =
+        1 +
+        start
+            .take(side == .start ? index : start.length)
+            .where((a) => a.label == label)
+            .length +
+        (side == .end
+            ? end.take(index).where((a) => a.label == label).length
+            : 0);
     return n == 1 ? label : '$label ($n)';
   }
 
@@ -372,8 +376,7 @@ class MzSwipeActionThemeData with Diagnosticable {
     MzSwipeActionThemeData? b,
     double t,
   ) {
-    if (identical(a, b)) return a;
-    if (t == 0) return a;
+    if (identical(a, b) || t == 0) return a;
     if (t == 1) return b;
     if (a == null || b == null) return t < 0.5 ? a : b;
     return MzSwipeActionThemeData(

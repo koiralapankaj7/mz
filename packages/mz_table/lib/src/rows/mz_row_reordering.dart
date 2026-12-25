@@ -100,16 +100,14 @@ final class MzRowNeighbour {
   /// The nesting depth of [group], or `0` when [group] is `null`.
   int get depth => group?.depth ?? 0;
 
-  @override
-  bool operator ==(Object other) =>
-      other is MzRowNeighbour &&
-      other.index == index &&
-      other.kind == kind &&
-      other.key == key &&
-      other.group == group;
+  Object get _fields => (index, kind, key, group);
 
   @override
-  int get hashCode => Object.hash(index, kind, key, group);
+  bool operator ==(Object other) =>
+      other is MzRowNeighbour && other._fields == _fields;
+
+  @override
+  int get hashCode => _fields.hashCode;
 
   @override
   String toString() => 'MzRowNeighbour($index, $kind, $key)';
@@ -623,16 +621,16 @@ class MzRowDragHandle extends StatelessWidget {
       resolver: resolver,
       baseSignature: scopeId,
       targetBuilder: (renderObject) {
-        var p = renderObject.parent;
-        while (p != null && p is! RenderMzTableRow) {
-          p = p.parent;
+        for (var p = renderObject.parent; p != null; p = p.parent) {
+          if (p is RenderMzTableRow) {
+            return MzTableRowDragHandleTarget(
+              scopeId: scopeId,
+              rowIndex: p.index,
+              rowKey: p.rowKey,
+            );
+          }
         }
-        if (p is! RenderMzTableRow) return null;
-        return MzTableRowDragHandleTarget(
-          scopeId: scopeId,
-          rowIndex: p.index,
-          rowKey: p.rowKey,
-        );
+        return null;
       },
       child: handle,
     );
@@ -660,16 +658,6 @@ Widget _handleCell(BuildContext context, _) => Semantics(
     ),
   ),
 );
-
-// Disabled sliver reorder config keeping semantic action structure consistent.
-const MzReorderConfig _kNoRowReordering = MzReorderConfig(
-  enabled: false,
-  onReorder: _noReorder,
-  semanticActionsOnChild: true,
-  headerDragMovesSection: false,
-);
-
-void _noReorder(MzReorderDrop drop) {}
 
 // Leading pinned 32 px drag handle column reused across tables.
 const MzColumn _kHandleColumn = MzColumn(
@@ -770,11 +758,12 @@ mixin MzRowReorderSession on State<MzSliverTable> {
 
   // ---- The list's reorder ---------------------------------------------------
 
-  /// The [MzReorderConfig] supplied to the table's sliver list.
+  /// The [MzReorderConfig] supplied to the table's sliver list, or `null`
+  /// when row reordering is off.
   @protected
-  MzReorderConfig get rowReorderConfig {
+  MzReorderConfig? get rowReorderConfig {
     final settings = widget.rowReordering;
-    if (settings == null) return _kNoRowReordering;
+    if (settings == null) return null;
     return MzReorderConfig(
       // Without onReorder no row picks up; the wrappers stay, so adding
       // it keeps the rows.
@@ -1135,10 +1124,10 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     }
 
     return switch (intent.move) {
-      MzTableMove.up => scan(indices.first - 1, -1),
-      MzTableMove.down => scan(indices.last + 2, 1),
-      MzTableMove.tableStart => tryGap(first),
-      MzTableMove.tableEnd => tryGap(end),
+      .up => scan(indices.first - 1, -1),
+      .down => scan(indices.last + 2, 1),
+      .tableStart => tryGap(first),
+      .tableEnd => tryGap(end),
       _ => null,
     };
   }
@@ -1165,17 +1154,14 @@ mixin MzRowReorderSession on State<MzSliverTable> {
   MzRowPickup get _pickup =>
       widget.rowReordering?.pickup ??
       switch (defaultTargetPlatform) {
-        TargetPlatform.android ||
-        TargetPlatform.iOS ||
-        TargetPlatform.fuchsia => MzRowPickup.longPress,
-        _ when widget.selection?.cellSelection?.range ?? false =>
-          MzRowPickup.handle,
-        _ => MzRowPickup.drag,
+        .android || .iOS || .fuchsia => .longPress,
+        _ when widget.selection?.cellSelection?.range ?? false => .handle,
+        _ => .drag,
       };
 
   // Whether desktop default pickup applies (mouse immediate, touch long-press).
   bool get _touchLongPress =>
-      widget.rowReordering?.pickup == null && _pickup == MzRowPickup.drag;
+      widget.rowReordering?.pickup == null && _pickup == .drag;
 
   /// Returns the pointer-down listener for the row at [index] when row
   /// reordering is configured, or `null` otherwise.
@@ -1184,9 +1170,10 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       widget.rowReordering == null ? null : (event) => _pickUp(index, event);
 
   void _pickUp(int index, PointerDownEvent event) {
-    if (rowKeysBusy || widget.rowReordering?.onReorder == null) return;
-    if (_pickup == MzRowPickup.handle) return;
-    if (MzTableHorizontalScroll.hitsScrollbarAt(context, event.position)) {
+    if (rowKeysBusy ||
+        widget.rowReordering?.onReorder == null ||
+        _pickup == .handle ||
+        MzTableHorizontalScroll.hitsScrollbarAt(context, event.position)) {
       return;
     }
     final render = renderRowOf(index);
@@ -1199,7 +1186,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     final slot = rowSlotOf(index);
     if (slot == null || !_canDrag(index)) return;
     final delayed =
-        _pickup == MzRowPickup.longPress ||
+        _pickup == .longPress ||
         (_touchLongPress && !_kMouseDevices.contains(event.kind));
     rowList?.startDragRequest(
       index: slot,

@@ -1,11 +1,14 @@
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 library;
 
+import 'dart:collection' show HashSet;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/pinning/mz_pin_shadow.dart';
+import 'package:mz_table/src/rendering/mz_row_cell.dart'
+    show MzRowCell, MzRowCellText;
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
 final RegExp _beforeMinus = RegExp(
@@ -25,6 +28,17 @@ String mzHoldMinus(String text, TextDirection direction) =>
     ? text
     : text.replaceAll(_beforeMinus, '\u200e');
 
+final class _SharedParagraph {
+  _SharedParagraph(this.paragraph);
+  final ui.Paragraph paragraph;
+  int refs = 0;
+
+  void release() {
+    assert(refs > 0, 'shared paragraph released more often than retained');
+    if (--refs == 0) paragraph.dispose();
+  }
+}
+
 /// A reference-counted, pre-laid-out [ui.Paragraph] managed by [MzTextCache].
 ///
 /// Paragraphs are laid out once—either as a single unbounded line or wrapped
@@ -37,19 +51,40 @@ String mzHoldMinus(String text, TextDirection direction) =>
 ///  * [MzTextCache], which creates and caches instances of this class.
 ///  * [TextPainter], Flutter's general-purpose text layout utility.
 final class MzCachedParagraph {
-  MzCachedParagraph._(this.paragraph, _Key key)
-    : layoutWidth = key.width,
-      exactWidth = paragraph.longestLine,
-      width = paragraph.longestLine.ceilToDouble(),
-      exceeded = paragraph.didExceedMaxLines,
-      height = paragraph.height,
+  MzCachedParagraph._(ui.Paragraph p, _Key key)
+    : _paragraph = p,
+      layoutWidth = key.width,
+      exactWidth = p.longestLine,
+      width = p.longestLine.ceilToDouble(),
+      exceeded = p.didExceedMaxLines,
+      height = p.height,
       boxed = key.slot.boxed,
-      _rtl = key.slot.direction == TextDirection.rtl;
+      _rtl = key.slot.direction == .rtl;
+
+  MzCachedParagraph._slice(
+    _SharedParagraph s,
+    double w,
+    this.height,
+    this._sliceTop,
+    this._owner,
+    this._sliceText,
+    this._sliceSlot,
+  ) : _paragraph = s.paragraph,
+      layoutWidth = .infinity,
+      exactWidth = w,
+      width = w.ceilToDouble(),
+      exceeded = false,
+      boxed = true,
+      _rtl = false,
+      _shared = s {
+    s.refs++;
+  }
 
   /// The underlying laid-out [ui.Paragraph] ready for painting.
   ///
   /// Must not be laid out again after creation.
-  final ui.Paragraph paragraph;
+  ui.Paragraph get paragraph => _paragraph;
+  ui.Paragraph _paragraph;
 
   /// The width constraint at which [paragraph] was laid out, or
   /// [double.infinity] for an unbounded single line.
@@ -71,11 +106,14 @@ final class MzCachedParagraph {
 
   /// Whether [paragraph] was ellipsized down to an empty line (zero visible
   /// glyph width) because the layout width was narrower than the ellipsis.
-  bool get blank => _blank ??= _computeBlank();
+  bool get blank => _blank ??=
+      exceeded &&
+      (exactWidth <= 0 ||
+          ((exactWidth > layoutWidth || exactWidth <= height) &&
+              _hasNoPaintedLine()));
   bool? _blank;
 
-  bool _computeBlank() {
-    if (!exceeded) return false;
+  bool _hasNoPaintedLine() {
     final lines = paragraph.computeLineMetrics();
     return lines.isEmpty || lines.every((l) => l.width <= 0);
   }
@@ -96,37 +134,51 @@ final class MzCachedParagraph {
   /// bounding box.
   final bool boxed;
   final bool _rtl;
-
+  _SharedParagraph? _shared;
+  double _sliceTop = 0;
+  MzTextCache? _owner;
+  String? _sliceText;
+  MzTextStyleSlot? _sliceSlot;
+  int _slicePaints = 0;
   int _holders = 0;
 
   /// Increments the reference count, keeping [paragraph] alive until a matching
   /// [release] call.
   void retain() => _holders++;
 
+  void _drop() => _shared != null ? _shared!.release() : _paragraph.dispose();
+
   /// Decrements the reference count and disposes [paragraph] when the last
   /// holder releases it.
-  ///
-  /// Asserts in debug mode that [release] is not called more times than
-  /// [retain].
   void release() {
     assert(_holders > 0, 'released more often than retained');
-    if (--_holders == 0) paragraph.dispose();
+    if (--_holders == 0) _drop();
   }
 
   /// Disposes [paragraph] immediately if no holder has retained it.
-  ///
-  /// Intended for one-shot lookups (such as when [MzTextCache.capacity] is `0`)
-  /// that paint immediately without retaining the entry; cached entries retain
-  /// a hold and are unaffected.
   void discard() {
-    if (_holders == 0) paragraph.dispose();
+    if (_holders == 0) _drop();
   }
 
   /// Paints [paragraph] onto [canvas] with the top-start corner of its text box
   /// at [offset].
   void paint(Canvas canvas, Offset offset) {
+    if (_shared != null) {
+      if (++_slicePaints >= 5 && (_owner?._tryPromote(this, canvas) ?? false)) {
+        return canvas.drawParagraph(_paragraph, offset);
+      }
+      canvas
+        ..save()
+        ..clipRect(
+          .fromLTWH(offset.dx - 1, offset.dy, width + 2, height),
+          doAntiAlias: false,
+        )
+        ..drawParagraph(_paragraph, offset.translate(0, -_sliceTop))
+        ..restore();
+      return;
+    }
     final s = start;
-    canvas.drawParagraph(paragraph, s == 0 ? offset : offset.translate(-s, 0));
+    canvas.drawParagraph(_paragraph, s == 0 ? offset : offset.translate(-s, 0));
   }
 
   // Whether this layout matches a fresh layout at [width]: either laid out at
@@ -139,10 +191,12 @@ final class MzCachedParagraph {
 @immutable
 final class _Key {
   _Key(this.text, this.slot, this.width)
-    : hashCode = Object.hash(text, slot.hashCode, slot.boxed ? null : width);
+    : hashCode = slot.boxed
+          ? text.hashCode ^ (slot.hashCode * 31)
+          : (text.hashCode ^ (slot.hashCode * 31)) ^ (width.hashCode * 0x1f1f);
 
   final Object text;
-  final _StyleSlot slot;
+  final MzTextStyleSlot slot;
   final double width;
 
   @override
@@ -168,21 +222,6 @@ typedef _TextSettings = ({
 
 const _TextSettings _noSettings = (weight: null, spacing: null, locale: null);
 
-_TextSettings _settingsOf(BuildContext context) {
-  final height = MediaQuery.maybeLineHeightScaleFactorOverrideOf(context);
-  final letters = MediaQuery.maybeLetterSpacingOverrideOf(context);
-  final words = MediaQuery.maybeWordSpacingOverrideOf(context);
-  return (
-    weight: MediaQuery.boldTextOf(context)
-        ? const TextStyle(fontWeight: FontWeight.bold)
-        : null,
-    spacing: height == null && letters == null && words == null
-        ? null
-        : TextStyle(height: height, letterSpacing: letters, wordSpacing: words),
-    locale: Localizations.maybeLocaleOf(context),
-  );
-}
-
 /// [span] with [spacing] over the style of each span in it. As in `Text.rich`
 /// a weight of its own stays: it sets one part of the text off from the rest.
 InlineSpan _spaced(InlineSpan span, TextStyle spacing) =>
@@ -199,79 +238,130 @@ InlineSpan _spaced(InlineSpan span, TextStyle spacing) =>
         ],
       );
 
+typedef _SlotKey = (
+  TextDirection,
+  TextScaler,
+  int?,
+  TextAlign,
+  bool,
+  _TextSettings,
+);
+
+/// Cached style slot combining resolved `ui.ParagraphStyle` and `ui.TextStyle`.
+@internal
 @immutable
-final class _StyleSlot {
-  _StyleSlot(
-    this.style,
-    this.direction,
-    this.scaler,
-    this.maxLines,
-    this.align,
-    this.settings, {
-    required this.ellipsis,
-  }) : hashCode = Object.hash(
-         style,
-         direction,
-         scaler,
-         maxLines,
-         align,
-         ellipsis,
-       ) {
-    final shown = style.merge(settings.weight).merge(settings.spacing);
-    paragraphStyle = shown.getParagraphStyle(
-      textDirection: direction,
-      textScaler: scaler,
+final class MzTextStyleSlot {
+  MzTextStyleSlot._(this.style, this._k) : hashCode = Object.hash(style, _k) {
+    final (dir, sc, maxL, align, ell, st) = _k;
+    _shown = style.merge(st.weight).merge(st.spacing);
+    paragraphStyle = _shown.getParagraphStyle(
+      textDirection: dir,
+      textScaler: sc,
       textAlign: align,
-      maxLines: maxLines,
-      ellipsis: ellipsis ? '\u2026' : null,
-      locale: settings.locale,
+      maxLines: maxL,
+      ellipsis: ell ? '\u2026' : null,
+      locale: st.locale,
     );
-    textStyle = shown.getTextStyle(textScaler: scaler);
+    textStyle = _shown.getTextStyle(textScaler: sc);
   }
 
   final TextStyle style;
-  final TextDirection direction;
-  final TextScaler scaler;
-  final int? maxLines;
-  final TextAlign align;
-  final bool ellipsis;
-  final _TextSettings settings;
+  final _SlotKey _k;
+  late final TextStyle _shown;
   late final ui.ParagraphStyle paragraphStyle;
   late final ui.TextStyle textStyle;
+  late final ui.ParagraphStyle batchParagraphStyle = _shown.getParagraphStyle(
+    textDirection: _k.$1,
+    textScaler: _k.$2,
+    textAlign: _k.$4,
+    locale: _k.$6.locale,
+  );
 
-  bool get boxed => maxLines == 1 && align == TextAlign.start;
+  TextDirection get direction => _k.$1;
+  TextScaler get scaler => _k.$2;
+  _TextSettings get _settings => _k.$6;
+  bool get boxed => _k.$3 == 1 && _k.$4 == .start;
 
   @override
   final int hashCode;
 
-  bool matches(
-    TextDirection d,
-    TextScaler s,
-    int? m,
-    TextAlign a,
-    _TextSettings settings, {
-    required bool ellipsis,
-  }) =>
-      direction == d &&
-      scaler == s &&
-      maxLines == m &&
-      align == a &&
-      this.settings == settings &&
-      this.ellipsis == ellipsis;
-
   @override
   bool operator ==(Object other) =>
-      other is _StyleSlot &&
+      other is MzTextStyleSlot &&
       other.hashCode == hashCode &&
-      other.matches(
-        direction,
-        scaler,
-        maxLines,
-        align,
-        settings,
-        ellipsis: ellipsis,
-      ) &&
+      other._k == _k &&
       (identical(other.style, style) || other.style == style);
+}
+
+/// Receiver for shared table-wide row signals dispatched by [MzRowSignalHub].
+@internal
+abstract interface class MzRowSignalTarget {
+  /// Handles shared signal [kind] (`1..4`).
+  void onRowSignal(int kind);
+
+  /// Invalidates cached cell layouts when system fonts change.
+  void systemFontsDidChange();
+}
+
+/// Tuple of shared table listenables multiplexed by [MzRowSignalHub].
+@internal
+typedef MzRowSignals = (
+  Listenable,
+  Listenable?,
+  Listenable?,
+  Listenable?,
+  Listenable?,
+  Listenable?,
+);
+
+/// Multiplexes shared table listenables across mounted rows in O(1).
+@internal
+final class MzRowSignalHub {
+  final _groups =
+      <MzRowSignals, (Set<MzRowSignalTarget>, List<VoidCallback>)>{};
+
+  /// Attaches [row] to the shared listener group for [src].
+  void attach(MzRowSignalTarget row, MzRowSignals src) {
+    final g = _groups.putIfAbsent(src, () {
+      final rows = HashSet<MzRowSignalTarget>.identity();
+      void send(int k) {
+        for (final r in rows) {
+          k == 0 ? r.systemFontsDidChange() : r.onRowSignal(k);
+        }
+      }
+
+      final fns = [for (var i = 0; i < 5; i++) () => send(i)];
+      _bind(src, fns, true);
+      return (rows, fns);
+    });
+    g.$1.add(row);
+  }
+
+  /// Detaches [row] from [src], unsubscribing when its group empties.
+  void detach(MzRowSignalTarget row, MzRowSignals src) {
+    final g = _groups[src];
+    if (g == null || !g.$1.remove(row) || g.$1.isNotEmpty) return;
+    _bind(src, g.$2, false);
+    _groups.remove(src);
+  }
+
+  /// Unsubscribes all shared listenables and clears attached rows.
+  void dispose() {
+    for (final MapEntry(key: s, value: (_, fns)) in _groups.entries) {
+      _bind(s, fns, false);
+    }
+    _groups.clear();
+  }
+
+  static void _bind(MzRowSignals s, List<VoidCallback> fns, bool add) {
+    final f = PaintingBinding.instance.systemFonts;
+    final ls = [f, s.$1, s.$2, s.$3, s.$4, s.$5, s.$6];
+    const kinds = [0, 1, 1, 1, 2, 3, 4];
+    for (var i = 0; i < 7; i++) {
+      final fn = fns[kinds[i]];
+      add ? ls[i]?.addListener(fn) : ls[i]?.removeListener(fn);
+    }
+  }
 }
 
 /// A least-recently-used cache of laid-out [MzCachedParagraph] entries owned by
@@ -325,7 +415,18 @@ final class MzTextCache {
   /// the style given to [paragraph] and [span]. [context] depends on them.
   @internal
   MzTextCache forContext(BuildContext context) {
-    final settings = _settingsOf(context);
+    final h = MediaQuery.maybeLineHeightScaleFactorOverrideOf(context);
+    final l = MediaQuery.maybeLetterSpacingOverrideOf(context);
+    final w = MediaQuery.maybeWordSpacingOverrideOf(context);
+    final settings = (
+      weight: MediaQuery.boldTextOf(context)
+          ? const TextStyle(fontWeight: FontWeight.bold)
+          : null,
+      spacing: h == null && l == null && w == null
+          ? null
+          : TextStyle(height: h, letterSpacing: l, wordSpacing: w),
+      locale: Localizations.maybeLocaleOf(context),
+    );
     if (settings == _settings) return this;
     dispose();
     return MzTextCache._(_capacity, settings);
@@ -355,12 +456,36 @@ final class MzTextCache {
   }
 
   final _entries = <_Key, MzCachedParagraph>{};
-  final _slots = <_StyleSlot>[];
+  final _slots = <MzTextStyleSlot>[];
   static const int _maxStyleSlots = 16;
+  int _promoteCanvasId = 0;
+  int _promoteBudget = 0;
+
+  /// Number of newly laid-out plain data rows awaiting first paint since the
+  /// last table paint pass; triggers table-wide cold-burst text batching.
+  @internal
+  int coldUnlaidRows = 0;
+
+  /// Table-scoped last-hit memo for `RenderMzTableRow.preMountCells`.
+  @internal
+  Object? preMountMemo;
 
   /// Shared pinned-edge gradient painter for all rows using this cache.
   @internal
   final MzPinEdgePainter pinEdges = MzPinEdgePainter();
+
+  /// Shared O(1) signal dispatcher for mounted rows of this table.
+  @internal
+  final MzRowSignalHub rowHub = MzRowSignalHub();
+
+  /// Shared cell buckets for pinned-row painting across rows of this table.
+  @internal
+  final List<List<MzRowCell>> pinBuckets = [for (var i = 0; i < 6; i++) []];
+
+  /// Shared scratch buffer for row-batched plain-text prewarming.
+  @internal
+  final List<(MzRowCell, String, double, EdgeInsets, double, double)> batchBuf =
+      [];
 
   /// The number of paragraphs currently stored in this cache.
   int get length => _entries.length;
@@ -391,13 +516,19 @@ final class MzTextCache {
     _entries.clear();
     _slots.clear();
     pinEdges.clear();
+    for (final b in pinBuckets) {
+      b.clear();
+    }
   }
 
   /// Releases all cached paragraphs and clears this cache.
   ///
   /// Equivalent to calling [clear]; calling [dispose] multiple times is
   /// idempotent.
-  void dispose() => clear();
+  void dispose() {
+    clear();
+    rowHub.dispose();
+  }
 
   void _evictOldest() => _entries.remove(_entries.keys.first)!.release();
 
@@ -426,6 +557,152 @@ final class MzTextCache {
     width,
   );
 
+  /// Returns the cached single-line ellipsized plain-text style slot for
+  /// [style], [direction], and [scaler].
+  @internal
+  MzTextStyleSlot plainSlotOf(
+    TextStyle style,
+    TextDirection direction,
+    TextScaler scaler,
+  ) => _slotOf(style, direction, scaler, 1, .start, true);
+
+  MzCachedParagraph _touch(_Key key, MzCachedParagraph kept) {
+    _hits++;
+    if (_entries.length >= _capacity) {
+      _entries.remove(key);
+      _entries[key] = kept;
+    }
+    return kept;
+  }
+
+  /// Returns a cached single-line non-overflowing paragraph for [text] if one
+  /// already serves [width], bumping hit stats without laying out.
+  @internal
+  MzCachedParagraph? lookupPlainHit(
+    String text,
+    MzTextStyleSlot slot,
+    double width,
+  ) {
+    final key = _Key(text, slot, width);
+    final kept = _entries[key];
+    return kept != null && !kept.exceeded && kept._serves(width)
+        ? _touch(key, kept)
+        : null;
+  }
+
+  bool _tryPromote(MzCachedParagraph e, Canvas canvas) {
+    final cid = identityHashCode(canvas);
+    if (cid != _promoteCanvasId) {
+      _promoteCanvasId = cid;
+      _promoteBudget = 96;
+    }
+    if (_promoteBudget <= 0) return false;
+    final (text, slot) = (e._sliceText, e._sliceSlot);
+    if (text == null || slot == null) return false;
+    _promoteBudget--;
+    final p =
+        (ui.ParagraphBuilder(slot.paragraphStyle)
+              ..pushStyle(slot.textStyle)
+              ..addText(text))
+            .build()
+          ..layout(const ui.ParagraphConstraints(width: .infinity));
+    e._shared!.release();
+    e
+      .._paragraph = p
+      .._shared = e._owner = e._sliceText = e._sliceSlot = null
+      .._sliceTop = 0;
+    return true;
+  }
+
+  /// Lays out [batchBuf] in deduplicated multiline [ui.Paragraph] chunks for
+  /// [slot], caching each fitting line as a shared slice and attaching it
+  /// directly to its cell.
+  @internal
+  void prewarmPlainBatch(MzTextStyleSlot slot) {
+    final total = batchBuf.length;
+    if (total < 2 || _capacity == 0 || slot.direction != .ltr) return;
+    _promoteBudget = 0;
+    for (var pos = 0; pos < total;) {
+      final idxOf = <String, int>{};
+      final map = <int>[];
+      final chunk = <(MzRowCell, String, double, EdgeInsets, double, double)>[];
+      final sb = StringBuffer();
+      var n = 0;
+      for (; pos < total; pos++) {
+        final item = batchBuf[pos];
+        var idx = idxOf[item.$2];
+        if (idx == null) {
+          if (n >= 64) break;
+          idx = idxOf[item.$2] = n++;
+          if (idx > 0) sb.write('\n');
+          sb.write(item.$2);
+        }
+        map.add(idx);
+        chunk.add(item);
+      }
+      if (n == 0) break;
+      final ui.Paragraph p;
+      final List<ui.LineMetrics> lines;
+      try {
+        p =
+            (ui.ParagraphBuilder(slot.batchParagraphStyle)
+                  ..pushStyle(slot.textStyle)
+                  ..addText(sb.toString()))
+                .build()
+              ..layout(const ui.ParagraphConstraints(width: .infinity));
+        lines = p.computeLineMetrics();
+      } on Object {
+        continue;
+      }
+      if (lines.length != n) {
+        p.dispose();
+        continue;
+      }
+      final (s, base0) = (_SharedParagraph(p), lines[0].baseline);
+      var stored = 0;
+      for (var i = 0; i < chunk.length; i++) {
+        final (cell, txt, w, pad, ax, ay) = chunk[i];
+        final l = lines[map[i]];
+        if (l.width.ceilToDouble() > w) continue;
+        final k = _Key(txt, slot, .infinity);
+        var e = _entries[k];
+        if (e == null || e.exceeded || !e._serves(w)) {
+          _entries.remove(k)?.release();
+          while (_entries.length >= _capacity) {
+            _evictOldest();
+          }
+          e = _entries[k] = MzCachedParagraph._slice(
+            s,
+            l.width,
+            l.height,
+            l.baseline - base0,
+            this,
+            txt,
+            slot,
+          )..retain();
+          stored++;
+        }
+        cell.laidOut = MzRowCellText(
+          e..retain(),
+          pad.left + (w - e.exactWidth) * (ax + 1) * 0.5,
+          pad,
+          ay,
+          cut: false,
+        );
+      }
+      stored > 0 ? _misses++ : p.dispose();
+    }
+  }
+
+  /// Returns a cached single-line ellipsized plain paragraph for [text] using
+  /// an already-resolved [slot], skipping style-slot lookup.
+  @internal
+  MzCachedParagraph lookUpPlainSlot(
+    String text,
+    MzTextStyleSlot slot,
+    double width,
+  ) => _lookUp(text, slot, width, allowSlice: true);
+
   /// Returns a cached [MzCachedParagraph] for rich [span] formatted with base
   /// [style], [direction], and [scaler].
   ///
@@ -453,7 +730,7 @@ final class MzTextCache {
     IconData icon,
     double size,
     Color? color,
-    TextDirection direction,
+    TextDirection dir,
   ) => _lookUp(
     String.fromCharCode(icon.codePoint),
     _slotOf(
@@ -466,70 +743,54 @@ final class MzTextCache {
         package: icon.fontPackage,
         fontFamilyFallback: icon.fontFamilyFallback,
       ),
-      direction,
-      TextScaler.noScaling,
+      dir,
+      .noScaling,
       1,
-      TextAlign.start,
+      .start,
       false,
       _noSettings,
     ),
-    double.infinity,
+    .infinity,
   );
 
-  _StyleSlot _slotOf(
+  MzTextStyleSlot _slotOf(
     TextStyle style,
-    TextDirection direction,
-    TextScaler scaler,
+    TextDirection dir,
+    TextScaler sc,
     int? maxLines,
     TextAlign align,
     bool ellipsis, [
-    _TextSettings? settings,
+    _TextSettings? st,
   ]) {
-    settings ??= _settings;
+    final k = (dir, sc, maxLines, align, ellipsis, st ?? _settings);
     for (var i = 0; i < _slots.length; i++) {
-      final slot = _slots[i];
-      if (slot.matches(
-            direction,
-            scaler,
-            maxLines,
-            align,
-            settings,
-            ellipsis: ellipsis,
-          ) &&
-          (identical(slot.style, style) || slot.style == style)) {
+      final s = _slots[i];
+      if (s._k == k && (identical(s.style, style) || s.style == style)) {
         if (i > 0) {
           _slots
             ..removeAt(i)
-            ..insert(0, slot);
+            ..insert(0, s);
         }
-        return slot;
+        return s;
       }
     }
-    final slot = _StyleSlot(
-      style,
-      direction,
-      scaler,
-      maxLines,
-      align,
-      settings,
-      ellipsis: ellipsis,
-    );
+    final slot = MzTextStyleSlot._(style, k);
     if (_slots.length >= _maxStyleSlots) _slots.removeLast();
     _slots.insert(0, slot);
     return slot;
   }
 
-  MzCachedParagraph _lookUp(Object text, _StyleSlot slot, double width) {
+  MzCachedParagraph _lookUp(
+    Object text,
+    MzTextStyleSlot slot,
+    double width, {
+    bool allowSlice = false,
+  }) {
     final key = _Key(text, slot, width);
     final kept = _entries[key];
     if (kept != null) {
-      if (kept._serves(width)) {
-        _hits++;
-        if (_entries.length >= _capacity) {
-          _entries.remove(key);
-          _entries[key] = kept;
-        }
-        return kept;
+      if ((allowSlice || kept._shared == null) && kept._serves(width)) {
+        return _touch(key, kept);
       }
       _entries.remove(key)!.release();
     }
@@ -542,53 +803,37 @@ final class MzTextCache {
     return _entries[key] = entry..retain();
   }
 
-  static bool _containsWidgetSpan(InlineSpan span) {
-    var found = false;
-    span.visitChildren((child) {
-      if (child is WidgetSpan) {
-        found = true;
-        return false;
-      }
-      return true;
-    });
-    return found;
-  }
-
   static ui.Paragraph _layout(_Key key) {
     final slot = key.slot;
-    final builder = ui.ParagraphBuilder(slot.paragraphStyle)
+    final b = ui.ParagraphBuilder(slot.paragraphStyle)
       ..pushStyle(slot.textStyle);
     switch (key.text) {
       case final String text:
-        builder.addText(mzHoldMinus(text, slot.direction));
+        b.addText(mzHoldMinus(text, slot.direction));
       case final InlineSpan span:
-        if (_containsWidgetSpan(span)) {
+        if (!span.visitChildren((c) => c is! WidgetSpan)) {
           throw ArgumentError(
             'MzColumn.richText does not support WidgetSpan children because '
             'painted text cells lay out a dart:ui Paragraph without child '
             'widgets. Use MzColumn.cellBuilder to render inline widgets.',
           );
         }
-        // The matches of a search make a span of the text.
-        if (slot.direction == TextDirection.rtl &&
+        if (slot.direction == .rtl &&
             span
                 .toPlainText(includeSemanticsLabels: false)
                 .startsWith(_beforeMinus)) {
-          builder.addText('\u200e');
+          b.addText('\u200e');
         }
-        final spacing = slot.settings.spacing;
-        (spacing == null ? span : _spaced(span, spacing)).build(
-          builder,
+        final sp = slot._settings.spacing;
+        (sp == null ? span : _spaced(span, sp)).build(
+          b,
           textScaler: slot.scaler,
         );
     }
-    final paragraph = builder.build()
-      ..layout(ui.ParagraphConstraints(width: key.width));
-    if (key.width == double.infinity && slot.direction == TextDirection.rtl) {
-      paragraph.layout(
-        ui.ParagraphConstraints(width: paragraph.longestLine.ceilToDouble()),
-      );
+    final p = b.build()..layout(ui.ParagraphConstraints(width: key.width));
+    if (key.width == .infinity && slot.direction == .rtl) {
+      p.layout(ui.ParagraphConstraints(width: p.longestLine.ceilToDouble()));
     }
-    return paragraph;
+    return p;
   }
 }

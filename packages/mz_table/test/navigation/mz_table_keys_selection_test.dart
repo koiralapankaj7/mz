@@ -376,4 +376,30 @@ void main() {
     await b.key(_tab);
     expect(b.range.isEmpty, isTrue);
   });
+
+  testWidgets('onCursorChanged sees the new range on arrow keys and keeps it '
+      'if the callback throws', (tester) async {
+    b = SelectionBench(tester);
+    final seenRanges = <List<MzCellRange>>[];
+    var shouldThrow = false;
+    await b.pump(
+      navigation: MzTableNavigation.cells(
+        onCursorChanged: (change) {
+          seenRanges.add(b.range.ranges);
+          if (shouldThrow) throw StateError('boom');
+        },
+      ),
+    );
+    await b.tap(1, 'a');
+    seenRanges.clear();
+    await b.key(_right);
+    expect(seenRanges, [
+      [const MzCellRange.cell(1, 'b')],
+    ]);
+    shouldThrow = true;
+    await b.key(_right);
+    expect(tester.takeException(), isStateError);
+    expect(cursor(), 'c1');
+    expect(b.shown, {'c1'});
+  });
 }

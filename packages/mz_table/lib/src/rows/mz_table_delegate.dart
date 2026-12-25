@@ -55,18 +55,16 @@ final class MzTableRowKind {
       _role = _MzRowRole.groupFooter;
 
   /// A standard data row whose cells are rendered in the table's columns.
-  static const MzTableRowKind row = MzTableRowKind._(_MzRowRole.row);
+  static const MzTableRowKind row = MzTableRowKind._(.row);
 
   /// A custom full-width row (such as a banner, sub-header, or load-more
   /// control) built by [MzTableDelegate.buildSpecialRow].
-  static const MzTableRowKind custom = MzTableRowKind._(_MzRowRole.custom);
+  static const MzTableRowKind custom = MzTableRowKind._(.custom);
 
   /// A row whose data has not yet loaded, built by
   /// [MzTableDelegate.buildSpecialRow] or painted as skeleton bars when
   /// [MzSliverTable.placeholder] is configured.
-  static const MzTableRowKind placeholder = MzTableRowKind._(
-    _MzRowRole.placeholder,
-  );
+  static const MzTableRowKind placeholder = MzTableRowKind._(.placeholder);
 
   final _MzRowRole _role;
 
@@ -75,13 +73,13 @@ final class MzTableRowKind {
   final int level;
 
   /// Whether this kind is [MzTableRowKind.row].
-  bool get isRow => _role == _MzRowRole.row;
+  bool get isRow => _role == .row;
 
   /// Whether this kind is an [MzTableRowKind.group] header row.
-  bool get isGroup => _role == _MzRowRole.group;
+  bool get isGroup => _role == .group;
 
   /// Whether this kind is an [MzTableRowKind.groupFooter] row.
-  bool get isGroupFooter => _role == _MzRowRole.groupFooter;
+  bool get isGroupFooter => _role == .groupFooter;
 
   @override
   bool operator ==(Object other) =>

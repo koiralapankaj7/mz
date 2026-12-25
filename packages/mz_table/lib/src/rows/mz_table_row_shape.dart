@@ -156,19 +156,24 @@ class MzTableRowShape extends RenderObjectWidget {
   /// A pointer down on the row, handed on before the row's own recognizers.
   final PointerDownEventListener? onPickUp;
 
+  /// Last row index held by [context]'s [_MzRowShapeElement], readable even
+  /// after unmount (for detached pointer-exit cleanup).
+  static int indexOf(BuildContext context) =>
+      (context as _MzRowShapeElement)._lastIndex;
+
   @override
   RenderObjectElement createElement() => _MzRowShapeElement(this);
 
   @override
   RenderMzRowShape createRenderObject(BuildContext context) {
-    final host = context as _MzRowShapeElement;
-    return RenderMzRowShape(this, host, host._resolvePadding(padding), null);
+    final h = context as _MzRowShapeElement;
+    return RenderMzRowShape(this, h, h._resolvePadding(padding), null);
   }
 
   @override
   void updateRenderObject(BuildContext context, RenderMzRowShape renderObject) {
-    final host = context as _MzRowShapeElement;
-    renderObject._update(this, host._resolvePadding(padding), host._offset);
+    final h = context as _MzRowShapeElement;
+    renderObject._update(this, h._resolvePadding(padding), h._offset);
   }
 }
 
@@ -183,8 +188,10 @@ class _MzRowShapeElement extends RenderObjectElement {
   @override
   RenderMzRowShape get renderObject => super.renderObject as RenderMzRowShape;
 
-  final List<Element?> _slots = List<Element?>.filled(3, null);
-  Element? get _strip => _slots[0];
+  Element? _strip;
+  Element? _row;
+  Element? _detail;
+  int _lastIndex = -1;
   KeepAliveHandle? _keepAlive;
   _MzRowSwipe? _swipe;
   Animation<double>? get _offset => _swipe?._offset;
@@ -208,12 +215,12 @@ class _MzRowShapeElement extends RenderObjectElement {
   }
 
   void _pressDrag(TapDragUpdateDetails d) {
-    final onPressDrag = widget.onPressDrag;
-    if (!mounted || onPressDrag == null) return;
+    final cb = widget.onPressDrag;
+    if (!mounted || cb == null) return;
     if (_keepAlive == null) {
       KeepAliveNotification(_keepAlive = KeepAliveHandle()).dispatch(this);
     }
-    onPressDrag(this, d);
+    cb(this, d);
   }
 
   void _pressDragEnd(TapDragEndDetails? d) {
@@ -225,6 +232,7 @@ class _MzRowShapeElement extends RenderObjectElement {
   @override
   void mount(Element? parent, Object? newSlot) {
     super.mount(parent, newSlot);
+    _lastIndex = widget.index;
     if (widget.swiping != null) _swipe = _MzRowSwipe(this)..mount();
     _syncChildren();
   }
@@ -233,17 +241,16 @@ class _MzRowShapeElement extends RenderObjectElement {
   void update(MzTableRowShape newWidget) {
     final oldWidget = widget;
     super.update(newWidget);
+    _lastIndex = newWidget.index;
     if (_keepAlive != null && newWidget.onPressDrag == null) {
       _keepAlive!.dispose();
       _keepAlive = null;
       oldWidget.onPressDragEnd?.call(this, null);
     }
     if (newWidget.swiping != null) {
-      if (_swipe case final swipe?) {
-        swipe.didUpdate(oldWidget);
-      } else {
-        _swipe = _MzRowSwipe(this)..mount();
-      }
+      _swipe == null
+          ? _swipe = (_MzRowSwipe(this)..mount())
+          : _swipe!.didUpdate(oldWidget);
     } else if (_swipe case final swipe?) {
       swipe.didUpdate(oldWidget);
       if (swipe._x == 0) {
@@ -271,21 +278,22 @@ class _MzRowShapeElement extends RenderObjectElement {
     _syncStrip();
   }
 
-  void _syncSlot(_MzRowShapeSlot slot, Widget? child) =>
-      _slots[slot.index] = updateChild(_slots[slot.index], child, slot);
-
   void _syncChildren() {
-    _syncSlot(_MzRowShapeSlot.row, widget.child);
-    _syncSlot(_MzRowShapeSlot.detail, widget.detail);
-    _syncStrip();
+    _row = updateChild(_row, widget.child, _MzRowShapeSlot.row);
+    if (_detail != null || widget.detail != null) {
+      _detail = updateChild(_detail, widget.detail, _MzRowShapeSlot.detail);
+    }
+    if (_strip != null || widget.swiping != null) _syncStrip();
   }
 
   void _syncStrip() {
     final side = widget.swiping == null ? null : _swipe?._side;
-    _syncSlot(
-      _MzRowShapeSlot.strip,
-      side == null ? null : ExcludeSemantics(child: _swipe!._buildStrip(side)),
-    );
+    final child = side == null
+        ? null
+        : ExcludeSemantics(child: _swipe!._buildStrip(side));
+    if (_strip != null || child != null) {
+      _strip = updateChild(_strip, child, _MzRowShapeSlot.strip);
+    }
   }
 
   @override
@@ -301,13 +309,17 @@ class _MzRowShapeElement extends RenderObjectElement {
   }
 
   @override
-  void visitChildren(ElementVisitor visitor) =>
-      _slots.nonNulls.forEach(visitor);
+  void visitChildren(ElementVisitor visitor) {
+    if (_strip case final e?) visitor(e);
+    if (_row case final e?) visitor(e);
+    if (_detail case final e?) visitor(e);
+  }
 
   @override
   void forgetChild(Element child) {
-    final i = _slots.indexOf(child);
-    if (i >= 0) _slots[i] = null;
+    if (identical(_strip, child)) _strip = null;
+    if (identical(_row, child)) _row = null;
+    if (identical(_detail, child)) _detail = null;
     super.forgetChild(child);
   }
 
@@ -366,15 +378,12 @@ final class _MzRowSwipe implements TickerProvider {
     _w.open?.addListener(_openChanged);
   }
 
-  void _setSilentOffset(double value) {
-    _inUpdate = true;
-    _offset!.value = value;
-    _inUpdate = false;
-  }
+  void _setSilentOffset(double value) =>
+      (_inUpdate = true, _offset!.value = value, _inUpdate = false);
 
   void didChangeDependencies() {
     if (_w.swiping != null) _motion = MzTableTokens.of(_el).motion;
-    if (_ticker case final t?) t.muted = !TickerMode.valuesOf(_el).enabled;
+    _ticker?.muted = !TickerMode.valuesOf(_el).enabled;
     final dir = Directionality.maybeOf(_el);
     if (_x != 0 && _direction != null && _direction != dir) {
       _clearOpen(_w);
@@ -387,17 +396,17 @@ final class _MzRowSwipe implements TickerProvider {
     if (of.open?.value == of.row) of.open?.value = null;
   }
 
-  void didUpdate(MzTableRowShape oldWidget) {
-    if (_w.swiping != null && oldWidget.swiping == null) {
+  void didUpdate(MzTableRowShape old) {
+    if (_w.swiping != null && old.swiping == null) {
       _motion = MzTableTokens.of(_el).motion;
     }
-    if (!identical(_w.open, oldWidget.open)) {
-      oldWidget.open?.removeListener(_openChanged);
+    if (!identical(_w.open, old.open)) {
+      old.open?.removeListener(_openChanged);
       _w.open?.addListener(_openChanged);
     }
     if (!setEquals(
       _w.swiping?.supportedDevices,
-      oldWidget.swiping?.supportedDevices,
+      old.swiping?.supportedDevices,
     )) {
       _drag?.dispose();
       _drag = null;
@@ -405,7 +414,7 @@ final class _MzRowSwipe implements TickerProvider {
     if (_x == 0) return;
     final target = _w.swiping == null ? 0.0 : _x.clamp(_bounds.$1, _bounds.$2);
     if (target != _x) {
-      if (target == 0) _clearOpen(oldWidget);
+      if (target == 0) _clearOpen(old);
       _setSilentOffset(target);
     }
   }
@@ -430,12 +439,8 @@ final class _MzRowSwipe implements TickerProvider {
     final raw = _actionWidth;
     if (count <= 0 || raw <= 0) return 0;
     final box = _el.renderObject;
-    if (box.hasSize && box.size.width > 0) {
-      final w = box.size.width;
-      final cap = w > 32 ? w - 32 : w;
-      return math.min(raw, cap / count);
-    }
-    return raw;
+    final w = box.hasSize ? box.size.width : 0.0;
+    return w > 0 ? math.min(raw, (w > 32 ? w - 32 : w) / count) : raw;
   }
 
   double _widthOf(MzSwipeSide side) {
@@ -526,8 +531,29 @@ final class _MzRowSwipe implements TickerProvider {
     final theme = _w.swipeTheme;
     final actions = _w.swiping!.actionsOn(side);
     final itemWidth = _itemWidthFor(actions.length);
+    Widget tile(int i, MzSwipeAction a) {
+      final bg =
+          a.color ??
+          (a.destructive
+              ? theme?.destructiveColor ?? colors.error
+              : theme?.color ?? colors.primary);
+      final fg =
+          a.foregroundColor ??
+          theme?.foregroundColor ??
+          _contrastForeground(bg, colors.onPrimary);
+      return GestureDetector(
+        onTap: () => _run(side, i, a),
+        child: Container(
+          width: itemWidth,
+          height: .infinity,
+          color: bg,
+          child: _label(a, fg, theme?.textStyle),
+        ),
+      );
+    }
+
     return Align(
-      alignment: side == MzSwipeSide.start
+      alignment: side == .start
           ? AlignmentDirectional.centerStart
           : AlignmentDirectional.centerEnd,
       child: switch (MzTableSlots.maybeOf(_el)?.swipeActionsBuilder) {
@@ -547,29 +573,7 @@ final class _MzRowSwipe implements TickerProvider {
         ),
         null => Row(
           mainAxisSize: .min,
-          children: [
-            for (final (i, a) in actions.indexed)
-              () {
-                final bg =
-                    a.color ??
-                    (a.destructive
-                        ? theme?.destructiveColor ?? colors.error
-                        : theme?.color ?? colors.primary);
-                final fg =
-                    a.foregroundColor ??
-                    theme?.foregroundColor ??
-                    _contrastForeground(bg, colors.onPrimary);
-                return GestureDetector(
-                  onTap: () => _run(side, i, a),
-                  child: Container(
-                    width: itemWidth,
-                    height: .infinity,
-                    color: bg,
-                    child: _label(a, fg, theme?.textStyle),
-                  ),
-                );
-              }(),
-          ],
+          children: [for (final (i, a) in actions.indexed) tile(i, a)],
         ),
       },
     );
@@ -619,20 +623,17 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
   BuildContext get _ctx => _host;
   DeviceGestureSettings? get _gestureSettings => _host._gestureSettings();
 
-  final List<RenderBox?> _slots = List<RenderBox?>.filled(3, null);
+  final List<RenderBox?> _slots = .filled(3, null);
   RenderBox? get _strip => _slots[0];
   RenderBox? get _row => _slots[1];
   RenderBox? get _detail => _slots[2];
-
-  Iterable<RenderBox> get _children => _slots.nonNulls;
 
   void _setSlot(_MzRowShapeSlot slot, RenderBox? child) {
     final i = slot.index;
     final old = _slots[i];
     if (identical(old, child)) return;
     if (old != null) dropChild(old);
-    _slots[i] = child;
-    if (child != null) adoptChild(child);
+    if ((_slots[i] = child) != null) adoptChild(child!);
     markNeedsLayout();
   }
 
@@ -657,10 +658,7 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
       _primary,
       when: widget.onTap != null || widget.onPress != null,
     );
-    _doubleTap = _keep(
-      _doubleTap,
-      when: widget.onDoubleTap != null,
-    );
+    _doubleTap = _keep(_doubleTap, when: widget.onDoubleTap != null);
     _secondaryTap = _keep(_secondaryTap, when: widget.onSecondaryTap != null);
     _longPress = _keep(
       _longPress,
@@ -716,8 +714,8 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
     ?_longPress,
   ];
 
-  void _tell<D>(MzRowPointerCallback<D>? callback, D details) {
-    if (_host.mounted) callback?.call(_ctx, details);
+  void _tell<D>(MzRowPointerCallback<D>? cb, D d) {
+    if (_host.mounted) cb?.call(_ctx, d);
   }
 
   // The press that is not told yet. A finger or a stylus may rest and then
@@ -782,7 +780,7 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    for (final c in _children) {
+    for (final c in _slots.nonNulls) {
       c.attach(owner);
     }
     _offset?.addListener(markNeedsPaint);
@@ -794,16 +792,17 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
     _validForMouseTracker = false;
     _offset?.removeListener(markNeedsPaint);
     super.detach();
-    for (final c in _children) {
+    for (final c in _slots.nonNulls) {
       c.detach();
     }
   }
 
   @override
-  void redepthChildren() => _children.forEach(redepthChild);
+  void redepthChildren() => visitChildren(redepthChild);
 
   @override
-  void visitChildren(RenderObjectVisitor visitor) => _children.forEach(visitor);
+  void visitChildren(RenderObjectVisitor visitor) =>
+      _slots.nonNulls.forEach(visitor);
 
   @override
   void dispose() {
@@ -816,14 +815,12 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
 
   EdgeInsets get _inset => _padding ?? EdgeInsets.zero;
 
-  double _widthOf(double h, double Function(RenderBox, double) w) {
-    final ch = math.max<double>(0, h - _inset.vertical);
-    return math.max(
-          _row == null ? 0.0 : w(_row!, ch),
-          _detail == null ? 0.0 : w(_detail!, .infinity),
-        ) +
-        _inset.horizontal;
-  }
+  double _widthOf(double h, double Function(RenderBox, double) w) =>
+      math.max(
+        _row == null ? 0.0 : w(_row!, math.max<double>(0, h - _inset.vertical)),
+        _detail == null ? 0.0 : w(_detail!, .infinity),
+      ) +
+      _inset.horizontal;
 
   double _heightOf(double w, double Function(RenderBox, double) h) {
     final cw = math.max<double>(0, w - _inset.horizontal);
@@ -834,43 +831,42 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
 
   @override
   double computeMinIntrinsicWidth(double height) =>
-      _widthOf(height, (b, h) => b.getMinIntrinsicWidth(h));
-
+      _widthOf(height, (b, y) => b.getMinIntrinsicWidth(y));
   @override
   double computeMaxIntrinsicWidth(double height) =>
-      _widthOf(height, (b, h) => b.getMaxIntrinsicWidth(h));
-
+      _widthOf(height, (b, y) => b.getMaxIntrinsicWidth(y));
   @override
   double computeMinIntrinsicHeight(double width) =>
-      _heightOf(width, (b, w) => b.getMinIntrinsicHeight(w));
-
+      _heightOf(width, (b, x) => b.getMinIntrinsicHeight(x));
   @override
   double computeMaxIntrinsicHeight(double width) =>
-      _heightOf(width, (b, w) => b.getMaxIntrinsicHeight(w));
+      _heightOf(width, (b, x) => b.getMaxIntrinsicHeight(x));
 
   @override
   Size computeDryLayout(BoxConstraints constraints) {
     final inset = _inset;
     final row = _row?.getDryLayout(constraints.deflate(inset));
     if (row == null) return constraints.constrain(inset.collapsedSize);
-    final detail =
-        _detail
-            ?.getDryLayout(BoxConstraints.tightFor(width: row.width))
-            .height ??
-        0;
+    final d = _detail?.getDryLayout(.tightFor(width: row.width)).height ?? 0;
     return constraints.constrain(
-      Size(row.width + inset.horizontal, row.height + detail + inset.vertical),
+      Size(row.width + inset.horizontal, row.height + d + inset.vertical),
     );
   }
 
   @override
   void performLayout() {
-    final inset = _inset;
     final row = _row;
     if (row == null) {
-      size = constraints.constrain(inset.collapsedSize);
+      size = constraints.constrain(_inset.collapsedSize);
       return;
     }
+    if (_padding == null && _detail == null && _strip == null) {
+      row.layout(constraints, parentUsesSize: true);
+      (row.parentData! as BoxParentData).offset = .zero;
+      size = row.size;
+      return;
+    }
+    final inset = _inset;
     row.layout(constraints.deflate(inset), parentUsesSize: true);
     (row.parentData! as BoxParentData).offset = inset.topLeft;
     var detail = 0.0;
@@ -901,6 +897,9 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
     if (row == null) {
       _clip?.layer = null;
       return;
+    }
+    if (_padding == null && _detail == null && _offset == null) {
+      return context.paintChild(row, offset);
     }
     final at = offset + _inset.topLeft;
     if (_detail case final d?) {
@@ -938,30 +937,28 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
   bool hitTestSelf(Offset position) =>
       !_onDetail(position) && (_w.onPickUp != null || _onRow(position));
 
-  bool _onRow(Offset position) => switch (_row) {
-    final row? => (rowOffset & row.size).contains(position),
-    null => false,
-  };
+  bool _onRow(Offset p) => _row != null && (rowOffset & _row!.size).contains(p);
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     if (size.contains(position)) _hitAt = _onRow(position) ? position : null;
     final hit = super.hitTest(result, position: position);
-    if (hit && _w.onEnter != null && _x == 0 && _onRow(position)) {
-      if (_row case final RenderMzTableRow row when row.hasSize) {
-        final col = row.columnAtX(position.dx - rowOffset.dx);
-        final exit = _w.onExit;
-        final ctx = _ctx;
-        result.add(
-          HitTestEntry(
-            _MzHoveredCell(
-              this,
-              col,
-              exit == null ? null : (e) => exit(ctx, e),
-            ),
+    if (_row case final RenderMzTableRow r
+        when hit &&
+            _w.onEnter != null &&
+            _x == 0 &&
+            _onRow(position) &&
+            r.hasSize) {
+      final (exit, ctx) = (_w.onExit, _ctx);
+      result.add(
+        HitTestEntry(
+          _MzHoveredCell(
+            this,
+            r.columnAtX(position.dx - rowOffset.dx),
+            exit == null ? null : (e) => exit(ctx, e),
           ),
-        );
-      }
+        ),
+      );
     }
     return hit;
   }
@@ -976,9 +973,7 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
             : position.dx - rowOffset.dx > row.size.width + _x);
     final child = _onDetail(position)
         ? _detail
-        : _x == 0
-        ? row
-        : (exposed ? _strip : null);
+        : (_x == 0 ? row : (exposed ? _strip : null));
     if (child == null) return false;
     return result.addWithPaintOffset(
       offset: (child.parentData! as BoxParentData).offset,
@@ -990,26 +985,22 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (!_host.mounted) return;
-    if (event is PointerHoverEvent && !mzHovers(event.kind)) return;
-    if (_onDetail(entry.localPosition)) {
-      if (event is PointerHoverEvent) {
-        _host._exit(
-          PointerExitEvent(
-            position: event.position,
-            kind: event.kind,
-            device: event.device,
-            pointer: event.pointer,
-          ),
-        );
-      }
-      return;
-    }
-    final w = _w;
     if (event is PointerHoverEvent) {
-      w.onHover?.call(_ctx, event);
+      if (!mzHovers(event.kind)) return;
+      _onDetail(entry.localPosition)
+          ? _host._exit(
+              PointerExitEvent(
+                position: event.position,
+                kind: event.kind,
+                device: event.device,
+                pointer: event.pointer,
+              ),
+            )
+          : _w.onHover?.call(_ctx, event);
       return;
     }
-    if (event is! PointerDownEvent) return;
+    if (event is! PointerDownEvent || _onDetail(entry.localPosition)) return;
+    final w = _w;
     if (w.swiping != null) {
       final swipe = _host._swipe!;
       swipe._dragRecognizer.addPointer(event);

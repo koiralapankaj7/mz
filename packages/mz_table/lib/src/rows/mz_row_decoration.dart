@@ -240,9 +240,7 @@ class MzRowDecoration with Diagnosticable {
     MzRowDecoration? b,
     double t,
   ) {
-    if (identical(a, b)) return a;
-    // The ends are the decorations themselves (see MzTableThemeData.lerp).
-    if (t == 0) return a;
+    if (identical(a, b) || t == 0) return a;
     if (t == 1) return b;
     if (a == null) return b!._scaled(t);
     if (b == null) return a._scaled(1 - t);

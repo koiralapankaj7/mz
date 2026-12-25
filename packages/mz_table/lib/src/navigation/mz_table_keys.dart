@@ -524,6 +524,7 @@ class MzTableKeysState extends State<MzTableKeys>
     SelectionChangedCause cause = SelectionChangedCause.keyboard,
     bool announce = true,
     bool selects = true,
+    bool report = true,
   }) {
     final navigation = widget.navigation;
     // With no focus mode no cell takes the cursor; in row focus the
@@ -558,13 +559,13 @@ class MzTableKeysState extends State<MzTableKeys>
     final (at, before) = (cursor.value, widget.controller.range.ranges);
     cursor.put(position, widget.view);
     final moves = at != null && (at.column != id || !at.isRow(row, key));
-    if (selects) _selectFocused(alone: moves);
+    if (selects) _selectFocused(alone: !report || moves);
     if (at != position && mounted) {
       navigation?.onCursorChanged?.call(
         MzCursorChange(row: row, rowKey: key, column: id, cause: cause),
       );
     }
-    if (selects && mounted) reportRange(before, cause: cause);
+    if (selects && report && mounted) reportRange(before, cause: cause);
     if (at == position || !mounted || !keyboard || !announce) return;
     if (row >= widget.delegate.rowCount) return;
     if (group) {
@@ -929,8 +930,8 @@ class MzTableKeysState extends State<MzTableKeys>
     final leaves = widget.leaves;
     final id = leaves[column].id;
     final from = cursorAt();
-    final extendsCells = extend && extendsRanges;
-    if (dataColumnAt(column) case final end? when extendsCells) {
+    final cells = extend && extendsRanges;
+    if (dataColumnAt(column) case final end? when cells) {
       final start = from == null ? null : dataColumnAt(from.$2);
       rangeInput.extend(
         row,
@@ -938,11 +939,10 @@ class MzTableKeysState extends State<MzTableKeys>
         from: start == null ? null : (from!.$1, leaves[start].id),
       );
     }
-    final selectsRows = extend && from != null && keysSelectRows && extendsRows;
-    focusCell(row, column, announce: !selectsRows, selects: false);
+    final rows = extend && from != null && keysSelectRows && extendsRows;
+    focusCell(row, column, announce: !rows, selects: !cells, report: false);
     if (!mounted) return;
-    if (!extendsCells) _selectFocused(alone: true);
-    if (selectsRows) {
+    if (rows) {
       final MzTableKeys(:rowSelection, :selection, :delegate, :style) = widget;
       if (rowSelection == null || selection == null) return;
       if (math.max(from.$1, row) >= delegate.rowCount) return;

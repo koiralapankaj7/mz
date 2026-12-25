@@ -204,15 +204,16 @@ class MzTableRow extends StatefulWidget {
       ..add(DiagnosticsProperty('plan', plan))
       ..add(EnumProperty('role', role))
       ..add(IntProperty('index', index))
-      ..add(DiagnosticsProperty('rowKey', rowKey, defaultValue: null))
       ..add(DoubleProperty('height', height, defaultValue: null))
       ..add(
         FlagProperty('autoHeight', value: autoHeight, ifTrue: 'auto height'),
       )
       ..add(
         StringProperty('semanticsLabel', semanticsLabel, defaultValue: null),
-      )
-      ..add(DiagnosticsProperty('decoration', decoration, defaultValue: null));
+      );
+    for (final (n, v) in [('rowKey', rowKey), ('decoration', decoration)]) {
+      properties.add(DiagnosticsProperty(n, v, defaultValue: null));
+    }
     for (final (n, f) in [
       ('cellBuilder', cellBuilder),
       ('cellText', cellText),

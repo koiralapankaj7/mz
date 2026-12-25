@@ -730,8 +730,7 @@ class MzColumnSolution {
   Map<Object, double> _computePinnedStarts() {
     final starts = <Object, double>{};
     void fill(List<Object> ids, Set<Object> area, double p, double a) {
-      var px = p;
-      var ax = a;
+      var (px, ax) = (p, a);
       for (final id in ids) {
         final w = widthById[id] ?? 0;
         if (area.contains(id)) {
@@ -867,6 +866,13 @@ class MzColumnSolution {
       trailingIds.isNotEmpty ||
       _scrolledPastIds.isNotEmpty;
 
+  /// Whether any column uses scrolled-past pinning or a pinned scroll area.
+  @internal
+  bool get hasComplexPinning =>
+      _scrolledPastIds.isNotEmpty ||
+      leadingScrollAreaIds.isNotEmpty ||
+      trailingScrollAreaIds.isNotEmpty;
+
   // Memoized window results (full cache, staggered half cache, zero cache) so
   // all rows in a frame share cached List<Object>s and identical(next,
   // _windowIds) short-circuits in O(1) on scroll ticks.
@@ -883,21 +889,15 @@ class MzColumnSolution {
     required double trailingScrollAreaScroll,
     required double cacheExtent,
   }) {
-    final lead = leadingScrollAreaScroll;
-    final trail = trailingScrollAreaScroll;
+    final (lead, trail) = (leadingScrollAreaScroll, trailingScrollAreaScroll);
     final memo = cacheExtent == 0
         ? _zeroWindowMemo
-        : (_windowMemo.ids == null || cacheExtent == _windowMemo.cache
+        : (_windowMemo.ids == null || cacheExtent == _windowMemo.offsets?.$4
               ? _windowMemo
               : _altWindowMemo);
     final cached = memo.ids;
-    if (cached != null &&
-        scroll == memo.scroll &&
-        lead == memo.leading &&
-        trail == memo.trailing &&
-        cacheExtent == memo.cache) {
-      return cached;
-    }
+    final key = (scroll, lead, trail, cacheExtent);
+    if (cached != null && key == memo.offsets) return cached;
     final minPos = scroll - cacheExtent;
     final maxPos =
         scroll +
@@ -918,31 +918,26 @@ class MzColumnSolution {
             (i) => (i == 0 ? 0.0 : ends[i - 1]) >= maxPos,
           )
         : 0;
+    final o = memo.offsets;
     final areasSame =
         (leadingScrollAreaIds.isEmpty && trailingScrollAreaIds.isEmpty) ||
-        (lead == memo.leading &&
-            trail == memo.trailing &&
-            cacheExtent == memo.cache);
+        (o != null && lead == o.$2 && trail == o.$3 && cacheExtent == o.$4);
     if (cached != null &&
         areasSame &&
         first == memo.bodyFirst &&
         end == memo.bodyEnd) {
-      memo.save(scroll, lead, trail, cacheExtent, first, end);
+      memo.offsets = key;
       return cached;
     }
     bool areaShows(Object id, {required bool leading}) {
-      final at = pinnedStartOf(id);
-      final w = widthById[id];
+      final (at, w) = (pinnedStartOf(id), widthById[id]);
       if (at == null || w == null) return false;
-      final start = at - (leading ? lead : trail);
-      final areaStart = leading
-          ? leadingScrollAreaStart
-          : trailingScrollAreaStart;
-      final areaEnd =
-          areaStart +
-          (leading ? leadingScrollAreaWidth : trailingScrollAreaWidth);
-      return start + w > areaStart - cacheExtent &&
-          start < areaEnd + cacheExtent;
+      final (off, aStart, aW) = leading
+          ? (lead, leadingScrollAreaStart, leadingScrollAreaWidth)
+          : (trail, trailingScrollAreaStart, trailingScrollAreaWidth);
+      final start = at - off;
+      return start + w > aStart - cacheExtent &&
+          start < aStart + aW + cacheExtent;
     }
 
     final next = <Object>[
@@ -962,7 +957,10 @@ class MzColumnSolution {
             areaShows(id, leading: false))
           id,
     ];
-    memo.save(scroll, lead, trail, cacheExtent, first, end);
+    memo
+      ..offsets = key
+      ..bodyFirst = first
+      ..bodyEnd = end;
     if (cached != null && listEquals(next, cached)) return cached;
     return memo.ids = next;
   }
@@ -1067,60 +1065,40 @@ class MzColumnSolution {
   /// currently stuck at each pinned edge at body [scroll].
   @internal
   (double, double) stuckWidths(double scroll) {
-    var lead = 0.0;
-    var trail = 0.0;
+    var (lead, trail) = (0.0, 0.0);
     for (final id in _scrolledPastIds) {
-      final shown = shownSpanOf(id, scroll: scroll);
-      final own = spanOf(id, scroll: scroll);
+      final (shown, own) = (
+        shownSpanOf(id, scroll: scroll),
+        spanOf(id, scroll: scroll),
+      );
       if (shown == null || own == null || shown.$1 == own.$1) continue;
-      if (pinById[id] == .leadingWhenScrolledPast) {
-        lead += widthById[id] ?? 0;
-      } else {
-        trail += widthById[id] ?? 0;
-      }
+      final w = widthById[id] ?? 0;
+      pinById[id] == .leadingWhenScrolledPast ? lead += w : trail += w;
     }
     return (lead, trail);
   }
 
-  static int _bisect(int start, int end, bool Function(int mid) test) {
-    var lo = start;
-    var hi = end;
-    while (lo < hi) {
-      final mid = (lo + hi) >> 1;
-      if (test(mid)) {
-        hi = mid;
-      } else {
-        lo = mid + 1;
-      }
+  static int _bisect(int lo, int hi, bool Function(int mid) test) {
+    var (a, b) = (lo, hi);
+    while (a < b) {
+      final mid = (a + b) >> 1;
+      test(mid) ? b = mid : a = mid + 1;
     }
-    return lo;
+    return a;
   }
 
   // The body column whose span holds [offset] (from the body's start):
   // a binary search over the body columns' ends.
   Object? _find(double offset) {
     if (offset < 0) return null;
-    final ends = _bodyEnds;
-    final at = _bisect(0, ends.length, (i) => offset < ends[i]);
-    return at < ends.length ? bodyIds[at] : null;
+    final at = _bisect(0, _bodyEnds.length, (i) => offset < _bodyEnds[i]);
+    return at < _bodyEnds.length ? bodyIds[at] : null;
   }
 }
 
 final class _MzWindowMemo {
-  double scroll = double.nan;
-  double leading = double.nan;
-  double trailing = double.nan;
-  double cache = double.nan;
+  (double, double, double, double)? offsets;
   int bodyFirst = -1;
   int bodyEnd = -1;
   List<Object>? ids;
-
-  void save(double s, double l, double t, double c, int f, int e) {
-    scroll = s;
-    leading = l;
-    trailing = t;
-    cache = c;
-    bodyFirst = f;
-    bodyEnd = e;
-  }
 }

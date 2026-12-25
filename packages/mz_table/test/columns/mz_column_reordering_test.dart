@@ -1894,6 +1894,7 @@ void _run4() {
       expect(
         node,
         paints
+          ..rect(rect: const Rect.fromLTRB(0, 0, 400, 30))
           ..restore()
           ..rect(
             rect: const Rect.fromLTRB(198.5, 0, 201.5, 150),

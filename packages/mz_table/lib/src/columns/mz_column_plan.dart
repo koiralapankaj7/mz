@@ -39,6 +39,7 @@ typedef MzWindowSlot = ({
   MzColumnPin region,
   double width,
   bool minimized,
+  double? start,
 });
 
 /// Default logical-pixel width (`44.0`) of a minimized column strip when
@@ -532,18 +533,25 @@ class MzColumnPlan {
       _slotCache.clear();
     }
     final hasMin = hasMinimized;
-    final built = [
-      for (final id in ids)
-        if (columnById(id) case final c?)
-          (
-            column: c,
-            region: solution.regionOf(id),
-            width: solution.widthById[id] ?? 0,
-            minimized:
-                (hasMin && isMinimized(id)) ||
-                solution.budgetMinimizedIds.contains(id),
-          ),
-    ];
+    final built = <MzWindowSlot>[];
+    for (final id in ids) {
+      final c = columnById(id);
+      if (c == null) continue;
+      final r = solution.regionOf(id);
+      built.add((
+        column: c,
+        region: r,
+        width: solution.widthById[id] ?? 0,
+        minimized:
+            (hasMin && isMinimized(id)) ||
+            solution.budgetMinimizedIds.contains(id),
+        start: r == .none
+            ? solution.bodyStartOf(id)
+            : (r == .leading || r == .trailing)
+            ? solution.pinnedStartOf(id)
+            : null,
+      ));
+    }
     if (_slotCache.length >= 3) _slotCache.removeAt(0);
     _slotCache.add((ids, built));
     return built;

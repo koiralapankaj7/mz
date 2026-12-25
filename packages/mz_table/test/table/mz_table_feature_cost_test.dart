@@ -85,12 +85,14 @@ void main() {
         await unmount(tester);
         expect(p.rowPaints, lessThanOrEqualTo(visibleRows));
         // The rows of the cache area: Flutter's 250 px before and after.
+        // Rows occluded behind the pinned header are culled at paint, so
+        // `rowPaints` can be strictly smaller than `visibleRows`.
         final cached = cacheExtent == null
             ? 2 * (RenderAbstractViewport.defaultCacheExtent / rowH).ceil()
             : 0;
         expect(
           p.rowLayouts,
-          lessThanOrEqualTo(p.rowPaints + cached),
+          lessThanOrEqualTo(visibleRows + cached),
           reason: '$p',
         );
         expect(fitted, lessThanOrEqualTo(p.rowLayouts * 15), reason: '$p');

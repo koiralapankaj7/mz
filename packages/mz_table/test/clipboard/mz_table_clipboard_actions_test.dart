@@ -2305,12 +2305,83 @@ void main() {
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pump();
         expect(tester.takeException(), isNull);
-        // Paste on covered column 'b' resolves merged start column 'a'.
+        // Paste on covered column 'b' resolves merged start column 'a' and
+        // moves the cursor into the pasted range.
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pumpAndSettle();
         expect(pastes.single.column, 'a');
+        expect(ctrl.cursor.value?.row, 0);
+        expect(ctrl.cursor.value?.column, 'a');
+      },
+      variant: linux,
+    );
+
+    testWidgets(
+      'paste moves cursor into pasted range when cursor was outside it',
+      (tester) async {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.getData') {
+              return <String, dynamic>{'text': 'x\ty\nz\tw'};
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+        final ctrl = MzTableController();
+        addTearDown(ctrl.dispose);
+        final pastes = <MzCellPaste>[];
+        await pumpTable(
+          tester,
+          MzTable.builder(
+            controller: ctrl,
+            autofocus: true,
+            rowCount: 4,
+            rowKey: (i) => i,
+            columns: [
+              MzColumn(
+                id: 'a',
+                title: 'A',
+                width: const MzColumnWidth.fixed(100),
+                text: (i) => 'a$i',
+              ),
+              MzColumn(
+                id: 'b',
+                title: 'B',
+                width: const MzColumnWidth.fixed(100),
+                text: (i) => 'b$i',
+              ),
+            ],
+            navigation: const MzTableNavigation.cells(),
+            selection: const MzTableSelection.cells(),
+            clipboard: MzTableClipboard(onPaste: pastes.add),
+          ),
+        );
+        // Cursor sits at row 3, col 'b', while selection range is at row 0,
+        // col 'a'.
+        await clipTap(tester, 3, 1);
+        ctrl.range.setRange(const MzCellRange.cell(0, 'a'));
+        await tester.pump();
+        expect(ctrl.cursor.value?.row, 3);
+        expect(ctrl.cursor.value?.column, 'b');
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+
+        expect(pastes.single.targetRows, [0, 1]);
+        expect(pastes.single.targetColumns, ['a', 'b']);
+        expect(ctrl.cursor.value?.row, 0);
+        expect(ctrl.cursor.value?.column, 'a');
       },
       variant: linux,
     );

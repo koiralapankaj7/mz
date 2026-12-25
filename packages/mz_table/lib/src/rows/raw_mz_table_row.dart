@@ -448,11 +448,29 @@ class MzTableRowElement extends RenderObjectElement
 
   // The widget cells, by column id, in the order the row asked for them.
   Map<Object, Element>? _cells;
+  List<Element>? _mountedList;
+
+  Map<Object, Element>? _ensureCells() {
+    if (_mountedList case final list?) {
+      _mountedList = null;
+      final map = _cells ??= {};
+      for (final e in list) {
+        map[e.slot!] = e;
+      }
+    }
+    return _cells;
+  }
 
   // What the row's last layout asked each widget cell to show, by column
   // id, for a data row's cells to build again in place ([update]).
   Map<Object, MzTableRowCell>? _asked;
   Map<Object, MzTableRowCell>? _prevAsked;
+  List<MzTableRowCell>? _mountedAsked;
+
+  Map<Object, MzTableRowCell>? _ensureAsked() =>
+      _asked ??= _mountedAsked == null
+      ? null
+      : {for (final c in _mountedAsked!) c.column.id: c};
 
   // Whether the cells build again in the row's next layout, as
   // the needs-build flag of `LayoutBuilder`'s element.
@@ -461,21 +479,48 @@ class MzTableRowElement extends RenderObjectElement
   @override
   void mount(Element? parent, Object? newSlot) {
     super.mount(parent, newSlot);
-    if (renderObject.preMountCells() case final cells? when cells.isNotEmpty) {
-      final asked = _asked = <Object, MzTableRowCell>{};
-      for (final cell in cells) {
-        asked[cell.column.id] = cell;
-        _build(cell, rebuild: true);
-      }
-    }
+    final cells = renderObject.preMountCells();
+    if (cells == null || cells.isEmpty) return;
+    _mountedAsked = cells;
+    final (idx, key, dir) = (
+      widget.index,
+      widget.rowKey,
+      renderObject.textDirection,
+    );
+    final onTap = widget.onCellTap != null ? _tapCell : null;
+    _mountedList = [
+      for (final c in cells)
+        updateChild(
+          null,
+          _MzCellSemantics(
+            MzTableVicinity(row: idx, column: c.column.id, rowKey: key),
+            c.column,
+            1,
+            c.textStyle,
+            dir,
+            c.alignment,
+            c.column.semanticsText,
+            onTap != null && (c.column.enabledOf?.call(idx) ?? true)
+                ? onTap
+                : null,
+            null,
+            editing: false,
+            boundary: c.column.addRepaintBoundaries,
+          ),
+          c.column.id,
+        )!,
+    ];
   }
 
   @override
   bool needsCellUpdate(List<MzTableRowCell> cells) {
     if (_needsBuild) return true;
-    final asked = _asked;
+    if (_asked == null && identical(cells, _mountedAsked)) return false;
+    final asked = _ensureAsked();
     if (cells.isEmpty) {
-      return (asked?.isNotEmpty ?? false) || (_cells?.isNotEmpty ?? false);
+      return (asked?.isNotEmpty ?? false) ||
+          (_mountedList?.isNotEmpty ?? false) ||
+          (_cells?.isNotEmpty ?? false);
     }
     if (asked == null || asked.length != cells.length) return true;
     for (final c in cells) {
@@ -505,14 +550,18 @@ class MzTableRowElement extends RenderObjectElement
 
   @override
   bool get hasAnyCells =>
-      (_cells?.isNotEmpty ?? false) || (_asked?.isNotEmpty ?? false);
+      (_mountedList?.isNotEmpty ?? false) ||
+      (_cells?.isNotEmpty ?? false) ||
+      (_asked?.isNotEmpty ?? false) ||
+      (_mountedAsked?.isNotEmpty ?? false);
 
   @override
-  bool hasCell(Object columnId) => _cells?.containsKey(columnId) ?? false;
+  bool hasCell(Object columnId) =>
+      _ensureCells()?.containsKey(columnId) ?? false;
 
   @override
   RenderBox? childOf(Object columnId) =>
-      _cells?[columnId]?.renderObject as RenderBox?;
+      _ensureCells()?[columnId]?.renderObject as RenderBox?;
 
   // What a screen reader says of [column]'s painted cell of [row] now,
   // read in the row's update (the build it is part of).
@@ -531,15 +580,17 @@ class MzTableRowElement extends RenderObjectElement
   @override
   void updateCells(List<MzTableRowCell> cells) {
     // Painted cells alone build nothing: no child to make or update.
-    final cellMap = _cells;
+    final cellMap = _ensureCells();
     if (cells.isEmpty && (cellMap == null || cellMap.isEmpty)) {
       _asked?.clear();
+      _mountedAsked = null;
       return;
     }
     owner!.buildScope(this, () {
       final rebuild = _needsBuild;
       _needsBuild = false;
-      final before = _asked;
+      final before = _ensureAsked();
+      _mountedAsked = null;
       final nextAsked = (_prevAsked ?? <Object, MzTableRowCell>{})..clear();
       _prevAsked = before;
       _asked = nextAsked;
@@ -573,20 +624,22 @@ class MzTableRowElement extends RenderObjectElement
 
   @override
   void restyleCells(List<MzTableRowCell> cells) {
-    final asked = _asked;
+    final asked = _ensureAsked();
     if (asked == null) return;
+    _mountedAsked = null;
+    final map = _ensureCells();
     for (final cell in cells) {
       final id = cell.column.id;
       if (asked[id]?.textStyle == cell.textStyle) continue;
       asked[id] = cell;
-      if (_cells?[id] case final _MzCellElement el) {
+      if (map?[id] case final _MzCellElement el) {
         el.setRestyledTextStyle(cell.textStyle);
       }
     }
   }
 
   void _drop(Object id) {
-    if (_cells?.remove(id) case final element?) {
+    if (_ensureCells()?.remove(id) case final element?) {
       updateChild(element, null, null);
     }
   }
@@ -604,7 +657,7 @@ class MzTableRowElement extends RenderObjectElement
     TextStyle? textStyle,
   }) {
     final id = cell.column.id;
-    final existing = _cells?[id];
+    final existing = _ensureCells()?[id];
     final frame = existing?.widget as _MzCellSemantics?;
     final editing = renderObject.showsEditor(id);
     // A data widget cell's words and tap target for screen readers.
@@ -693,7 +746,7 @@ class MzTableRowElement extends RenderObjectElement
       renderObject.markNeedsSemanticsUpdate();
     }
     renderObject.readCells(_spokenNow);
-    final asked = _asked;
+    final asked = _ensureAsked();
     if (asked == null || asked.isEmpty) return;
     final plan = renderObject.plan;
     final byId = plan.leavesById;
@@ -742,33 +795,28 @@ class MzTableRowElement extends RenderObjectElement
   }
 
   @override
-  void visitChildren(ElementVisitor visitor) => _cells?.values.forEach(visitor);
+  void visitChildren(ElementVisitor visitor) =>
+      (_mountedList ?? _cells?.values)?.forEach(visitor);
 
   @override
   void forgetChild(Element child) {
-    _cells?.remove(child.slot);
+    _ensureCells()?.remove(child.slot);
     super.forgetChild(child);
   }
 
   @override
   void insertRenderObjectChild(RenderBox child, Object? slot) {
-    renderObject.insert(child);
+    renderObject.add(child);
     (child.parentData! as MzCellParentData).columnId = slot;
   }
 
   @override
-  void moveRenderObjectChild(
-    RenderBox child,
-    Object? oldSlot,
-    Object? newSlot,
-  ) {
-    (child.parentData! as MzCellParentData).columnId = newSlot;
-  }
+  void moveRenderObjectChild(RenderBox c, Object? oldSlot, Object? newSlot) =>
+      (c.parentData! as MzCellParentData).columnId = newSlot;
 
   @override
-  void removeRenderObjectChild(RenderBox child, Object? slot) {
-    renderObject.remove(child);
-  }
+  void removeRenderObjectChild(RenderBox child, Object? slot) =>
+      renderObject.remove(child);
 }
 
 class _MzCellSemantics extends RenderObjectWidget {
@@ -818,7 +866,7 @@ class _MzCellSemantics extends RenderObjectWidget {
     _RenderMzCellSemantics renderObject,
   ) => renderObject.update(
     vicinity.column,
-    // A stale row's words stay, as what its cell built does ([_MzCellBuild]).
+    // A stale row's words stay, as what its cell built does.
     words == null || MzTableEditScope.isInPlace(context, vicinity)
         ? words?.call(context, vicinity.row)
         : renderObject._words,
@@ -833,10 +881,6 @@ class _MzCellSemantics extends RenderObjectWidget {
       : () => context.mounted ? onTap!(vicinity.column) : null;
 }
 
-// A cell built by the app's builder for its row: it never runs for a stale row
-// (R3). The row gives its cells its new index as it lays out, so a cell that
-// builds before that for an inherited widget, with another row at its place by
-// now, stays as it was built.
 mixin _MzCellBuild on Element {
   Widget? _built;
   bool _asks = false;
@@ -849,8 +893,6 @@ mixin _MzCellBuild on Element {
     return _built!;
   }
 
-  // Whoever marks a cell asks for what its builder gives now, as with any
-  // widget: an inherited widget, or the app through the builder's context.
   @override
   void markNeedsBuild() {
     _asks = true;
@@ -884,7 +926,7 @@ class _MzCellElement extends RenderObjectElement with _MzCellBuild {
       ),
       null => widget.child!,
     };
-    final (style,) = _restyled ?? (widget.textStyle,);
+    final style = _restyled != null ? _restyled!.$1 : widget.textStyle;
     if (style == null && !widget.editing) return child;
     final parent = DefaultTextStyle.of(this);
     return DefaultTextStyle(
@@ -955,7 +997,9 @@ class _RenderMzCellSemantics extends RenderShiftedBox {
     this._textDirection,
     this._alignment, {
     required this._boundary,
-  }) : _resolved = _alignment?.resolve(_textDirection),
+  }) : _resolved = _alignment is Alignment
+           ? _alignment
+           : _alignment?.resolve(_textDirection),
        super(null);
 
   bool _boundary;
@@ -1098,9 +1142,7 @@ class _RenderMzCellSemantics extends RenderShiftedBox {
 // change of the row's own inputs leaves it be.
 abstract class _MzRowCell extends StatelessWidget {
   const _MzRowCell(this.vicinity);
-
   final MzTableVicinity vicinity;
-
   @override
   StatelessElement createElement() => _MzRowCellElement(this);
 }

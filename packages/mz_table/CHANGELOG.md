@@ -139,6 +139,11 @@
   table. It is `null` while no table is attached.
 - `MzTableController.selectedCells`, the selected cells as the table shows them:
   the index of each row with the ids of its columns, for a sum or a toolbar.
+- `MzColumnPlan.dataLeavesAt`, which returns visible data columns (skipping row
+  number and checkbox columns) in display order.
+- `MzSliverTable.emptyFillsViewport`, allowing an empty view inside a
+  multi-sliver scroll view to size to its content instead of filling the
+  viewport.
 - `MzDefaultTableController.columnId` can be left out: the controller is then
   the one of every table below.
 - `MzTableController.isDisposed`.
@@ -150,8 +155,9 @@
   when the cells were copied from a table of the same app, so a paste loses
   nothing that a column's format leaves out.
 - `mzParseTsv` and `mzToTsv`, the text of copied cells and back.
-- `MzCellFill.series` tells whether a fill may continue a series. Ctrl/Cmd+D now
-  copies the cells as they are, as spreadsheets do.
+- `MzCellFill.series` tells whether a fill may continue a series, and
+  `MzCellFill.covered` lists covered cells of merged spans to skip. Ctrl/Cmd+D
+  now copies the cells as they are, as spreadsheets do.
 
 **Timeline**
 
@@ -205,6 +211,15 @@
 
 **Speed**
 
+- Widget-cell data rows pre-mount their visible cells during initial element
+  mount using a shared table-level window memo and flat child list, avoiding
+  redundant layout-callback passes and per-row map allocations on mount and far
+  jumps.
+- Horizontal widget-cell caching starts half-staggered at the leading edge and
+  ramps smoothly with horizontal scroll offset, eliminating first-scroll spikes
+  while keeping mount and jump times faster than a plain `ListView`.
+- Batched plain-text paragraph slices align their vertical baseline identically
+  to individually laid-out cells across fonts and text scales.
 - The rows of a delegate with `rowKindAt` are read once each when they change,
   not up to six times, and a cell range over 1,000,000 rows takes about a fifth
   of the time.
@@ -353,9 +368,21 @@
 **Selected cells and tables side by side**
 
 - After Tab or Enter out of an editor, and after every other move of the cursor,
-  copy, cut, paste and Delete act on the cell the cursor is on. They took the
-  cells selected before. A cursor that code moves out of the selection selects its
-  cell.
+  copy, cut, paste and Delete act on the cell the cursor is on (`onRangeChanged`
+  fires for Tab/Enter out of an editor, and arrow keys update the range before
+  firing `onCursorChanged`). Programmatic cursor moves out of the selection
+  select their cell without firing `onRangeChanged`.
+- A merged cell counts once in copy, cut, clear, paste, fill and the status bar
+  (including side-entry ranges), and cells covered by a span keep their values.
+- Range listeners are also notified when a column inside a selection is hidden
+  or shown, and once when a pre-layout selection receives its viewport width.
+- Context menus and column menus (including app-supplied menus) receive keyboard
+  focus on open and restore it on close via `MzMenuFocus`.
+- Totals footer labels are placed in the first data column without a total (not
+  row number or checkbox columns), totals for columns without `aggregate` are
+  shown, and footer/group-row labels no longer duplicate when a narrow table
+  widens.
+- Value checklists list `NaN` once with its count.
 - In a table too narrow for all its pinned columns, "select all", Ctrl/Cmd+click,
   cut, Delete and the status bar took other columns than the ones shown selected.
 - A cell range no longer takes in a row that a sort put between its end rows. A
@@ -364,7 +391,11 @@
   not selected. A range whose columns are all taken away ends.
 - A range set in code keeps a column that moves in the same build.
 - Pasting one value or a small block into a very large selection fills all of
-  it. Above 100,000 cells only one cell was written.
+  it. Above 100,000 cells only one cell was written. When a paste replaces the
+  selected range and the cursor sits outside the pasted cells, the cursor moves
+  to the top-left pasted cell.
+- Reordering columns inside a column group or merged span no longer slides
+  unmoved multi-column cells out of alignment.
 - Tables that share an `MzTableController` no longer end or move the cursor, the
   open edit or the ranges of each other: these belong to the table the user is
   in.

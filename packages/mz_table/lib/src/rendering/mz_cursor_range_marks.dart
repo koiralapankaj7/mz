@@ -169,12 +169,10 @@ class MzCursorRangeMarks {
     List<MzColumn> leaves,
     Map<Object, int> indexById, [
     MzColumnSolution? solution,
-  ]) {
-    final preview = fillPreview?.value?.clampTo(rowCount);
-    if (preview == null) return null;
-    final rects = resolveRects(leaves, [preview], indexById, solution);
-    return rects.isEmpty ? null : rects.first;
-  }
+  ]) => switch (fillPreview?.value?.clampTo(rowCount)) {
+    final p? => resolveRects(leaves, [p], indexById, solution).firstOrNull,
+    null => null,
+  };
 
   // Whether one range that shows has a fill handle; a whole column has no row
   // to fill to.
@@ -287,11 +285,10 @@ class MzCursorRangeMarks {
   /// whose part changed. The table's columns are solved in [solution].
   Object? signatureOf(int index, Object? key, [MzColumnSolution? solution]) {
     final cursorAt = holdsCursor(index, key);
-    final preview = fillPreview?.value?.clampTo(rowCount);
-    final inPreview =
-        preview != null && index >= preview.rows.$1 && index <= preview.rows.$2;
-    if (!cursorAt && range.isEmpty && !inPreview) return null;
-    final shown = range.ranges.isEmpty
+    final p = fillPreview?.value?.clampTo(rowCount);
+    final inP = p != null && index >= p.rows.$1 && index <= p.rows.$2;
+    if (!cursorAt && range.isEmpty && !inP) return null;
+    final shown = range.isEmpty
         ? const <MzCellRange>[]
         : shownRangesFor(solution);
     final touching = [
@@ -304,19 +301,16 @@ class MzCursorRangeMarks {
             index == r.rows.$2,
           ),
     ];
-    if (!cursorAt && touching.isEmpty && !inPreview) return null;
+    if (!cursorAt && touching.isEmpty && !inP) return null;
     return Object.hash(
       cursorAt ? cursor.value?.column ?? cursor : null,
       cursorAt && focusShows,
       Object.hashAll(touching),
-      inPreview
+      inP
           ? (
-              Object.hashAllUnordered([
-                preview.anchorColumn,
-                preview.focusColumn,
-              ]),
-              index == preview.rows.$1,
-              index == preview.rows.$2,
+              Object.hashAllUnordered([p.anchorColumn, p.focusColumn]),
+              index == p.rows.$1,
+              index == p.rows.$2,
             )
           : null,
     );

@@ -220,8 +220,9 @@ class MzCellCut {
   /// The cut cell ranges resolved against current row indices.
   ///
   /// When rows carry keys and move while the clipboard write is in flight,
-  /// ranges follow their keys and drop rows that were removed. They hold every
-  /// cut cell once, and only enabled data rows.
+  /// ranges follow their keys and drop rows that were removed. Prefer iterating
+  /// [cells] in `onCut` handlers so narrow-viewport released pins and merged
+  /// cells match the highlighted selection exactly.
   final List<MzCellRange> ranges;
 
   /// The cells of [ranges]: the index of each row, once, with the columns to
@@ -246,8 +247,10 @@ class MzCellClear {
   /// Creates an [MzCellClear] for [ranges], which hold [cells].
   const MzCellClear(this.ranges, {required this.cells});
 
-  /// The cell ranges to clear: every selected cell once, from the first column
-  /// to the last of each, and only enabled data rows.
+  /// The selected cell ranges.
+  ///
+  /// Prefer iterating [cells] in `onClear` handlers so narrow-viewport released
+  /// pins and merged cells match the highlighted selection exactly.
   final List<MzCellRange> ranges;
 
   /// The cells of [ranges]: the index of each row, once, with the columns to

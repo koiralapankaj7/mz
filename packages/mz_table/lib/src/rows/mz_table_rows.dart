@@ -209,13 +209,17 @@ mixin MzTableRowSlots
     final Widget row;
     EdgeInsetsGeometry? padding;
     Widget? detail;
-    final paint = ownPaintAt(context, index, group: false);
+    final paint = widget.grouping?.decoration == null
+        ? null
+        : ownPaintAt(context, index, group: false);
+    bool? rowEnabled;
     if (kind.isRow) {
       padding = widget.style?.row?.call(index)?.padding;
       final extent = widget.itemExtent ?? widget.itemExtentBuilder?.call(index);
       final sel = widget.selection;
       final cb = sel?.checkboxColumn?.id;
-      final enabled = rowEnabledAt(index);
+      final enabled = rowEnabled = rowEnabledAt(index);
+      final hasExpand = widget.tree != null || widget.rowDetails != null;
       row = RawMzTableRow(
         role: .data,
         index: index,
@@ -239,17 +243,19 @@ mixin MzTableRowSlots
         onCellTap: enabled && gestures.cellTapsOf(widget)
             ? (col) => gestures.cellTapped(context, index, key, col)
             : null,
-        disclosure: disclosureAt(context, index, key),
-        onToggle: switch (toggleAt(index, key)) {
-          final t? when widget.navigation?.rows ?? false => () {
-            keys.currentState?.pressRow(index);
-            t();
-          },
-          final t => t,
-        },
-        decorationInset: paint.inset,
-        decorationRadius: paint.radius,
-        lines: linesAt(index, group: false),
+        disclosure: hasExpand ? disclosureAt(context, index, key) : null,
+        onToggle: hasExpand
+            ? switch (toggleAt(index, key)) {
+                final t? when widget.navigation?.rows ?? false => () {
+                  keys.currentState?.pressRow(index);
+                  t();
+                },
+                final t => t,
+              }
+            : null,
+        decorationInset: paint?.inset,
+        decorationRadius: paint?.radius,
+        lines: widget.grouping == null ? null : linesAt(index, group: false),
       );
       if (widget.rowDetails != null) {
         detail = mzDetailArea(
@@ -261,15 +267,13 @@ mixin MzTableRowSlots
           table: rowFocusNode,
           onLeave: ({required forward, required tab}) =>
               keys.currentState?.leaveDetail(index, forward: forward, tab: tab),
-          inset: paint.inset,
+          inset: paint?.inset,
         );
       }
     } else {
       final special = specialRow(context, index, kind);
-      if (kind == MzTableRowKind.custom &&
-          special is MzTableRow &&
-          special.role == MzTableRowRole.footer) {
-        row = paint.inset != null || paint.radius != null
+      if (kind == .custom && special is MzTableRow && special.role == .footer) {
+        row = paint != null && (paint.inset != null || paint.radius != null)
             ? MzRowDecorationInset(
                 inset: paint.inset,
                 radius: paint.radius,
@@ -278,7 +282,7 @@ mixin MzTableRowSlots
             : special;
       } else {
         row = special;
-        if (kind == MzTableRowKind.custom) padding = paint.inset;
+        if (kind == .custom) padding = paint?.inset;
       }
     }
     return gestures.buildDataRow(
@@ -292,6 +296,7 @@ mixin MzTableRowSlots
       key: key == null ? null : MzRowKey(rowNames.of(key), index),
       padding: padding,
       detail: detail,
+      isEnabled: rowEnabled,
     );
   }
 
@@ -366,12 +371,10 @@ mixin MzTableRowSlots
 
     final kinds = MzRowSlotKinds(delegate, lead, grouping, rowPin);
     MzSliverItemKind kindAt(int slot) {
-      if (slot >= top + body) return const MzSliverItemKind.footer(level: 0);
+      if (slot >= top + body) return const .footer(level: 0);
       if (slot >= top) return kinds.of(slot - top + lead);
       // A header that scrolls away opens no section: it is a row above them.
-      return pinnedTop && slot == top - 1
-          ? const MzSliverItemKind.header(level: 0)
-          : MzSliverItemKind.item;
+      return pinnedTop && slot == top - 1 ? const .header(level: 0) : .item;
     }
 
     double? extentAt(int slot) {

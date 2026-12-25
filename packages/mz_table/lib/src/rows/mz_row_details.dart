@@ -151,25 +151,25 @@ class MzDetailArea extends InheritedWidget {
          child: Builder(
            builder: (context) => Actions(
              actions: {
-               NextFocusIntent: CallbackAction<NextFocusIntent>(
-                 onInvoke: (_) => _tab(context, forward: true),
+               NextFocusIntent: _on((_) => _tab(context, forward: true)),
+               PreviousFocusIntent: _on((_) => _tab(context, forward: false)),
+               DirectionalFocusIntent: _on<DirectionalFocusIntent>(
+                 (i) => _arrow(context, i.direction),
                ),
-               PreviousFocusIntent: CallbackAction<PreviousFocusIntent>(
-                 onInvoke: (_) => _tab(context, forward: false),
-               ),
-               DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
-                 onInvoke: (intent) => _arrow(context, intent.direction),
-               ),
-               DismissIntent: CallbackAction<DismissIntent>(
-                 onInvoke: (_) => context
-                     .getInheritedWidgetOfExactType<MzDetailArea>()!
-                     .onLeave(forward: false, tab: false),
+               DismissIntent: _on(
+                 (_) => _areaOf(context).onLeave(forward: false, tab: false),
                ),
              },
              child: FocusTraversalGroup(child: child),
            ),
          ),
        );
+
+  static CallbackAction<T> _on<T extends Intent>(void Function(T) fn) =>
+      CallbackAction<T>(onInvoke: fn);
+
+  static MzDetailArea _areaOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<MzDetailArea>()!;
 
   /// The focus node of the enclosing table.
   final FocusNode table;
@@ -186,7 +186,7 @@ class MzDetailArea extends InheritedWidget {
 
   // Moves focus with Tab or Shift+Tab, leaving the area at its boundaries.
   static void _tab(BuildContext context, {required bool forward}) {
-    final area = context.getInheritedWidgetOfExactType<MzDetailArea>()!;
+    final area = _areaOf(context);
     final nodes = mzDetailAreaNodes(area.table, area.index);
     final focused = FocusManager.instance.primaryFocus;
     if (nodes.isEmpty || focused == (forward ? nodes.last : nodes.first)) {
@@ -197,11 +197,11 @@ class MzDetailArea extends InheritedWidget {
 
   // Up and Down exit the area; Left and Right traverse within it.
   static void _arrow(BuildContext context, TraversalDirection direction) {
-    final area = context.getInheritedWidgetOfExactType<MzDetailArea>()!;
+    final area = _areaOf(context);
     switch (direction) {
-      case TraversalDirection.up || TraversalDirection.down:
-        area.onLeave(forward: direction == TraversalDirection.down, tab: false);
-      case TraversalDirection.left || TraversalDirection.right:
+      case .up || .down:
+        area.onLeave(forward: direction == .down, tab: false);
+      case .left || .right:
         FocusManager.instance.primaryFocus?.focusInDirection(direction);
     }
   }
