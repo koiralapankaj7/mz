@@ -149,7 +149,8 @@ class MzCellPaste {
   /// where the paste leaves the cell as it is.
   ///
   /// A cell is left alone when it is not selected itself (one value pasted
-  /// over cells picked one by one), or when the copied cell was not.
+  /// over cells picked one by one), when a merged cell covers it, or when the
+  /// copied cell was not selected.
   final List<List<String?>> values;
 
   /// The pasted lines past the last enabled data row, in order: rows the

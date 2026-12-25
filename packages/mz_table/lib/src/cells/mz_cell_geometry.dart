@@ -77,7 +77,8 @@ class MzMergedCells with Diagnosticable {
   /// Returning `1` (or less) produces a standard single-column cell. A span
   /// stops automatically at pinning-region boundaries ([MzColumn.pin]).
   /// Covered cells are not painted, keyboard navigation skips over them, taps
-  /// route to the spanning cell, and semantics expose a single cell.
+  /// route to the spanning cell, semantics expose a single cell, and copy, cut,
+  /// clear, paste and fill take that one cell.
   final int Function(int index, MzColumn column)? columnSpan;
 
   /// Predicate determining whether the cell at `(index, column)` merges

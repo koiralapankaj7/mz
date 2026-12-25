@@ -614,12 +614,12 @@ void main() {
       expect(shown(tester), [const MzCellRange(1, 'a', 1, 'c')]);
       expect(selected(tester, 1, 'b'), isTrue);
       expect(selected(tester, 1, 'd'), isFalse);
-      // Clearing acts on the range as shown.
+      // Clearing takes the merged cell once, at the column it starts in.
       await click(tester, cell(tester, 5, 'a'));
       controller.range.setRange(const MzCellRange(1, 'a', 1, 'b'));
       await tester.sendKeyEvent(LogicalKeyboardKey.delete);
       await tester.pump();
-      expect(clears.single.ranges, [const MzCellRange(1, 'a', 1, 'c')]);
+      expect(clears.single.ranges, [const MzCellRange(1, 'a', 1, 'b')]);
     });
 
     testWidgets('a merged cell inside the range is selected whole in its row; '

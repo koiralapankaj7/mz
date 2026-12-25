@@ -433,6 +433,7 @@ class MzCellFill {
     required this.sourceColumns,
     required this.targetRows,
     required this.targetColumns,
+    this.covered = const {},
     this.series = true,
   });
 
@@ -468,6 +469,12 @@ class MzCellFill {
   /// are the [sourceColumns].
   final List<Object> targetColumns;
 
+  /// The cells among these rows and columns that a merged cell covers
+  /// ([MzMergedCells.columnSpan]), by row index and column identifier.
+  ///
+  /// They show nothing, so a fill neither reads nor writes them.
+  final Set<(int row, Object column)> covered;
+
   /// Whether the filled cells may continue [source] as a series (1, 2, then
   /// 3).
   ///
@@ -484,6 +491,7 @@ class MzCellFill {
       listEquals(other.sourceColumns, sourceColumns) &&
       listEquals(other.targetRows, targetRows) &&
       listEquals(other.targetColumns, targetColumns) &&
+      setEquals(other.covered, covered) &&
       other.series == series;
 
   @override

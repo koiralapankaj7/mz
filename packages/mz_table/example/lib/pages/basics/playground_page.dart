@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:mz_collection/mz_collection.dart' show fillSeries;
@@ -322,44 +321,14 @@ class _PlaygroundPageState extends State<PlaygroundPage>
       data.shown.where((e) => data.selected.contains(data.keyOf(e))).length;
 
   Widget _cellSelectionStatus(BuildContext context) {
-    final ranges = controller.range.ranges;
-    if (ranges.isEmpty) return const SizedBox.shrink();
-    final rows = data.rows;
-    final shownColumns = data.shownColumns;
-    if (ranges.length == 1) {
-      final clamped = ranges.single.clampTo(rows.rowCount);
-      if (clamped == null) return const SizedBox.shrink();
-      final (r0, r1) = clamped.rows;
-      final c0 = shownColumns.indexWhere((c) => c.id == clamped.anchorColumn);
-      final c1 = shownColumns.indexWhere((c) => c.id == clamped.focusColumn);
-      if (r0 < 0 || c0 < 0 || c1 < 0) return const SizedBox.shrink();
-      var dataRows = 0;
-      for (var r = math.min(r0, r1); r <= math.max(r0, r1); r++) {
-        if (rows.rowKindAt(r).isRow) dataRows++;
-      }
-      final colCount = (c1 - c0).abs() + 1;
-      final cellCount = dataRows * colCount;
-      if (cellCount == 0) return const SizedBox.shrink();
-      if (cellCount == 1) return const Text('1 cell selected');
-      return Text('$cellCount cells selected ($dataRows × $colCount)');
-    }
-    final cells = <(int, int)>{};
-    for (final range in ranges) {
-      final clamped = range.clampTo(rows.rowCount);
-      if (clamped == null) continue;
-      final (r0, r1) = clamped.rows;
-      final c0 = shownColumns.indexWhere((c) => c.id == clamped.anchorColumn);
-      final c1 = shownColumns.indexWhere((c) => c.id == clamped.focusColumn);
-      if (r0 < 0 || c0 < 0 || c1 < 0) continue;
-      for (var r = math.min(r0, r1); r <= math.max(r0, r1); r++) {
-        if (!rows.rowKindAt(r).isRow) continue;
-        for (var c = math.min(c0, c1); c <= math.max(c0, c1); c++) {
-          cells.add((r, c));
-        }
-      }
-    }
-    if (cells.isEmpty) return const SizedBox.shrink();
-    return Text('${cells.length} cells selected (${ranges.length} ranges)');
+    final cells = controller.selectedCells(rows: data.rows).toList();
+    final count = cells.fold(0, (sum, row) => sum + row.$2.length);
+    if (count == 0) return const SizedBox.shrink();
+    if (count == 1) return const Text('1 cell selected');
+    final ranges = controller.range.ranges.length;
+    final columns = {for (final (_, ids) in cells) ...ids}.length;
+    final shape = ranges == 1 ? '${cells.length} × $columns' : '$ranges ranges';
+    return Text('$count cells selected ($shape)');
   }
 
   Map<MzRangeAggregate, num> _rangeAggregates(MzCellRange range) {

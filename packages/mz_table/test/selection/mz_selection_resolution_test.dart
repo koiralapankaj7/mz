@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/selection/mz_selection_resolution.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/selection_bench.dart';
 
 // The one answer to "which cells does a command take" (MzSelectionResolution),
@@ -98,13 +100,13 @@ void main() {
         MzSelectedRows({3, 0, 1, 9}),
         MzSelectedRows.allExcept({2, 4, 5}),
       ]) {
-        final cells = MzSelectionResolution.ticked(
-          ticked,
-          leaves: const [
-            MzColumn(id: 'a'),
-            MzColumn(id: 'b'),
-          ],
+        final plan = MzColumnPlan(const [MzColumn(id: 'a'), MzColumn(id: 'b')]);
+        final cells = MzSelectionResolution(
+          const [],
+          ticked: ticked,
+          leaves: plan.displayLeaves,
           delegate: const MzTableBuilderDelegate(rowCount: 6),
+          plan: plan,
         );
         expect(mzRangesOf(cells.taken, cells.leaves), const [
           MzCellRange(0, 'a', 1, 'b'),
@@ -376,6 +378,149 @@ void main() {
       expect(fill.target, const MzCellRange(0, 'a', 2, 'c'));
       expect(fill.targetColumns, ['a', 'c']);
     });
+  });
+
+  group('a merged cell', () {
+    late SelectionBench b;
+
+    // Row 2 shows b over b and c.
+    Future<void> pump(WidgetTester tester) {
+      b = SelectionBench(tester, columns: ['a', 'b', 'c', 'd'])
+        ..spans = {'b2': 2};
+      return b.pump();
+    }
+
+    testWidgets('is one cell, at the column it starts in', (tester) async {
+      await pump(tester);
+      await b.tap(2, 'b');
+      expect(b.shown, {'b2'});
+      expect(await b.copy(), 'b2');
+      expect(await b.paste('v'), {'b2': 'v'});
+      expect(await b.cut(), {'b2'});
+      expect(await b.delete(), {'b2'});
+      expect(b.keysOf(b.controller.selectedCells()), ['b2']);
+    });
+
+    testWidgets('in a range over a column it covers is taken as it shows', (
+      tester,
+    ) async {
+      await pump(tester);
+      await b.tap(1, 'c');
+      await b.tap(3, 'd', shift: true);
+      expect(b.shown, {'c1', 'd1', 'b2', 'd2', 'c3', 'd3'});
+      expect(await b.copy(), '|c1|d1\nb2||d2\n|c3|d3');
+      expect(await b.delete(), b.shown);
+      expect((await b.paste('v')).keys.toSet(), b.shown);
+      await b.tap(2, 'b', ctrl: true);
+      expect(b.shown, {'c1', 'd1', 'd2', 'c3', 'd3'});
+      expect(await b.delete(), b.shown);
+    });
+
+    testWidgets('keeps what it covers as the cells are pasted over it', (
+      tester,
+    ) async {
+      await pump(tester);
+      await b.tap(1, 'b');
+      await b.tap(2, 'd', shift: true);
+      expect(await b.copy(), 'b1|c1|d1\nb2||d2');
+      expect(await b.paste(b.clip.text!), {
+        'b1': 'b1', 'c1': 'c1', 'd1': 'd1', //
+        'b2': 'b2', 'd2': 'd2',
+      });
+      await b.tap(1, 'b');
+      expect(await b.paste('x\ty\nz\tw'), {'b1': 'x', 'c1': 'y', 'b2': 'z'});
+    });
+
+    testWidgets('tells a fill what it covers', (tester) async {
+      await pump(tester);
+      await b.tap(1, 'b');
+      await b.tap(3, 'c', shift: true);
+      await b.key(LogicalKeyboardKey.keyD, ctrl: true);
+      expect(b.fills.single.targetRows, [2, 3]);
+      expect(b.fills.single.targetColumns, ['b', 'c']);
+      expect(b.fills.single.covered, {(2, 'c')});
+    });
+
+    for (final seed in fuzzSeeds(30)) {
+      testWidgets('is highlighted, copied, cleared and written alike among '
+          'others (seed $seed)', (tester) async {
+        final random = math.Random(seed);
+        final ids = ['a', 'b', 'c', 'd', 'e'];
+        b = SelectionBench(tester, columns: ids)
+          ..spans = {
+            for (final id in ids)
+              for (final row in Iterable<int>.generate(6))
+                if (random.nextInt(4) == 0) '$id$row': 2 + random.nextInt(2),
+          }
+          ..locked = {if (random.nextInt(3) == 0) ids[random.nextInt(5)]}
+          ..disabled = {if (random.nextBool()) random.nextInt(6)}
+          ..direction = random.nextBool() ? .ltr : .rtl;
+        await b.pump();
+
+        // The cell over each place of a row, as the spans say.
+        final over = <String, String>{};
+        for (var row = 0; row < 6; row++) {
+          for (var at = 0; at < 5;) {
+            final cell = '${ids[at]}$row';
+            for (
+              final end = math.min(5, at + (b.spans[cell] ?? 1));
+              at < end;
+              at++
+            ) {
+              over['${ids[at]}$row'] = cell;
+            }
+          }
+        }
+        bool taken(String cell) =>
+            !b.disabled.contains(int.parse(cell[1])) &&
+            !b.locked.contains(cell[0]);
+
+        final first = over.values.firstWhere(taken);
+        await b.tap(int.parse(first[1]), first[0]);
+        String id() => ids[random.nextInt(5)];
+        final ranges = [
+          for (var i = 0; i <= random.nextInt(3); i++)
+            MzCellRange(random.nextInt(6), id(), random.nextInt(6), id()),
+        ];
+        b.range.setRanges(ranges);
+        await tester.pump();
+        final shown = b.shown;
+        final reason = 'seed $seed: $ranges, ${b.spans}';
+
+        expect(shown.difference(over.values.toSet()), isEmpty, reason: reason);
+        for (final place in b.cellsOf(ranges)) {
+          final cell = over[place]!;
+          if (!taken(cell) || !taken(place)) continue;
+          expect(shown, contains(cell), reason: reason);
+        }
+
+        expect(await b.delete(), shown, reason: reason);
+        expect((await b.paste('v')).keys.toSet(), shown, reason: reason);
+        final lines = [
+          for (final line in (await b.copy() ?? '').split('\n'))
+            line.split('|'),
+        ];
+        expect(
+          {
+            for (final line in lines)
+              for (final text in line)
+                if (text.isNotEmpty) text,
+          },
+          shown,
+          reason: reason,
+        );
+        for (var at = 0; at < lines.first.length; at++) {
+          expect(
+            {
+              for (final line in lines)
+                if (line[at].isNotEmpty) line[at][0],
+            }.length,
+            lessThan(2),
+            reason: '$reason: one column at each place of $lines',
+          );
+        }
+      });
+    }
   });
 
   group('a range whose rows moved', () {

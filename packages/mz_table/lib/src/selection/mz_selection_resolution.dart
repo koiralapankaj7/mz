@@ -28,44 +28,27 @@ typedef MzTakenCells = (List<int> rows, List<int> columns);
 /// what a command takes. It is worked out when a command asks and never kept.
 @internal
 class MzSelectionResolution {
-  /// Creates the resolution of [ranges] in the shown columns [leaves] of
-  /// [plan].
+  /// Creates the resolution of the given ranges, or of the [ticked] rows (all
+  /// their cells), in [leaves], the shown columns of the plan.
   MzSelectionResolution(
-    Iterable<MzCellRange> ranges, {
+    this._ranges, {
     required this.leaves,
     required this.delegate,
-    required MzColumnPlan plan,
+    required this._plan,
     this.style,
-    MzCellGeometry? geometry,
-    MzColumnSolution? solution,
-  }) : ticked = false,
-       _rects = (() => [
-         for (final range in mzShownRanges(
-           ranges,
-           delegate.rowCount,
-           geometry,
-           solution,
-         ))
-           ?range.rectIn(leaves, plan.allLeaves, solution),
-       ]);
+    this.geometry,
+    this.solution,
+    this.ticked,
+  });
 
-  /// Creates the resolution of the ticked [rows]: all their cells.
-  MzSelectionResolution.ticked(
-    MzSelectedRows rows, {
-    required this.leaves,
-    required this.delegate,
-    this.style,
-  }) : ticked = true,
-       _rects = (() => [
-         for (final (top, bottom) in _runsOf(rows, delegate))
-           (top, bottom, 0, leaves.length - 1),
-       ]);
+  final Iterable<MzCellRange> _ranges;
+  final MzColumnPlan _plan;
 
-  /// Whether the cells are those of ticked rows.
-  final bool ticked;
+  /// The ticked rows the cells are those of; null when they are of ranges.
+  final MzSelectedRows? ticked;
 
   /// Whether the cells are those of one range.
-  bool get isRange => !ticked && _places.length == 1;
+  bool get isRange => ticked == null && _places.length == 1;
 
   /// The shown columns, in display order.
   final List<MzColumn> leaves;
@@ -76,8 +59,27 @@ class MzSelectionResolution {
   /// The table's style, which disables rows.
   final MzTableStyle? style;
 
-  final List<(int, int, int, int)> Function() _rects;
-  late final List<(int, int, int, int)> _places = _rects();
+  /// The table's merged cells, or null without any.
+  final MzCellGeometry? geometry;
+
+  /// The table's columns as solved for its width, or null before that.
+  final MzColumnSolution? solution;
+
+  late final List<(int, int, int, int)> _places = switch (ticked) {
+    final rows? => [
+      for (final (top, bottom) in _runsOf(rows, delegate))
+        (top, bottom, 0, leaves.length - 1),
+    ],
+    null => [
+      for (final range in mzShownRanges(
+        _ranges,
+        delegate.rowCount,
+        geometry,
+        solution,
+      ))
+        ?range.rectIn(leaves, _plan.allLeaves, solution),
+    ],
+  };
 
   /// Whether a selection may hold cells of [column]: one the user may select
   /// and that shows data of its own.
@@ -87,15 +89,25 @@ class MzSelectionResolution {
   /// Whether the cell of [row] in [column] is selected; without a column,
   /// whether any cell of [row] is.
   bool contains(int row, Object? column) {
-    final at = column == null ? null : leaves.indexWhere((c) => c.id == column);
-    if (at != null && (at < 0 || !takesColumn(leaves[at]))) return false;
+    final cell =
+        geometry?.cellColumnOf(row, column, solution: solution) ?? column;
     return MzRowSelectionInput.takesRowAt(delegate, style, row) &&
-        _places.any(
-          (r) =>
-              row >= r.$1 &&
-              row <= r.$2 &&
-              (at == null || at >= r.$3 && at <= r.$4),
-        );
+        blocks
+            .where((block) => row >= block.top && row <= block.bottom)
+            .expand((block) => _cellsIn(row, block))
+            .any((at) => cell == null || leaves[at].id == cell);
+  }
+
+  // The places of the cells of [row] that [block] takes. A merged cell is one
+  // cell, at the column it starts in: what the columns it covers hold does not
+  // show.
+  List<int> _cellsIn(int row, MzSelectionBlock block) {
+    final starts = geometry?.startsOf(row, solution: solution);
+    if (starts == null) return block.columns;
+    return [
+      for (final at in {for (final c in block.columns) starts[c]})
+        if (takesColumn(leaves[at])) at,
+    ];
   }
 
   /// The cells as blocks from the top down, no row in two of them.
@@ -135,15 +147,27 @@ class MzSelectionResolution {
 
   /// Whether a command has no cell to act on. Ticked rows are not looked up for
   /// it.
-  bool get isEmpty => !ticked && blocks.every((b) => rowsOf(b).isEmpty);
+  bool get isEmpty =>
+      ticked == null &&
+      !blocks.any((b) => rowsOf(b).any((row) => _cellsIn(row, b).isNotEmpty));
 
   /// The cells a command takes: the enabled data rows of each block, from the
-  /// top down, with the columns selected in all of them.
-  List<MzTakenCells> get taken => [
-    for (final block in blocks)
-      if (rowsOf(block).toList() case final rows when rows.isNotEmpty)
-        (rows, block.columns),
-  ];
+  /// top down, those together that have the same cells selected.
+  List<MzTakenCells> get taken {
+    final taken = <MzTakenCells>[];
+    for (final block in blocks) {
+      MzTakenCells? last;
+      for (final row in rowsOf(block)) {
+        final columns = _cellsIn(row, block);
+        if (last != null && listEquals(last.$2, columns)) {
+          last.$1.add(row);
+        } else if (columns.isNotEmpty) {
+          taken.add(last = ([row], columns));
+        }
+      }
+    }
+    return taken;
+  }
 
   /// The first to the last cell of cells that are one block.
   MzCellRange get outline {
