@@ -393,6 +393,10 @@ enum CompositionMode {
 /// └───────────────────────────────┴───────────────────────────────┘
 /// ```
 ///
+/// A filter holds its state, the selected [values], as a `ScrollController`
+/// holds its offset. Make one for each [FilterManager] or controller: those
+/// that share a filter share what is selected.
+///
 /// ## Basic Usage
 ///
 /// Creating and using a status filter:
