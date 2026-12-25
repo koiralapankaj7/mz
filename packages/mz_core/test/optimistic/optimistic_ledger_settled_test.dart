@@ -11,9 +11,13 @@ class _Page {
   final told = <(String, _Write, OptimisticWriteStatus)>[];
   final values = <int>[];
   final rebased = <(String, int)>[];
-  late final ledger = OptimisticLedger<String, int>(
+  late final OptimisticLedger<String, int> ledger = OptimisticLedger(
     onSettled: (key, write, by, value) {
-      expect(by == null, write.status == OptimisticWriteStatus.confirmed);
+      final isHeld = ledger[key]!.confirmed == value;
+      expect(
+        by == null,
+        write.status == OptimisticWriteStatus.confirmed || isHeld,
+      );
       if (by != null) expect(by.sequence, greaterThan(write.sequence));
       told.add((key, write, write.status));
       values.add(value);
@@ -117,6 +121,25 @@ void main() {
         expect(page.told, [('title', first, OptimisticWriteStatus.failed)]);
       });
     }
+
+    test('was refused and never marked, as the server holds an equal one', () {
+      for (final timesOut in [false, true]) {
+        final page = _Page();
+        final first = page.write(1, keepsFailure: true);
+        final second = page.write(0, keepsFailure: true);
+        page.ledger.abandon(first, isOpen: true);
+        page.told.clear();
+        if (timesOut) page.ledger.fail(second, 'timeout', isOpen: true);
+        page.ledger.fail(second, 'no');
+        expect(page.told, isEmpty, reason: 'the first can still be stored');
+        page.ledger.fail(first, 'no');
+        expect(page.told, [
+          ('title', first, OptimisticWriteStatus.abandoned),
+          ('title', second, OptimisticWriteStatus.failed),
+        ]);
+        expect(page.ledger.isEmpty, isTrue);
+      }
+    });
 
     test('was stored, for each key it was written for', () {
       final page = _Page();

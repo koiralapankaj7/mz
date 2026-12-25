@@ -325,8 +325,10 @@ final class OptimisticLedger<K, V> {
   /// value can still be stored or refused, and is told of again then. When it
   /// was refused after it was given up it stays
   /// [OptimisticWriteStatus.abandoned], and [OptimisticWrite.error] says why.
-  /// Of a value without a newer one nothing is told but that it was stored: who
-  /// calls [fail], [abandon] or [revert] knows.
+  /// Of a value without a newer one it is told, without a `by`, that it was
+  /// stored, or that it was refused and will never be marked, because the
+  /// server holds an equal one. Else who calls [fail], [abandon] or [revert]
+  /// knows.
   ///
   /// [onRebased] is told of a value from elsewhere that takes the place of the
   /// confirmed one under the writes of its key: [rebase] brought it, or the
@@ -847,7 +849,12 @@ final class OptimisticLedger<K, V> {
     if (record._open == 0 && record.failure == null) {
       // The server holds what the last refused write asked for, or there is
       // none.
+      final refused = [...record.failedWrites.where((it) => it.keepsFailure)];
       record._writes.clear();
+      for (final write in refused) {
+        final value = write.values[record.key] as V;
+        _onSettled?.call(record.key, write, null, value);
+      }
       if (record._confirmation.list == null) scope.records.remove(record.key);
     }
     record._count();

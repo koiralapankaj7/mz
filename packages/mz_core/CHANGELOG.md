@@ -84,8 +84,9 @@
 - `OptimisticLedger`, the record of values shown before the server has stored them:
   what to show and what to mark as saving or failed, whatever order the replies
   arrive in. `onSettled` tells what became of each value: stored, or refused or
-  given up under a newer one, and refused after all when the answer to one that was
-  given up comes late, with the value that came back for it. `onRebased` tells of a value from elsewhere that takes the
+  given up under a newer one or as what the server holds already, and refused after
+  all when the answer to one that was given up comes late, with the value that came
+  back for it. `onRebased` tells of a value from elsewhere that takes the
   place of the one under them. `rename` is for a ledger whose keys get other names while
   writes are under way; with `scopes` it costs the values of those scopes only.
 - `OperationTracker.changeLedger`, for an application that writes to the ledger of
