@@ -181,15 +181,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   types `ItemField` and `FieldChange`. `CollectionEdits(write: ...)` hands the
   values of every edit, undo and redo to the application, which can save them.
   It tells with `settle` which ones were stored or given up for newer ones, and
-  with `forget` which ones the server refused: an undo leads to none of those.
-  `settle(isOpen: true)` says that one that was given up can still be answered,
-  and `rebase` that somebody else has put a value under those that are on their
-  way: undo leads there. `settle(storedAs: ...)` gives the values that the server
-  made of others, so that undo does not take those for somebody else's. An undo
-  that was made before such an answer is put right by a second write, of all
-  fields of a row together, or the edit is a step again when nothing tells
-  whether it was undone.
-  `setFields(over: ...)` is for an edit over a value that its row cannot show.
+  with `forget` which ones the server refused: a refused edit is no step.
+  `settle(isOpen: true)` says that one that was given up can still be answered.
+  An undo puts back what each cell showed before the edit, whatever the server
+  made of that edit and whoever has changed the cell since. Edits of rows that
+  are not in the list now, as after a change of the page, can be undone once
+  their rows are back.
 - `ItemField.areSame`, which says whether an edit from one value to the other
   changes a field.
 - `ExportGrid.toMaps({bool useDisplayText = false})` and
@@ -253,9 +250,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to stay half undone, and `revert` could then leave it so and report no
   changes. Where that fails too, it becomes two steps: the part done and the
   part undone.
-- The same value entered twice in a cell is one step to undo. No undo leads to a
-  refused value that was entered again and replaced before it was sent, and none
-  is offered that changes nothing after a value was stored late.
+- The same value entered twice in a cell is one step to undo, and no undo is
+  offered that changes nothing after a value was stored late.
 - When what a `revert` of `CollectionEdits` wrote is refused, the edits it took
   back are steps again. An undo and a redo that are both refused leave a step of
   several fields whole.
