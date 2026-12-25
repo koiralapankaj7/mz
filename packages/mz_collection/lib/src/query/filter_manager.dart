@@ -2428,6 +2428,8 @@ class FilterSnapshot {
 
   // Converts a value to its JSON representation.
   static dynamic _valueToJson(dynamic value) {
+    // JSON has no NaN and no infinity.
+    if (value is double && !value.isFinite) return '$value';
     if (value == null ||
         value is String ||
         value is num ||

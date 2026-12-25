@@ -91,6 +91,23 @@ void main() {
     }
   });
 
+  test('keeps numbers that JSON does not have', () {
+    const scores = [double.infinity, double.negativeInfinity, double.nan, 1.5];
+    manager['score']!.setAll(scores);
+    final saved = manager.captureState();
+    for (final read in [
+      FilterSnapshot.fromJson(
+        jsonDecode(jsonEncode(saved.toJson())) as Map<String, dynamic>,
+      ),
+      FilterSnapshot.fromQueryString(saved.toQueryString()),
+    ]) {
+      manager
+        ..clear()
+        ..restoreState(read);
+      expect('${manager['score']!.values.toList()}', '$scores');
+    }
+  });
+
   test('reads typed values from text a URL spells another way', () {
     manager.restoreState(
       FilterSnapshot.fromQueryString(
