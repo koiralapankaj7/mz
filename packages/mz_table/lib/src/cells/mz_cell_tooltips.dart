@@ -14,6 +14,7 @@ import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/rendering/mz_table_node.dart';
+import 'package:mz_table/src/rendering/mz_text_cache.dart' show mzHoldMinus;
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_gesture_builder.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
@@ -427,7 +428,8 @@ Widget _cellTip(
 
 // Renders the default tooltip bubble using MzTableSlots.tooltipBuilder or
 // surface/onSurface theme tokens.
-Widget _bubbleOf(BuildContext context, String message) {
+Widget _bubbleOf(BuildContext context, String text) {
+  final message = mzHoldMinus(text, Directionality.of(context));
   if (MzTableSlots.maybeOf(context)?.tooltipBuilder case final build?) {
     return build(context, message);
   }
