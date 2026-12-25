@@ -1133,6 +1133,7 @@ class CollectionController<T> with ChangeListenable {
     List<T> next,
     CollectionRebuildCause cause, {
     bool keepSelection = false,
+    List<T> reread = const [],
   }) {
     _requireOpen();
     final revision = _dataVersion;
@@ -1163,7 +1164,7 @@ class CollectionController<T> with ChangeListenable {
       )
       ..itemsLeft(_heldItems, removed, keep: keepSelection);
     previousRoot.dispose();
-    _reports.report(_slicedRebuilds.takeChanges(cause));
+    _reports.report(_slicedRebuilds.takeChanges(cause, reread));
     if (superseded && !isRebuilding) _releaseWaiters();
   }
 
@@ -2378,7 +2379,11 @@ class CollectionController<T> with ChangeListenable {
 
   void _replace(int index, T item) {
     if (_patchReplace(_source.items[index], item)) return;
-    _commitItems([..._source.items]..[index] = item, .updated);
+    _commitItems(
+      [..._source.items]..[index] = item,
+      .updated,
+      reread: [item],
+    );
   }
 
   /// Puts [item] in the place of the item keyed [key], which goes on under the
@@ -3071,12 +3076,13 @@ class CollectionController<T> with ChangeListenable {
     }
     return changes ??
         [
-          CollectionRebuilt(
-            cause: added.isNotEmpty
+          CollectionRebuilt.of(
+            added.isNotEmpty
                 ? .added
                 : removed.isNotEmpty
                 ? .removed
                 : .updated,
+            reread: [for (final (_, item) in updates) item],
           ),
         ];
   }

@@ -56,13 +56,16 @@ final class SlicedRebuilds {
 
   /// The changes that a rebuild of the whole structure reports: one
   /// [CollectionRebuilt] for its own [cause] and one for each of the rebuilds
-  /// in slices that it ended.
-  List<CollectionChange> takeChanges([CollectionRebuildCause? cause]) {
+  /// in slices that it ended. They name the items to [reread].
+  List<CollectionChange> takeChanges([
+    CollectionRebuildCause? cause,
+    List<Object?> reread = const [],
+  ]) {
     final causes = {..._causes, ?cause};
     _causes.clear();
     return [
       if (causes.isEmpty) const CollectionRebuilt(),
-      for (final cause in causes) CollectionRebuilt(cause: cause),
+      for (final cause in causes) CollectionRebuilt.of(cause, reread: reread),
     ];
   }
 
