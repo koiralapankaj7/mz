@@ -1024,12 +1024,6 @@ class MzTableKeysState extends State<MzTableKeys>
   @override
   void keysMoveTo(MzCellMove target) => _moveTo(target, extend: false);
 
-  int? _resolveDataRow(int row, Object? rowKey) => rowKey != null
-      ? widget.rowOf(
-          MzScreenPointer(row: row, rowKey: rowKey, kind: MzTableRowKind.row),
-        )
-      : (row >= 0 && row < widget.delegate.rowCount ? row : null);
-
   /// A press on the cell of row [row] in column [column] (the pointer
   /// handlers call it): moves the cursor there, and with cell selection makes
   /// it the range, extends the active one to it with [extend] (Shift), or with
@@ -1046,12 +1040,12 @@ class MzTableKeysState extends State<MzTableKeys>
     int tapCount = 1,
   }) {
     if (row < 0 || row >= widget.delegate.rowCount) return;
-    final targetKey = widget.delegate.rowKey(row);
+    final pressed = MzScreenPointer.at(widget.delegate, row);
     var target = row;
     final open = openCell;
     final sameRow =
         open != null &&
-        MzTableEditScope.identityOf(row, targetKey) ==
+        MzTableEditScope.identityOf(row, pressed.rowKey) ==
             MzTableEditScope.identityOf(open.row, open.rowKey);
     final keepsRowEdit =
         sameRow &&
@@ -1078,7 +1072,7 @@ class MzTableKeysState extends State<MzTableKeys>
         if (ended == null) return;
         focuses = ended;
       }
-      final resolved = _resolveDataRow(row, targetKey);
+      final resolved = pressed.rowIn(widget.delegate);
       if (resolved == null) return;
       target = resolved;
     }
@@ -1402,7 +1396,9 @@ class MzTableKeysState extends State<MzTableKeys>
             var targetRow = cell.row;
             if (openCell != null && !draft.holds(cell)) {
               if (!(endForPress() ?? false)) return;
-              final resolved = _resolveDataRow(cell.row, cell.rowKey);
+              final MzTableVicinity(:row, :rowKey) = cell;
+              final at = MzScreenPointer(row: row, rowKey: rowKey, kind: .row);
+              final resolved = at.rowIn(widget.delegate);
               if (resolved == null) return;
               targetRow = resolved;
             }

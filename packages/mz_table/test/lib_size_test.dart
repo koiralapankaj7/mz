@@ -208,7 +208,8 @@ const _gates = <String, (List<String>, int)>{
   // bounded row scan & _target lookup cache (TIN-24), columnResizing keys
   // without navigation (OLD-u).
   // -19: one walk over the rows, without a cap or a remembered answer.
-  'navigation': (['navigation'], 2160),
+  // -1: a pressed row is found again as all screen state finds its row.
+  'navigation': (['navigation'], 2159),
   // +78: merged-cell/pending-aware copy/paste, rangesSelectable Ctrl+A/paste,
   // fill-drag cancel, rows()-mode editing clicks; +2: formatter wrap.
   // +36: live fillPreview ValueNotifier & Escape-cancel drag guard.
