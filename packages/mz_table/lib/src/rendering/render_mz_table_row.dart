@@ -1533,8 +1533,8 @@ class RenderMzTableRow extends RenderBox
               ? (_w.index == 0
                     ? c
                     : _w.index.isOdd
-                    ? 0
-                    : c * 0.25)
+                    ? c * 0.25
+                    : c * 0.75)
               : 0)
         : c;
   }
