@@ -29,6 +29,7 @@ mixin _Observed on BaseEvent<void> {
   late EventManager<void> manager;
 
   bool open = false;
+  bool entering = false;
   bool retried = false;
   bool lastTerminal = false;
   bool listenActive = false;
@@ -59,6 +60,7 @@ mixin _Observed on BaseEvent<void> {
           }
         }
         open = true;
+        entering = false;
         lastTerminal = false;
       case EventPause():
         sim.check(that: !lastTerminal, '$where after a terminal state');
@@ -599,7 +601,12 @@ class _Walk {
     final admission = _Admission();
     admissions.add(admission);
     event.armReadd();
-    if (!event.open) event.manager = manager;
+    final takeOwner = !event.open && !event.entering;
+    if (takeOwner) {
+      event
+        ..manager = manager
+        ..entering = true;
+    }
     final FutureOr<Object?> result;
     try {
       result = manager.addEventToQueue(
@@ -640,6 +647,8 @@ class _Walk {
         'overflow error',
       );
       return;
+    } finally {
+      if (takeOwner) event.entering = false;
     }
     if (result is Future<Object?>) {
       admission.settled = false;
