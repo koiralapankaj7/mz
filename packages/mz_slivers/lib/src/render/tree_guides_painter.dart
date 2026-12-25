@@ -639,7 +639,7 @@ final class MzSliverTreeGuidesController {
       anchorRatio: anchorRatio,
       axis: _sliver.constraints.axis,
       isReversed: axisDirectionIsReversed(axis),
-      baseColor: color ?? _guides.color,
+      baseColor: color ?? _guides.restingColor,
       activeGradient: isActive ? _guides.activeGradient : _guides.hoverGradient,
     );
     light

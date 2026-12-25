@@ -718,7 +718,7 @@ final class MzRowCellPainter {
             glowProgress: progress,
             anchorRatio: anchorRatio,
             axis: Axis.vertical,
-            baseColor: color ?? guides.color,
+            baseColor: color ?? guides.restingColor,
             activeGradient: isActive
                 ? guides.activeGradient
                 : guides.hoverGradient,

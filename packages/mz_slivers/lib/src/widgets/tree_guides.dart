@@ -1058,7 +1058,7 @@ class MzTreeGuides with Diagnosticable {
     this.anchorX,
     this.anchorY,
     this.anchorGap = 0.0,
-    this.color = const Color(0x33000000),
+    this.color,
     this.gradient,
     this.hoverColor,
     this.hoverGradient,
@@ -1139,7 +1139,7 @@ class MzTreeGuides with Diagnosticable {
     this.anchorX,
     this.anchorY,
     this.anchorGap = 0.0,
-    this.color = const Color(0x33000000),
+    this.color,
     this.gradient,
     this.hoverColor,
     this.hoverGradient,
@@ -1191,7 +1191,7 @@ class MzTreeGuides with Diagnosticable {
     this.anchorX,
     this.anchorY,
     this.anchorGap = 0.0,
-    this.color = const Color(0x33000000),
+    this.color,
     this.gradient,
     this.hoverColor,
     this.hoverGradient,
@@ -1247,7 +1247,7 @@ class MzTreeGuides with Diagnosticable {
     this.anchorX,
     this.anchorY,
     this.anchorGap = 0.0,
-    this.color = const Color(0x33000000),
+    this.color,
     this.gradient,
     this.hoverColor,
     this.hoverGradient,
@@ -1303,7 +1303,7 @@ class MzTreeGuides with Diagnosticable {
     this.startIndent = 0.0,
     this.anchorX,
     this.anchorY,
-    this.color = const Color(0x33000000),
+    this.color,
     this.gradient,
     this.hoverColor,
     this.hoverGradient,
@@ -1352,7 +1352,7 @@ class MzTreeGuides with Diagnosticable {
     this.anchorX = 28.0,
     this.anchorY,
     this.anchorGap = 0.0,
-    this.color = const Color(0x33000000),
+    this.color,
     this.gradient,
     this.hoverColor,
     this.hoverGradient,
@@ -1402,7 +1402,7 @@ class MzTreeGuides with Diagnosticable {
     this.anchorX,
     this.anchorY,
     this.anchorGap = 0.0,
-    this.color = const Color(0x33000000),
+    this.color,
     this.gradient,
     this.hoverColor,
     this.hoverGradient,
@@ -1485,8 +1485,13 @@ class MzTreeGuides with Diagnosticable {
   /// Resting line color used when neither [gradient] nor hover or active
   /// overrides apply.
   ///
-  /// Defaults to `Color(0x33000000)`.
-  final Color color;
+  /// When `null`, a table or a list that has a theme takes the color of the
+  /// theme, and an [MzSliver] of its own [restingColor].
+  final Color? color;
+
+  /// The color of the lines at rest: [color], or a grey that shows on a light
+  /// and on a dark background.
+  Color get restingColor => color ?? const Color(0x66808080);
 
   /// Optional resting [Gradient] applied via [Paint.shader].
   final Gradient? gradient;
@@ -1712,7 +1717,7 @@ class MzTreeGuides with Diagnosticable {
           anchorRatio: details.glowAnchorRatio,
           axis: details.axis,
           isReversed: details.isReversed,
-          baseColor: isAct ? (activeColor ?? color) : (hoverColor ?? color),
+          baseColor: (isAct ? activeColor : hoverColor) ?? restingColor,
           activeGradient: isAct ? activeGradient : hoverGradient,
         );
       }
@@ -2090,7 +2095,7 @@ class MzTreeGuides with Diagnosticable {
     if (a == null) {
       final bVal = b!;
       return bVal.copyWith(
-        color: Color.lerp(bVal.color.withAlpha(0), bVal.color, t),
+        color: Color.lerp(bVal.color?.withAlpha(0), bVal.color, t),
         gradient: Gradient.lerp(null, bVal.gradient, t),
         hoverColor: Color.lerp(
           bVal.hoverColor?.withAlpha(0),
@@ -2120,7 +2125,7 @@ class MzTreeGuides with Diagnosticable {
     }
     if (b == null) {
       return a.copyWith(
-        color: Color.lerp(a.color, a.color.withAlpha(0), t),
+        color: Color.lerp(a.color, a.color?.withAlpha(0), t),
         gradient: Gradient.lerp(a.gradient, null, t),
         hoverColor: Color.lerp(a.hoverColor, a.hoverColor?.withAlpha(0), t),
         hoverGradient: Gradient.lerp(a.hoverGradient, null, t),
@@ -2151,7 +2156,9 @@ class MzTreeGuides with Diagnosticable {
       anchorY: lerpDouble(a.anchorY, b.anchorY, t),
       anchorGap:
           _lerpNonNegative(a.anchorGap, b.anchorGap, t) ?? pick.anchorGap,
-      color: Color.lerp(a.color, b.color, t) ?? pick.color,
+      color: a.color == null && b.color == null
+          ? null
+          : Color.lerp(a.restingColor, b.restingColor, t),
       gradient: Gradient.lerp(a.gradient, b.gradient, t),
       hoverColor: Color.lerp(a.hoverColor, b.hoverColor, t),
       hoverGradient: Gradient.lerp(a.hoverGradient, b.hoverGradient, t),
@@ -2203,7 +2210,7 @@ class MzTreeGuides with Diagnosticable {
     Object? anchorX = mzUnset,
     Object? anchorY = mzUnset,
     double? anchorGap,
-    Color? color,
+    Object? color = mzUnset,
     Object? gradient = mzUnset,
     Object? hoverColor = mzUnset,
     Object? hoverGradient = mzUnset,
@@ -2232,7 +2239,7 @@ class MzTreeGuides with Diagnosticable {
     anchorX: _optDouble(anchorX, this.anchorX),
     anchorY: _optDouble(anchorY, this.anchorY),
     anchorGap: anchorGap ?? this.anchorGap,
-    color: color ?? this.color,
+    color: mzOpt(color, this.color),
     gradient: mzOpt(gradient, this.gradient),
     hoverColor: mzOpt(hoverColor, this.hoverColor),
     hoverGradient: mzOpt(hoverGradient, this.hoverGradient),
@@ -2331,7 +2338,7 @@ class MzTreeGuides with Diagnosticable {
       ..add(DoubleProperty('anchorX', anchorX, defaultValue: null))
       ..add(DoubleProperty('anchorY', anchorY, defaultValue: null))
       ..add(DoubleProperty('anchorGap', anchorGap, defaultValue: 0.0))
-      ..add(ColorProperty('color', color))
+      ..add(ColorProperty('color', color, defaultValue: null))
       ..add(
         DiagnosticsProperty<Gradient>('gradient', gradient, defaultValue: null),
       )

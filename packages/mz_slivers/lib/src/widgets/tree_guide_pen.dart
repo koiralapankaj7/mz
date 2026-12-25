@@ -407,12 +407,12 @@ final class MzTreeGuidePen {
         ? (guides.railWidth ?? guides.strokeWidth)
         : guides.strokeWidth;
     var width = restingWidth;
-    var color = guides.color;
+    var color = guides.restingColor;
     var shader = restingShader;
     if (isActive || isHovered) {
       final own = isActive ? guides.activeColor : guides.hoverColor;
       final other = isActive ? guides.hoverColor : guides.activeColor;
-      color = own ?? hl?.color ?? other ?? guides.color;
+      color = own ?? hl?.color ?? other ?? guides.restingColor;
       width =
           (isActive ? guides.activeStrokeWidth : guides.hoverStrokeWidth) ??
           hl?.strokeWidth ??
@@ -442,7 +442,7 @@ final class MzTreeGuidePen {
           hl.effectBuilder == null &&
           hl.effect == MzTreeGlowEffect.trace) {
         // The line rests until the traced one is drawn over it.
-        color = guides.color;
+        color = guides.restingColor;
         shader = restingShader;
         width = restingWidth;
       }
