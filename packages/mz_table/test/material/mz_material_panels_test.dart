@@ -104,6 +104,35 @@ void main() {
     expect(tester.getRect(_sheet).left, 0);
   });
 
+  testWidgets('the sheet keeps its content above the keyboard', (tester) async {
+    await _pump(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () => MzMaterialTableSlots.showSideSheet(
+            context,
+            MzSideSheetDetails(
+              title: 'Columns',
+              builder: (context, close) =>
+                  const Column(children: [TextField(), Spacer(), Text('last')]),
+            ),
+          ),
+          child: const Text('open'),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('last')).bottom, 600);
+    tester.view.viewInsets = FakeViewPadding(
+      bottom: 250 * tester.view.devicePixelRatio,
+    );
+    addTearDown(tester.view.reset);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('last')).bottom, 350);
+    expect(tester.getRect(_sheet).bottom, 600);
+  });
+
   group('the columns panel', () {
     late Set<Object> shown;
     late Map<Object, MzColumnPin> pins;
