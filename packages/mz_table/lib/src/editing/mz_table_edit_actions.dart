@@ -1109,12 +1109,8 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
   }
 
   void fillTo(MzCellRange source, int to) {
-    if (_editing?.onFill == null ||
-        openCell != null ||
-        resolveRanges([source]).isEmpty) {
-      return;
-    }
-    if (_fill(source, to) case final target? when mounted) {
+    if (openCell != null) return;
+    if (_fill(source, to) case final target?) {
       _selectFilled(target, SelectionChangedCause.drag);
     }
   }
@@ -1129,35 +1125,36 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
 
   MzCellRange? _fill(MzCellRange source, int to, {bool series = true}) {
     final onFill = _editing?.onFill;
-    final rowCount = widget.delegate.rowCount;
     final cells = resolveRanges([source]);
     if (onFill == null || cells.isEmpty) return null;
-    final clamped = cells.outline;
-    final far = to.clamp(0, rowCount - 1);
-    final (top, bottom) = clamped.rows;
+    final far = to.clamp(0, widget.delegate.rowCount - 1);
+    final (:top, :bottom, columns: places) = cells.blocks.single;
     if (far >= top && far <= bottom) return null;
     final down = far > bottom;
     final (first, last) = down ? (top, bottom) : (bottom, top);
     final sourceRows = _fillRows(first, last);
     final targetRows = _fillRows(down ? last + 1 : last - 1, far);
     if (sourceRows.isEmpty || targetRows.isEmpty) return null;
-    final target = MzCellRange(
-      first,
-      clamped.anchorColumn,
-      far,
-      clamped.focusColumn,
-    );
     final columns = List<Object>.unmodifiable([
-      for (final at in cells.blocks.single.columns) cells.leaves[at].id,
+      for (final at in places) cells.leaves[at].id,
     ]);
+    MzCellRange over(int from, int to) =>
+        MzCellRange(from, columns.first, to, columns.last);
+    final target = over(first, far);
     onFill(
       MzCellFill(
-        source: clamped,
+        source: over(top, bottom),
         target: target,
         sourceRows: sourceRows,
         sourceColumns: columns,
         targetRows: targetRows,
         targetColumns: columns,
+        covered: {
+          if (widget.geometry?.spansColumns ?? false)
+            for (final row in sourceRows.followedBy(targetRows))
+              for (final id in columns)
+                if (cellColumnOf(row, id) != id) (row, id),
+        },
         series: series,
       ),
     );

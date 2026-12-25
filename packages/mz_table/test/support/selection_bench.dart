@@ -40,6 +40,9 @@ class SelectionBench {
   /// Where the pinned ones are pinned.
   Map<String, MzColumnPin> pins = {};
 
+  /// How many columns a cell spans, by column and row key.
+  Map<String, int> spans = {};
+
   /// The room the pinned columns get.
   MzPinBudget? budget;
 
@@ -178,6 +181,12 @@ class SelectionBench {
                 : const MzTableNavigation.cells(),
             selection: (selection ?? () => cells)(),
             pinning: budget == null ? null : MzTablePinning(budget: budget),
+            mergedCells: spans.isEmpty
+                ? null
+                : MzMergedCells(
+                    columnSpan: (row, column) =>
+                        spans['${column.id}${rows[row]}'] ?? 1,
+                  ),
             editing: MzTableEditing(onFill: fills.add, trigger: trigger),
             contextMenuBuilder: menu,
             clipboard: MzTableClipboard(

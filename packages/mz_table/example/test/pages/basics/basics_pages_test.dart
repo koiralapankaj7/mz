@@ -58,7 +58,9 @@ void main() {
     expect(find.textContaining('cells selected'), findsNothing);
     table.controller!.range.setRange(const MzCellRange(0, 'id', 3, 'city'));
     await tester.pump();
-    expect(find.text('24 cells selected (4 × 6)'), findsOneWidget);
+    // The last row shows City over Country, so the range reaches Country; three
+    // more cells are covered (Level in row 1, Country in rows 1 and 3).
+    expect(find.text('25 cells selected (4 × 7)'), findsOneWidget);
     table.controller!.range.clear();
     await tester.pump();
     expect(find.textContaining('cells selected'), findsNothing);

@@ -88,14 +88,8 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   MzSelectionResolution resolveSelection() {
     final ranges = widget.controller.range.ranges;
     if (ranges.isNotEmpty) return resolveRanges(ranges);
-    final ticked = widget.selection?.selected;
-    if (ticked != null && !ticked.isEmpty) {
-      return MzSelectionResolution.ticked(
-        ticked,
-        leaves: widget.leaves,
-        delegate: widget.delegate,
-        style: widget.style,
-      );
+    if (widget.selection?.selected case final ticked? when !ticked.isEmpty) {
+      return resolveRanges(const [], ticked: ticked);
     }
     return switch (cursorAt()) {
       (final row, final column) => _opened(row, widget.leaves[column].id),
@@ -103,13 +97,16 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     };
   }
 
-  /// The cells of [ranges], in [rows] instead of the table's when given.
+  /// The cells of [ranges], or of the [ticked] rows instead, in [rows] instead
+  /// of the table's when given.
   @protected
   MzSelectionResolution resolveRanges(
     Iterable<MzCellRange> ranges, {
     MzTableDelegate? rows,
+    MzSelectedRows? ticked,
   }) => MzSelectionResolution(
     ranges,
+    ticked: ticked,
     leaves: widget.leaves,
     delegate: rows ?? widget.delegate,
     plan: widget.plan,
@@ -152,14 +149,9 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   // that is not selected is a hole.
   _CopiedGrid? _gridOf(MzSelectionResolution cells, {required bool headers}) {
     final leaves = widget.leaves;
-    final blocks = [
-      for (final (rows, columns) in cells.taken) (rows, columns.toSet()),
-    ];
-    if (blocks.isEmpty || _tooScattered(blocks)) return null;
-    final columns = _startingColumns(
-      {for (final (_, held) in blocks) ...held}.toList()..sort(),
-      [for (final (rows, _) in blocks) ...rows],
-    );
+    final taken = cells.taken;
+    if (taken.isEmpty || _tooScattered(cells)) return null;
+    final columns = _columnsOf(taken);
     final sources = [
       for (final c in columns) (leaves[c].id, leaves[c].editorKind),
     ];
@@ -170,11 +162,15 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
       ]);
       lines.add((sources, List.filled(columns.length, _textOnly)));
     }
-    for (final (rows, held) in blocks) {
+    for (final (rows, places) in taken) {
+      final held = places.toSet();
       for (final r in rows) {
         final line = [
           for (final c in columns)
-            if (held.contains(c)) _copiedCell(leaves[c], r) else ('', _hole),
+            if (held.contains(c))
+              _copiedCell(leaves[c], r)
+            else
+              ('', held.contains(_startOf(r, c)) ? _textOnly : _hole),
         ];
         texts.add([for (final (text, _) in line) text]);
         lines.add((sources, [for (final (_, value) in line) value]));
@@ -183,16 +179,21 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     return (texts: texts, lines: lines);
   }
 
-  // Whether the grid of [blocks] is far larger than their cells: no command
+  // The places of the columns of [taken], in order.
+  List<int> _columnsOf(List<MzTakenCells> taken) =>
+      {for (final (_, columns) in taken) ...columns}.toList()..sort();
+
+  // Whether the grid of several regions is far larger than they are: no command
   // makes text of it, and the user hears so.
-  bool _tooScattered(List<(List<int>, Set<int>)> blocks) {
-    var (rows, cells) = (0, 0);
-    for (final (taken, columns) in blocks) {
-      rows += taken.length;
-      cells += taken.length * columns.length;
+  bool _tooScattered(MzSelectionResolution cells) {
+    var (rows, held) = (0, 0);
+    for (final block in cells.blocks) {
+      final count = cells.rowsOf(block).length;
+      rows += count;
+      held += count * block.columns.length;
     }
-    final columns = {for (final (_, columns) in blocks) ...columns}.length;
-    if (rows * columns <= cells * 10 + 1000) return false;
+    final columns = {for (final block in cells.blocks) ...block.columns}.length;
+    if (rows * columns <= held * 10 + 1000) return false;
     if (cursorAt() case (final row, final column)) {
       widget.onTip?.call(
         MzCellTip(
@@ -209,17 +210,8 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     return true;
   }
 
-  // The places of [columns] without those a merged cell covers in each of
-  // [rows]: a copy of one merged cell is its value alone, and a mixed row
-  // keeps its columns, empty where covered.
-  List<int> _startingColumns(List<int> columns, List<int> rows) {
-    if (widget.geometry == null) return columns;
-    final kept = [
-      for (final c in columns)
-        if (rows.any((r) => _starts(r, widget.leaves[c].id))) c,
-    ];
-    return kept.isEmpty ? columns : kept;
-  }
+  int _startOf(int row, int at) =>
+      widget.geometry?.startOf(row, at, solution: widget.solvedColumns) ?? at;
 
   /// The column whose cell [row] shows in column [id]: its own, or that of the
   /// merged cell that covers it.
@@ -228,12 +220,9 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
       widget.geometry?.cellColumnOf(row, id, solution: widget.solvedColumns) ??
       id;
 
-  bool _starts(int row, Object id) => cellColumnOf(row, id) == id;
-
   // What a copy takes of a cell: its text and the value behind it (the
   // staged one while the cell waits for its save).
   (String, Object?) _copiedCell(MzColumn column, int row) {
-    if (!_starts(row, column.id)) return ('', _textOnly);
     if (stagedOf(row) case final map? when map.containsKey(column.id)) {
       final staged = map[column.id];
       return (column.format?.call(staged) ?? '${staged ?? ''}', staged);
@@ -285,7 +274,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   // goes too.
   MzSelectionResolution _pasteTarget() {
     final cells = resolveSelection();
-    if (!cells.ticked || cellsSelectable || !_cellFocus) return cells;
+    if (cells.ticked == null || cellsSelectable || !_cellFocus) return cells;
     return switch (cursorAt()) {
       (final row, final column) => _opened(row, widget.leaves[column].id),
       null => cells,
@@ -396,7 +385,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     final cells = _pasteTarget();
     var held = _hold(cells);
     if (widget.clipboard?.onPaste == null || held.isEmpty) return;
-    if (cells.ticked) {
+    if (cells.ticked != null) {
       // Ticked rows say where a paste starts, not how far it goes.
       final (rows, columns) = held.first;
       held = [
@@ -433,44 +422,21 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     ];
     if (parsed.isEmpty) return;
     final width = parsed.fold(0, (most, line) => math.max(most, line.length));
+    // One value goes into every selected cell and a block over one region, any
+    // other from the first selected cell on.
     final one = parsed.length == 1 && width == 1;
-    final several = blocks.length > 1;
+    final region = one || cells.blocks.length == 1;
+    if (one && _tooScattered(cells)) return;
     var rows = [for (final (rows, _) in blocks) ...rows]..sort();
-    var columns = _startingColumns(
-      {for (final (_, columns) in blocks) ...columns}.toList()..sort(),
-      rows,
-    );
-    final List<List<String?>> values;
-    if (several && one) {
-      if (_tooScattered([
-        for (final (rows, columns) in blocks) (rows, columns.toSet()),
-      ])) {
-        return;
-      }
-      final lines = {
-        for (final (rows, held) in blocks)
-          for (final r in rows)
-            r: [
-              for (final c in columns)
-                if (held.contains(c) && _starts(r, widget.leaves[c].id))
-                  parsed.single.single
-                else
-                  null,
-            ],
-      };
-      values = [for (final r in rows) lines[r]!];
-    } else {
-      values = mzFillRange(
-        parsed,
-        height: several ? 1 : rows.length,
-        width: several ? 1 : columns.length,
-      );
-    }
+    var columns = _columnsOf(blocks);
+    var values = region
+        ? mzFillRange(parsed, height: rows.length, width: columns.length)
+        : parsed;
     final across = values.fold(0, (most, line) => math.max(most, line.length));
-    final fits = values.length == rows.length && across == columns.length;
+    final sameRows = region && values.length == rows.length;
+    final fits = sameRows && across == columns.length;
     final leaves = widget.leaves;
-    if (several && !one) columns = [corner.$2.single];
-    if (values.length != rows.length || several && !one) {
+    if (!sameRows) {
       final from = corner.$1.single;
       rows = Iterable.generate(delegate.rowCount - from, (i) => from + i)
           .where(
@@ -479,11 +445,32 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
           .take(values.length)
           .toList();
     }
-    if (across != columns.length) {
+    if (!region || across != columns.length) {
       columns = [
-        for (var c = columns.first; c < leaves.length; c++)
+        for (var c = corner.$2.single; c < leaves.length; c++)
           if (MzSelectionResolution.takesColumn(leaves[c])) c,
       ].take(across).toList();
+    }
+    if (blocks.length > 1 || (widget.geometry?.spansColumns ?? false)) {
+      final held = {
+        if (one)
+          for (final (rows, places) in blocks)
+            for (final row in rows) row: places,
+      };
+      values = [
+        for (final (i, line) in values.indexed)
+          if (rows.elementAtOrNull(i) case final row?)
+            [
+              for (final (j, c) in columns.take(line.length).indexed)
+                if (held[row]?.contains(c) ?? _startOf(row, c) == c)
+                  line[j]
+                else
+                  null,
+              ...line.skip(columns.length),
+            ]
+          else
+            line,
+      ];
     }
     final targets = [for (final c in columns) leaves[c].id];
     final paste = MzCellPaste(

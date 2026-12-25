@@ -191,8 +191,8 @@ class MzCursorRangeMarks {
   /// Returns whether cell `[at..end]` in the enabled row [index] is selected,
   /// using pre-resolved [rects]: a command takes it ([MzSelectionResolution]).
   ///
-  /// A merged cell a range reaches in its row is selected whole (the row's own
-  /// widening).
+  /// A merged cell a range reaches in its row is selected whole, as the one of
+  /// the column it starts in.
   bool isSelectedIn(
     int index,
     int at,
@@ -200,6 +200,7 @@ class MzCursorRangeMarks {
     List<(int, int, int, int)> rects, {
     int? end,
   }) {
+    if (!MzSelectionResolution.takesColumn(leaves[at])) return false;
     for (final (top, bottom, first, last) in rects) {
       if (index < top || index > bottom) continue;
       for (var p = math.max(at, first); p <= math.min(end ?? at, last); p++) {
