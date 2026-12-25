@@ -1005,7 +1005,6 @@ class MzReorderableItemState {
     if (!mounted || _el.dirty) return;
     // An item past the list's new data (it shrank in this frame) is dropped
     // by the layout that asks.
-    final engine = this.engine;
     final host = engine.config == null
         ? renderer
         : renderer ?? engine.hostRenderer;
@@ -1036,7 +1035,6 @@ class MzReorderableItemState {
   //
   // [renderer] is the host list's renderer, when the caller has it.
   _MzItemWiring _resolveWiring(RenderMzSliver? renderer) {
-    final engine = this.engine;
     final config = engine.config;
     if (widget.parked) {
       return (
@@ -1212,7 +1210,6 @@ class MzReorderableItemState {
   // configuration (new callbacks every build) does not have to rebuild
   // the item.
   void _handlePointerDown(PointerDownEvent event) {
-    final engine = this.engine;
     final config = engine.config;
     if (config == null || widget.parked) return;
     if (!canPickUp(config, widget.index, kind: widget.kind)) return;
@@ -1242,14 +1239,12 @@ class MzReorderableItemState {
   List<VoidCallback>? _indexListeners;
 
   /// Registers [listener] to be notified when this item's [index] changes.
-  void addIndexListener(VoidCallback listener) {
-    (_indexListeners ??= <VoidCallback>[]).add(listener);
-  }
+  void addIndexListener(VoidCallback listener) =>
+      (_indexListeners ??= []).add(listener);
 
   /// Unregisters a previously added index [listener].
-  void removeIndexListener(VoidCallback listener) {
-    _indexListeners?.remove(listener);
-  }
+  void removeIndexListener(VoidCallback listener) =>
+      _indexListeners?.remove(listener);
 
   void _notifyIndexChanged() {
     final listeners = _indexListeners;
@@ -1295,7 +1290,6 @@ class MzReorderableItemState {
   }
 
   void _dispose(int lastIndex) {
-    _indexListeners?.clear();
     _indexListeners = null;
     engine.unregisterItem(lastIndex, this);
     _childActions?.dispose();
@@ -1385,9 +1379,7 @@ class MzReorderableItemState {
     return widget.ordered(_built!);
   }
 
-  void _didChangeDependencies() {
-    _builtBy = null;
-  }
+  void _didChangeDependencies() => _builtBy = null;
 
   Widget _buildBox() {
     final wiring = _wiring = _resolveWiring(null);
@@ -1416,8 +1408,7 @@ class MzReorderableItemState {
   // same, so that [MzReorderSemanticActions] tells its dependents (a
   // table row's cells) only when they change: the callbacks read the
   // item's index when they run.
-  Map<CustomSemanticsAction, VoidCallback> _actions =
-      const <CustomSemanticsAction, VoidCallback>{};
+  Map<CustomSemanticsAction, VoidCallback> _actions = const {};
 
   // The move actions of the bit set [moves] ([_itemMoves],
   // [_sectionMoves]). They read the item's index and targets when they
@@ -1531,13 +1522,10 @@ abstract final class MzReorderSemanticActions {
   /// the returned [ValueListenable] directly.
   static ValueListenable<Map<CustomSemanticsAction, VoidCallback>>? maybeOf(
     BuildContext context,
-  ) {
-    final item = MzReorderableItemState.maybeOf(context);
-    if (item == null) return null;
-    return item._childActions ??= _MzChildActionsNotifier(
-      item._actionsOnChild
-          ? item._actions
-          : const <CustomSemanticsAction, VoidCallback>{},
-    );
-  }
+  ) => switch (MzReorderableItemState.maybeOf(context)) {
+    final item? => item._childActions ??= _MzChildActionsNotifier(
+      item._actionsOnChild ? item._actions : const {},
+    ),
+    null => null,
+  };
 }
