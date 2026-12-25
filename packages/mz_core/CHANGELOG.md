@@ -99,6 +99,9 @@
 - `MZLogger` has two new methods for subclasses: `hasOpenLogGroup` and
   `endLogGroup`, which ends the group of an event in place of `completeGroup`.
 - `EventLogger` takes `onError`.
+- `retryDelay` and `droppedCount` of `BufferedFileOutput` and
+  `RotatingFileOutput`: how long to wait before a failed write is tried again, and
+  how many entries were given up.
 
 ### Changed
 
@@ -109,6 +112,9 @@
 - Thousands of listeners on a controller, queued events with a priority and keyed
   events are added and removed without a walk through all others.
 - The key of an event (`concurrencyKey`) is read once, as the event is accepted.
+  So is the priority of queued work (`EventQueueWork.priority`).
+- A long queue of events with one busy key takes time in proportion to its events:
+  10,000 of them ran in 23 seconds, now in 0.1.
 - An event of a batch that never started counts as failed when the batch fails. A
   batch inside a batch goes on where it stopped when the outer one runs again, and a
   save that was stored after its timeout is not sent once more.
@@ -136,7 +142,9 @@
 - `QueuedLogOutput` and the file outputs write an entry as soon as their destination
   is free, and a `fatal` one at once; what arrives meanwhile is the next batch. Pass
   `flushInterval` to wait for larger batches. A destination that fails for a while is
-  tried again, with growing pauses.
+  tried again by itself, with growing pauses of up to 30 seconds, and `onError` hears
+  of every failed try. While a file cannot be written, its output keeps the newest
+  10,000 entries. `retryDelay: null` waits for the next flush instead.
 - An entry is written whatever its values are: errors, dates, enums, infinite numbers,
   objects that contain themselves, and values whose `toString` or `toJson` throws.
   Such a value also no longer fails the event that logs it.

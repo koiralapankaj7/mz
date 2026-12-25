@@ -26,6 +26,10 @@
   wrong type throws a `TypeError`.
 - The lines of `MzTreeGuides.rail` are 2.5 wide by default, as their rail was
   (`strokeWidth` was 2.0). Give `strokeWidth` for another width of both.
+- `MzTreeGuides.color` is `null` until you name one, and the lines then take a
+  color that shows on dark backgrounds too. A `MzTreeGuidePainter` reads
+  `restingColor`, the color to paint, where it read `color`. Pass
+  `color: Color(0x33000000)` for the former gray.
 
 ### Added
 
