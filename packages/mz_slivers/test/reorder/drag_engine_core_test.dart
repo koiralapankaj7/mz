@@ -3432,6 +3432,60 @@ void _runSection12() {
       ctrl.dispose();
     });
 
+    for (final (what, view) in [
+      ('taller than the view', 300.0),
+      ('that a list grown low cannot hold', 40.0),
+    ]) {
+      testWidgets('a row $what scrolls to the edge the pointer is at', (
+        tester,
+      ) async {
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        // The same list in a room that can get lower.
+        final list = CustomScrollView(
+          controller: scroll,
+          slivers: [
+            MzSliver(
+              delegate: MzSliverChildBuilderDelegate(
+                builder: (_, i) => SizedBox(
+                  key: ValueKey(i),
+                  height: i == 1 && view > 100 ? 700 : 60,
+                  child: Text('row $i'),
+                ),
+                childCount: 40,
+              ),
+              reorder: MzReorderConfig(onReorder: (_) {}),
+            ),
+          ],
+        );
+        Widget room(double height) => MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(height: height, child: list),
+          ),
+        );
+        await tester.pumpWidget(room(300));
+        final press =
+            tester.getTopLeft(find.text('row 1')) + const Offset(9, 9);
+        final gesture = await tester.startGesture(press);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pumpWidget(room(view));
+        Future<double> hold(double y) async {
+          await gesture.moveTo(Offset(press.dx, y));
+          for (var i = 0; i < 40; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          return scroll.offset;
+        }
+
+        final down = await hold(view - 2);
+        expect(down, greaterThan(100));
+        expect(await hold(2), lessThan(down));
+        await gesture.up();
+        await tester.pumpAndSettle();
+      });
+    }
+
     testWidgets(
       'auto-scroll stops within one iteration after pointer leaves the '
       'trigger zone — and stays stopped even if a layout shift would '
