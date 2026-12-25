@@ -128,7 +128,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   late EventError _errorState;
 
   @override
-  Object? get concurrencyKey => _key ?? (_event._isOptimistic ? _event : null);
+  Object? get concurrencyKey => _key ?? _event.keylessLane;
 
   // The key it was accepted with, which its operation has as well.
   late final Object? _key = _event.concurrencyKey;

@@ -166,6 +166,10 @@ final class Concurrent extends ExecutionMode {
 /// with a `null` [BaseEvent.concurrencyKey] execute inline on the zero-Future
 /// fast path even while keyed asynchronous operations are in flight.
 ///
+/// Events without a key run one after the other, so an asynchronous one holds
+/// up those that come after it. Give it a key, or a [BaseEvent.keylessLane],
+/// to let them go on.
+///
 /// ## Example
 ///
 /// ```dart

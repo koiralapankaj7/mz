@@ -879,10 +879,24 @@ abstract class BaseEvent<T> with PropertyStore {
   /// Events with distinct non-null keys run concurrently (up to
   /// [Keyed.maxConcurrency]), while events sharing the same key obey
   /// [conflictPolicy] (or [Keyed.defaultConflict]). Events with a `null` key
-  /// remain keyless and can use the zero-Future synchronous fast path.
+  /// remain keyless and can use the zero-Future synchronous fast path. They run
+  /// one after the other, but for those with a [keylessLane].
   ///
   /// An event keeps the key it is accepted with until it has ended.
   Object? get concurrencyKey => null;
+
+  /// The lane of an event without a [concurrencyKey] that can take long, in
+  /// [Keyed] execution mode.
+  ///
+  /// Events without a key and without a lane wait for each other. So one of
+  /// them that awaits a server holds up all the others, also those that only
+  /// change what is on screen. An event with a lane waits for the ones with an
+  /// equal lane and for no others, and no others wait for it. Return a constant
+  /// to have such events run in the order they were added.
+  ///
+  /// A lane is no key: [conflictPolicy] does not apply to it and
+  /// [EventManager.operations] does not tell of it.
+  Object? get keylessLane => null;
 
   /// Optional per-event conflict policy override when [EventManager.mode] is
   /// [Keyed] and [concurrencyKey] is non-null.
@@ -1149,10 +1163,8 @@ abstract class BaseEvent<T> with PropertyStore {
   // Internal non-generic flag avoiding parameterized `is UndoableEvent<T>` checks.
   bool get _isUndoable => false;
 
-  bool get _isOptimistic => false;
-
   // Whether it can only run with what [_accept] returns.
-  bool get _needsAdmission => _isOptimistic;
+  bool get _needsAdmission => false;
 
   _EventRun<T>? _accept(
     _QueuedEvent<T, BaseEvent<T>> admission,
