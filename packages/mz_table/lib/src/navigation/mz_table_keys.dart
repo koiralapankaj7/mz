@@ -1333,7 +1333,7 @@ class MzTableKeysState extends State<MzTableKeys>
       MzExtendRangeIntent: act<MzExtendRangeIntent>(
         (i) =>
             headerExtend(i.move, run: false) ??
-            ((openCell == null || draft.entering) &&
+            ((openCell == null || !rowMode && draft.entering) &&
                 (_scrollsColumns(i.move) || _canMove(i.move))),
         (i) {
           if (headerExtend(i.move, run: true) != null) return;

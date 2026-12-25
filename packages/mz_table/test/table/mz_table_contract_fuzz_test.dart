@@ -702,7 +702,7 @@ class _BannerRow extends StatelessWidget {
 
 /// What the user typed in an edit: on record [id], column [column].
 class _Draft {
-  _Draft(this.id, this.column, this.text, this.row);
+  _Draft(this.id, this.column, this.text, this.row, {required this.keyed});
   // A draft opened without keys is its place (ruling 5 on ix1, as
   // `ListView` keeps state by index), keys given later too: [row] stays
   // as rows move, and [id] is the record at it. With keys [id] stays and
@@ -711,6 +711,7 @@ class _Draft {
   final String column;
   String text;
   int row;
+  final bool keyed;
   @override
   String toString() => 'draft(r$id/$column "$text")';
 
@@ -2641,7 +2642,8 @@ class _Run {
       final d = a.draft;
       if (d != null &&
           d.column == column &&
-          (cell!.rowKey != null ? d.id == rec.id : d.row == index)) {
+          d.keyed == (cell!.rowKey != null) &&
+          (d.keyed ? d.id == rec.id : d.row == index)) {
         if (text != d.text) {
           return _Violation('draft-text', '$d: the editor shows "$text"');
         }
@@ -2664,10 +2666,17 @@ class _Run {
                 '"$expected" (a gone draft came back)',
           );
         }
-        a.draft = _Draft(rec.id, column, text, index);
+        a.draft = _Draft(
+          rec.id,
+          column,
+          text,
+          index,
+          keyed: cell!.rowKey != null,
+        );
       }
     } else if ((cell, a.draft) case (final cell?, final d?)
         when cell.rowKey == null &&
+            !d.keyed &&
             cell.row == d.row &&
             cell.column == d.column) {
       // Its editor is scrolled out: without keys the draft is its place's.

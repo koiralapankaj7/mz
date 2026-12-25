@@ -22,11 +22,16 @@ import '../support/table_harness.dart';
 /// on tearDown).
 void _enableWebSemanticsDom(WidgetTester tester) {
   final prev = ui_web.TestEnvironment.instance;
+  final prevStrategy = FocusManager.instance.highlightStrategy;
   // Prevent SemanticsBinding from allocating a permanent process-lifetime
   // SemanticsHandle when EngineSemantics flips
   // platformDispatcher.semanticsEnabled to true; the test manages semantics
   // lifetime explicitly via ensureSemantics.
   tester.platformDispatcher.semanticsEnabledTestValue = false;
+  // Keep highlightMode steady while Flutter Web's route default-focus sends
+  // SemanticsAction.focus synchronously during flushSemantics.
+  FocusManager.instance.highlightStrategy =
+      FocusHighlightStrategy.alwaysTraditional;
   ui_web.TestEnvironment.setUp(
     const ui_web.TestEnvironment(
       ignorePlatformMessages: true,
@@ -35,7 +40,10 @@ void _enableWebSemanticsDom(WidgetTester tester) {
       defaultToTestUrlStrategy: true,
     ),
   );
-  addTearDown(() => ui_web.TestEnvironment.setUp(prev));
+  addTearDown(() {
+    FocusManager.instance.highlightStrategy = prevStrategy;
+    ui_web.TestEnvironment.setUp(prev);
+  });
 }
 
 /// Queries DOM elements matching [selector] in the real browser document.

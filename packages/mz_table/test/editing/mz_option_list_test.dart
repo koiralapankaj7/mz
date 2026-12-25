@@ -133,7 +133,7 @@ void _expectWhole(WidgetTester tester, List<String> labels, String reason) {
     expect(
       rect.height,
       greaterThanOrEqualTo(
-        paragraph.getMaxIntrinsicHeight(paragraph.size.width) - 0.5,
+        paragraph.getMaxIntrinsicHeight(paragraph.constraints.maxWidth) - 0.5,
       ),
       reason: '$reason: "$label" is cut',
     );

@@ -859,12 +859,17 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     moveCursor(intent.move, extend: true);
   }
 
-  /// Returns whether [move] leaves an open editor: a row edit keeps the arrows
-  /// in its row, so there only Tab and Shift+Tab move; for the others the
-  /// action is disabled and the [Shortcuts] leave the key to the field.
+  bool _leavesEditor(MzTableMove move) =>
+      !rowMode || move == .nextCell || move == .previousCell || _sideways(move);
+
+  /// Returns whether [move] is handled while an editor is open: in row mode
+  /// only Tab, Shift+Tab and sideways moves leave the editor; when the table's
+  /// own focus node holds focus, other non-page moves are absorbed so they do
+  /// not escape to focus traversal or scroll shortcuts.
   @protected
   bool movesFromEditor(MzTableMove move) =>
-      !rowMode || move == .nextCell || move == .previousCell || _sideways(move);
+      _leavesEditor(move) ||
+      widget.focusNode.hasPrimaryFocus && move != .pageUp && move != .pageDown;
 
   /// Ends the open edit as the user presses another place of the table.
   ///
@@ -912,9 +917,9 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
   /// spreadsheet.
   @protected
   void moveFromEditor(MzTableMove move) {
+    if (!_leavesEditor(move)) return;
     final open = openCell!;
-    final tab =
-        move == MzTableMove.nextCell || move == MzTableMove.previousCell;
+    final tab = move == .nextCell || move == .previousCell;
     final entering = draft.entering;
     final sideways = !entering && _sideways(move);
     final target = _editTarget(
