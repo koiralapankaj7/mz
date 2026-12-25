@@ -3596,7 +3596,7 @@ final class _PagedCollection<T> implements PagedItems<T> {
   void prepend(List<T> items) => _collection._prependPage(items);
 
   @override
-  void append(List<T> items) => _collection.addAll(items);
+  void append(List<T> items) => _collection.upsertAll(items);
 
   @override
   void putChildren(

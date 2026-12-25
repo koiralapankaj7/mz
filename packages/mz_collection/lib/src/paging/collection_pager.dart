@@ -49,7 +49,8 @@ abstract interface class PagedItems<T> {
   /// Puts [items] before the others.
   void prepend(List<T> items);
 
-  /// Puts [items] after the others.
+  /// Puts [items] after the others; one that is stored already takes the place
+  /// of what is stored.
   void append(List<T> items);
 
   /// Puts [items] under the node with [nodeId], after those with the [dropped]
