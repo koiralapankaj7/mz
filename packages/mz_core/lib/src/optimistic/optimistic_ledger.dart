@@ -179,8 +179,7 @@ final class OptimisticRecord<K, V> {
     final by = _isStoredAfter(write)
         ? _confirmedBy
         : _writes.where((other) => other.sequence > write.sequence).firstOrNull;
-    if (by == null) return;
-    _ledger._onSettled?.call(key, write, by, write.values[key] as V);
+    if (by != null) _ledger._onSettled?.call(key, write, by);
   }
 
   /// Drops the failed writes that never count again, because a later one was
@@ -313,14 +312,11 @@ final class OptimisticLedger<K, V> {
   /// compares two values of a key. Without it `==` does, which is not enough
   /// when that compares only a part of a value, such as the id of a row.
   ///
-  /// [onSettled] is told of a value that was stored, without a `by`. Then the
-  /// `value` is what came back for the key, or the one of the write when
-  /// nothing did. The server can have read it after it stored a newer one, so
-  /// it need not be what has become of this one. It is also told of one that is
-  /// not shown or marked again because of a newer write `by` of its key: it was
-  /// refused or given up while `by` lies on it or after `by` was stored, or it
-  /// was marked until `by` was stored or refused as well. The
-  /// [OptimisticWrite.status] says which. While the write
+  /// [onSettled] is told of a value that was stored, without a `by`. It is also
+  /// told of one that is not shown or marked again because of a newer write
+  /// `by` of its key: it was refused or given up while `by` lies on it or after
+  /// `by` was stored, or it was marked until `by` was stored or refused as
+  /// well. The [OptimisticWrite.status] says which. While the write
   /// [OptimisticWrite.isOpen], as after a timeout or when it was given up, the
   /// value can still be stored or refused, and is told of again then. When it
   /// was refused after it was given up it stays
@@ -328,14 +324,8 @@ final class OptimisticLedger<K, V> {
   /// Of a value without a newer one it is told, without a `by`, that it was
   /// stored, or that it was refused and will never be marked, because the
   /// server holds an equal one. Else who calls [fail], [abandon] or [revert]
-  /// knows.
-  ///
-  /// [onRebased] is told of a value from elsewhere that takes the place of the
-  /// confirmed one under the writes of its key: [rebase] brought it, or the
-  /// scope that came back with a write of other keys. It can be what the server
-  /// has just stored for one of the writes, sent before the reply to that.
-  ///
-  /// Both are called while the ledger changes, so they must not use the ledger.
+  /// knows. It is called while the ledger changes, so it must not use the
+  /// ledger.
   OptimisticLedger({
     Object? Function(K key)? scopeOf,
     bool Function(K key, V a, V b)? equals,
@@ -343,12 +333,9 @@ final class OptimisticLedger<K, V> {
       K key,
       OptimisticWrite<K, V> write,
       OptimisticWrite<K, V>? by,
-      V value,
     )?
     onSettled,
-    void Function(K key, V value)? onRebased,
   }) : _onSettled = onSettled,
-       _onRebased = onRebased,
        _scopeOf = scopeOf ?? _ownScope,
        _equals = equals ?? _areEqual;
 
@@ -358,10 +345,8 @@ final class OptimisticLedger<K, V> {
     K key,
     OptimisticWrite<K, V> write,
     OptimisticWrite<K, V>? by,
-    V value,
   )?
   _onSettled;
-  final void Function(K key, V value)? _onRebased;
   final _scopes = <Object?, _Scope<K, V>>{};
   final _reads = LinkedList<OptimisticRead>();
 
@@ -528,10 +513,7 @@ final class OptimisticLedger<K, V> {
             // while the reply was read has no value in it.
             if (record._confirmedAt < write.sequence &&
                 stored.containsKey(record)) {
-              final value = stored[record] as V;
-              part.records.contains(record)
-                  ? record._confirmed = value
-                  : _rebase(record, value);
+              record._confirmed = stored[record] as V;
             }
           }
         }
@@ -539,17 +521,15 @@ final class OptimisticLedger<K, V> {
       for (final record in part.records) {
         for (final other in record.failedWrites) {
           if (other.keepsFailure && other.sequence < write.sequence) {
-            final value = other.values[record.key] as V;
-            _onSettled?.call(record.key, other, write, value);
+            _onSettled?.call(record.key, other, write);
           }
         }
-        final value = stored[record] as V;
-        _onSettled?.call(record.key, write, null, value);
+        _onSettled?.call(record.key, write, null);
         if (record._isStoredAfter(write)) continue;
         record
           .._confirmedBy = write
           .._confirmedAt = ++_clock
-          .._confirmed = value
+          .._confirmed = stored[record] as V
           .._writes.removeWhere((other) => other.sequence <= write.sequence);
         if (record._confirmation.list != null) record._confirmation.unlink();
         scope.confirmations.add(record._confirmation);
@@ -656,15 +636,11 @@ final class OptimisticLedger<K, V> {
     final scope = _scopes[_scopeOf(key)];
     final record = scope?.records[key];
     if (record == null) return value;
-    if (from == null || !record.isNewerThan(from)) _rebase(record, value);
+    if (from == null || !record.isNewerThan(from)) {
+      record._confirmed = value;
+    }
     _show(scope!, [record]);
     return record.shown;
-  }
-
-  void _rebase(OptimisticRecord<K, V> record, V value) {
-    final isNews = !_equals(record.key, record._confirmed, value);
-    record._confirmed = value;
-    if (isNews) _onRebased?.call(record.key, value);
   }
 
   /// Forgets everything about [scope], because it was removed.
@@ -852,8 +828,7 @@ final class OptimisticLedger<K, V> {
       final refused = [...record.failedWrites.where((it) => it.keepsFailure)];
       record._writes.clear();
       for (final write in refused) {
-        final value = write.values[record.key] as V;
-        _onSettled?.call(record.key, write, null, value);
+        _onSettled?.call(record.key, write, null);
       }
       if (record._confirmation.list == null) scope.records.remove(record.key);
     }
