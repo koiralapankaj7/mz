@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:mz_core/src/disposal_scope.dart';
+import 'package:mz_core/src/logging/log_drain.dart';
 import 'package:mz_core/src/logging/log_models.dart';
-import 'package:mz_core/src/logging/queued_log_output.dart'
-    show LogQueueOverflow;
 
 void _writeLine(IOSink sink, String formatted) {
   sink.writeln(
@@ -54,32 +54,35 @@ class FileOutput extends LogOutput {
 class BufferedFileOutput extends LogOutput {
   /// Creates a buffered file output.
   ///
-  /// [bufferSize] defaults to `100` and [flushInterval] to [Duration.zero].
-  /// Throws [ArgumentError] if [flushInterval] is negative, [bufferSize] is
-  /// less than `1`, or [maxPendingEntries] is less than `1`.
+  /// [bufferSize] defaults to `100`, [flushInterval] to [Duration.zero] and
+  /// [retryDelay] to 20 milliseconds. Throws [ArgumentError] if [flushInterval]
+  /// is negative, [retryDelay] is not positive, or [bufferSize] or
+  /// [maxPendingEntries] is less than `1`.
   ///
   /// [onError] receives background flush failures; explicit [flush] and
-  /// [dispose] errors remain on their returned futures. Automatic retries
-  /// pause after failure.
+  /// [dispose] errors remain on their returned futures. Records that could not
+  /// be written stay pending and are tried again, see [retryDelay].
   BufferedFileOutput(
     this.file, {
     LogFormatter? formatter,
     super.sanitizer,
     this.bufferSize = 100,
     this.flushInterval = Duration.zero,
+    this.retryDelay = const Duration(milliseconds: 20),
     this.maxPendingEntries,
     LogErrorHandler? onError,
   }) : formatter = formatter ?? LogFormatter() {
-    _drain = _FileLogDrain(
-      bufferSize,
-      maxPendingEntries,
-      flushInterval,
+    _drain = _fileDrain(
       (lines) async {
         for (final line in lines) {
           _writeLine(file, line);
         }
         await file.flush();
       },
+      bufferSize: bufferSize,
+      maxPendingEntries: maxPendingEntries,
+      flushInterval: flushInterval,
+      retryDelay: retryDelay,
       onError: onError,
     );
   }
@@ -102,15 +105,26 @@ class BufferedFileOutput extends LogOutput {
   /// records wait.
   final Duration flushInterval;
 
-  /// Optional pending-entry limit.
+  /// The time until records that could not be written are tried again.
   ///
-  /// When `null`, preserves unbounded admission.
+  /// Defaults to 20 milliseconds, and doubles with each failure in a row up to
+  /// 30 seconds. With `null` they wait for the next [flush] or [dispose].
+  final Duration? retryDelay;
+
+  /// Optional limit including queued and in-flight records. A record beyond it
+  /// is rejected with a [LogQueueOverflow].
+  ///
+  /// When `null`, every record is accepted. While the sink fails, only the
+  /// newest 10,000 are kept then, see [droppedCount].
   final int? maxPendingEntries;
 
-  late final _FileLogDrain _drain;
+  late final LogDrain<String> _drain;
 
   /// Queued and in-flight formatted records not yet acknowledged.
   int get pendingCount => _drain.pendingCount;
+
+  /// Records given up while the sink failed, see [maxPendingEntries].
+  int get droppedCount => _drain.droppedCount;
 
   @override
   bool get isBuffered => true;
@@ -154,14 +168,16 @@ class RotatingFileOutput extends LogOutput {
   /// Creates a rotating file output.
   ///
   /// One owner must control each file prefix. [maxSizeBytes] defaults to
-  /// `10 * 1024 * 1024` (10 MiB), [maxFiles] defaults to `5`, and [bufferSize]
-  /// defaults to `100`. Throws [ArgumentError] if [basePath] is blank or ends
-  /// with a path separator, if [maxSizeBytes], [maxFiles], [bufferSize], or
-  /// [maxPendingEntries] (when non-null) is less than `1`, or if
-  /// [flushInterval] is negative.
+  /// `10 * 1024 * 1024` (10 MiB), [maxFiles] defaults to `5`, [bufferSize]
+  /// defaults to `100`, and [retryDelay] defaults to 20 milliseconds. Throws
+  /// [ArgumentError] if [basePath] is blank or ends with a path separator, if
+  /// [maxSizeBytes], [maxFiles], [bufferSize], or [maxPendingEntries] (when
+  /// non-null) is less than `1`, if [flushInterval] is negative, or if
+  /// [retryDelay] is not positive.
   ///
   /// Background failures use [onError] or the originating zone; explicit
-  /// [flush] and [dispose] errors use their returned futures.
+  /// [flush] and [dispose] errors use their returned futures. Records that
+  /// could not be written stay pending and are tried again, see [retryDelay].
   RotatingFileOutput(
     this.basePath, {
     LogFormatter? formatter,
@@ -170,6 +186,7 @@ class RotatingFileOutput extends LogOutput {
     this.maxFiles = 5,
     this.bufferSize = 100,
     this.flushInterval = Duration.zero,
+    this.retryDelay = const Duration(milliseconds: 20),
     this.maxPendingEntries,
     LogErrorHandler? onError,
   }) : formatter = formatter ?? LogFormatter() {
@@ -192,11 +209,12 @@ class RotatingFileOutput extends LogOutput {
     }
     if (maxFiles < 1) throw ArgumentError.value(maxFiles, 'maxFiles');
     _onError = onError;
-    _drain = _FileLogDrain(
-      bufferSize,
-      maxPendingEntries,
-      flushInterval,
+    _drain = _fileDrain(
       _writeBatch,
+      bufferSize: bufferSize,
+      maxPendingEntries: maxPendingEntries,
+      flushInterval: flushInterval,
+      retryDelay: retryDelay,
       onError: onError,
     );
   }
@@ -230,7 +248,17 @@ class RotatingFileOutput extends LogOutput {
   /// a [LogLevel.fatal] entry arrives or [flush] or [dispose] is called.
   final Duration? flushInterval;
 
-  /// Optional limit including queued and in-flight records.
+  /// The time until records that could not be written are tried again.
+  ///
+  /// Defaults to 20 milliseconds, and doubles with each failure in a row up to
+  /// 30 seconds. With `null` they wait for the next [flush] or [dispose].
+  final Duration? retryDelay;
+
+  /// Optional limit including queued and in-flight records. A record beyond it
+  /// is rejected with a [LogQueueOverflow].
+  ///
+  /// When `null`, every record is accepted. While the file cannot be written,
+  /// only the newest 10,000 are kept then, see [droppedCount].
   final int? maxPendingEntries;
 
   LogErrorHandler? _onError;
@@ -240,10 +268,14 @@ class RotatingFileOutput extends LogOutput {
   int _currentFileIndex = 0;
   bool _discovered = false;
   final _files = Queue<(int index, File file)>();
-  late final _FileLogDrain _drain;
+  late final LogDrain<String> _drain;
 
   /// Queued and in-flight records not yet acknowledged.
   int get pendingCount => _drain.pendingCount;
+
+  /// Records given up while the file could not be written, see
+  /// [maxPendingEntries].
+  int get droppedCount => _drain.droppedCount;
 
   @override
   bool get isBuffered => true;
@@ -251,10 +283,10 @@ class RotatingFileOutput extends LogOutput {
   @override
   void writeEntry(LogEntry entry) {
     final sanitizedEntry = sanitizer?.sanitizeEntry(entry) ?? entry;
-    _drain.add(formatter.formatEntry(sanitizedEntry));
-    if (sanitizedEntry.level == LogLevel.fatal) {
-      _drain.autoFlush();
-    }
+    _drain.add(
+      formatter.formatEntry(sanitizedEntry),
+      isUrgent: sanitizedEntry.level == LogLevel.fatal,
+    );
   }
 
   @override
@@ -263,10 +295,10 @@ class RotatingFileOutput extends LogOutput {
     final sanitizedEntries = sanitizer != null
         ? entries.map(sanitizer!.sanitizeEntry).toList(growable: false)
         : entries;
-    _drain.add(formatter.formatGroup(sanitizedGroup, sanitizedEntries));
-    if (sanitizedEntries.any((entry) => entry.level == LogLevel.fatal)) {
-      _drain.autoFlush();
-    }
+    _drain.add(
+      formatter.formatGroup(sanitizedGroup, sanitizedEntries),
+      isUrgent: sanitizedEntries.any((entry) => entry.level == LogLevel.fatal),
+    );
   }
 
   /// Drains records, including arrivals, through one shared operation.
@@ -402,181 +434,32 @@ class RotatingFileOutput extends LogOutput {
   ///
   /// Concurrent and successful calls share completion. Failures propagate;
   /// a later disposal call can retry.
-  Future<void> dispose() => _drain.close(closeDestination: _closeCurrentFile);
+  Future<void> dispose() => _drain.close(_closeCurrentFile);
 }
 
-final class _FileLogDrain {
-  _FileLogDrain(
-    this.batchSize,
-    this.limit,
-    this.flushInterval,
-    this.writeBatch, {
-    this.onError,
-  }) {
-    if (flushInterval != null && flushInterval! < Duration.zero) {
-      throw ArgumentError.value(flushInterval, 'flushInterval');
-    }
-    if (batchSize < 1) throw ArgumentError.value(batchSize, 'bufferSize');
-    if (limit != null && limit! < 1) {
-      throw ArgumentError.value(limit, 'maxPendingEntries');
-    }
+LogDrain<String> _fileDrain(
+  Future<void> Function(List<String> lines) write, {
+  required int bufferSize,
+  required int? maxPendingEntries,
+  required Duration? flushInterval,
+  required Duration? retryDelay,
+  required LogErrorHandler? onError,
+}) {
+  if (bufferSize < 1) throw ArgumentError.value(bufferSize, 'bufferSize');
+  if (maxPendingEntries != null && maxPendingEntries < 1) {
+    throw ArgumentError.value(maxPendingEntries, 'maxPendingEntries');
   }
-
-  final LogErrorHandler? onError;
-  final int batchSize;
-  final int? limit;
-  final Duration? flushInterval;
-  final Future<void> Function(List<String>) writeBatch;
-  final _queue = Queue<String>();
-  int _activeCount = 0;
-  bool _closing = false;
-  bool _explicitWaiter = false;
-  Future<void>? _flushing;
-  Future<void>? _closingFuture;
-  bool _automaticFailed = false;
-  bool _scheduled = false;
-  Timer? _flushTimer;
-
-  int get pendingCount => _queue.length + _activeCount;
-
-  void add(String line) {
-    if (_closing) throw StateError('File output is closing.');
-    if (limit case final capacity? when pendingCount >= capacity) {
-      throw LogQueueOverflow(capacity);
-    }
-    _queue.add(line);
-    if (_queue.length >= batchSize ||
-        (limit != null && pendingCount >= limit!)) {
-      autoFlush();
-    } else {
-      _autoFlushAfterInterval();
-    }
-  }
-
-  void _autoFlushAfterInterval() {
-    final interval = flushInterval;
-    if (interval == null ||
-        _flushTimer != null ||
-        _scheduled ||
-        _flushing != null ||
-        _automaticFailed) {
-      return;
-    }
-    if (interval == Duration.zero) {
-      scheduleMicrotask(() {
-        _scheduled = false;
-        autoFlush();
-      });
-      _scheduled = true;
-    } else {
-      _flushTimer = Timer(interval, () {
-        _flushTimer = null;
-        autoFlush();
-      });
-    }
-  }
-
-  void autoFlush() {
-    if (_automaticFailed || _flushing != null || _queue.isEmpty) return;
-    _explicitWaiter = false;
-    unawaited(
-      _startFlush().then<void>(
-        (_) {},
-        onError: (Object error, StackTrace stack) {
-          if (_explicitWaiter) return;
-          if (onError case final handler?) {
-            handler(error, stack);
-          } else {
-            Zone.current.handleUncaughtError(error, stack);
-          }
-        },
-      ),
-    );
-  }
-
-  Future<void> flush() {
-    if (_flushing case final pending?) {
-      _explicitWaiter = true;
-      return pending;
-    }
-    if (_queue.isEmpty) return Future<void>.value();
-    _explicitWaiter = true;
-    return _startFlush();
-  }
-
-  Future<void> _startFlush() {
-    _automaticFailed = false;
-    _flushTimer?.cancel();
-    _flushTimer = null;
-    final completer = Completer<void>();
-    _flushing = completer.future;
-    unawaited(
-      _drain().then<void>(
-        (_) => completer.complete(),
-        onError: (Object error, StackTrace stack) {
-          _automaticFailed = true;
-          completer.completeError(error, stack);
-        },
-      ),
-    );
-    return completer.future;
-  }
-
-  Future<void> _drain() async {
-    final batchLimit = batchSize < 256 ? 256 : batchSize;
-    try {
-      while (_queue.isNotEmpty) {
-        final batch = <String>[];
-        while (batch.length < batchLimit && _queue.isNotEmpty) {
-          batch.add(_queue.removeFirst());
-        }
-        _activeCount = batch.length;
-        try {
-          await writeBatch(batch);
-        } on Object {
-          batch.reversed.forEach(_queue.addFirst);
-          rethrow;
-        } finally {
-          _activeCount = 0;
-        }
-      }
-    } finally {
-      _flushing = null;
-    }
-  }
-
-  Future<void> close({Future<void> Function()? closeDestination}) {
-    if (_closingFuture case final pending?) return pending;
-    _closing = true;
-    final completer = Completer<void>();
-    _closingFuture = completer.future;
-    unawaited(
-      _close(closeDestination).then<void>(
-        (_) => completer.complete(),
-        onError: (Object error, StackTrace stack) {
-          _closingFuture = null;
-          completer.completeError(error, stack);
-        },
-      ),
-    );
-    return completer.future;
-  }
-
-  Future<void> _close(Future<void> Function()? closeDestination) async {
-    final failures = <DisposalFailure>[];
-    try {
-      await flush();
-    } on Object catch (error, stack) {
-      failures.add(DisposalFailure(error, stack));
-    }
-    try {
-      await closeDestination?.call();
-    } on Object catch (error, stack) {
-      failures.add(DisposalFailure(error, stack));
-    }
-    if (failures case [final failure]) {
-      Error.throwWithStackTrace(failure.error, failure.stackTrace);
-    }
-    if (failures.isNotEmpty) throw DisposalException(failures);
-  }
+  return LogDrain(
+    write,
+    batchSize: bufferSize,
+    maxBatchSize: max(bufferSize, 256),
+    capacity: maxPendingEntries,
+    overflowPolicy: maxPendingEntries == null
+        ? LogOverflowPolicy.dropOldest
+        : LogOverflowPolicy.reject,
+    flushInterval: flushInterval,
+    retryDelay: retryDelay,
+    onError: onError,
+    startsAtOnce: true,
+  );
 }

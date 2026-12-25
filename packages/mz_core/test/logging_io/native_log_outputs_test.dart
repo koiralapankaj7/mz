@@ -118,7 +118,7 @@ void main() {
   });
 
   test(
-    'background failure reports once and pauses automatic retries',
+    'after a background failure new records wait with the failed ones',
     () async {
       final sink = _ControlledSink();
       final error = StateError('automatic flush');
@@ -273,7 +273,7 @@ void main() {
     });
 
     test(
-      'background sink failure pauses then recovers by explicit retry',
+      'an explicit flush after a background failure writes at once',
       () async {
         final blocker = File('${directory.path}/automatic')..createSync();
         final path = '${directory.path}/automatic/records.log';
