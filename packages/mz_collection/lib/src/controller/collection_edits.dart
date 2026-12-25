@@ -189,6 +189,10 @@ class CollectionEdits<T> with ChangeListenable {
   // added or removed.
   List<String>? _acceptedOrder;
 
+  // The rows that a callback or a listener of an undo or a redo edited. That
+  // is no step.
+  final _editedByCallbacks = <String>{};
+
   void _keepAcceptedOrder() => _acceptedOrder ??= [
     for (final item in controller.sourceItems) controller.keyOf(item),
   ];
@@ -200,6 +204,7 @@ class CollectionEdits<T> with ChangeListenable {
     _replaced.clear();
     _returned.clear();
     _acceptedOrder = null;
+    _editedByCallbacks.clear();
   }
 
   // The edits of the step that is being made.
@@ -253,7 +258,7 @@ class CollectionEdits<T> with ChangeListenable {
     if (edit == null) return;
     yield* {
       for (final step in _fieldsEditsIn(edit))
-        for (final edit in step.fields.values) edit.field.id,
+        for (final edit in step.left.values) edit.field.id,
     };
   }
 
@@ -273,7 +278,7 @@ class CollectionEdits<T> with ChangeListenable {
   bool _changesRows(_Edit<T> step, {required bool redo}) => _editsIn(step).any(
     (edit) =>
         edit is! _FieldsEdit<T> ||
-        edit.fields.entries.any(
+        edit.left.entries.any(
           (it) => _changesRow(it.key.$1, it.value, redo: redo),
         ),
   );
@@ -287,7 +292,7 @@ class CollectionEdits<T> with ChangeListenable {
 
   static bool _isIdle<T>(_Edit<T> step) => _editsIn(step).every(
     (edit) =>
-        edit is _FieldsEdit<T> && edit.fields.values.every((it) => it.isIdle),
+        edit is _FieldsEdit<T> && edit.left.values.every((it) => it.isIdle),
   );
 
   /// Whether anything changed since the last [accept].
@@ -368,7 +373,9 @@ class CollectionEdits<T> with ChangeListenable {
       _write(written);
       if (_disposed) return;
       // What a callback of an undo or a redo changes is no step.
-      if (!_applying) {
+      if (_applying) {
+        _editedByCallbacks.addAll([for (final change in written) change.key]);
+      } else {
         written.forEach(step.add);
         if (!identical(step, last)) _transaction!.add(step);
       }
@@ -658,6 +665,9 @@ class CollectionEdits<T> with ChangeListenable {
       if (isFinal && turn.kind != _TurnKind.edit) _drop(cell, turn);
       back.addAll(ofField.takeBack());
     }
+    for (final edit in {turn, ...back}.expand((it) => it.concerned)) {
+      edit.step.sort(cell, edit);
+    }
     // The steps of a row that is gone are out of reach.
     if (!isThere) return true;
     _takeBack(cell, back);
@@ -726,7 +736,7 @@ class CollectionEdits<T> with ChangeListenable {
   // The edits of [turn] are no steps any more.
   void _drop((String, Object) cell, _Turn<T> turn) {
     for (final edit in turn.edits) {
-      edit.step.fields.removeWhere((_, other) => identical(other, edit));
+      if (identical(edit.step.fields[cell], edit)) edit.step.remove(cell);
     }
   }
 
@@ -744,7 +754,7 @@ class CollectionEdits<T> with ChangeListenable {
     required bool redo,
   }) {
     final whole = edit.step.whole;
-    edit.step.fields.remove(cell);
+    edit.step.remove(cell);
     var own = _history
         .side(redo: redo)
         .where((step) => step is! _FieldsEdit<T> || step.fields.isNotEmpty)
@@ -758,7 +768,7 @@ class CollectionEdits<T> with ChangeListenable {
       if (!redo) _makeRoom();
       _history.put(own, redo: redo);
     }
-    own.fields[cell] = edit..step = own;
+    own.put(cell, edit);
   }
 
   // When the history is full, a step that leads nowhere makes room for the next
@@ -846,7 +856,9 @@ class CollectionEdits<T> with ChangeListenable {
     final unsettled = _unsettled.remove(key);
     final isAdded = _added.remove(key) || replaced != null || returned != null;
     final isReturned = _returned.remove(key);
+    final isEditedByCallback = _editedByCallbacks.remove(key);
     if (row.isKnown) return;
+    if (isEditedByCallback) _editedByCallbacks.add(newKey);
     if (isAdded) {
       _added.add(newKey);
     } else if (fields != null) {
@@ -861,9 +873,8 @@ class CollectionEdits<T> with ChangeListenable {
       for (final edit in turns.expand((turn) => turn.edits)) {
         // One that a newer one pushed out of the history can come back, or that
         // was reverted.
-        final fields = edit.step.fields;
-        if (fields.remove((key, field)) case final edit?) {
-          fields[(newKey, field)] = edit;
+        if (edit.step.remove((key, field)) case final edit?) {
+          edit.step.put((newKey, field), edit);
         }
       }
     }
@@ -1032,9 +1043,8 @@ class CollectionEdits<T> with ChangeListenable {
     return step;
   }
 
-  void _pushRow(_RowEdit<T> edit) {
-    if (!_applying) _transaction!.add(edit);
-  }
+  void _pushRow(_RowEdit<T> edit) =>
+      _applying ? _editedByCallbacks.add(edit.key) : _transaction!.add(edit);
 
   void _captureBranchBaseline() {
     if (_sinceAccept < 0) {
@@ -1220,9 +1230,10 @@ class CollectionEdits<T> with ChangeListenable {
             final cell = (key, edit.field.id);
             _passed.add((cell: cell, edit: edit, redo: forward));
           }
-          if (!_changesRow(key, edit, redo: forward)) continue;
+          final isMoved = _changesRow(key, edit, redo: forward);
           final shown = _shownIn(key, edit.field);
           if (shown != null) edit.leave(shown, isUndo: !forward);
+          if (!isMoved) continue;
           final turn = _Turn.again(
             [edit],
             shows: (forward ? edit.after : edit.before).now,
@@ -1315,10 +1326,13 @@ class CollectionEdits<T> with ChangeListenable {
       _removed.isEmpty &&
       _replaced.isEmpty &&
       _returned.isEmpty &&
-      _toBaseline.followedBy(_history.steps).expand(_customSteps<T>).isEmpty;
+      !_hasCustomSteps;
+
+  bool get _hasCustomSteps =>
+      _toBaseline.followedBy(_history.steps).expand(_customSteps<T>).isNotEmpty;
 
   // The field that was edited first is written last, as undoing would.
-  void _writeAcceptedFields() {
+  void _writeAcceptedFields({Set<String>? only}) {
     final done = _history.steps.take(_history.undoCount).toList();
     final since = <(String, Object), List<_FieldEdit<T>>>{};
     if (_toBaseline.isEmpty) {
@@ -1332,7 +1346,7 @@ class CollectionEdits<T> with ChangeListenable {
     final changes = <_StepChange<T>>[];
     final ofLost = _FieldsEdit<T>();
     for (final MapEntry(:key, value: fields) in _originals.entries) {
-      if (_find(key) == null) continue;
+      if (_find(key) == null || !(only?.contains(key) ?? true)) continue;
       for (final FieldChange(:field, :value)
           in fields.values.toList().reversed) {
         final cell = (key, field.id);
@@ -1344,7 +1358,7 @@ class CollectionEdits<T> with ChangeListenable {
         if (from != null && !_sameValue(from.now.value, accepted.value)) {
           final lost = _FieldEdit.lost(accepted, from, field, step: ofLost);
           edits.insert(0, lost);
-          ofLost.fields[cell] = lost;
+          ofLost.put(cell, lost);
         }
         final turn = _Turn.again(
           edits,
@@ -1358,6 +1372,7 @@ class CollectionEdits<T> with ChangeListenable {
   }
 
   void _undoToAccepted() {
+    final hasCustom = _hasCustomSteps;
     while (_sinceAccept > 0 && _history.last(redo: false) != null) {
       _moveOne(forward: false);
     }
@@ -1392,19 +1407,23 @@ class CollectionEdits<T> with ChangeListenable {
       if (_toBaseline.isNotEmpty) _toBaseline.removeAt(0);
     }
     if (_disposed) return;
-    if (!controller.isDisposed) _restoreTracked();
+    if (!controller.isDisposed) _restoreTracked(hasCustom: hasCustom);
   }
 
   // Puts back what the steps left: the history holds the last `maxEntries` of
   // them only, and none knows what a callback edited. A row that a callback
   // added or removed also makes the places that later steps know wrong.
-  void _restoreTracked() {
+  //
+  // With [_customSteps] the steps are right where they can be: such a step can
+  // have changed a field without telling, so the tracked value may be wrong.
+  void _restoreTracked({required bool hasCustom}) {
     for (final key in _added) {
       _unsettled.remove(key);
       controller.remove(key);
     }
     if (_acceptedOrder case final order?) _restoreRows(order);
-    _writeAcceptedFields();
+    final areStepsRight = hasCustom && _sinceAccept == 0;
+    _writeAcceptedFields(only: areStepsRight ? _editedByCallbacks : null);
   }
 
   // Puts every removed, replaced or returned row back behind the row it
@@ -1489,6 +1508,34 @@ final class _FieldsEdit<T> extends _Edit<T> {
 
   final Map<(String, Object), _FieldEdit<T>> fields = {};
 
+  // The [fields] without those that were refused, once there is one of these.
+  Map<(String, Object), _FieldEdit<T>>? _left;
+
+  /// The [fields] that were not refused. They are known apart, so that what is
+  /// left of a large step is found at once while its answers come one by one.
+  Map<(String, Object), _FieldEdit<T>> get left => _left ?? fields;
+
+  void put((String, Object) cell, _FieldEdit<T> edit) {
+    fields[cell] = edit..step = this;
+    sort(cell, edit);
+  }
+
+  _FieldEdit<T>? remove((String, Object) cell) {
+    _left?.remove(cell);
+    return fields.remove(cell);
+  }
+
+  /// Looks whether [edit], which can be the one of [cell], was refused or
+  /// counts after all.
+  void sort((String, Object) cell, _FieldEdit<T> edit) {
+    if (!identical(fields[cell], edit)) return;
+    if (edit.isOut) {
+      (_left ??= {...fields}).remove(cell);
+    } else {
+      _left?[cell] = edit;
+    }
+  }
+
   // The step that these were made in, when the undo or redo of the others was
   // not refused with theirs.
   final _FieldsEdit<T>? _partOf;
@@ -1504,9 +1551,9 @@ final class _FieldsEdit<T> extends _Edit<T> {
   void add(_StepChange<T> change) {
     final _StepChange(:key, :field, :turn) = change;
     final cell = (key, field.id);
-    final edit = fields[cell] ??= _FieldEdit(field, turn, step: this);
+    final edit = fields[cell] ?? _FieldEdit(field, turn, step: this);
     edit.make(turn);
-    if (edit.isIdle) fields.remove(cell);
+    edit.isIdle ? remove(cell) : put(cell, edit);
   }
 }
 
@@ -1636,6 +1683,9 @@ final class _Turn<T> {
   bool _isRefused = false;
 
   _Turn<T> get _origin => _first ?? this;
+
+  /// The edits that can count or not count any more by what becomes of this.
+  Iterable<_FieldEdit<T>> get concerned => {...edits, ..._origin.edits};
 
   bool get _isOut {
     final _Turn(:_open, :_isStored, :_isRefused) = _origin;
@@ -1889,8 +1939,8 @@ final class _RenamedRow<T> {
       if (edit is! _FieldsEdit<T>) continue;
       final cells = edit.rowOf(key);
       for (final cell in cells) {
-        final change = edit.fields.remove(cell)!;
-        if (!isKnown) edit.fields[(newKey, cell.$2)] = change;
+        final change = edit.remove(cell)!;
+        if (!isKnown) edit.put((newKey, cell.$2), change);
       }
 
       for (final cell in edit.rowOf(newKey)) {

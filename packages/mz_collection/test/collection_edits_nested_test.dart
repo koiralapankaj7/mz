@@ -151,7 +151,8 @@ void main() {
 /// Random steps, compared with the rows that were there before and after each.
 ///
 /// In half of the runs the callbacks of the recorded steps edit what they like,
-/// so only the accepted rows are known.
+/// so only the accepted rows are known, and the number of steps until such a
+/// callback changes a row: an undo passes a step that has nothing left to undo.
 void _run(int seed) {
   final random = math.Random(seed);
   final isKnown = random.nextBool();
@@ -182,8 +183,10 @@ void _run(int seed) {
   var accepted = sheet.rows;
   var now = accepted;
   var redoes = false;
+  var isCounted = true;
   var reason = '';
   edits.addChangeListener(() {
+    if (!isCounted) return;
     final before = now;
     now = sheet.rows;
     if (edits.undoCount > past.length) {
@@ -224,8 +227,14 @@ void _run(int seed) {
   void record() {
     final key = anyKey();
     final (from, to) = (sheet[key], random.nextInt(8));
+    void change() {
+      final before = '${sheet.rows}';
+      edit();
+      if ('${sheet.rows}' != before) isCounted = false;
+    }
+
     if (!isKnown) {
-      edits.record(undo: edit, redo: edit);
+      edits.record(undo: change, redo: change);
     } else if (from != null) {
       void put(int n) => controller.update(key, (r) => (id: r.id, n: n));
       put(to);
@@ -255,6 +264,7 @@ void _run(int seed) {
         expect(edits.isDirty, isFalse, reason: reason);
         past.clear();
         future.clear();
+        isCounted = true;
       case 9 || 10:
         unawaited(edits.undo());
       case _:
