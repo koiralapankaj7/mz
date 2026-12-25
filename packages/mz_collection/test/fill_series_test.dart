@@ -107,6 +107,10 @@ void main() {
     ]);
   });
 
+  test('a text of a day that does not exist is no date to go on from', () {
+    expect(fillSeries(['2026-02-30'], 2), ['2026-02-31', '2026-02-32']);
+  });
+
   test('dates a month apart continue by calendar month (review M8)', () {
     expect(fillSeries(['2026-01-15', '2026-02-15'], 3), [
       '2026-03-15',

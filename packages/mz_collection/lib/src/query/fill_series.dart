@@ -6,6 +6,8 @@ library;
 
 import 'dart:math' as math;
 
+import 'value_filter.dart' show readIsoDate;
+
 /// Extrapolates the next [count] values continuing the sequence in [source].
 ///
 /// [source] contains the values of one row or column of cells in fill order
@@ -235,7 +237,7 @@ List<String>? _dateTexts(List<String> source, int count) {
   for (final raw in source) {
     final text = raw.trim();
     if (!_isoDate.hasMatch(text)) return null;
-    final date = DateTime.tryParse(text);
+    final date = readIsoDate(text);
     if (date == null) return null;
     dates.add(_utcOf(date));
   }
