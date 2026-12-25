@@ -123,6 +123,7 @@ export 'src/reorder/types.dart'
 export 'src/widgets/dismiss_intent.dart' show MzDismissIntent;
 export 'src/widgets/extent_easing.dart' show MzExtentEasing;
 export 'src/widgets/item_focus.dart' show MzSliverFocus, MzTabStopCallback;
+export 'src/widgets/menu_focus.dart' show MzMenuFocus;
 export 'src/widgets/mount_pacing.dart' show MzMountPacing;
 export 'src/widgets/mz_semantics.dart'
     show
