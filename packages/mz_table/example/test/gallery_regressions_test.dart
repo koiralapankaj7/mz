@@ -236,10 +236,13 @@ void main() {
       final before1 = shownItems<Employee>()[1].city;
 
       table.clipboard!.onClear!(
-        const MzCellClear([
-          MzCellRange.cell(0, 'city'),
-          MzCellRange.cell(1, 'city'),
-        ]),
+        const MzCellClear(
+          [MzCellRange.cell(0, 'city'), MzCellRange.cell(1, 'city')],
+          cells: [
+            (0, ['city']),
+            (1, ['city']),
+          ],
+        ),
       );
       await tester.pump();
       expect(shownItems<Employee>()[0].city, '');

@@ -352,7 +352,14 @@ void main() {
         final originalDate = first.startDate;
 
         table.clipboard!.onClear!(
-          const MzCellClear([MzCellRange.cell(0, 'start')]),
+          const MzCellClear(
+            [
+              MzCellRange.cell(0, 'start'),
+            ],
+            cells: [
+              (0, ['start']),
+            ],
+          ),
         );
         await tester.pump();
 
@@ -369,6 +376,9 @@ void main() {
             [MzCellRange.cell(0, 'start')],
             [
               ['2020-01-01'],
+            ],
+            cells: [
+              (0, ['start']),
             ],
           ),
         );

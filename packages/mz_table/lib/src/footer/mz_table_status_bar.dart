@@ -38,7 +38,9 @@ enum MzRangeAggregate {
 /// [range] (clamped to [MzTableDelegate.rowCount]).
 ///
 /// The table never aggregates domain data directly; the application reads its
-/// own values for [range] and returns the desired [MzRangeAggregate] map.
+/// own values for the cells of [MzTableController.selectedCells], which has
+/// them as the table shows them, and returns the desired [MzRangeAggregate]
+/// map.
 typedef MzRangeAggregates = Map<MzRangeAggregate, num> Function(
   MzCellRange range,
 );

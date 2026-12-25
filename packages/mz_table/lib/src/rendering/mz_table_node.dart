@@ -215,6 +215,7 @@ class MzTableNode
     this.columnDropColor,
     this.displaceColumns = true,
     this.onVisibilityChanged,
+    this.onColumnsSolved,
     this.semantics,
     this.semanticsId,
     this.rowSemanticsMeta,
@@ -235,6 +236,10 @@ class MzTableNode
   /// Callback called when the table sliver transitions between visible
   /// (`paintExtent > 0`) and offscreen (`paintExtent == 0` or detached).
   final ValueChanged<bool>? onVisibilityChanged;
+
+  /// Called in the layout that solves the columns anew (another plan, width or
+  /// preview), before the rows lay out.
+  final VoidCallback? onColumnsSolved;
 
   /// Vertical alignment of unified multi-row merged cell content painted by
   /// [RenderMzTableNode], or null when per-row painting handles it (`top` or
@@ -710,11 +715,21 @@ class RenderMzTableNode extends RenderSliver
     constraints.growthDirection,
   );
 
+  MzColumnSolution? _solved;
+
+  /// The width the columns are solved at; null before the first layout.
+  double? get columnsWidth => _solved?.viewportWidth;
+
   @override
   void performLayout() {
     if ((_w.plan, _w.positions) case (final plan?, final positions?)
         when constraints.crossAxisExtent.isFinite) {
-      _applyDimensions(positions, plan.solve(constraints.crossAxisExtent));
+      final columns = plan.solve(constraints.crossAxisExtent);
+      _applyDimensions(positions, columns);
+      if (!identical(_solved, columns)) {
+        _solved = columns;
+        _w.onColumnsSolved?.call();
+      }
     }
     final sliver = _sliver;
     if (sliver == null) {
@@ -1540,6 +1555,10 @@ mixin MzTableNodeBuilder
   @protected
   void onSliverVisibilityChanged({required bool visible}) {}
 
+  /// Makes the selected ranges follow the columns, which were those of [was]
+  /// before if they are others now, and with [rows] the rows.
+  void rangesFollow({required bool rows, MzColumnPlan? was});
+
   /// Dismisses any active or waiting tooltip immediately.
   void dismissTip();
 
@@ -1602,6 +1621,7 @@ mixin MzTableNodeBuilder
         displaceColumns: widget.columnReordering?.displaceColumns ?? true,
         onVisibilityChanged: (visible) =>
             onSliverVisibilityChanged(visible: visible),
+        onColumnsSolved: () => rangesFollow(rows: false),
         semantics: semantics,
         semanticsId: semanticsId,
         rowSemanticsMeta: rowSemanticsMeta,

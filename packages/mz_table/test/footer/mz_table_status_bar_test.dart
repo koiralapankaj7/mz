@@ -57,6 +57,62 @@ void _run0() {
     expect(find.text('Sum: ${MzColumn.defaultFormat(1.5)}'), findsOneWidget);
   });
 
+  testWidgets('shows a selection made before the first frame, and the cells '
+      'it takes once the table has its width', (tester) async {
+    final controller = MzTableController();
+    addTearDown(controller.dispose);
+    controller.range.setRange(const MzCellRange(0, 'e', 0, 'b'));
+    const delegate = MzTableBuilderDelegate(rowCount: 5);
+    await pumpApp(
+      tester,
+      Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: 440,
+          child: Column(
+            children: [
+              Expanded(
+                child: MzTable(
+                  controller: controller,
+                  delegate: delegate,
+                  pinning: const MzTablePinning(
+                    budget: MzPinBudget(maxLeading: MzPinExtent.pixels(100)),
+                  ),
+                  columns: [
+                    for (final id in ['a', 'b', 'c', 'd', 'e'])
+                      MzColumn(
+                        id: id,
+                        pin: id == 'c' || id == 'e' ? .leading : .none,
+                        width: const MzColumnWidth.fixed(100),
+                        text: (row) => '$id$row',
+                      ),
+                  ],
+                  selection: const MzTableSelection.cells(),
+                ),
+              ),
+              MzTableStatusBar(
+                controller: controller,
+                delegate: delegate,
+                items: [
+                  MzStatusItem.custom(
+                    (_) => Text(
+                      controller
+                          .selectedCells()
+                          .expand((cells) => cells.$2)
+                          .join(' '),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('b d e'), findsOneWidget);
+  });
+
   testWidgets('totalRows counts the whole source; no selection, no count', (
     tester,
   ) async {

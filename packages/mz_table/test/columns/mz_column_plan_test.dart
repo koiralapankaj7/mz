@@ -317,6 +317,37 @@ void _run0() {
       );
       expect(plan.displayLeavesAt(double.infinity), plan.leaves);
     });
+
+    test('columnOrderAt has the hidden columns too, a released pin where it '
+        'shows', () {
+      MzColumn column(String id, {MzColumnPin? pin, bool hidden = false}) =>
+          MzColumn(
+            id: id,
+            width: const MzColumnWidth.fixed(100),
+            pin: pin ?? .none,
+            hidden: hidden,
+          );
+      final preview = ValueNotifier<MzColumnPreview?>(null);
+      addTearDown(preview.dispose);
+      final plan = MzColumnPlan.previewed(
+        [
+          column('a', pin: .trailing),
+          column('b', hidden: true),
+          column('c'),
+          column('d', pin: .leading),
+          column('e', pin: .leading),
+          column('f', pin: .leading, hidden: true),
+        ],
+        pinning: const MzTablePinning(
+          budget: MzPinBudget(minBody: MzPinExtent.pixels(200)),
+        ),
+        preview: preview,
+      );
+      expect(plan.columnOrderAt(700), ['d', 'e', 'f', 'b', 'c', 'a']);
+      expect(plan.columnOrderAt(400), ['d', 'f', 'b', 'c', 'e', 'a']);
+      preview.value = const MzColumnPreview(order: ['e', 'd', 'c', 'a']);
+      expect(plan.columnOrderAt(400), ['d', 'f', 'b', 'c', 'e', 'a']);
+    });
   });
 
   group("the app's widths and the previews", () {

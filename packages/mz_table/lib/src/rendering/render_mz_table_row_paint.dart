@@ -60,9 +60,10 @@ final class MzRowCellPainter {
       leaves,
       marks.shownRangesFor(s),
       idx,
+      s,
     );
     _passFill = marks.fillHandleFromRects(rects);
-    _passFillPreview = marks.resolveFillPreview(leaves, idx);
+    _passFillPreview = marks.resolveFillPreview(leaves, idx, s);
   }
 
   /// Clears transient per-paint mark pass references.

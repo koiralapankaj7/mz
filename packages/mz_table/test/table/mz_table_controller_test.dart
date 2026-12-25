@@ -1850,6 +1850,13 @@ class _Client implements MzTableViewClient {
   MzColumnPlan? activeColumnPlan;
 
   @override
+  List<Object>? get columnOrder => null;
+
+  @override
+  Iterable<(int, List<Object>)> selectedCells(MzTableDelegate? rows) =>
+      const [];
+
+  @override
   void rekeyRows(Object? Function(Object? key) newKeyOf) {}
 
   @override

@@ -470,7 +470,12 @@ class MzTableKeysState extends State<MzTableKeys>
     }
     final id = position.column;
     if (id == null) return (row, 0, between: false);
-    return switch (mzColumnPlaceOf(id, leaves, widget.plan.allLeaves)) {
+    return switch (mzColumnPlaceOf(
+      id,
+      leaves,
+      widget.plan.allLeaves,
+      widget.solvedColumns,
+    )) {
       (final before, final after) => (row, after, between: before != after),
       null => null,
     };

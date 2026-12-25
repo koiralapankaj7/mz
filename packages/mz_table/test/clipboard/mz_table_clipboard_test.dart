@@ -190,11 +190,20 @@ void main() {
           [
             ['a'],
           ],
+          cells: [
+            (0, ['a']),
+          ],
         ).toString(),
         'MzCellCut(1 ranges)',
       );
-      expect(const MzCellClear([range]).ranges.single, range);
-      expect(const MzCellClear([range]).toString(), 'MzCellClear(1 ranges)');
+      const clear = MzCellClear(
+        [range],
+        cells: [
+          (0, ['a']),
+        ],
+      );
+      expect(clear.ranges.single, range);
+      expect(clear.toString(), 'MzCellClear(1 ranges)');
     });
 
     test('debugFillProperties reports callbacks and copyHeaders', () {

@@ -23,7 +23,6 @@ import 'package:mz_table/src/rows/mz_row_gesture_builder.dart';
 import 'package:mz_table/src/rows/mz_row_reordering.dart';
 import 'package:mz_table/src/rows/mz_table_row_shape.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
-import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
@@ -478,14 +477,9 @@ mixin MzHeaderGestures {
         final selection = table.selection;
         if ((selection?.cellSelection?.columns ?? false) &&
             column.can(.select)) {
-          final keys = delegate.keys.currentState!.widget;
-          MzRangeSelect(
-            selection,
-            scope.controller!.range,
-            plan: scope.plan,
-            table: keys.view,
-          ).tapHeader(column.id, add: add, extend: shift);
-          keys.focusNode.requestFocus();
+          delegate.keys.currentState!
+            ..rangeInput.tapHeader(column.id, add: add, extend: shift)
+            ..widget.focusNode.requestFocus();
         } else if (table.columnResizing != null && table.navigation == null) {
           delegate.selectResizeColumn(column.id);
           delegate.keys.currentState?.widget.focusNode.requestFocus();
