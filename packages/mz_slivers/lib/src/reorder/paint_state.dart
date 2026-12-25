@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/data/mz_sliver_index.dart'
-    show MzSectionSpace, mzLowerBound;
+    show MzSectionSpace, mzItemAtPlace, mzLowerBound;
 import 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 import 'package:mz_slivers/src/layout/item_extents.dart';
 import 'package:mz_slivers/src/layout/mz_sliver_layout.dart';
@@ -300,14 +300,20 @@ final class MzSliverReorderPaint {
     required int count,
     required MzItemExtents laidOut,
   }) {
-    sink.spaceForLayout = sliver.items.spaceForLayout == null
-        ? null
-        : _reorderedSpace(from, dropAt, count);
+    sink
+      ..spaceForLayout = sliver.items.spaceForLayout == null
+          ? null
+          : _reorderedSpace(from, dropAt, count)
+      ..sectionEndsBefore = (p) =>
+          sliver.compiledIndex.endsSectionBefore(p, from, dropAt);
     sliver.sliverLayout.layoutReorderPreview(
       constraints: sliver.constraints,
       textDirection: sliver.textDirection,
       count: count,
-      items: _ReorderedItems(this, (p) => _itemAt(p, from, dropAt)),
+      items: _ReorderedItems(
+        this,
+        (p) => mzItemAtPlace(p, from, dropAt),
+      ),
       sink: sink,
       start: start,
       laidOut: laidOut,
@@ -342,16 +348,17 @@ final class MzSliverReorderPaint {
   }
 
   // The first place in `[start, end)`, else [end], where an item of another
-  // kind or extent comes once the item at [from] moved to [dropAt]. The items
-  // before it stand, as the layout of the drop leaves them
-  // ([MzItemExtents.standingBefore]).
+  // kind or extent comes, or a section ends that did not, once the item at
+  // [from] moved to [dropAt]. The items before it stand, as the layout of the
+  // drop leaves them ([MzItemExtents.standingBefore]).
   int _standsUntil(int end, int from, int dropAt, int start) {
     final index = sliver.compiledIndex;
     final items = sliver.items;
     var p = start;
     for (; p < end; p++) {
       assert(++debugPreviewVisits > 0, 'a debug count');
-      final k = _itemAt(p, from, dropAt);
+      if (items.breaksAt(p) != index.endsSectionBefore(p, from, dropAt)) break;
+      final k = mzItemAtPlace(p, from, dropAt);
       if (k == p) continue;
       // A row joins the section it comes to.
       final rows = !index.isBoundary(p) && !index.isBoundary(k);
@@ -363,17 +370,9 @@ final class MzSliverReorderPaint {
     return p;
   }
 
-  // The item at place [p] once the item at [from] moved to [dropAt].
-  static int _itemAt(int p, int from, int dropAt) => p == dropAt
-      ? from
-      : p >= from && p < dropAt
-      ? p + 1
-      : p > dropAt && p <= from
-      ? p - 1
-      : p;
-
   // The place of item [k] once the item at [from] moved to [dropAt].
-  static int _placeOf(int k, int from, int dropAt) => _itemAt(k, dropAt, from);
+  static int _placeOf(int k, int from, int dropAt) =>
+      mzItemAtPlace(k, dropAt, from);
 
   /// For layouts that preview a reorder (masonry, grids): how far each item in
   /// [indices] (and the dragged one) moves on screen if the item at [from]
@@ -468,8 +467,8 @@ final class MzSliverReorderPaint {
   }
 
   // Whether a header, footer or section start lies in items
-  // `[first, last]`: binary searches over the index's sorted tables, plus
-  // a segment walk when loose footers may be present.
+  // `[first, last]`, or a section ends between two of them: binary searches
+  // over the index's sorted tables, then a walk of the segments without any.
   bool _spansWithin(int first, int last) {
     bool any(List<int> sorted) {
       final k = mzLowerBound(sorted, first);
@@ -477,12 +476,13 @@ final class MzSliverReorderPaint {
     }
 
     final index = sliver.compiledIndex;
-    if (any(index.pinnedIndicesSorted)) return true;
-    if (!index.hasLooseSections) return false;
-    if (any(index.sectionIndices)) return true;
+    if (any(index.pinnedIndicesSorted) || any(index.sectionIndices)) {
+      return true;
+    }
     final limit = math.min(last, index.itemCount - 1);
     for (var i = math.max(0, first); i <= limit; i = index.segmentEndAfter(i)) {
       if (index.isLooseFooter(i)) return true;
+      if (i > first && sliver.items.breaksAt(i)) return true;
     }
     return false;
   }
@@ -494,26 +494,31 @@ final class MzSliverReorderPaint {
     final index = sliver.compiledIndex;
     final sections = index.sectionIndices;
     if (sections.isEmpty) return MzSectionSpace.empty;
-    final n = sliver.itemCount;
     final lo = math.min(from, dropAt);
 
-    int newBound(int old) => old >= n
-        ? n
-        : old == from
-        ? (dropAt < from ? old + 1 : old)
-        : newAt(old);
+    final joined = index.sectionOfMoved(from, dropAt);
+    int newEnd(int section) {
+      final old = sliver.sectionEnd(index, section);
+      if (old == from) return dropAt < from ? old + 1 : old;
+      final end = newAt(old);
+      if (end - 1 != dropAt) return end;
+      var h = joined;
+      while (h >= 0 && h != section) {
+        h = index.sectionParentAt(h);
+      }
+      return h == section ? end : dropAt;
+    }
+
     final gaps = <int, double>{};
     void add(int at, double gap) {
       if (gap != 0) gaps[at] = (gaps[at] ?? 0) + gap;
     }
 
-    final seen = <int>{};
     void applySection(int h) {
-      if (!seen.add(h)) return;
       final of = sliver.spacingForSection(h);
       if (of == null) return;
       final oldNext = sliver.sectionEnd(index, h);
-      final (newH, newNext) = (newAt(h), newBound(oldNext));
+      final (newH, newNext) = (newAt(h), newEnd(h));
       add(newH, of.before);
       if (newNext > newH + 1) add(newH + 1, of.afterHeader);
       if (of.beforeFooter != 0 && sliver.isOwnFooter(h, oldNext - 1)) {
@@ -523,20 +528,14 @@ final class MzSliverReorderPaint {
       add(newNext, of.after);
     }
 
-    final anchor = index.sectionOf(lo) ?? lo;
-    for (
-      var h = index.sectionPlaceOf(anchor) >= 0
-          ? anchor
-          : index.sectionParentAt(anchor);
-      h >= 0;
-      h = index.sectionParentAt(h)
-    ) {
+    // The sections that item [lo] is in, or that end before it.
+    var k = mzLowerBound(sections, lo);
+    var h = k > 0 ? sections[k - 1] : -1;
+    for (; h >= 0; h = index.sectionParentAt(h)) {
       applySection(h);
     }
-    var k = mzLowerBound(sections, anchor);
-    if (k > 0) applySection(sections[k - 1]);
-    while (k < sections.length && sections[k] <= count) {
-      applySection(sections[k++]);
+    for (; k < sections.length && sections[k] <= count; k++) {
+      applySection(sections[k]);
     }
     return MzSectionSpace.fromGaps(gaps);
   }

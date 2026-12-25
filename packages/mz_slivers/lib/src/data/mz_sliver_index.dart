@@ -485,6 +485,48 @@ class MzSliverIndex {
     return _segFlags[k] != 0 || _segSectionDepth[k] != -1;
   }
 
+  /// The section that goes on after item [index], or -1: a header's own, and
+  /// after a footer the one around that it closes.
+  int sectionAfter(int index) => index < 0
+      ? -1
+      : sectionDepthAt(index) >= 0
+      ? index
+      : isBoundary(index)
+      ? sectionParentAt(sectionParentAt(index))
+      : sectionParentAt(index);
+
+  // The section around item [index]; none is after the last item.
+  int _sectionOn(int index) => index < itemCount ? sectionParentAt(index) : -1;
+
+  /// The section that the item at [from] is in once it moved to [to], or -1.
+  ///
+  /// Where sections end there, it stays in its own if that is one of them or
+  /// goes on, else it is in the innermost.
+  int sectionOfMoved(int from, int to) {
+    final above = sectionAfter(mzItemAtPlace(to - 1, from, to));
+    final below = _sectionOn(mzItemAtPlace(to + 1, from, to));
+    final own = sectionParentAt(from);
+    var section = above;
+    while (section != own && section != below && section >= 0) {
+      section = sectionParentAt(section);
+    }
+    return section == own ? own : above;
+  }
+
+  /// Whether a section ends before [place] once the item at [from] moved to
+  /// [to].
+  ///
+  /// The items of a header that goes away are in the section above it.
+  bool endsSectionBefore(int place, int from, int to) {
+    final above = place - 1 == to
+        ? sectionOfMoved(from, to)
+        : sectionAfter(mzItemAtPlace(place - 1, from, to));
+    final below = place == to
+        ? sectionOfMoved(from, to)
+        : _sectionOn(mzItemAtPlace(place, from, to));
+    return place > 0 && above != below && below != from;
+  }
+
   /// The index of the section start (a header, pinned or not) that item
   /// [index] lives under, or null for a top-level item.
   ///
@@ -594,6 +636,16 @@ Int32List _nextBoundaries(List<int> starts, List<int> depths) {
   }
   return next;
 }
+
+/// The item at [place] once the item at [from] moved to [to].
+@internal
+int mzItemAtPlace(int place, int from, int to) => place == to
+    ? from
+    : place >= from && place < to
+    ? place + 1
+    : place > to && place <= from
+    ? place - 1
+    : place;
 
 /// The first index in `[start, end)` of [sorted] whose entry is `>= target`.
 @internal
