@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 typedef _N = ({String id, String? parent, String name});
 
 _N _n(String id, [String? parent, String? name]) =>
@@ -427,6 +429,65 @@ void main() {
       );
       expect(controller.containsKey('x'), isFalse);
       expect(controller.length, 5);
+    });
+
+    test('of items that a filter hides as well', () {
+      bool isTree(Map<String, _N> items) => items.keys.every((key) {
+        final above = <String>{};
+        for (String? at = key; at != null; at = items[at]?.parent) {
+          if (!above.add(at)) return false;
+        }
+        return true;
+      });
+
+      for (final seed in fuzzSeeds(300)) {
+        final random = math.Random(seed);
+        String key() => 'k${random.nextInt(8)}';
+        final shown = Filter<_N, String>(
+          id: 'name',
+          test: (n, v) => n.name == v,
+        )..add(key());
+        final controller = _controller(
+          filter: FilterManager<_N>(filters: [shown]),
+        );
+        var items = <String, _N>{};
+        for (var step = 0; step < 25; step++) {
+          final given = <String, _N>{
+            for (var i = random.nextInt(3); i >= 0; i--)
+              if (key() case final id)
+                id: _n(id, random.nextInt(3) == 0 ? null : key()),
+          };
+          final first = given.values.first;
+          final (next, edit) = switch (random.nextInt(4)) {
+            0 => (given, () => controller.replaceAll(given.values.toList())),
+            1 => (
+              {...items}..remove(first.id),
+              () => controller.remove(first.id),
+            ),
+            2 => (
+              {...items, first.id: first},
+              () => controller.upsert(first),
+            ),
+            _ => (
+              {...items, ...given},
+              () => controller.upsertAll(given.values),
+            ),
+          };
+          if (isTree(next)) {
+            edit();
+            items = next;
+          } else {
+            expect(edit, throwsArgumentError, reason: 'seed $seed');
+          }
+          expect(
+            controller.sourceItems.toSet(),
+            items.values.toSet(),
+            reason: 'seed $seed',
+          );
+        }
+        shown.clear();
+        expect(controller.sourceItems, hasLength(items.length));
+      }
     });
   });
 
