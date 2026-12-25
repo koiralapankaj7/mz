@@ -526,6 +526,42 @@ void _run0() {
     expect(sorts.single.order, MzSortOrder.ascending);
   });
 
+  testWidgets('the keys go to a panel of the slots', (tester) async {
+    await pumpApp(
+      tester,
+      MzTableSlots(
+        columnMenuBuilder: (context, details) => Column(
+          children: [
+            for (final entry in details.sections.first)
+              TextButton(
+                onPressed: () => details.choose(entry),
+                child: Text(entry.label),
+              ),
+          ],
+        ),
+        child: MzTable.builder(
+          rowCount: 20,
+          columns: _columns(),
+          itemExtent: 30,
+          columnMenu: const MzColumnMenu(),
+          navigation: const MzTableNavigation.cells(),
+          sorting: MzTableSorting(sortKeys: const [], onSort: sorts.add),
+        ),
+      ),
+    );
+    await tester.tapAt(tester.getCenter(find.byType(MzTable)));
+    await tester.pumpAndSettle();
+    final before = primaryFocus;
+    await _openMenu(tester, 'City');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sorts.single.order, MzSortOrder.descending);
+    expect(find.text('Sort ascending'), findsNothing);
+    expect(primaryFocus, same(before));
+  });
+
   // Ported from test/legacy/core/mz_table_widgets_app_test.dart (its
   // column menu case): in a WidgetsApp, with no Material and no
   // MaterialLocalizations, the menu shows its plain panel and chooses.

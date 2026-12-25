@@ -544,6 +544,9 @@ class MzSliverTable extends StatefulWidget {
   /// {@template mz_table.MzSliverTable.contextMenuBuilder}
   /// Optional builder for row and cell context menus opened via secondary tap,
   /// long press, or the context menu keyboard shortcut (Shift+F10 / Menu).
+  ///
+  /// The menu has the keyboard focus while it is open, and the table has it
+  /// again when it closes.
   /// {@endtemplate}
   final MzTableContextMenuBuilder? contextMenuBuilder;
 
