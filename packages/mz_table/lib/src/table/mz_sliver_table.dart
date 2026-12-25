@@ -770,7 +770,6 @@ class _MzSliverTableState extends State<MzSliverTable>
   bool _guideVisible = true;
   bool _hasCondGuideGlow = false;
 
-  static const Color _kDefaultGuideColor = Color(0x33000000);
   static const double _kDefaultGuideStrokeWidth = 1.5;
   static const int _kMaxCondGlowScan = 256;
 
@@ -781,22 +780,15 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (raw == null) return null;
     final toggle = resolvedTheme.toggleTheme;
     final safeIndent = mzResolvedTreeIndent(tree, resolvedTheme);
-    final fromTheme = tree.guides == null;
-    final resolvedColor =
-        fromTheme &&
-            raw.color == _kDefaultGuideColor &&
-            toggle.guideColor != null
-        ? toggle.guideColor!
-        : raw.color;
     final resolvedStroke =
-        fromTheme &&
+        tree.guides == null &&
             raw.strokeWidth == _kDefaultGuideStrokeWidth &&
             toggle.guideStrokeWidth != null
         ? toggle.guideStrokeWidth!
         : raw.strokeWidth;
     return raw.copyWith(
       indent: safeIndent,
-      color: resolvedColor,
+      color: raw.color ?? toggle.guideColor,
       hoverColor: raw.hoverColor ?? toggle.guideHoverColor,
       activeColor: raw.activeColor ?? toggle.guideActiveColor,
       strokeWidth: resolvedStroke,

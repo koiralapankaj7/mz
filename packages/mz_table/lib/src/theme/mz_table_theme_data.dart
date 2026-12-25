@@ -1208,7 +1208,8 @@ class MzTableToggleThemeData with Diagnosticable {
   /// table's [MzTableTree.guides] is `null`.
   final MzTreeGuides? guides;
 
-  /// The default resting color for tree connector guide lines.
+  /// The resting color for tree connector guide lines whose [MzTreeGuides]
+  /// name no color.
   ///
   /// Derived from [MzTableColors.outline] by [MzTableThemeData.fromTokens].
   final Color? guideColor;

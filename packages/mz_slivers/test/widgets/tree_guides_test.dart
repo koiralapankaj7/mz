@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show PictureRecorder;
 
 import 'package:flutter/rendering.dart';
@@ -334,6 +335,48 @@ void main() {
       expect(
         builder.properties.map((p) => p.name),
         containsAll(['style', 'indent', 'color', 'strokeWidth']),
+      );
+    });
+
+    test('a color nobody named stays open, and shows on light and dark', () {
+      const presets = [
+        MzTreeGuides(),
+        MzTreeGuides.solid(),
+        MzTreeGuides.dashed(),
+        MzTreeGuides.rounded(),
+        MzTreeGuides.rail(),
+        MzTreeGuides.thread(),
+      ];
+      for (final guides in presets) {
+        expect(guides.color, isNull, reason: guides.style.name);
+      }
+      const open = MzTreeGuides.solid();
+      for (final background in const [
+        Color(0xffffffff),
+        Color(0xff121318),
+        Color(0xff000000),
+      ]) {
+        final line = Color.alphaBlend(open.restingColor, background);
+        final a = line.computeLuminance() + 0.05;
+        final b = background.computeLuminance() + 0.05;
+        expect(math.max(a, b) / math.min(a, b), greaterThan(1.2));
+      }
+
+      const named = MzTreeGuides.solid(color: _blue);
+      expect(named.restingColor, _blue);
+      expect(open.copyWith(color: _blue), named);
+      expect(named.copyWith(color: null), open);
+      expect(named.copyWith(indent: 3).color, _blue);
+
+      expect(
+        MzTreeGuides.lerp(open, open.copyWith(indent: 9), 0.5)!.color,
+        null,
+      );
+      expect(MzTreeGuides.lerp(open, null, 0.5)!.color, null);
+      expect(MzTreeGuides.lerp(null, open, 0.5)!.color, null);
+      expect(
+        MzTreeGuides.lerp(open, named, 0.5)!.color,
+        Color.lerp(open.restingColor, _blue, 0.5),
       );
     });
   });
