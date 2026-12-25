@@ -1566,7 +1566,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     final own = widget.controller == null;
     final plan = columnPlan;
     final cursor = ctrl.cursor;
-    if (rows || was != null) rangesFollow(rows: rows, was: was);
+    if (rows || was != null) rangesFollow(columnsWidth, rows: rows, was: was);
     if (was != null && own) {
       ctrl.dropFilterDrafts((id) => plan.columnById(id) != null);
     }
@@ -1622,14 +1622,15 @@ class _MzSliverTableState extends State<MzSliverTable>
   }
 
   @override
-  List<Object>? columnOrder;
+  List<Object>? get columnOrder => switch (columnsWidth) {
+    final width? => columnPlan.columnOrderAt(width),
+    null => null,
+  };
 
   @override
-  void rangesFollow({required bool rows, MzColumnPlan? was}) {
-    final (from, width) = (columnOrder, columnsWidth);
-    if (width != null) columnOrder = columnPlan.columnOrderAt(width);
+  void rangesFollow(double? width, {required bool rows, MzColumnPlan? was}) {
     final (ranges, at) = (controller.existingRange, controller.cursor);
-    if (ranges?.follow(this, at, rows: rows, from: from, was: was) ?? false) {
+    if (ranges?.follow(this, at, rows: rows, width: width, was: was) ?? false) {
       _markChanged();
     }
   }

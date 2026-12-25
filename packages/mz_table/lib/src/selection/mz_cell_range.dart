@@ -398,11 +398,12 @@ class MzCellRangeController extends ChangeNotifier {
       range.isColumn || range.rows.$1 < 0 || range.rows.$2 >= rows.rowCount;
 
   /// Makes the ranges made on [table] follow their rows to where they are in
-  /// it, when [rows] changed, and their columns from the order [from] to the
-  /// one it shows them in now; the [cursor] goes from the end of an active
-  /// range that came apart to the anchor cell it is left with, once that is
-  /// there. Returns whether a range changed, or may hold other columns: with
-  /// others shown than those of [was], the plan before, or at the first order.
+  /// it, when [rows] changed, and their columns to the order it shows them in
+  /// now from the one at [width] (null before the first layout) in the plan
+  /// [was], its own if it has no new one. The [cursor] goes from the end of an
+  /// active range that came apart to the anchor cell it is left with, once that
+  /// is there. Returns whether a range changed, or may hold other columns: with
+  /// others shown than those of [was], or at the first order.
   ///
   /// The table's, as it builds and as it lays out its columns for another
   /// width, which may release a pinned one into the body: the listeners hear of
@@ -413,11 +414,14 @@ class MzCellRangeController extends ChangeNotifier {
     MzTableViewClient table,
     MzCellCursor cursor, {
     required bool rows,
-    List<Object>? from,
+    required double? width,
     MzColumnPlan? was,
   }) {
     if (_ranges.isEmpty || (of ?? table) != table) return false;
     Set<Object> shown(MzColumnPlan plan) => {for (final c in plan.leaves) c.id};
+    final from = width == null
+        ? null
+        : (was ?? table.activeColumnPlan!).columnOrderAt(width);
     final to = table.columnOrder;
     final moved = from != null && to != null && !listEquals(from, to);
     final delegate = table.delegate;

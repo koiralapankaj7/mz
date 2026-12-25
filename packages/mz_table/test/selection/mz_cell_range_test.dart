@@ -258,7 +258,7 @@ void main() {
         addTearDown(ranges.dispose);
         ranges.put([range], on: table);
         table.show(next);
-        ranges.follow(table, MzCellCursor(), rows: true);
+        ranges.follow(table, MzCellCursor(), rows: true, width: null);
         return ranges.ranges.single;
       }
 
