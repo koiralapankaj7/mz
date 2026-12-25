@@ -7,6 +7,8 @@
 /// @docImport 'filter_manager.dart';
 library;
 
+import 'dart:collection';
+
 import 'package:meta/meta.dart';
 
 import 'sort_manager.dart' show compareSortValues;
@@ -341,10 +343,26 @@ final class ValueBlankFilter extends ValueFilter {
   String toString() => blank ? 'ValueFilter.blank()' : 'ValueFilter.notBlank()';
 }
 
+/// Whether [a] and [b] are one entry in a list of values: `==`, and NaN is one
+/// too.
+@internal
+bool isSameValue(Object? a, Object? b) =>
+    a == b || a is double && b is double && a.isNaN && b.isNaN;
+
+/// The hash code that goes with [isSameValue].
+@internal
+int valueHash(Object? value) =>
+    value is double && value.isNaN ? 0 : value.hashCode;
+
 /// A [ValueFilter] matching membership in a fixed set of [values].
 final class ValueSetFilter extends ValueFilter {
   /// Creates a [ValueSetFilter] matching any value contained in [values].
-  ValueSetFilter(Set<Object?> values) : values = Set.unmodifiable(values);
+  ///
+  /// Values are compared with `==`, and NaN equals NaN.
+  ValueSetFilter(Set<Object?> values)
+    : values = UnmodifiableSetView(
+        LinkedHashSet(equals: isSameValue, hashCode: valueHash)..addAll(values),
+      );
 
   /// Unmodifiable set of accepted values.
   final Set<Object?> values;
@@ -366,7 +384,7 @@ final class ValueSetFilter extends ValueFilter {
       other.values.containsAll(values);
 
   @override
-  int get hashCode => Object.hashAllUnordered(values);
+  int get hashCode => Object.hashAllUnordered(values.map(valueHash));
 
   @override
   String toString() => 'ValueFilter.values($values)';
@@ -788,6 +806,8 @@ abstract final class ValueFilterParser {
 /// Returns the sorted distinct values extracted by [valueOf] from [items], or
 /// `null` when more than [limit] distinct values exist.
 ///
+/// Values are compared with `==`, and NaN equals NaN.
+///
 /// Sorts values case-sensitively via [compareSortValues]. [limit] defaults to
 /// `200`. For per-value counts, see [FilterManager.countValues].
 List<Object?>? distinctValues<T>(
@@ -795,7 +815,10 @@ List<Object?>? distinctValues<T>(
   Object? Function(T item) valueOf, {
   int limit = 200,
 }) {
-  final distinct = <Object?>{};
+  final distinct = LinkedHashSet<Object?>(
+    equals: isSameValue,
+    hashCode: valueHash,
+  );
   for (final item in items) {
     distinct.add(valueOf(item));
     if (distinct.length > limit) return null;

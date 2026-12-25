@@ -138,6 +138,16 @@ void main() {
       });
     });
 
+    test('counts NaN as one value', () {
+      expect(
+        manager
+            .countValues(_lines, (l) => l.amount > 30 ? 0 / 0 : l.amount)
+            .entries
+            .map((e) => ('${e.key}', e.value)),
+        [('10', 1), ('20', 1), ('30', 1), ('NaN', 3)],
+      );
+    });
+
     test('reads each value once per kept item', () {
       var reads = 0;
       phase.add('Build');
