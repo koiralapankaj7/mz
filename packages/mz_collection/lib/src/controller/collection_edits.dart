@@ -1342,10 +1342,9 @@ class CollectionEdits<T> with ChangeListenable {
         final from = edits.firstOrNull?.before ?? _shownIn(key, field);
         // The history has lost the first ones, or never had them.
         if (from != null && !_sameValue(from.now.value, accepted.value)) {
-          final lost = _Turn.edit(from.now.value, over: accepted)
-            ..end(_TurnState.stored);
-          edits.insert(0, _FieldEdit(field, lost, step: ofLost));
-          ofLost.fields[cell] = edits.first;
+          final lost = _FieldEdit.lost(accepted, from, field, step: ofLost);
+          edits.insert(0, lost);
+          ofLost.fields[cell] = lost;
         }
         final turn = _Turn.again(
           edits,
@@ -1517,6 +1516,16 @@ final class _FieldEdit<T> {
   _FieldEdit(this.field, this._first, {required this.step})
     : after = _first.shows,
       _made = _first.shows;
+
+  /// Stands for the edits between [from] and [to] that the history has not.
+  _FieldEdit.lost(
+    _Value<T> from,
+    _Value<T> to,
+    this.field, {
+    required this.step,
+  }) : _first = _Turn.edit(to.now.value, over: from)..end(_TurnState.stored),
+       after = to.now,
+       _made = to;
 
   final ItemField<T> field;
 

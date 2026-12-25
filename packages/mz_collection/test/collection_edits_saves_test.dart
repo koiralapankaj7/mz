@@ -2261,6 +2261,29 @@ void main() {
       expect(saves.edits.isDirty, isFalse);
     });
 
+    test('cannot be redone when the edit of a step before an earlier revert is '
+        'refused, too', () async {
+      final saves = _Saves()
+        ..set('0', _a, 1)
+        ..set('0', _a, 0);
+      final [edit, back] = saves.underWay;
+      await saves.edits.revert();
+      saves.refuse([back]);
+      expect(saves.rows['0']!.a, 1);
+      await saves.edits.revert();
+      final reverted = saves.underWay.last;
+      saves
+        ..set('1', _a, 5)
+        ..accept([saves.underWay.last])
+        ..refuse([edit])
+        ..refuse([reverted]);
+      expect(saves.rows['0']!.a, 0);
+      await saves.edits.undo();
+      saves.refuse();
+      expect(saves.edits.canRedo, isFalse);
+      expect(saves.edits.undoCount, 1);
+    });
+
     test('is no step when the row is gone, although the step that added it was '
         'dropped', () async {
       final saves = _Saves(maxEntries: 1)..edits.add((id: 'new', a: 0, b: 0));
