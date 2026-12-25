@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
+import 'package:mz_slivers/src/render/render_parent_data.dart';
 
 import '../support/fuzz_seeds.dart';
 import '../support/test_host.dart';
@@ -305,7 +306,10 @@ class _Run {
     if (edits && newVersion) _version++;
     final there = {
       if (mounted)
-        for (final i in _render.itemChildren.keys) _rowsBefore[i].id,
+        for (final MapEntry(key: i, value: child)
+            in _render.itemChildren.entries)
+          if (!(child.parentData! as MzSliverParentData).isHeldByPin)
+            _rowsBefore[i].id,
     };
     _rowsBefore = rows;
     await tester.pumpWidget(_host());
@@ -314,13 +318,45 @@ class _Run {
           ? row.extent
           : _measured[row.id] ?? estimates![row.kind.index];
       final known = _offsets(knownOf);
-      // The first row on screen that was there before holds: the ones after
-      // it are laid out below it, at their real extents.
-      var held = 0;
-      while (held < rows.length &&
-          (known[held + 1] <= scrolled || !there.contains(rows[held].id))) {
-        held++;
+      double bottomOf(int i) =>
+          known[i] +
+          (grid && rows[i].kind == _Kind.item ? _cell : knownOf(i, rows[i]));
+      // The first kept row on screen holds, up to the last kept row in the
+      // cache area before the first unmeasured row between kept rows
+      // (`_standing` in RenderMzSliver._keepRows): rows after it lay out at
+      // their real extents.
+      final cacheStart = math.max(
+        0,
+        scrolled - RenderAbstractViewport.defaultCacheExtent,
+      );
+      final cacheEnd =
+          scrolled + _viewport + RenderAbstractViewport.defaultCacheExtent;
+      bool isUnmeasured(int i) =>
+          !(grid && rows[i].kind == _Kind.item) &&
+          !_declares(rows[i]) &&
+          !_measured.containsKey(rows[i].id);
+      var above = -1;
+      var standing = -1;
+      var held = -1;
+      for (var i = 0; i < rows.length; i++) {
+        if (!there.contains(rows[i].id)) continue;
+        if (known[i] >= cacheEnd || bottomOf(i) <= cacheStart) continue;
+        if (standing < 0 && above >= 0) {
+          for (var k = above + 1; k < i; k++) {
+            if (isUnmeasured(k)) {
+              standing = above;
+              break;
+            }
+          }
+        }
+        if (held < 0 &&
+            (standing < 0 || i <= standing) &&
+            bottomOf(i) > scrolled) {
+          held = i;
+        }
+        above = i;
       }
+      if (held < 0) held = standing >= 0 ? standing : rows.length;
       final items = _render.items;
       final offsets = _offsets(
         (i, row) => i >= held && !items.estimatedAt(i)

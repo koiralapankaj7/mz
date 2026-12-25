@@ -104,16 +104,31 @@ void main() {
                     ))
               h,
         };
+        List<int> enclosingFooters(int footer) {
+          final result = <int>[];
+          var level = items[footer].kind.level!;
+          for (var i = footer + 1; i < items.length && level > 0; i++) {
+            final kind = items[i].kind;
+            final next = kind.level;
+            if (next == null || next >= level) continue;
+            if (kind.isFooter) result.add(i);
+            level = next;
+          }
+          return result;
+        }
+
         Map<int, Set<int>> nested() => {
-          for (final f in render.itemChildren.keys)
+          for (var f = 0; f < items.length; f++)
             if (items[f].kind.isFooter) f: pinnedIn(f),
         };
         var before = places();
         var inside = nested();
+        var pinnedBefore = render.pinnedFooters.toSet();
         while (controller.offset + 1 < controller.position.maxScrollExtent) {
           controller.jumpTo(controller.offset + 1);
           await tester.pump();
           final after = places();
+          final pinnedAfter = render.pinnedFooters.toSet();
           for (final MapEntry(key: i, value: y) in after.entries) {
             // What the other pins leave of the view.
             final top = [
@@ -134,6 +149,15 @@ void main() {
                 when !setEquals(pinned, pinnedIn(i))) {
               continue;
             }
+            if (items[i].kind.isFooter &&
+                enclosingFooters(i).any(
+                  (outer) =>
+                      pinnedBefore.contains(outer) !=
+                          pinnedAfter.contains(outer) &&
+                      !setEquals(inside[outer], pinnedIn(outer)),
+                )) {
+              continue;
+            }
             expect(
               y,
               closeTo(was, 1.01),
@@ -144,6 +168,7 @@ void main() {
           }
           before = after;
           inside = nested();
+          pinnedBefore = pinnedAfter;
         }
         await tester.pumpWidget(const SizedBox());
         controller.dispose();

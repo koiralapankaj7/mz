@@ -1606,7 +1606,7 @@ class RenderMzSliver extends RenderMzSliverBase
   // show, which no pass builds, take one step a run.
   bool _anyEstimatedIn(int from, int to) {
     for (var i = from; i < to; i = math.max(i + 1, skipEmpty(i))) {
-      if (items.estimatedAt(i)) return true;
+      if (items.estimatedAt(i) && !itemHasFixedExtent(i)) return true;
     }
     return false;
   }

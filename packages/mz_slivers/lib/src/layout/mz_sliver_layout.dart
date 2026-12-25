@@ -1117,9 +1117,20 @@ final class _MasonryPlacement extends MzDeferredPlacement {
   void settleTotal(int placed) {
     sink.totalExtent = switch (stale) {
       _ when placed == itemCount => next.end + (next.space?[itemCount] ?? 0),
-      final s? => math.max(0, _staleTotal + next.end - s.end),
+      final s? => math.max(0, _staleTotal + _deltaFrom(s, placed)),
       _ => _endAfter(placed),
     };
+  }
+
+  double _deltaFrom(_MasonryFlow s, int placed) {
+    if (!next.inRun || !s.inRun || next.restartsAt(placed)) {
+      return next.end - s.end;
+    }
+    var sum = 0.0;
+    for (var c = 0; c < next.bottoms.length; c++) {
+      sum += next.bottoms[c] - s.bottoms[c];
+    }
+    return sum / next.bottoms.length;
   }
 
   // The first run of columns or spanning item past the items placed, once
@@ -1403,8 +1414,13 @@ final class _MasonryFlow {
           );
     if (above.isEmpty) return fit;
     final lowest = above.last;
-    // Where the tiles below start in each column, and the room it has to make.
+    // Where the tiles below start in each column, relative to where the run's
+    // kept tiles end so an earlier imbalance heals instead of compounding.
     final tops = (copy()..restoreBefore(lowest + 1)).bottoms;
+    final ends = (copy()..restoreBefore(end)).bottoms;
+    for (var c = 0; c < spec.columns; c++) {
+      tops[c] -= ends[c];
+    }
     final room = List<double>.filled(spec.columns, 0);
     for (var i = lowest; i >= above.first; i--) {
       final from = _columnOf(i);
