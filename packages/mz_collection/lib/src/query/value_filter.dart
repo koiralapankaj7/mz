@@ -677,15 +677,17 @@ abstract final class ValueFilterParser {
   /// Parses date filter expression [input] into a [ValueFilter], or returns
   /// `null` when [input] is blank.
   ///
-  /// Uses [parse] to decode individual dates (defaulting to [DateTime.tryParse]
-  /// when `null`) and normalizes parsed dates to calendar days. Throws a
-  /// [FormatException] when an operand cannot be parsed.
+  /// Uses [parse] to decode individual dates (defaulting to the ISO 8601 dates
+  /// that [DateTime.tryParse] reads when `null`) and normalizes parsed dates to
+  /// calendar days. Throws a [FormatException] when an operand cannot be parsed
+  /// or, without [parse], names a day that does not exist, such as
+  /// `2026-02-30`.
   static ValueFilter? date(
     String input, {
     DateTime? Function(String text)? parse,
   }) => _parse(input, (text) {
     final date =
-        (parse ?? DateTime.tryParse)(text) ??
+        (parse ?? readIsoDate)(text) ??
         (throw FormatException('Not a date: $text'));
     return DateTime(date.year, date.month, date.day);
   });
@@ -822,6 +824,25 @@ int? compareToOperand(Object value, Object operand) {
     return value.compareTo(operand);
   }
   return null;
+}
+
+final RegExp _isoDay = RegExp(
+  r'^([+-]?\d{4,6})-?(\d\d)-?(\d\d)(?:[T ](\d\d))?',
+);
+
+/// Returns the date [text] holds in ISO 8601, or `null`.
+///
+/// Unlike [DateTime.tryParse], which counts on from a day or an hour that does
+/// not exist (2026-02-30 is 2 March to it), it reads no date in such a text.
+@internal
+DateTime? readIsoDate(String text) {
+  final parts = _isoDay.firstMatch(text);
+  if (parts == null) return null;
+  int at(int group) => int.parse(parts.group(group) ?? '0');
+  final day = DateTime.utc(at(1), at(2), at(3), at(4));
+  return day.month == at(2) && day.day == at(3)
+      ? DateTime.tryParse(text)
+      : null;
 }
 
 /// Returns whether [date] has a zero time-of-day component (calendar date).

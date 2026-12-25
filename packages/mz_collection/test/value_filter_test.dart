@@ -139,6 +139,38 @@ void main() {
       expect(ValueFilterParser.describe(after), '>2024-02-01');
     });
 
+    test('a date that no calendar has is refused, not counted on from', () {
+      for (final text in [
+        '2026-02-30',
+        '20260230',
+        '2026-02-29',
+        '2026-13-01',
+        '2026-00-10',
+        '2026-04-31T10:00',
+        '2026-03-07T25:00',
+        '>2026-02-30',
+        '2026-01-01..2026-02-30',
+      ]) {
+        expect(
+          () => ValueFilterParser.date(text),
+          throwsFormatException,
+          reason: text,
+        );
+      }
+      for (final (text, day) in [
+        ('2024-02-29', DateTime(2024, 2, 29)),
+        ('20240229', DateTime(2024, 2, 29)),
+        ('2026-12-31T23:59', DateTime(2026, 12, 31)),
+        ('2026-12-31 10:30:15.5', DateTime(2026, 12, 31)),
+      ]) {
+        expect(
+          ValueFilterParser.date(text),
+          ValueFilter.compare(ValueOperator.equals, day),
+          reason: text,
+        );
+      }
+    });
+
     test('a date range reads in a format whose dates end in a dot', () {
       const months = ['янв.', 'февр.', 'мар.'];
       String format(Object? value) => switch (value) {
