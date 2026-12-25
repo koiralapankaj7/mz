@@ -431,6 +431,23 @@ void main() {
       expect(other.filter(_people).map((p) => p.name), ['Ada']);
     });
 
+    test('a set of values takes NaN as one of them', () {
+      const values = [0 / 0, 2.0, 0 / 0, 1.0];
+      final filter = ValueFilter.values({0 / 0, 2.0});
+      expect(filter.matches(0 / 0), isTrue);
+      expect(filter.matches(1.0), isFalse);
+      expect(filter, ValueFilter.values({2.0, double.nan}));
+      expect(
+        filter.hashCode,
+        ValueFilter.values({2.0, double.nan}).hashCode,
+      );
+      expect(filter, isNot(ValueFilter.values({2.0, 1.0})));
+      expect(
+        distinctValues(values, (v) => v, limit: 3)?.map((v) => '$v'),
+        unorderedEquals(['1.0', '2.0', 'NaN']),
+      );
+    });
+
     test('value counts and distinct values for a checklist', () {
       final city = FieldFilter<_P>(id: 'city', valueOf: (p) => p.city);
       final age = FieldFilter<_P>(id: 'age', valueOf: (p) => p.age);

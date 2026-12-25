@@ -2037,8 +2037,8 @@ class FilterManager<T> with ChangeListenable {
   /// empty filter does there.
   ///
   /// Remote filters keep every item, as in [filter]. [valueOf] runs once
-  /// per kept item; values are compared with `==`. It runs when asked
-  /// (as a value list opens, say), never as part of filtering.
+  /// per kept item; values are compared with `==`, and NaN equals NaN. It
+  /// runs when asked (as a value list opens, say), never as part of filtering.
   ///
   /// ```dart
   /// // Status values among the rows the other filters keep.
@@ -2055,7 +2055,10 @@ class FilterManager<T> with ChangeListenable {
     String? except,
   }) {
     final passes = _testExcept(except);
-    final counts = <V, int>{};
+    final counts = LinkedHashMap<V, int>(
+      equals: isSameValue,
+      hashCode: valueHash,
+    );
     for (final item in items) {
       if (passes != null && !passes(item)) continue;
       final value = valueOf(item);

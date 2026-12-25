@@ -93,7 +93,14 @@ export 'src/query/highlight_rules.dart';
 // sortPositions is @internal: the controller imports it from its file.
 export 'src/query/sort_manager.dart' hide sortPositions;
 export 'src/query/value_filter.dart'
-    hide calendarDay, civilDayNumber, compareToOperand, isDateOnly, readIsoDate;
+    hide
+        calendarDay,
+        civilDayNumber,
+        compareToOperand,
+        isDateOnly,
+        isSameValue,
+        readIsoDate,
+        valueHash;
 export 'src/selection/selection_manager.dart' hide HeldItems;
 export 'src/structure/link_manager.dart';
 export 'src/structure/node.dart';
