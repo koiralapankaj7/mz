@@ -671,11 +671,12 @@ class Filter<T, V> with ChangeListenable {
   /// {@endtemplate}
   bool add(V value) {
     ensureActive();
+    final typed = _typed(value);
     if (singleSelect) {
-      if (_values.length == 1 && _values.first == value) return false;
+      if (_values.length == 1 && _values.first == typed) return false;
       _values.clear();
     }
-    if (_values.add(value)) {
+    if (_values.add(typed)) {
       _notify();
       return true;
     }
@@ -714,12 +715,18 @@ class Filter<T, V> with ChangeListenable {
       _values.remove(value);
     } else {
       // A single-select filter keeps one value.
+      final typed = _typed(value);
       if (singleSelect) _values.clear();
-      _values.add(value);
+      _values.add(typed);
     }
     _notify();
     return _values.contains(value);
   }
+
+  // A value given to a filter without the type of its values, as a manager
+  // gives it out, is checked here: a release build for the web leaves out the
+  // checks of parameters.
+  V _typed(Object? value) => value as V;
 
   /// {@template mz_collection.filter_clear}
   /// Clears all selected values.
@@ -742,7 +749,7 @@ class Filter<T, V> with ChangeListenable {
   bool _select(Iterable<Object?> values, {bool alwaysNotify = false}) {
     ensureActive();
     // Read before the selected values change, which they may be a view of.
-    final typed = [for (final value in values) value as V];
+    final typed = [...values.map(_typed)];
     final next = <V>{
       if (!singleSelect) ...typed else if (typed.isNotEmpty) typed.last,
     };

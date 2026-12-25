@@ -48,6 +48,24 @@ void main() {
     });
   });
 
+  // A release build for the web leaves out the checks of parameters.
+  test('one value of another type changes no filter of a manager', () {
+    for (final singleSelect in [true, false]) {
+      final filter = Filter<int, String>(
+        id: 'f',
+        test: (_, _) => true,
+        values: const ['a'],
+        singleSelect: singleSelect,
+      );
+      final manager = FilterManager<int>(filters: [filter]);
+      addTearDown(manager.dispose);
+      final Object? value = 1;
+      expect(() => manager['f']!.add(value), throwsA(isA<TypeError>()));
+      expect(() => manager['f']!.toggle(value), throwsA(isA<TypeError>()));
+      expect(filter.values, {'a'});
+    }
+  });
+
   test('random bulk changes select and tell what a plain set does', () {
     for (final seed in fuzzSeeds(100)) {
       final random = math.Random(seed);
