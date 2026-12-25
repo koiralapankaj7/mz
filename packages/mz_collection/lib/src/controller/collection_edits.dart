@@ -313,9 +313,14 @@ class CollectionEdits<T> with ChangeListenable {
   /// value that is stored, which is the one it is undone to. The field can
   /// still show the refused one. It is a step once it is stored, and no longer
   /// than it can be.
+  ///
+  /// [over] has the last value of a field that its row does not show, as it
+  /// cannot hold that together with the value of another field. A change is
+  /// undone to that one, not to the older one that shows instead.
   bool setFields(
     Iterable<FieldChange<T>> changes, {
     Map<FieldChange<T>, Object?> again = const {},
+    Map<FieldChange<T>, Object?> over = const {},
   }) {
     ensureActive();
     final last = _transaction?.lastOrNull;
@@ -332,7 +337,14 @@ class CollectionEdits<T> with ChangeListenable {
         final isAgain = again.containsKey(change);
         final previous = isAgain ? again[change] : field.read(item);
         if (_sameValue(previous, value)) continue;
-        before.add((value: previous, isAgain: isAgain));
+        final isOver =
+            !isAgain &&
+            over.containsKey(change) &&
+            !_sameValue(over[change], value);
+        before.add((
+          value: isOver ? over[change] : previous,
+          isAgain: isAgain,
+        ));
         written.add(_StepChange(key, field, value));
       }
     }

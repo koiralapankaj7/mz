@@ -1537,6 +1537,24 @@ void main() {
     },
   );
 
+  test('an edit over a value that its row cannot show is one on that, not on '
+      'the older one that shows', () async {
+    final saves = _Saves()..set('0', _a, 1);
+    final first = saves.underWay.single;
+    saves.rows.update('0', (row) => _a.write(row, 7));
+    final second = FieldChange('0', _a, 5);
+    saves.edits.setFields([second], over: {second: 1});
+    saves
+      ..refuse([first])
+      ..accept();
+    expect(saves.rows['0']!.a, 5);
+    await saves.edits.undo();
+    saves.accept();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.canUndo, isFalse);
+    expect(saves.edits.isDirty, isFalse);
+  });
+
   test('a refused value that is entered again is a step on what it was entered '
       'on, also when that is an undo that was refused', () async {
     final saves = _Saves()
