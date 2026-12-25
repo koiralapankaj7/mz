@@ -2271,6 +2271,7 @@ class RenderMzTableRow extends RenderBox
       'viewport.',
     );
     final width = constraints.maxWidth;
+    final before = _solution;
     final solution = _solution = _scope.plan.solve(width);
     final ids = _windowOf(solution);
     final least = _w.extent ?? _baseHeight;
@@ -2292,7 +2293,14 @@ class RenderMzTableRow extends RenderBox
         const <MzRowCell>[];
     final shown = _cells;
     _layouts++;
-    _readStyles(window, measured);
+    // The label of a footer or a group row goes to another column with the
+    // solution.
+    final labels = _w.role == .footer || _w.role == .group;
+    _readStyles(
+      window,
+      measured,
+      carries: !labels || identical(solution, before),
+    );
     _askForWidgets(window, measured, width);
 
     var height = _showTexts(window, fixed, fixed ?? least);
@@ -2423,10 +2431,14 @@ class RenderMzTableRow extends RenderBox
 
   // Reads the row's style and the cells', now (render time): a kept cell
   // laid out again lets go of what it held first. A cell the last layout
-  // read (its text, or its widget) is carried as it is, so a sideways
-  // scroll reads only the cells that come into the window, as a list lays
-  // out only the children it adds.
-  void _readStyles(List<MzRowCell> window, List<MzRowCell> measured) {
+  // read (its text, or its widget) is carried as it is when the row [carries],
+  // so a sideways scroll reads only the cells that come into the window, as a
+  // list lays out only the children it adds.
+  void _readStyles(
+    List<MzRowCell> window,
+    List<MzRowCell> measured, {
+    required bool carries,
+  }) {
     final isPlain =
         _w.role == .data &&
         _scope.style == null &&
@@ -2438,7 +2450,7 @@ class RenderMzTableRow extends RenderBox
       if (cell.minimized) _hasMinimized = true;
       if (cell.dirtyText) {
         cell.dirtyText = false;
-      } else if (cell.content != null || cell.child != null) {
+      } else if (carries && (cell.content != null || cell.child != null)) {
         cell.carriedIn = _layouts;
       } else {
         cell.clear();
