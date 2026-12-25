@@ -14,6 +14,7 @@ import 'package:mz_table/src/pinning/mz_strip_labels.dart';
 import 'package:mz_table/src/rendering/mz_row_cell.dart';
 import 'package:mz_table/src/rendering/mz_table_node.dart';
 import 'package:mz_table/src/rendering/render_mz_header_bands.dart';
+import 'package:mz_table/src/rows/mz_table_row_shape.dart' show mzHovers;
 import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
@@ -515,7 +516,7 @@ class RenderMzResizeHandles extends RenderBox
       case PointerUpEvent() || PointerCancelEvent()
           when event.pointer == _heldMouse:
         _heldMouse = null;
-      case PointerHoverEvent():
+      case PointerHoverEvent() when mzHovers(event.kind):
         final hit = _hit(entry.localPosition);
         final id = hit == null || hit.touchOnly ? null : hit.id;
         if (id != _hovered) {

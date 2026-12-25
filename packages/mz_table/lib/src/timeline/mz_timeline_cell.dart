@@ -18,6 +18,7 @@ import 'package:mz_slivers/mz_slivers.dart'
     show MzEscapeHandler, MzLazySemanticsMixin, MzSemanticsAnnotation;
 import 'package:mz_table/extension.dart';
 import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/src/rows/mz_table_row_shape.dart' show mzHovers;
 import 'package:mz_table/src/timeline/mz_time_scale.dart';
 import 'package:mz_table/src/timeline/mz_timeline_bar.dart';
 import 'package:mz_table/src/timeline/mz_timeline_controller.dart';
@@ -1297,7 +1298,7 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
       _zoneIn(_edits, _row, _rect, position, touch: touch);
 
   void _hover(PointerHoverEvent event) {
-    if (_dragZone != null) return;
+    if (_dragZone != null || !mzHovers(event.kind)) return;
     final zone = _zoneAt(event.localPosition);
     final day = zone == _MzZone.empty
         ? _controller.dayAtX(event.localPosition.dx).floor()
