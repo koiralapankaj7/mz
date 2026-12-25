@@ -238,8 +238,9 @@ class MzTableNode
   final ValueChanged<bool>? onVisibilityChanged;
 
   /// Called in the layout that solves the columns anew (another plan, width or
-  /// preview), before the rows lay out.
-  final VoidCallback? onColumnsSolved;
+  /// preview), before the rows lay out, with the width they had before (null
+  /// at the first).
+  final ValueChanged<double?>? onColumnsSolved;
 
   /// Vertical alignment of unified multi-row merged cell content painted by
   /// [RenderMzTableNode], or null when per-row painting handles it (`top` or
@@ -727,8 +728,9 @@ class RenderMzTableNode extends RenderSliver
       final columns = plan.solve(constraints.crossAxisExtent);
       _applyDimensions(positions, columns);
       if (!identical(_solved, columns)) {
+        final before = columnsWidth;
         _solved = columns;
-        _w.onColumnsSolved?.call();
+        _w.onColumnsSolved?.call(before);
       }
     }
     final sliver = _sliver;
@@ -1555,9 +1557,10 @@ mixin MzTableNodeBuilder
   @protected
   void onSliverVisibilityChanged({required bool visible}) {}
 
-  /// Makes the selected ranges follow the columns, which were those of [was]
-  /// before if they are others now, and with [rows] the rows.
-  void rangesFollow({required bool rows, MzColumnPlan? was});
+  /// Makes the selected ranges follow the columns, which were at [width] before
+  /// (null: at none yet), those of [was] if they are others now, and with
+  /// [rows] the rows.
+  void rangesFollow(double? width, {required bool rows, MzColumnPlan? was});
 
   /// Dismisses any active or waiting tooltip immediately.
   void dismissTip();
@@ -1621,7 +1624,7 @@ mixin MzTableNodeBuilder
         displaceColumns: widget.columnReordering?.displaceColumns ?? true,
         onVisibilityChanged: (visible) =>
             onSliverVisibilityChanged(visible: visible),
-        onColumnsSolved: () => rangesFollow(rows: false),
+        onColumnsSolved: (width) => rangesFollow(width, rows: false),
         semantics: semantics,
         semanticsId: semanticsId,
         rowSemanticsMeta: rowSemanticsMeta,

@@ -403,9 +403,6 @@ const _stored = <String, String>{
   'lib/src/table/mz_sliver_table.dart _MzSliverTableState._resizeColumn':
       'a column id (a pointer): the column whose header was pressed last, read '
       "through the plan's leavesById, which the resize keys go to",
-  'lib/src/table/mz_sliver_table.dart _MzSliverTableState.columnOrder':
-      'column ids (pointers): the order the ranges were last seen over, '
-      'compared with the one shown now as the columns or their width change',
   'lib/src/table/mz_sliver_table.dart _MzSliverTableState._rowOf':
       "the one key search's cache (rule 6): the pointer it searched for, the "
       'table it searched and the row it found, checked against the widget '
