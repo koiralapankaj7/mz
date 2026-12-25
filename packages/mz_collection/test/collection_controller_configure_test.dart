@@ -248,4 +248,181 @@ void main() {
       }
     }
   });
+
+  _managersWithItems();
+}
+
+/// Changes of a manager and of the items in one configure.
+void _managersWithItems() {
+  /// Runs [edits] on two collections of [_rows], as a batch and configured;
+  /// they show the same then, and after another edit.
+  void check(
+    void Function(_Bench bench) edits, {
+    void Function(_Bench bench)? before,
+    String? reason,
+  }) {
+    final batched = _Bench();
+    final configured = _Bench();
+    for (final bench in [batched, configured]) {
+      addTearDown(bench.dispose);
+      before?.call(bench);
+    }
+    batched.collection.batch(() => edits(batched));
+    configured.collection.configure(() => edits(configured));
+    expect(configured.shown, batched.shown, reason: reason);
+    for (final bench in [batched, configured]) {
+      bench.collection.add(_row(90, rank: 4));
+    }
+    expect(configured.shown, batched.shown, reason: '$reason, then an add');
+  }
+
+  void turnRound(_Bench bench) => bench.sort.setSortOrder(
+    bench.sort.currentOrder.isAscending
+        ? SortOrder.descending
+        : SortOrder.ascending,
+  );
+
+  final edits = <String, void Function(CollectionController<_Row>)>{
+    'an update': (c) => c.update('2', (r) => _row(2, rank: 99)),
+    'a move': (c) => c.move(0, 3),
+    'an added item': (c) => c.add(_row(20, rank: -1)),
+    'a removal': (c) => c.remove('4'),
+    'several edits': (c) => c
+      ..upsertAll([_row(1, rank: 50), _row(21)])
+      ..removeAll(['0', '7'])
+      ..insert(1, _row(22, rank: 3)),
+    'other items': (c) => c.replaceAll(_rows(4, 5)),
+  };
+  for (final MapEntry(key: name, value: edit) in edits.entries) {
+    test('a sort that turns round, then $name', () {
+      check(
+        before: (bench) => bench.sort
+          ..add(_byRank)
+          ..setCurrent(_byRank),
+        (bench) {
+          turnRound(bench);
+          edit(bench.collection);
+        },
+      );
+    });
+
+    test('a filter of a grouped collection, then $name', () {
+      check(before: (bench) => bench.byA.enabled = true, (bench) {
+        bench.odd.add(1);
+        edit(bench.collection);
+      });
+    });
+  }
+
+  test('no sort any more, then a declared section', () {
+    check(
+      before: (bench) {
+        bench.sort
+          ..add(_byRank)
+          ..setCurrent(_byRank)
+          ..setSortOrder(SortOrder.descending);
+        bench.byA.enabled = true;
+      },
+      (bench) {
+        bench.sort.clearSorts();
+        bench.collection.declareSection([7]);
+      },
+    );
+  });
+
+  test('inserts into a section of a grouping that has just begun', () {
+    check((bench) {
+      bench.byA.enabled = true;
+      final section = bench.collection.groupIdFor([1]);
+      bench.collection.insertInSection(section, 1, _row(31));
+    });
+  });
+
+  test('edits after one within another', () {
+    check((bench) {
+      bench.odd.add(1);
+      bench.collection.configure(() => bench.collection.remove('1'));
+      bench.collection.insert(0, _row(33));
+    });
+  });
+
+  test('random ones', () {
+    for (var seed = 0; seed < 300; seed++) {
+      check(
+        reason: 'seed $seed',
+        before: (bench) => bench.edit(math.Random(seed), 4),
+        (bench) => bench.edit(math.Random(seed + 1000), 2 + seed % 6),
+      );
+    }
+  });
+}
+
+/// A collection with managers of its own.
+class _Bench {
+  _Bench() {
+    collection.addAll(_rows(10));
+  }
+
+  final odd = Filter<_Row, int>(id: 'odd', test: (r, v) => r.rank % 2 == v);
+  final byA = GroupOption<_Row, int>(
+    id: 'a',
+    valueBuilder: (r) => r.a,
+    enabled: false,
+  );
+  late final sort = SortManager<_Row>();
+  late final collection = CollectionController<_Row>(
+    keyOf: (r) => r.id,
+    sort: sort,
+    filter: FilterManager<_Row>(filters: [odd]),
+    group: GroupManager<_Row>(options: [byA]),
+  );
+
+  List<String> get shown {
+    final rows = CollectionProjection<_Row>(controller: collection);
+    final shown = _shown(rows);
+    rows.dispose();
+    return shown;
+  }
+
+  /// Makes [count] changes of the managers and the items.
+  void edit(math.Random random, int count) {
+    for (var i = 0; i < count; i++) {
+      final ids = [for (final row in collection.sourceItems) row.id];
+      String any() => ids[random.nextInt(ids.length)];
+      switch (random.nextInt(ids.length < 4 ? 6 : 10)) {
+        case 0:
+          sort
+            ..add(_byRank.copyWith())
+            ..setSortOrder(
+              random.nextBool() ? SortOrder.ascending : SortOrder.descending,
+            );
+        case 1:
+          sort.clearSorts();
+        case 2:
+          odd.toggle(random.nextInt(2));
+        case 3:
+          byA.enabled = !byA.enabled;
+        case 4 || 5:
+          collection.insert(
+            random.nextInt(ids.length + 1),
+            _row(random.nextInt(9000) + 100, rank: random.nextInt(12)),
+          );
+        case 6 || 7:
+          final rank = random.nextInt(12);
+          collection.update(any(), (r) => (id: r.id, a: r.a, rank: rank));
+        case 8:
+          collection.removeAll([any(), any()]);
+        default:
+          collection.move(
+            random.nextInt(ids.length),
+            random.nextInt(ids.length),
+          );
+      }
+    }
+  }
+
+  void dispose() {
+    collection.dispose();
+    sort.dispose();
+  }
 }
