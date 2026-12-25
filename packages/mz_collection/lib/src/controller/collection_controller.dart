@@ -1455,9 +1455,14 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 
-  // Applies [upserts] and [removals], by key, with one notification. Returns
-  // how many of the items are new.
-  int _applyDiff(Map<String, T> upserts, Set<String> removals) {
+  // Applies [upserts] and [removals], by key, with one notification: that of a
+  // batch of them one by one ([asBatch]) or of one edit. Returns how many of
+  // the items are new.
+  int _applyDiff(
+    Map<String, T> upserts,
+    Set<String> removals, {
+    bool asBatch = false,
+  }) {
     _requireOpen();
     final removed = [
       for (final key in removals)
@@ -1486,7 +1491,24 @@ class CollectionController<T> with ChangeListenable {
     }
     final (added, at) = _placed(fresh);
     if (!reenters &&
-        _patchMany(removed: removed, updates: updates, added: added, at: at)) {
+        (asBatch
+            ? _commitEdit(
+                _patch(
+                  updates: updates,
+                  added: added,
+                  at: at,
+                  batchMoves: math.max(
+                    maxReportedMoves,
+                    maxMergedMoves(_source.items.length),
+                  ),
+                ),
+              )
+            : _patchMany(
+                removed: removed,
+                updates: updates,
+                added: added,
+                at: at,
+              ))) {
       return fresh.length;
     }
     final changed = {
@@ -2658,15 +2680,15 @@ class CollectionController<T> with ChangeListenable {
   /// the queue, and returns the number of items replaced.
   ///
   /// Each queued item replaces the stored item with its key, as [update]
-  /// does, inside one [batch]: listeners are called once, and a view
+  /// does, all in one change: listeners are called once, and a view
   /// rebuilds only the rows of the replaced items. Skipped: keys not
   /// stored, the stored item itself, and (with [revisionOf]) updates older
   /// than the stored item. With nothing to apply, nothing is notified.
   ///
   /// Updates queued while it applies (by a listener) wait for the next
-  /// flush, and ask for it. When an update throws (a parent cycle in a
-  /// tree, see [update]), the error propagates, the updates before it
-  /// stay applied and the rest are dropped.
+  /// flush, and ask for it. When a callback throws on an update, or it makes
+  /// a parent cycle in a tree (see [update]), the error propagates and none of
+  /// them is applied.
   ///
   /// While a sliced rebuild is in progress ([isRebuilding]), nothing is
   /// applied: the queue waits for the rebuild, and its flush is requested
@@ -2682,45 +2704,24 @@ class CollectionController<T> with ChangeListenable {
       return 0;
     }
     final queued = _updates.take();
-    var applied = 0;
     try {
       final revision = revisionOf;
-      // Item patches while the structure takes them; the updates a patch
-      // cannot place go in one rebuild together, not one each.
-      Map<String, T>? replaced;
-      batch(() {
-        for (final MapEntry(:key, value: queuedItem) in queued.entries) {
-          final found = _source.find(key);
-          if (found == null) continue;
-          final (stored,) = found;
-          if (identical(stored, queuedItem)) continue;
-          if (revision != null &&
-              revision(queuedItem).compareTo(revision(stored)) < 0) {
-            continue;
-          }
-          if (isTree || flatten != null) {
-            update(key, (_) => queuedItem);
-            applied++;
-            continue;
-          }
-          final laid = _layOne(key, queuedItem);
-          if (laid == null) continue;
-          final item = laid.item;
-          applied++;
-          if (replaced == null && _patchReplace(stored, item)) continue;
-          (replaced ??= <String, T>{})[key] = item;
+      final due = <String, T>{};
+      for (final MapEntry(:key, value: item) in queued.entries) {
+        if (_source.find(key) case (final stored,)
+            when !identical(stored, item) &&
+                (revision == null ||
+                    revision(item).compareTo(revision(stored)) >= 0)) {
+          due[key] = item;
         }
-        if (replaced case final replaced? when replaced.isNotEmpty) {
-          _commitItems([
-            for (final item in _source.items)
-              _source.replacedBy(replaced, item),
-          ], .updated);
-        }
-      });
+      }
+      if (due.isEmpty) return 0;
+      final laid = _lay(_prepareGiven(due.values));
+      _applyDiff(laid, const {}, asBatch: true);
+      return due.keys.where(laid.containsKey).length;
     } finally {
       _updates.recycle(queued);
     }
-    return applied;
   }
 
   /// Registers [listener] to be called when an update is queued
@@ -3013,6 +3014,7 @@ class CollectionController<T> with ChangeListenable {
     List<(T, T)> updates = const [],
     List<T> added = const [],
     List<int>? at,
+    int? batchMoves,
   }) {
     if (!_canPatch()) return null;
     final changedAt = [
@@ -3066,6 +3068,7 @@ class CollectionController<T> with ChangeListenable {
       sorted,
       ranks,
       isNew: fresh.toSet().contains,
+      batchMoves: batchMoves,
     );
     if (removed.isNotEmpty) {
       final left = {for (final item in removed) keyOf(item): item};

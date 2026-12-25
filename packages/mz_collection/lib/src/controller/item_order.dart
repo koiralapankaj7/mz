@@ -226,12 +226,14 @@ final class ItemOrder<T> {
 
   /// Gives the [changed] items of [node], `(index, stored, new)`, their new
   /// values and places, and tells [moved] where the entry `i` was and is at
-  /// that time. Returns false, telling nothing, when it merged them in instead.
+  /// that time. Returns false when it merged more than [maxMerged] in
+  /// instead: it does not tell of these.
   bool changeIn(
     Node<T> node,
     List<(int, T, T)> changed,
-    void Function(int i, int from, int to) moved,
-  ) {
+    void Function(int i, int from, int to) moved, {
+    required int maxMerged,
+  }) {
     if (changed.length > 1 && _fitInPlace(node, changed)) {
       for (var i = 0; i < changed.length; i++) {
         final (index, _, item) = changed[i];
@@ -251,15 +253,54 @@ final class ItemOrder<T> {
     })) {
       return true;
     }
+    final movers = <int>[];
+    for (var i = 0; i < changed.length; i++) {
+      final (index, _, item) = changed[i];
+      if (fitsAt(node.at, node.length, index, item)) {
+        node.replaceAtUnique(index, item);
+        moved(i, index, index);
+      } else {
+        movers.add(i);
+      }
+    }
+    movers.sort((a, b) => changed[a].$1 - changed[b].$1);
+    final from = [for (final i in movers) changed[i].$1];
     node
-      ..removeIndicesUnique(
-        [for (final (index, _, _) in changed) index]..sort(),
-      )
+      ..removeIndicesUnique(from)
       ..mergeUnique(
-        sortInPlace([for (final (_, _, item) in changed) item]),
+        sortInPlace([for (final i in movers) changed[i].$3]),
         compare,
       );
-    return false;
+    if (movers.length > maxMerged) return false;
+    _tellMoves(
+      from,
+      [for (final i in movers) indexOf(node, changed[i].$3)],
+      (move, from, to) => moved(movers[move], from, to),
+    );
+    return true;
+  }
+
+  // Tells [moved] of the items that went [from] these indexes, which ascend,
+  // [to] these ones in one step, as if they had gone there one by one.
+  void _tellMoves(
+    List<int> from,
+    List<int> to,
+    void Function(int move, int from, int to) moved,
+  ) {
+    for (var i = 0; i < from.length; i++) {
+      // The ones after it are still where they were, all of them behind it.
+      var place = to[i];
+      for (var j = i + 1; j < to.length; j++) {
+        if (to[j] < to[i]) place--;
+      }
+      if (place != from[i]) {
+        for (var j = i + 1; j < from.length && from[j] <= place; j++) {
+          from[j]--;
+          place++;
+        }
+      }
+      moved(i, from[i], place);
+    }
   }
 
   // Whether every one of [changed] still sorts at its index in [node] with the

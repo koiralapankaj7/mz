@@ -407,8 +407,9 @@ final class StructurePatcher<T> {
 
   /// Applies [edit] to the structure and returns the changes to report, each at
   /// the index it had or has once the ones before it are applied, or null when
-  /// these are more than a reader follows one by one ([maxReportedMoves]) or a
-  /// section or branch came or went. [sorted] ([ordersAfter]) and [ranks]
+  /// these are more than a reader follows one by one ([maxReportedMoves], or
+  /// [batchMoves] when it stands for a batch of edits) or a section or branch
+  /// came or went. [sorted] ([ordersAfter]) and [ranks]
   /// ([firstRanksAround]) are from before the edit; [isNew] tells the keys of
   /// added items.
   List<CollectionChange>? apply(
@@ -416,9 +417,11 @@ final class StructurePatcher<T> {
     SectionOrders<T> sorted,
     Map<Node<T>, int> ranks, {
     required bool Function(String key) isNew,
+    int? batchMoves,
   }) {
+    final maxMoves = batchMoves ?? maxReportedMoves;
     if (_knownWaiting case final waiting?) edit.waits.forEach(waiting.put);
-    var rebuilt = edit.moves > maxReportedMoves;
+    var rebuilt = edit.moves > maxMoves;
 
     // The branches of the items that leave: each goes where its item goes.
     final branches = <String, Node<T>>{};
@@ -521,6 +524,7 @@ final class StructurePatcher<T> {
               CollectionItemInserted.inSection(node, to, item, isNew: false),
             );
         },
+        maxMerged: batchMoves ?? 0,
       );
       if (!followed) rebuilt = true;
       _sections.keepFirstRank(node, firstRank);
@@ -530,7 +534,7 @@ final class StructurePatcher<T> {
       sorted,
       _places.isTree ? const [] : _unsettled(edit, ranks),
     );
-    if (rebuilt || sections == null || moves.length > 2 * maxReportedMoves) {
+    if (rebuilt || sections == null || moves.length > 2 * maxMoves) {
       return null;
     }
     return [
