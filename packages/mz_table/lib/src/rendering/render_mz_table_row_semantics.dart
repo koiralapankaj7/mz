@@ -325,7 +325,8 @@ final class MzRowSemantics {
         ..textDirection = row.textDirection;
       // Screen readers hear which column a footer total is of, as a
       // `Semantics(hint:)` around a total cell's text did.
-      if (row.role == .footer && cell.column.aggregate != null) {
+      if (row.role == .footer &&
+          (row.cellText?.isTotal(cell.column) ?? false)) {
         config.hint = cell.column.labelOr(pass.untitled);
       }
     }

@@ -723,6 +723,44 @@ void main() {
       expect(tree - flat, 2 * 16);
     });
 
+    testWidgets('the marker stays in its column when a narrow table releases '
+        'the pin', (tester) async {
+      final app = MzTable.builder(
+        rowCount: 1,
+        treeAt: (i) =>
+            const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+        tree: const MzTableTree(),
+        pinning: const MzTablePinning(
+          budget: MzPinBudget(minBody: MzPinExtent.pixels(300)),
+        ),
+        columns: [
+          MzColumn.rowNumber(id: '#'),
+          for (final (id, pin) in const [
+            ('size', MzColumnPin.none),
+            ('name', MzColumnPin.leading),
+          ])
+            MzColumn(
+              id: id,
+              width: const MzColumnWidth.fixed(150),
+              pin: pin,
+              text: (_) => id,
+            ),
+        ],
+      );
+      // How far the text of [id] begins past its cell's padding.
+      double room(String id) {
+        final row = renderRow(tester, dataRow(0));
+        return row.debugTextRects[id]!.left - row.debugCellRects[id]!.left - 8;
+      }
+
+      await pump(tester, app, width: 700);
+      expect((room('name'), room('size')), (20, 0));
+      await pump(tester, app, width: 380);
+      final cells = renderRow(tester, dataRow(0)).debugCellRects;
+      expect(cells['size']!.left, lessThan(cells['name']!.left));
+      expect((room('name'), room('size')), (20, 0));
+    });
+
     group('with a cell cursor', () {
       /// The tree with a name and a size column, its cursor on `src`'s name.
       Future<void> pumpCells(

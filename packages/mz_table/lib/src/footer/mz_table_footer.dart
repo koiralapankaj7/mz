@@ -24,11 +24,10 @@ typedef MzFooterCellBuilder = Widget? Function(
 ///
 /// Supports either custom per-column widgets via [MzTableFooter.new] or painted
 /// column totals via [MzTableFooter.totals] without allocating a widget per
-/// column. In [MzTableFooter.totals], each column declaring an
-/// [MzColumn.aggregate] formats its value from [totals] using [MzColumn.format]
-/// (or [MzColumn.defaultFormat]), while the first visible leaf column (or
-/// [labelColumn] when specified) displays [label] (defaulting to
-/// [defaultLabel]).
+/// column. In [MzTableFooter.totals], each column with a total formats it using
+/// [MzColumn.format] (or [MzColumn.defaultFormat]), while the first visible
+/// data column without one (or [labelColumn] when specified) displays [label]
+/// (defaulting to [defaultLabel]).
 ///
 /// ```dart
 /// MzTable.builder(
@@ -82,13 +81,15 @@ class MzTableFooter with Diagnosticable {
   /// [MzTableFooter.totals].
   final MzFooterCellBuilder? cellBuilder;
 
-  /// Precomputed aggregate values keyed by column identifier for columns with a
-  /// non-null [MzColumn.aggregate], or `null` when created with
+  /// Precomputed totals keyed by column identifier, or `null` when created with
   /// [MzTableFooter.new].
+  ///
+  /// A column has a total when it has an entry here or declares an
+  /// [MzColumn.aggregate].
   final Map<Object, Object?>? totals;
 
-  /// The label painted in [labelColumn] (or the first visible leaf column) for
-  /// [MzTableFooter.totals].
+  /// The label painted in [labelColumn] (or the first visible data column
+  /// without a total) for [MzTableFooter.totals].
   ///
   /// Defaults to [defaultLabel] (`'Total'`) when `null`.
   final String? label;
@@ -96,10 +97,11 @@ class MzTableFooter with Diagnosticable {
   /// The identifier of the column that displays [label] in
   /// [MzTableFooter.totals].
   ///
-  /// When `null`, [label] is painted in the first visible leaf column (unless
-  /// that column declares an [MzColumn.aggregate]). If [labelColumn] also
-  /// declares an [MzColumn.aggregate] and is present as a key in [totals], the
-  /// formatted total takes precedence over [label].
+  /// When `null`, [label] is painted in the first visible column that holds
+  /// data (no row numbers, checkboxes or drag handles) and has no total, in the
+  /// order the columns are drawn; with a total in each of them it is not shown.
+  /// If [labelColumn] is present as a key in [totals], the formatted total
+  /// takes precedence over [label].
   final Object? labelColumn;
 
   /// The height of the footer row in logical pixels.
@@ -177,15 +179,18 @@ final class _MzFooterTotals extends MzTableRowCellText {
   @override
   String? textOf(MzColumnPlan plan, MzColumn column, double width) {
     final id = column.id;
-    if (column.aggregate != null &&
-        (labelColumn == null || id != labelColumn || totals.containsKey(id))) {
+    if (isTotal(column) && (id != labelColumn || totals.containsKey(id))) {
       return (column.format ?? MzColumn.defaultFormat)(totals[id]);
     }
-    final labelled = labelColumn == null
-        ? identical(column, plan.displayLeavesAt(width).firstOrNull)
-        : id == labelColumn;
-    return labelled ? label ?? MzTableFooter.defaultLabel : null;
+    final labelled =
+        labelColumn ??
+        plan.dataLeavesAt(width).where((c) => !isTotal(c)).firstOrNull?.id;
+    return id == labelled ? label ?? MzTableFooter.defaultLabel : null;
   }
+
+  @override
+  bool isTotal(MzColumn column) =>
+      super.isTotal(column) || totals.containsKey(column.id);
 
   @override
   bool operator ==(Object other) =>

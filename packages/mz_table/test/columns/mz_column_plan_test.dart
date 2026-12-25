@@ -318,6 +318,34 @@ void _run0() {
       expect(plan.displayLeavesAt(double.infinity), plan.leaves);
     });
 
+    test('dataLeavesAt leaves out row numbers, checkboxes and drag handles, '
+        'and without a width a released pin keeps its place', () {
+      MzColumn column(
+        Object id, {
+        MzColumnPin pin = MzColumnPin.leading,
+      }) => MzColumn(id: id, width: const MzColumnWidth.fixed(100), pin: pin);
+      final plan = MzColumnPlan.previewed(
+        [
+          column(MzRowReordering.handleColumnId),
+          column('box'),
+          MzColumn.rowNumber(id: '#'),
+          column('name', pin: MzColumnPin.none),
+          column('city'),
+          const MzColumn(id: 'secret', hidden: true),
+        ],
+        checkboxColumn: 'box',
+        pinning: const MzTablePinning(
+          budget: MzPinBudget(minBody: MzPinExtent.pixels(200)),
+        ),
+      );
+      List<Object> at(double? width) => [
+        for (final c in plan.dataLeavesAt(width)) c.id,
+      ];
+      expect(at(900), ['city', 'name']);
+      expect(at(400), ['name', 'city']);
+      expect(at(null), ['city', 'name']);
+    });
+
     test('columnOrderAt has the hidden columns too, a released pin where it '
         'shows', () {
       MzColumn column(String id, {MzColumnPin? pin, bool hidden = false}) =>

@@ -10,14 +10,11 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzTreeGuides, MzTreeItemInfo;
-import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/grouping/mz_group_rows.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
-import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_details.dart';
-import 'package:mz_table/src/rows/mz_row_reordering.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart'
@@ -320,31 +317,10 @@ mixin MzRowExpansion on State<MzSliverTable>, MzGroupRowBuilder {
   @protected
   FocusNode get rowFocusNode;
 
-  // First data column by declared pin order (leading, leadingScrollArea, body,
-  // trailingScrollArea, trailing), skipping checkbox, row-number, and handle
-  // columns.
-  Object? get _firstDataColumn {
-    final checkbox = widget.selection?.checkboxColumn?.id;
-    // The edges in the order they show: leading, its scroll area, the
-    // body, the trailing scroll area, trailing.
-    int edge(MzColumnPin pin) => switch (pin) {
-      MzColumnPin.leading => 0,
-      MzColumnPin.leadingScrollArea => 1,
-      _ when pin.isBodyLaid => 2,
-      MzColumnPin.trailingScrollArea => 3,
-      _ => 4,
-    };
-    MzColumn? first;
-    for (final column in columnPlan.leaves) {
-      if (column.id == checkbox ||
-          column.rowNumberStart != null ||
-          column.id == MzRowReordering.handleColumnId) {
-        continue;
-      }
-      if (first == null || edge(column.pin) < edge(first.pin)) first = column;
-    }
-    return first?.id;
-  }
+  // The column of a marker without one of its own: it stays in it when the pin
+  // budget releases a pin, as the rows' hierarchy does not move with the width
+  // (and a `fit` column is measured with its marker before there is a width).
+  Object? get _firstDataColumn => columnPlan.dataLeavesAt(null).firstOrNull?.id;
 
   /// Returns whether the data row at [index] (identified by [key], or [index]
   /// when [key] is `null`) currently shows its detail area.
