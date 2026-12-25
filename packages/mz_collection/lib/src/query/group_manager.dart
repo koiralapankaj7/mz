@@ -342,6 +342,10 @@ typedef MultiGroupIdentifier<T, GroupBy> = Iterable<GroupBy>? Function(T item);
 /// - **Where** in the hierarchy ([order])
 /// - **Behavior** options (collapsible, selectable)
 ///
+/// An option holds its state, its [order] and whether it is [enabled], as a
+/// `ScrollController` holds its offset. Make one for each [GroupManager] or
+/// controller.
+///
 /// ## Architecture
 ///
 /// ```text
