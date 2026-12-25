@@ -655,13 +655,8 @@ class MzRowGestureBuilder
         guides.onGuideHover?.call(index, level);
       }
     }
-    showTip(row, index, hovers(e.kind) ? column : null);
+    showTip(row, index, column);
   }
-
-  /// Returns whether a pointer of [kind] hovers (a mouse or a stylus), as for
-  /// `MouseRegion` and `Tooltip`.
-  static bool hovers(PointerDeviceKind kind) =>
-      kind == PointerDeviceKind.mouse || kind == PointerDeviceKind.stylus;
 
   static void _setHover(BuildContext row, MzTableVicinity? at) {
     final scope = _scope(row);

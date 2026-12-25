@@ -24,6 +24,14 @@ typedef MzRowLongPress = ({
   PointerDeviceKind kind,
 });
 
+/// Whether a pointer of [kind] hovers: a mouse or a stylus, which
+/// [MouseTracker] follows until it leaves.
+///
+/// A browser reports a hover of a finger that was lifted as well; nothing would
+/// end that one.
+@internal
+bool mzHovers(PointerDeviceKind kind) => kind == .mouse || kind == .stylus;
+
 /// The fixed shape of every row of a table (header, data and special
 /// rows alike): one widget, one element, and one render box around the row,
 /// taking the row's pointer input, its padding, its detail area, and its swipe.
@@ -982,6 +990,7 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (!_host.mounted) return;
+    if (event is PointerHoverEvent && !mzHovers(event.kind)) return;
     if (_onDetail(entry.localPosition)) {
       if (event is PointerHoverEvent) {
         _host._exit(

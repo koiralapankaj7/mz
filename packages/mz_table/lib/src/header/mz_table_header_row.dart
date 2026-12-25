@@ -360,10 +360,10 @@ mixin MzHeaderGestures {
   }
 
   void _headerEnter(BuildContext row, PointerEnterEvent e) =>
-      _headerPointerAt(row, e.localPosition, e.position, e.kind);
+      _headerPointerAt(row, e.localPosition, e.position);
 
   void _headerHover(BuildContext row, PointerHoverEvent e) =>
-      _headerPointerAt(row, e.localPosition, e.position, e.kind);
+      _headerPointerAt(row, e.localPosition, e.position);
 
   bool _overBands(BuildContext row, Offset global) =>
       _scope(row).plan.firstGroup != null &&
@@ -372,15 +372,8 @@ mixin MzHeaderGestures {
         _ => false,
       };
 
-  void _headerPointerAt(
-    BuildContext row,
-    Offset local,
-    Offset global,
-    PointerDeviceKind kind,
-  ) {
-    final id = !_overBands(row, global) && MzRowGestureBuilder.hovers(kind)
-        ? columnAt(row, local)
-        : null;
+  void _headerPointerAt(BuildContext row, Offset local, Offset global) {
+    final id = _overBands(row, global) ? null : columnAt(row, local);
     showTip(row, -1, id);
     final scope = _scope(row);
     if (scope.table!.columnMenu == null &&
