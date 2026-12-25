@@ -39,7 +39,7 @@ dev_dependencies:
 Then enable the plugin in your `analysis_options.yaml`:
 
 ```yaml
-# Requires Dart 3.10+ / Flutter 3.38+
+# Requires Dart 3.11.5+ / Flutter 3.41.7+
 plugins:
   mz_lints: ^0.2.0
 ```
@@ -52,7 +52,7 @@ Ensures disposable notifiers and controllers created and owned by `StatefulWidge
 
 - `AnimationController`, `TextEditingController`, `ScrollController`
 - `TabController`, `PageController`, `FocusNode`, `ValueNotifier`, and any custom `ChangeNotifier` subclass
-- `Controller` (`mz_core`), `CollectionController` (`mz_collection`), `MzTableController` (`mz_table`), `MzHierarchyController` (`mz_hierarchy`), and `CVController` (`collection_view`)
+- `Controller` (`mz_core`), `CollectionController` (`mz_collection`), `MzTableController` (`mz_table`), and `CVController` (`collection_view`)
 
 Static lookups such as `PrimaryScrollController.of(context)` and `DefaultTabController.of(context)` are not owned allocations and are never flagged.
 

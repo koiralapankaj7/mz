@@ -113,5 +113,5 @@ void didUpdateWidget(oldWidget) {
 - Support for `// ignore_for_file:` and `// ignore:` comments to suppress rules
 - 100% test coverage on all lint rules
 
-[0.1.0]: https://github.com/koiralapankaj7/mz_core/releases/tag/mz_lints-v0.1.0
-[0.0.1]: https://github.com/koiralapankaj7/mz_core/releases/tag/mz_lints-v0.0.1
+[0.1.0]: https://github.com/koiralapankaj7/mz/releases/tag/mz_lints-v0.1.0
+[0.0.1]: https://github.com/koiralapankaj7/mz/releases/tag/mz_lints-v0.0.1

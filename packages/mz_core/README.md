@@ -67,7 +67,7 @@
 
 | Module | Key APIs | When to Use |
 | --- | --- | --- |
-| **Controllers** | `Controller`, `ValueController`, `ValueState`, `Listenable`, `ValueListenable` | Lightweight reactive state & keyed notifications |
+| **Controllers** | `Controller`, `ValueController`, `ValueState`, `MzListenable`, `MzValueListenable` | Lightweight reactive state & keyed notifications |
 | **Disposal** | `DisposalScope`, `ListenerSubscription`, `DisposalRegistration`, `DisposalException` | Deterministic teardown of controllers, timers & listeners |
 | **Events** | `EventManager`, `BaseEvent`, `OptimisticEvent`, `ExecutionMode` (`Sequential`, `Concurrent`, `Keyed`, `RateLimited`), `KeyConflictPolicy`, `OperationTracker`, `OperationStatus`, `OperationSnapshot`, `EventToken`, `RetryPolicy`, `BatchEvent`, `UndoableEvent`, `UndoRedoManager`, `EventLogger` | Queued, keyed & optimistic async workflows with retries, cancellation & undo |
 | **Undo History** | `UndoHistoryStore`, `HistoryEntry` | Standalone bounded async undo/redo stack |

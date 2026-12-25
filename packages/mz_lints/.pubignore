@@ -1,9 +1,16 @@
-# Build artifacts
+# Build, generated, and local artifacts
 build/
+doc/api/
 .dart_tool/
+.metadata
+pubspec.lock
+**/pubspec.lock
+pubspec_overrides.yaml
+**/pubspec_overrides.yaml
 
-# Coverage
+# Coverage & test failure artifacts
 coverage/
+test/**/failures/
 
 # IDE
 .idea/
@@ -16,6 +23,7 @@ coverage/
 # Example build artifacts
 example/build/
 example/.dart_tool/
+example/.metadata
 example/android/.gradle/
 example/ios/Pods/
 example/macos/Pods/
