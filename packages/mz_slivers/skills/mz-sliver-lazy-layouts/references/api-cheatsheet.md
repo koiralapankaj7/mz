@@ -30,6 +30,7 @@ Topic guides:
 - Scroll & visibility:
   - `({int first, int last})? visibleRange({bool whole = false, bool underPinned = false})`
   - `Future<void> revealIndex(int index, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment, double? maxAnimatedViewports})`
+  - `Future<List<int>>? revealPage(int index, {required bool forward})`
   - `Future<void> ensureVisible(BuildContext context, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment, double? maxAnimatedViewports})`
 - Reorder control & live drag telemetry:
   - `void moveItem(int from, int to)`

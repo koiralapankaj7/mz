@@ -326,6 +326,10 @@ when present.
   The future completes when the item has landed (after the animation and
   the corrections that place items measured on the way), or at once when
   the index is not an item of the data the list last laid out.
+- `MzSliverState.revealPage(index, forward:)` scrolls one page on from an
+  item or one page back, as Page Down and Page Up do,
+  and gives the items that show there, for the focus to go on to. Pages
+  follow one another without a gap, whatever the extents of the items.
 - `MzSliver.of(context).ensureVisible(context)` reveals the item
   containing a mounted widget.
 - `MzSliver.of(context).visibleRange()` gives the first and last item shown
