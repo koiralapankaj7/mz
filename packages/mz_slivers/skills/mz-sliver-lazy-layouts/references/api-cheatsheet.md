@@ -291,6 +291,10 @@ Topic guides:
 - `MzEscapeHandler(ValueGetter<bool> onEscape)`: hears `Escape` before the focused widget does, for something under way that has no focus of its own
 - Methods: `void start()`, `void stop()`
 
+### `MzMenuFocus` (`StatelessWidget`)
+
+- `const MzMenuFocus({required Widget child, Key? key, FocusScopeNode? node, bool autofocus = true})`: around the content of a menu, takes the keyboard focus as it opens, moves it by the arrow keys on every platform, and gives it back as the menu closes
+
 ### `MzReorderSemanticEvent` (`enum`)
 
 - Values: `MzReorderSemanticEvent.pickup`, `MzReorderSemanticEvent.move`, `MzReorderSemanticEvent.drop`, `MzReorderSemanticEvent.cancel`
