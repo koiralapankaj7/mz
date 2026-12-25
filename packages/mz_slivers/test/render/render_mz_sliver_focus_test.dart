@@ -1161,6 +1161,54 @@ void _revealHitSemanticsTests() {
       await tester.pumpAndSettle();
       expect(controller.offset, 300);
     });
+
+    for (final (rows, scrolled, place) in [
+      (40, 300.0, Alignment.topCenter),
+      (0, 0.0, Alignment.bottomCenter),
+    ]) {
+      testWidgets('typing into a field of a pinned header scrolls nothing, as '
+          'the margin around its caret is no part of the header ($rows rows, '
+          'scrolled by $scrolled)', (tester) async {
+        final controller = ScrollController(initialScrollOffset: scrolled);
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: CustomScrollView(
+                controller: controller,
+                slivers: [
+                  MzSliver(
+                    delegate: testIndexed(
+                      itemCount: rows + 1,
+                      idAt: (i) => 'r$i',
+                      kindAt: (i) =>
+                          i == 0 ? TestRowKind.header : TestRowKind.item,
+                      itemBuilder: (_, i) => i == 0
+                          ? SizedBox(
+                              height: 90,
+                              child: Align(
+                                alignment: place,
+                                child: const TextField(),
+                              ),
+                            )
+                          : const SizedBox(height: 50),
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 900)),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.showKeyboard(find.byType(TextField));
+        await tester.pumpAndSettle();
+        for (final text in ['a', 'ab']) {
+          tester.testTextInput.enterText(text);
+          await tester.pumpAndSettle();
+          expect(controller.offset, scrolled);
+        }
+      });
+    }
   });
 
   testWidgets('changing mount-pacing settings keeps mounted rows', (
