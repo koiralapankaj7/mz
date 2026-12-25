@@ -91,11 +91,13 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     if (widget.selection?.selected case final ticked? when !ticked.isEmpty) {
       return resolveRanges(const [], ticked: ticked);
     }
-    return switch (cursorAt()) {
-      (final row, final column) => _opened(row, widget.leaves[column].id),
-      null => resolveRanges(const []),
-    };
+    return _focusedCell;
   }
+
+  MzSelectionResolution get _focusedCell => switch (cursorAt()) {
+    (final row, final column) => _opened(row, widget.leaves[column].id),
+    null => resolveRanges(const []),
+  };
 
   /// The cells of [ranges], or of the [ticked] rows instead, in [rows] instead
   /// of the table's when given.
@@ -274,11 +276,8 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   // goes too.
   MzSelectionResolution _pasteTarget() {
     final cells = resolveSelection();
-    if (cells.ticked == null || cellsSelectable || !_cellFocus) return cells;
-    return switch (cursorAt()) {
-      (final row, final column) => _opened(row, widget.leaves[column].id),
-      null => cells,
-    };
+    final takesCells = cells.ticked == null || cellsSelectable || !_cellFocus;
+    return takesCells || cursorAt() == null ? cells : _focusedCell;
   }
 
   /// Copies [cells] (what the keys act on when null) as tab separated text
@@ -383,15 +382,9 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   @protected
   Future<void> pasteCells() async {
     final cells = _pasteTarget();
-    var held = _hold(cells);
+    final held = _hold(cells);
     if (widget.clipboard?.onPaste == null || held.isEmpty) return;
-    if (cells.ticked != null) {
-      // Ticked rows say where a paste starts, not how far it goes.
-      final (rows, columns) = held.first;
-      held = [
-        ([rows.first], {columns.first}),
-      ];
-    }
+    final first = ([held.first.$1.first], {held.first.$2.first});
     final String? text;
     try {
       text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
@@ -400,11 +393,8 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     }
     if (!mounted || text == null || text.isEmpty) return;
     final delegate = widget.delegate;
-    final first = held.first;
-    final found = _find([
-      ([first.$1.first], {first.$2.first}),
-      ...held,
-    ]);
+    // Ticked rows say where a paste starts, not how far it goes.
+    final found = _find([first, if (cells.ticked == null) ...held else first]);
     final (corner, blocks) = (found.first, found.sublist(1));
     if (corner.$1.isEmpty || corner.$2.isEmpty) return;
     final copied = _copiedLines(text);
