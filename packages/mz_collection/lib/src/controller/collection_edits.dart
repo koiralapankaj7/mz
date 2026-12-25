@@ -983,7 +983,7 @@ class CollectionEdits<T> with ChangeListenable {
     // Else somebody else has changed the field after it.
     final isLast = last != null && _sameValue(lastEdit!.after, now);
     // An edit that led to it before is a step whatever becomes of its own save.
-    if (_sameValue(now, value)) {
+    if (_sameValue(now, value) || isLast && lastEdit.isStoredAs(value)) {
       if (isLast) lastEdit.store();
       return now;
     }
@@ -1930,6 +1930,12 @@ final class _FieldEdit<T> {
   // What the server has made of its value, if that is another one.
   ({Object? value})? _storedAs;
 
+  /// Whether the server has made [value] of its value.
+  bool isStoredAs(Object? value) => switch (_storedAs) {
+    (value: final stored) => CollectionEdits._sameValue(stored, value),
+    null => false,
+  };
+
   /// Its value was stored, as [value].
   void storeAs(Object? value) {
     _storedAs = CollectionEdits._sameValue(value, after)
@@ -2139,6 +2145,9 @@ final class _Unsettled<T> {
   // are stored.
   final _news = <_News<T>>[];
 
+  // What lay under those of [_passed].
+  final _passedNews = <_News<T>>[];
+
   /// [value] came from elsewhere.
   void receive(Object? value) => _news.add(
     _News(value, isOf: this, from: _stored, after: _lastNumber),
@@ -2158,8 +2167,10 @@ final class _Unsettled<T> {
 
   /// What came from elsewhere and lies under [turn], although that one has put
   /// it there: it was stored as [value].
-  _News<T>? newsOf(_Turn<T> turn, Object? value) =>
-      _news.where((news) => news.isMadeBy(turn, value)).lastOrNull;
+  _News<T>? newsOf(_Turn<T> turn, Object? value) => _passedNews
+      .followedBy(_news)
+      .where((news) => news.isMadeBy(turn, value))
+      .lastOrNull;
 
   /// Puts [news] under the [turns] and over the [late] ones.
   void lay(_News<T> news) {
@@ -2306,9 +2317,11 @@ final class _Unsettled<T> {
     for (final news in _news) {
       news.base = null;
     }
-    _news.removeWhere(
-      (news) => news.after <= turn._number || news.canBeOf(turn, stored),
-    );
+    _news.removeWhere((news) {
+      final isOver = news.after <= turn._number || news.canBeOf(turn, stored);
+      if (isOver && news.isLaid) _passedNews.add(news);
+      return isOver;
+    });
     _stored = math.max(_stored, turn._number);
     _storedAs = stored;
     turns.removeWhere((other) {
@@ -2319,6 +2332,7 @@ final class _Unsettled<T> {
     });
     _givenUp.removeWhere((other) => other._number <= turn._number);
     _passed.removeWhere((other) => !other.isOpen);
+    if (_passed.isEmpty) _passedNews.clear();
     held = stored;
     heldAs = CollectionEdits._sameValue(value, stored) ? null : (value: value);
     late.removeWhere((other) => other.turn._number < turn._number);
