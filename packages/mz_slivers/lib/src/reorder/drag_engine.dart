@@ -1087,6 +1087,7 @@ final class MzReorderEngine {
     final pressed = _pendingDragItem;
     _pendingDragItem = null;
     return pressed != null &&
+            pressed.mounted &&
             identical(_items[pressed.index], pressed) &&
             _isUnder(pressed, position)
         ? pressed

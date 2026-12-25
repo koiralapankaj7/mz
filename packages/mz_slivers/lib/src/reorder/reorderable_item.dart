@@ -826,6 +826,7 @@ class _MzItemRowElement extends RenderObjectElement
           ? null
           : (MzReorderableItemState._(this, newWidget.engine!).._init());
     } else {
+      _reorder?._widget = newWidget;
       _reorder?._didUpdateWidget(oldWidget);
     }
     rebuild(force: true);
@@ -913,9 +914,10 @@ class MzReorderScope extends InheritedWidget {
 /// the item with the reorder engine and driving its displacement during drags.
 @internal
 class MzReorderableItemState {
-  MzReorderableItemState._(this._el, this.engine);
+  MzReorderableItemState._(this._el, this.engine) : _widget = _el.widget;
 
   final _MzItemRowElement _el;
+  MzItemRow _widget;
 
   /// The list's reorder engine.
   ///
@@ -927,7 +929,7 @@ class MzReorderableItemState {
   BuildContext get context => _el;
 
   /// The row widget.
-  MzItemRow get widget => _el.widget;
+  MzItemRow get widget => _el.mounted ? _el.widget : _widget;
 
   /// Whether this row's element is currently mounted.
   bool get mounted => _el.mounted;

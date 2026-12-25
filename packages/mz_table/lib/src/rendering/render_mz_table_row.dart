@@ -1524,21 +1524,17 @@ class RenderMzTableRow extends RenderBox
 
   double get _effectiveColumnCache {
     final c = _scope.columnCacheExtent;
-    return _w.role == .filter
-        ? 0
-        : _w.role == .data &&
-              _w.extent != null &&
-              _scope.plan.hasWidgetColumns &&
-              c > 0 &&
-              c.isFinite
+    return _w.role == .data &&
+            _w.extent != null &&
+            _scope.plan.hasWidgetColumns &&
+            c > 0 &&
+            c.isFinite
         ? (_verticallyVisible
               ? (_w.index == 0
                     ? c
-                    : leadingPixels != 0 || trailingPixels != 0
-                    ? (_w.index.isOdd ? c * 0.25 : c)
                     : _w.index.isOdd
-                    ? math.min(c * 0.25, bodyPixels * 0.5)
-                    : math.min(c, c * 0.25 + bodyPixels * 0.5))
+                    ? 0
+                    : c * 0.25)
               : 0)
         : c;
   }

@@ -242,7 +242,12 @@ List<String> _model(List<_M> source, _Setup s, _Query q) {
       if (value == null) {
         direct.add(m);
       } else {
-        (buckets['$value'] ??= []).add(m);
+        final text = value == 0
+            ? '0'
+            : value is double && '$value'.endsWith('.0')
+            ? '$value'.substring(0, '$value'.length - 2)
+            : '$value';
+        (buckets[text] ??= []).add(m);
       }
     }
     var keys = buckets.keys.toList();
