@@ -817,6 +817,54 @@ void _revealIndexTests() {
     expect(tester.getTopLeft(find.text('s300')).dy, 300);
   });
 
+  for (final alignment in [0.0, 0.5, 1.0]) {
+    testWidgets('a row taller than the view stands at alignment $alignment '
+        'where Scrollable.ensureVisible puts it', (tester) async {
+      Widget row(int i) => SizedBox(
+        key: ValueKey(i),
+        height: i == 20 ? 900 : 60,
+        child: Text('$i'),
+      );
+      Future<double> topOf(Widget list, Future<void> Function() show) async {
+        await tester.pumpWidget(
+          Directionality(textDirection: TextDirection.ltr, child: list),
+        );
+        await show();
+        await tester.pumpAndSettle();
+        return tester.getTopLeft(find.text('20')).dy;
+      }
+
+      final flutter = await topOf(
+        SingleChildScrollView(
+          child: Column(children: [for (var i = 0; i < 40; i++) row(i)]),
+        ),
+        () => Scrollable.ensureVisible(
+          tester.element(find.text('20')),
+          alignment: alignment,
+        ),
+      );
+      final key = GlobalKey<MzSliverState>();
+      final ours = await topOf(
+        CustomScrollView(
+          slivers: [
+            MzSliver(
+              key: key,
+              delegate: MzSliverChildBuilderDelegate(
+                builder: (_, i) => row(i),
+                childCount: 40,
+              ),
+            ),
+          ],
+        ),
+        () async => unawaited(
+          key.currentState!.revealIndex(20, alignment: alignment),
+        ),
+      );
+      expect(ours, moreOrLessEquals(flutter));
+      expect(ours + 900, moreOrLessEquals(900 - 300 * alignment));
+    });
+  }
+
   testWidgets('alignment clamps to the scroll range', (tester) async {
     final key = await _pumpList(tester);
     unawaited(key.currentState!.revealIndex(1000, alignment: 0));

@@ -983,7 +983,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
       final top = alignment != null
           ? targetLead +
                 (reverse ? 1 - alignment : alignment) *
-                    math.max(0.0, vpExtent - targetLead - trailing - h)
+                    (vpExtent - targetLead - trailing - h)
           : toLeading!
           ? targetLead
           : vpExtent - trailing - h;
