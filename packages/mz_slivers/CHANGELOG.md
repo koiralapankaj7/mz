@@ -93,6 +93,9 @@
   focused widget no longer hears it, and a dialog around the list stays open.
   `Escape` in a dialog that only its buttons close no longer closes a detail
   behind the dialog.
+- A drag of a row that is taller than its list scrolls towards the edge that the
+  pointer is at. It threw "Drag target size is larger than scrollable size" in
+  debug mode.
 - Nothing in the package animates while the platform or
   `MediaQuery.disableAnimations` asks for no animations: the glow of tree
   guides, layout transitions, rows that make room, drops and reveals. A change
@@ -161,6 +164,9 @@
 
 **Pinned headers and footers**
 
+- `revealIndex` and `ensureVisible` with an `alignment` showed the start of a row
+  that is taller than the view. They place it as `Scrollable.ensureVisible` does:
+  its end at 1.0, its middle at 0.5.
 - `revealIndex` left an item hidden behind pinned headers in a small view under
   a pinned app bar.
 - A pinned header could be taken for the first item while deeper levels of
