@@ -22,6 +22,20 @@ abstract interface class _EventRun<T> {
   void ended();
 }
 
+// A [BaseEvent.keylessLane] among the keys, where it equals none of these.
+@immutable
+class _Lane {
+  const _Lane(this.lane);
+
+  final Object lane;
+
+  @override
+  bool operator ==(Object other) => other is _Lane && other.lane == lane;
+
+  @override
+  int get hashCode => lane.hashCode;
+}
+
 // Wraps an event for queue processing with lifecycle management.
 // Handles the full event lifecycle: queue -> run -> complete/error/cancel.
 // Optimized to keep synchronous events synchronous (no Future overhead).
@@ -128,7 +142,12 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   late EventError _errorState;
 
   @override
-  Object? get concurrencyKey => _key ?? _event.keylessLane;
+  late final Object? concurrencyKey =
+      _key ??
+      switch (_event.keylessLane) {
+        final lane? => _Lane(lane),
+        null => null,
+      };
 
   // The key it was accepted with, which its operation has as well.
   late final Object? _key = _event.concurrencyKey;

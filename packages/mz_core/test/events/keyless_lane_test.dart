@@ -4,7 +4,12 @@ import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
 class _Event extends BaseEvent<void> {
-  _Event(this.run, {this.keylessLane, this.concurrencyKey});
+  _Event(
+    this.run, {
+    this.keylessLane,
+    this.concurrencyKey,
+    this.conflictPolicy,
+  });
 
   final FutureOr<Object?> Function() run;
 
@@ -13,6 +18,9 @@ class _Event extends BaseEvent<void> {
 
   @override
   final Object? concurrencyKey;
+
+  @override
+  final KeyConflictPolicy? conflictPolicy;
 
   @override
   FutureOr<Object?> buildAction(EventManager<void> manager) => run();
@@ -76,6 +84,28 @@ void main() {
     await first;
     await second;
   });
+
+  for (final policy in KeyConflictPolicy.values) {
+    test(
+      'a key that equals a lane has nothing to do with it: $policy',
+      () async {
+        final gate = Completer<Object?>();
+        final laned = _Event(() => gate.future, keylessLane: 'a');
+        final call = manager.enqueue(laned);
+        var runs = 0;
+        await manager.enqueue(
+          _Event(
+            () async => runs++,
+            concurrencyKey: 'a',
+            conflictPolicy: policy,
+          ),
+        );
+        expect(runs, 1);
+        gate.complete('stored');
+        expect(await call, 'stored');
+      },
+    );
+  }
 
   test('a synchronous event with a lane still needs no future', () {
     expect(manager.enqueue(_Event(() => 1, keylessLane: 'calls')), 1);
