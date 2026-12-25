@@ -142,7 +142,10 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   row the focus may rest on, so a key passes the run in one call.
 - `MzTableController.cursor` (`MzCellCursor`) holds `MzCellPosition`
   (`row`, `rowKey`, `column`, `active`, `byKeyboard`, `isHeader`, `headerLevel`;
-  or `MzCellPosition.header(...)`).
+  or `MzCellPosition.header(...)`). Selected cells go with it: every move of the
+  user selects the cell the cursor goes to, also Tab and Enter out of an editor;
+  code that puts it on a cell outside the selection selects that cell
+  (unreported), on one inside leaves the selection.
 - Callbacks: `onCursorChanged(MzCursorChange)`, `onCursorPastEnd(MzCursorPastEnd)`,
   `onCellActivate(MzCellActivate)`.
 - Default shortcuts come from `MzTable.defaultShortcuts` /
@@ -257,6 +260,7 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   `onUndo: (MzEditUndo)`, `onRedo: (MzEditRedo)`.
 - **Clipboard (`MzTableClipboard`)**: enables copy automatically (`copyHeaders: false`),
   and reports `onPaste(MzCellPaste)`, `onCut(MzCellCut)`, `onClear(MzCellClear)`.
+  Empty the `cells` of a cut and a clear: `(row, columns)` as the table shows them.
   Write a paste to `event.targetRows` x `event.targetColumns`, skipping the
   `null`s of `event.values`; `event.overflow` holds the lines past the last row.
   A paste of cells this app copied also gives each cell's value:

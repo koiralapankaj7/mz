@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 
 import '../controller/collection_controller.dart';
 import '../core/core.dart';
+import 'running_sum.dart';
 import 'value_filter.dart';
 
 /// Predicate evaluated against a field value (and optionally field-wide
@@ -792,13 +793,11 @@ class HighlightRules<T, S> with ChangeListenable {
 // One field's sorted numeric values and running sum, updated incrementally.
 final class _FieldStats {
   _FieldStats.of(List<double> values) : sorted = values..sort() {
-    for (final value in values) {
-      sum += value;
-    }
+    _sumUp();
   }
 
   final List<double> sorted;
-  double sum = 0;
+  var _sum = RunningSum();
 
   double get min => sorted.isEmpty ? 0 : sorted.first;
   double get max => sorted.isEmpty ? 0 : sorted.last;
@@ -806,6 +805,7 @@ final class _FieldStats {
   double get average {
     final count = sorted.length;
     if (count == 0) return 0;
+    final sum = _sum.value;
     if (sum.isFinite) return sum / count;
     var mean = 0.0;
     for (final v in sorted) {
@@ -816,24 +816,20 @@ final class _FieldStats {
 
   void add(double value) {
     sorted.insert(_lowerBound(value), value);
-    sum += value;
+    _sum.add(value);
   }
 
   void remove(double value) {
     final at = _lowerBound(value);
     if (at < sorted.length && sorted[at] == value) {
       sorted.removeAt(at);
-      sum -= value;
-      if (!sum.isFinite) _recomputeSum();
+      if (!_sum.remove(value)) _sumUp();
     }
   }
 
-  void _recomputeSum() {
-    var total = 0.0;
-    for (final v in sorted) {
-      total += v;
-    }
-    sum = total;
+  void _sumUp() {
+    _sum = RunningSum();
+    sorted.forEach(_sum.add);
   }
 
   int _lowerBound(double value) {

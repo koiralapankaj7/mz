@@ -672,6 +672,7 @@ final class _CellPass {
           leaves,
           marks.shownRangesFor(row.solution),
           indexById,
+          row.solution,
         ),
       );
     }(),

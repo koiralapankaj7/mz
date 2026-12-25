@@ -14,6 +14,10 @@ import 'package:mz_table/src/theme/mz_table_style.dart';
 /// their places in order.
 typedef MzSelectionBlock = ({int top, int bottom, List<int> columns});
 
+/// Rows from the top down and the shown columns selected in each of them, by
+/// their places in order.
+typedef MzTakenCells = (List<int> rows, List<int> columns);
+
 /// The cells a table's commands act on, worked out in one place: those of its
 /// ranges, else of its ticked rows, else the focused cell (in row focus, its
 /// row).
@@ -42,7 +46,7 @@ class MzSelectionResolution {
            geometry,
            solution,
          ))
-           ?range.rectIn(leaves, plan.allLeaves),
+           ?range.rectIn(leaves, plan.allLeaves, solution),
        ]);
 
   /// Creates the resolution of the ticked [rows]: all their cells.
@@ -133,11 +137,12 @@ class MzSelectionResolution {
   /// it.
   bool get isEmpty => !ticked && blocks.every((b) => rowsOf(b).isEmpty);
 
-  /// The cells as ranges, each in one of them: runs of enabled data rows by
-  /// runs of shown columns.
-  List<MzCellRange> get ranges => [
+  /// The cells a command takes: the enabled data rows of each block, from the
+  /// top down, with the columns selected in all of them.
+  List<MzTakenCells> get taken => [
     for (final block in blocks)
-      ...mzRangesOf(rowsOf(block), block.columns, leaves),
+      if (rowsOf(block).toList() case final rows when rows.isNotEmpty)
+        (rows, block.columns),
   ];
 
   /// The first to the last cell of cells that are one block.
@@ -172,15 +177,23 @@ class MzSelectionResolution {
   }
 }
 
-/// The cells of [rows] in the [columns] of [leaves] (their places), both in
-/// order, as ranges without a gap.
+/// The [taken] cells as ranges, each in one of them: runs of rows by runs of
+/// the shown columns [leaves].
 @internal
-List<MzCellRange> mzRangesOf(
-  Iterable<int> rows,
-  List<int> columns,
+List<MzCellRange> mzRangesOf(List<MzTakenCells> taken, List<MzColumn> leaves) =>
+    [
+      for (final (rows, columns) in taken)
+        for (final (top, bottom) in mzRunsOf(rows))
+          for (final (first, last) in mzRunsOf(columns))
+            MzCellRange(top, leaves[first].id, bottom, leaves[last].id),
+    ];
+
+/// The [taken] cells by row: its index with the ids of its columns.
+@internal
+Iterable<(int, List<Object>)> mzCellsOf(
+  List<MzTakenCells> taken,
   List<MzColumn> leaves,
-) => [
-  for (final (top, bottom) in mzRunsOf(rows))
-    for (final (first, last) in mzRunsOf(columns))
-      MzCellRange(top, leaves[first].id, bottom, leaves[last].id),
-];
+) => taken.expand((cells) {
+  final ids = [for (final c in cells.$2) leaves[c].id];
+  return cells.$1.map((row) => (row, ids));
+});

@@ -117,7 +117,8 @@ class PageResponse<T> {
 
 /// How a collection applies a [PageResponse] to the items it currently holds.
 enum PageApplication {
-  /// Appends unique new identities after the current source order.
+  /// Appends unique new identities after the current source order. A response
+  /// item with a stored identity replaces the stored item where it is.
   append,
 
   /// Places response identities before the current source order.

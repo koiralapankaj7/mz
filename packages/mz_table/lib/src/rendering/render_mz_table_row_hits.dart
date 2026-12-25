@@ -181,10 +181,7 @@ final class MzRowHits {
     final marks = row.cursorMarks;
     if (marks == null || marks.fillHandleColor == null) return false;
     final leaves = row.markLeaves ?? row.plan.displayLeavesAt(row.size.width);
-    final handle = marks.fillHandleOf(
-      leaves,
-      marks.shownRangesFor(row.solution),
-    );
+    final handle = marks.fillHandleOf(leaves, row.solution);
     if (handle == null ||
         (handle.$2 != row.index && handle.$2 != row.index - 1)) {
       return false;

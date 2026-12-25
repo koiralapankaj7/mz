@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
+import 'package:mz_table/src/rendering/mz_text_cache.dart' show mzHoldMinus;
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
@@ -38,7 +39,9 @@ enum MzRangeAggregate {
 /// [range] (clamped to [MzTableDelegate.rowCount]).
 ///
 /// The table never aggregates domain data directly; the application reads its
-/// own values for [range] and returns the desired [MzRangeAggregate] map.
+/// own values for the cells of [MzTableController.selectedCells], which has
+/// them as the table shows them, and returns the desired [MzRangeAggregate]
+/// map.
 typedef MzRangeAggregates = Map<MzRangeAggregate, num> Function(
   MzCellRange range,
 );
@@ -183,7 +186,10 @@ class MzTableStatusBar extends StatelessWidget {
                         k,
                         k == .count && value.isFinite
                             ? words.formatCount(value.round())
-                            : (format ?? MzColumn.defaultFormat)(value),
+                            : mzHoldMinus(
+                                (format ?? MzColumn.defaultFormat)(value),
+                                Directionality.of(context),
+                              ),
                       ),
                     ),
                 ],

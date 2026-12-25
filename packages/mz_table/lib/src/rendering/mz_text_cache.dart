@@ -8,6 +8,23 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/pinning/mz_pin_shadow.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
+final RegExp _beforeMinus = RegExp(
+  r'^(?=[-\u2212]\p{Sc}?[0-9])',
+  multiLine: true,
+  unicode: true,
+);
+
+/// [text] as it is shown in [direction].
+///
+/// From right to left the minus of a number would stand behind it, as in
+/// "36.34-": a left-to-right mark holds it in front. Only for what is painted;
+/// copy, export and semantics keep the text of the cell.
+@internal
+String mzHoldMinus(String text, TextDirection direction) =>
+    direction == TextDirection.ltr
+    ? text
+    : text.replaceAll(_beforeMinus, '\u200e');
+
 /// A reference-counted, pre-laid-out [ui.Paragraph] managed by [MzTextCache].
 ///
 /// Paragraphs are laid out once—either as a single unbounded line or wrapped
@@ -543,7 +560,7 @@ final class MzTextCache {
       ..pushStyle(slot.textStyle);
     switch (key.text) {
       case final String text:
-        builder.addText(text);
+        builder.addText(mzHoldMinus(text, slot.direction));
       case final InlineSpan span:
         if (_containsWidgetSpan(span)) {
           throw ArgumentError(
@@ -551,6 +568,13 @@ final class MzTextCache {
             'painted text cells lay out a dart:ui Paragraph without child '
             'widgets. Use MzColumn.cellBuilder to render inline widgets.',
           );
+        }
+        // The matches of a search make a span of the text.
+        if (slot.direction == TextDirection.rtl &&
+            span
+                .toPlainText(includeSemanticsLabels: false)
+                .startsWith(_beforeMinus)) {
+          builder.addText('\u200e');
         }
         final spacing = slot.settings.spacing;
         (spacing == null ? span : _spaced(span, spacing)).build(

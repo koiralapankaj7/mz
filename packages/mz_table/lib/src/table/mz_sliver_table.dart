@@ -770,7 +770,6 @@ class _MzSliverTableState extends State<MzSliverTable>
   bool _guideVisible = true;
   bool _hasCondGuideGlow = false;
 
-  static const Color _kDefaultGuideColor = Color(0x33000000);
   static const double _kDefaultGuideStrokeWidth = 1.5;
   static const int _kMaxCondGlowScan = 256;
 
@@ -781,22 +780,15 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (raw == null) return null;
     final toggle = resolvedTheme.toggleTheme;
     final safeIndent = mzResolvedTreeIndent(tree, resolvedTheme);
-    final fromTheme = tree.guides == null;
-    final resolvedColor =
-        fromTheme &&
-            raw.color == _kDefaultGuideColor &&
-            toggle.guideColor != null
-        ? toggle.guideColor!
-        : raw.color;
     final resolvedStroke =
-        fromTheme &&
+        tree.guides == null &&
             raw.strokeWidth == _kDefaultGuideStrokeWidth &&
             toggle.guideStrokeWidth != null
         ? toggle.guideStrokeWidth!
         : raw.strokeWidth;
     return raw.copyWith(
       indent: safeIndent,
-      color: resolvedColor,
+      color: raw.color ?? toggle.guideColor,
       hoverColor: raw.hoverColor ?? toggle.guideHoverColor,
       activeColor: raw.activeColor ?? toggle.guideActiveColor,
       strokeWidth: resolvedStroke,
@@ -1490,17 +1482,13 @@ class _MzSliverTableState extends State<MzSliverTable>
     _syncEscape();
     _syncBrowserMenu();
     final prevPlan = activeColumnPlan;
-    final columns = resolveColumnPlan();
+    final was = resolveColumnPlan() ? prevPlan : null;
     _inDraftBuild(_controller?.existingDraft, () {
       _takeController();
       _syncControllerListeners();
       _inDraftBuild(_controller?.existingDraft, () {
         _updateFocusNode(oldWidget);
-        _screenStateFollows(
-          rows: generation != stamp,
-          columns: columns,
-          prevPlan: prevPlan,
-        );
+        _screenStateFollows(rows: generation != stamp, was: was);
       });
     });
     assert(
@@ -1537,9 +1525,9 @@ class _MzSliverTableState extends State<MzSliverTable>
     _ => null,
   };
 
-  // Between two builds ([rows]: the stamp moved; [columns]: a new plan)
-  // the screen state that points into rows and columns follows them, once,
-  // as `SliverReorderableList.didUpdateWidget` ends a drag; a keyed cell
+  // Between two builds ([rows]: the stamp moved; [was]: the plan before a new
+  // one) the screen state that points into rows and columns follows them,
+  // once, as `SliverReorderableList.didUpdateWidget` ends a drag; a keyed cell
   // is found again on every build (A9-2). The cursor and ranges are
   // addresses, clamped where read (`mzColumnPlaceOf`).
   //
@@ -1561,11 +1549,7 @@ class _MzSliverTableState extends State<MzSliverTable>
   //
   // Nothing is reported: the app made the change (rule 5). Only a drag the
   // app heard start is told over ([MzDragReport]).
-  void _screenStateFollows({
-    required bool rows,
-    required bool columns,
-    MzColumnPlan? prevPlan,
-  }) {
+  void _screenStateFollows({required bool rows, MzColumnPlan? was}) {
     assert(
       !rows || mzDebugCheckRowKeys(widget.delegate, _followsData(widget)),
       'a table whose features follow data has row keys',
@@ -1573,11 +1557,9 @@ class _MzSliverTableState extends State<MzSliverTable>
     final ctrl = controller;
     final own = widget.controller == null;
     final plan = columnPlan;
-    final ranges = rows || columns ? ctrl.existingRange : null;
     final cursor = ctrl.cursor;
-    final moved = ranges?.follow(this, cursor, rows: rows, from: prevPlan);
-    if (moved ?? false) _markChanged();
-    if (columns && own) {
+    if (rows || was != null) rangesFollow(rows: rows, was: was);
+    if (was != null && own) {
       ctrl.dropFilterDrafts((id) => plan.columnById(id) != null);
     }
     // An unkeyed row is its index, as `ListView` keeps state by index:
@@ -1630,6 +1612,23 @@ class _MzSliverTableState extends State<MzSliverTable>
       ctrl.existingDraft?.clear();
     }
   }
+
+  @override
+  List<Object>? columnOrder;
+
+  @override
+  void rangesFollow({required bool rows, MzColumnPlan? was}) {
+    final (from, width) = (columnOrder, columnsWidth);
+    if (width != null) columnOrder = columnPlan.columnOrderAt(width);
+    final (ranges, at) = (controller.existingRange, controller.cursor);
+    if (ranges?.follow(this, at, rows: rows, from: from, was: was) ?? false) {
+      _markChanged();
+    }
+  }
+
+  @override
+  Iterable<(int, List<Object>)> selectedCells(MzTableDelegate? rows) =>
+      _keys.currentState?.selectedCells(rows) ?? const [];
 
   void _inDraftBuild(MzEditDraft? d, VoidCallback fn) =>
       d == null ? fn() : d.whileBuilding(fn);
@@ -1796,7 +1795,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     resolveColumnPlan();
     _inDraftBuild(
       _controller?.existingDraft,
-      () => _screenStateFollows(rows: true, columns: false),
+      () => _screenStateFollows(rows: true),
     );
     final guides = _resolvedTreeGuides(theme);
     if (_guideHover case final gh?) {
@@ -1857,12 +1856,11 @@ class _MzSliverTableState extends State<MzSliverTable>
   FocusNode get rowFocusNode => focusNode;
 
   @override
-  double? get columnsWidth {
-    final sliver = (tableNodeKey.currentContext as Element?)?.renderObject;
-    return sliver is RenderSliver && sliver.attached
-        ? sliver.constraints.crossAxisExtent
-        : null;
-  }
+  double? get columnsWidth =>
+      switch ((tableNodeKey.currentContext as Element?)?.renderObject) {
+        RenderMzTableNode(attached: true, :final columnsWidth) => columnsWidth,
+        _ => null,
+      };
 
   bool get _keysBusy =>
       (keys.currentState?.menuHoldsFocus ?? false) ||

@@ -60,9 +60,10 @@ final class MzRowCellPainter {
       leaves,
       marks.shownRangesFor(s),
       idx,
+      s,
     );
     _passFill = marks.fillHandleFromRects(rects);
-    _passFillPreview = marks.resolveFillPreview(leaves, idx);
+    _passFillPreview = marks.resolveFillPreview(leaves, idx, s);
   }
 
   /// Clears transient per-paint mark pass references.
@@ -717,7 +718,7 @@ final class MzRowCellPainter {
             glowProgress: progress,
             anchorRatio: anchorRatio,
             axis: Axis.vertical,
-            baseColor: color ?? guides.color,
+            baseColor: color ?? guides.restingColor,
             activeGradient: isActive
                 ? guides.activeGradient
                 : guides.hoverGradient,

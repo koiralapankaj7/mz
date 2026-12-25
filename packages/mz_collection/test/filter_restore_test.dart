@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 typedef _R = ({String status, int priority, double score, bool done});
 
 void main() {
@@ -63,6 +65,47 @@ void main() {
     manager.clear();
     manager.restoreState(FilterSnapshot.fromQueryString(query));
     expect(manager.getFilter<String>('status')!.values, texts);
+  });
+
+  test('gives back any text that looks like a number', () {
+    const parts = ['0', '1', '3', '.', '.0', '-', 'e', '+', ' ', 'x', ','];
+    for (final seed in fuzzSeeds(300)) {
+      final random = Random(seed);
+      final texts = {
+        '${random.nextInt(20)}.0',
+        for (var i = random.nextInt(4); i > 0; i--)
+          [
+            for (var j = random.nextInt(5); j >= 0; j--)
+              parts[random.nextInt(parts.length)],
+          ].join(),
+      };
+      final status = manager['status']!..setAll(texts);
+      var saved = manager.captureState();
+      // A snapshot that was read can be written again.
+      for (var i = 0; i < 2; i++) {
+        saved = FilterSnapshot.fromQueryString(saved.toQueryString());
+      }
+      status.clear();
+      manager.restoreState(saved);
+      expect(status.values, texts, reason: 'seed $seed');
+    }
+  });
+
+  test('keeps numbers that JSON does not have', () {
+    const scores = [double.infinity, double.negativeInfinity, double.nan, 1.5];
+    manager['score']!.setAll(scores);
+    final saved = manager.captureState();
+    for (final read in [
+      FilterSnapshot.fromJson(
+        jsonDecode(jsonEncode(saved.toJson())) as Map<String, dynamic>,
+      ),
+      FilterSnapshot.fromQueryString(saved.toQueryString()),
+    ]) {
+      manager
+        ..clear()
+        ..restoreState(read);
+      expect('${manager['score']!.values.toList()}', '$scores');
+    }
   });
 
   test('reads typed values from text a URL spells another way', () {

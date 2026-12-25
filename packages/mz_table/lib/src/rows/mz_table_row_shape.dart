@@ -24,6 +24,14 @@ typedef MzRowLongPress = ({
   PointerDeviceKind kind,
 });
 
+/// Whether a pointer of [kind] hovers: a mouse or a stylus, which
+/// [MouseTracker] follows until it leaves.
+///
+/// A browser reports a hover of a finger that was lifted as well; nothing would
+/// end that one.
+@internal
+bool mzHovers(PointerDeviceKind kind) => kind == .mouse || kind == .stylus;
+
 /// The fixed shape of every row of a table (header, data and special
 /// rows alike): one widget, one element, and one render box around the row,
 /// taking the row's pointer input, its padding, its detail area, and its swipe.
@@ -134,7 +142,8 @@ class MzTableRowShape extends RenderObjectWidget {
   /// The mouse cursor at shape-local [Offset]; null for defer.
   final MouseCursor Function(BuildContext row, Offset local)? cursorAt;
 
-  /// A primary press on the row.
+  /// A primary press on the row: a mouse button as it goes down, a finger or a
+  /// stylus as its tap is over or its drag begins.
   final MzRowPointerCallback<TapDragDownDetails>? onPress;
 
   /// Pointer movement during a press on the row.
@@ -648,8 +657,8 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
       _primary,
       when: widget.onTap != null || widget.onPress != null,
     );
-    _doubleTapRecognizer = _keep(
-      _doubleTapRecognizer,
+    _doubleTap = _keep(
+      _doubleTap,
       when: widget.onDoubleTap != null,
     );
     _secondaryTap = _keep(_secondaryTap, when: widget.onSecondaryTap != null);
@@ -695,63 +704,69 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
       (_w.onEnter != null || _w.onExit != null || _w.cursorAt != null);
 
   TapAndPanGestureRecognizer? _primary;
-  DoubleTapGestureRecognizer? _doubleTapRecognizer;
+  DoubleTapGestureRecognizer? _doubleTap;
   TapGestureRecognizer? _secondaryTap;
   _MzRowLongPress? _longPress;
 
   @visibleForTesting
   List<GestureRecognizer> get debugRecognizers => [
     ?_primary,
-    ?_doubleTapRecognizer,
+    ?_doubleTap,
     ?_secondaryTap,
     ?_longPress,
   ];
 
-  void Function(D) _on<D>(MzRowPointerCallback<D>? Function() cb) => (d) {
-    if (_host.mounted) cb()?.call(_ctx, d);
-  };
+  void _tell<D>(MzRowPointerCallback<D>? callback, D details) {
+    if (_host.mounted) callback?.call(_ctx, details);
+  }
+
+  // The press that is not told yet. A finger or a stylus may rest and then
+  // scroll: its press waits until the gesture is a tap or a drag on this row.
+  TapDragDownDetails? _waiting;
+
+  void _press() {
+    if (_waiting case final down?) _tell(_w.onPress, down);
+    _waiting = null;
+  }
 
   TapAndPanGestureRecognizer get _primaryRecognizer =>
       _primary ??= TapAndPanGestureRecognizer(debugOwner: this)
         ..dragStartBehavior = DragStartBehavior.down
         ..gestureSettings = _gestureSettings
-        ..onTapDown = _on(() => _w.onPress)
-        ..onTapUp = _on(() => _w.onTap)
+        ..onTapDown = ((d) {
+          _waiting = d;
+          if (d.kind == .mouse || d.kind == .trackpad) _press();
+        })
+        ..onTapUp = ((d) {
+          _press();
+          _tell(_w.onTap, d);
+        })
+        ..onDragStart = ((_) => _press())
         ..onDragUpdate = _host._pressDrag
         ..onDragEnd = _host._pressDragEnd
         ..onCancel = (() => _host._pressDragEnd(null));
 
-  TapDownDetails? _secondDown;
+  late TapDownDetails _secondDown;
 
-  DoubleTapGestureRecognizer get _doubleTap =>
-      _doubleTapRecognizer ??= DoubleTapGestureRecognizer(debugOwner: this)
+  DoubleTapGestureRecognizer get _doubleTapRecognizer =>
+      _doubleTap ??= DoubleTapGestureRecognizer(debugOwner: this)
         ..gestureSettings = _gestureSettings
         ..onDoubleTapDown = ((d) => _secondDown = d)
-        ..onDoubleTap = () {
-          final down = _secondDown;
-          _secondDown = null;
-          if (down != null && _host.mounted) _w.onDoubleTap?.call(_ctx, down);
-        }
-        ..onDoubleTapCancel = (() => _secondDown = null);
+        ..onDoubleTap = (() => _tell(_w.onDoubleTap, _secondDown));
 
   TapGestureRecognizer get _secondaryTapRecognizer =>
       _secondaryTap ??= TapGestureRecognizer(debugOwner: this)
         ..gestureSettings = _gestureSettings
-        ..onSecondaryTapUp = _on(() => _w.onSecondaryTap);
+        ..onSecondaryTapUp = ((d) => _tell(_w.onSecondaryTap, d));
 
   _MzRowLongPress get _longPressRecognizer => _longPress ??=
       _MzRowLongPress(debugOwner: this, supportedDevices: _w.longPressDevices)
         ..gestureSettings = _gestureSettings
-        ..onLongPressStart = ((d) {
-          if (_host.mounted) {
-            _w.onLongPress?.call(_ctx, (start: d, kind: _longPress!.pressKind));
-          }
-        })
-        ..onLongPressDown = _on(() => _w.onLongPressDown)
-        ..onLongPressCancel = (() {
-          if (_host.mounted) _w.onLongPressCancel?.call(_ctx, null);
-        })
-        ..onLongPressEnd = _on(() => _w.onLongPressEnd);
+        ..onLongPressStart = ((d) =>
+            _tell(_w.onLongPress, (start: d, kind: _longPress!.pressKind)))
+        ..onLongPressDown = ((d) => _tell(_w.onLongPressDown, d))
+        ..onLongPressCancel = (() => _tell(_w.onLongPressCancel, null))
+        ..onLongPressEnd = ((d) => _tell(_w.onLongPressEnd, d));
 
   /// The row's render object (the shape's child).
   RenderBox? get row => _row;
@@ -975,6 +990,7 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (!_host.mounted) return;
+    if (event is PointerHoverEvent && !mzHovers(event.kind)) return;
     if (_onDetail(entry.localPosition)) {
       if (event is PointerHoverEvent) {
         _host._exit(
@@ -1006,7 +1022,7 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
         ..eagerVictoryOnDrag = w.onPressDrag != null
         ..addPointer(event);
     }
-    if (w.onDoubleTap != null) _doubleTap.addPointer(event);
+    if (w.onDoubleTap != null) _doubleTapRecognizer.addPointer(event);
     if (w.onSecondaryTap != null) _secondaryTapRecognizer.addPointer(event);
     if (w.onLongPress != null || w.onLongPressEnd != null) {
       _longPressRecognizer.addPointer(event);

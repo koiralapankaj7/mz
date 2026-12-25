@@ -80,6 +80,14 @@ abstract interface class MzTableViewClient {
   /// The active [MzColumnPlan] resolved by this table, or `null` before the
   /// first plan is computed or after disposal.
   MzColumnPlan? get activeColumnPlan;
+
+  /// The id of every column in the order the table shows them in, a hidden one
+  /// at the place it would show at ([MzColumnPlan.columnOrderAt]); null before
+  /// the table has a width.
+  List<Object>? get columnOrder;
+
+  /// See [MzTableController.selectedCells].
+  Iterable<(int, List<Object>)> selectedCells(MzTableDelegate? rows);
 }
 
 /// Controller for table-owned view state shared with surrounding widgets.
@@ -262,13 +270,23 @@ class MzTableController {
   /// When multiple tables are briefly attached (for example during an
   /// [AnimatedSwitcher] transition), returns the most recently attached
   /// table's plan.
-  MzColumnPlan? get columnPlan {
-    if (_disposed) return null;
-    for (var i = _clients.length - 1; i >= 0; i--) {
-      if (_clients[i].activeColumnPlan case final plan?) return plan;
-    }
-    return null;
-  }
+  MzColumnPlan? get columnPlan => _disposed
+      ? null
+      : _clients.reversed.map((c) => c.activeColumnPlan).nonNulls.firstOrNull;
+
+  /// The selected cells as the attached table shows them: the index of each row
+  /// with the ids of the columns selected in it, in display order.
+  ///
+  /// These are the cells of [range] that a copy or a clear takes, each row once
+  /// with all its columns: no disabled or group row, no column the user may not
+  /// select, and the columns between a range's ends as they show at the table's
+  /// width. Empty without a table.
+  ///
+  /// The rows are those the table was last built with, or [rows], where the
+  /// application has newer ones that the table is about to show.
+  Iterable<(int row, List<Object> columns)> selectedCells({
+    MzTableDelegate? rows,
+  }) => (_range?.of ?? _clients.lastOrNull)?.selectedCells(rows) ?? const [];
 
   /// The single attached [MzTableViewClient], or `null` when detached.
   ///

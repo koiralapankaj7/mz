@@ -95,6 +95,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that are there from then on. `group.node.flattenedLength` is the number of
   loaded ones. Nothing changes without a declared number.
 
+- Equal numbers have one group key: rows with `1` and `1.0` from JSON are in one
+  section, and `declareSection([1])` is the section of both. The key of a whole
+  double is `1` on every platform, as it was in JavaScript, and no longer `1.0`.
+  State that you saved with such a key needs the new one, or a `keyBuilder` that
+  gives the former.
+
 **Search**
 
 - `CellSearch` matches every pattern without backtracking. It finds what Dart's
@@ -181,15 +187,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   types `ItemField` and `FieldChange`. `CollectionEdits(write: ...)` hands the
   values of every edit, undo and redo to the application, which can save them.
   It tells with `settle` which ones were stored or given up for newer ones, and
-  with `forget` which ones the server refused: an undo leads to none of those.
-  `settle(isOpen: true)` says that one that was given up can still be answered,
-  and `rebase` that somebody else has put a value under those that are on their
-  way: undo leads there. `settle(storedAs: ...)` gives the values that the server
-  made of others, so that undo does not take those for somebody else's. An undo
-  that was made before such an answer is put right by a second write, of all
-  fields of a row together, or the edit is a step again when nothing tells
-  whether it was undone.
-  `setFields(over: ...)` is for an edit over a value that its row cannot show.
+  with `forget` which ones the server refused: a refused edit is no step.
+  `settle(isOpen: true)` says that one that was given up can still be answered.
+  An undo puts back what each cell showed before the edit, whatever the server
+  made of that edit and whoever has changed the cell since. Edits of rows that
+  are not in the list now, as after a change of the page, can be undone once
+  their rows are back.
 - `ItemField.areSame`, which says whether an edit from one value to the other
   changes a field.
 - `ExportGrid.toMaps({bool useDisplayText = false})` and
@@ -216,6 +219,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opening or closing everything reads the rows once: a grouped tree of 100,000
   rows opens in 10 ms, before in 64. It keeps the totals instead of adding them
   up again.
+- `CollectionController.flushUpdates` applies all queued updates as one edit:
+  1,000 of 100,000 sorted rows took 390 ms, now 9. When a callback throws on one of
+  them, none is applied. Those ahead of it used to stay.
 - The totals of groups that share items follow each edit, instead of asking for
   the key of every item again.
 - `Node.findNode`, `isExpanded`, `mayHaveChildren`, `setExpanded` and
@@ -253,9 +259,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to stay half undone, and `revert` could then leave it so and report no
   changes. Where that fails too, it becomes two steps: the part done and the
   part undone.
-- The same value entered twice in a cell is one step to undo. No undo leads to a
-  refused value that was entered again and replaced before it was sent, and none
-  is offered that changes nothing after a value was stored late.
+- The same value entered twice in a cell is one step to undo, and no undo is
+  offered that changes nothing after a value was stored late.
 - When what a `revert` of `CollectionEdits` wrote is refused, the edits it took
   back are steps again. An undo and a redo that are both refused leave a step of
   several fields whole.
@@ -284,6 +289,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the server is asked.
 - `SortManager.setCurrentById` sorts again after `SortOrder.none`. Values of
   different types always sort in the same order.
+- `CollectionController.configure` followed a manager that had changed before the
+  call only after the next edit, so the rows were sorted, filtered or grouped the
+  old way until then.
+- A tree accepted a cycle of parents that a filter hid. It is refused at once now.
 
 **Selection, filters and search**
 
@@ -296,9 +305,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value, and a `FilterSnapshot` keeps dates through JSON. `fromQueryParams`
   threw for a value with both a comma or percent sign and a non-ASCII letter,
   such as `Café, Inc.`.
+- A text filter such as `3.0` comes back from a URL as it was written, NaN and
+  infinity in a number filter no longer make `jsonEncode` of the state throw, and a
+  range of dates in UTC keeps its end through JSON.
 - A `CellSearch` that reached its limit stays right as items change. It dropped
   to a single match when an update moved a match to another field.
+- A `CellSearch` finds the new text of an item that was changed in place, and is no
+  longer cut off at its limit once the match beyond it is gone.
 - A search pattern of any depth is read without running out of stack.
+
+**Pages**
+
+- A later page that brings a stored item again puts its newer version in the place
+  of the stored one. Of two items with one key in one page the last counts.
+- When the refresh of a section fails, the next page that loads replaces its old
+  items instead of joining them.
 
 **Totals, filling and export**
 
@@ -306,7 +327,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   side by side, also in a column with an infinite value, where they were NaN.
   `first` and `last` follow a section that moves, and the highlights "above
   average" and "below average" mark nothing in a column whose values are all the
-  same.
+  same, and stay right after a very large number was corrected.
 - `CollectionController.queueUpdates` lost what it was given after a flush in
   the same call.
 - `ExportGrid` writes texts that a spreadsheet would read as a formula as text,

@@ -334,6 +334,10 @@ class SortValue<T> {
 /// (tracking their own sort order) or used with [SortManager] for
 /// centralized state management.
 ///
+/// An option holds its state, the [sortOrder], as a `ScrollController` holds
+/// its offset. Make one for each [SortManager] or controller: those that share
+/// an option turn round together.
+///
 /// ## Architecture
 ///
 /// ```text

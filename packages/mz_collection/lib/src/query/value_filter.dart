@@ -935,9 +935,10 @@ bool _endsWithAsciiIgnoreCase(String haystack, String needleLower) {
 }
 
 // Normalizes a date range read from legacy JSON where a day's end was written
-// as 23:59:59.999999 into a calendar-date bound or equals filter.
+// as 23:59:59.999999 local time into a calendar-date bound or equals filter.
 ValueFilter _dateRange(DateTime? min, DateTime? max) {
   if (max == null ||
+      max.isUtc ||
       max.hour != 23 ||
       max.minute != 59 ||
       max.second != 59 ||

@@ -1318,7 +1318,7 @@ class RenderMzTableRow extends RenderBox
   // Works [_signature] and [_rowFocused] out again for the row's place.
   void _updateSignature() {
     _signature = switch (_w.role) {
-      .data => _cursorMarks?.signatureOf(_w.index, _w.rowKey),
+      .data => _cursorMarks?.signatureOf(_w.index, _w.rowKey, _solution),
       .header => _cursorMarks?.headerColumn,
       _ => null,
     };
@@ -1360,6 +1360,7 @@ class RenderMzTableRow extends RenderBox
       leaves,
       marks.shownRangesFor(_solution),
       leafIndexOf(leaves),
+      _solution,
     );
   }
 
@@ -1390,7 +1391,7 @@ class RenderMzTableRow extends RenderBox
       return markNeedsSemanticsUpdate();
     }
     if (_w.role != .data) return;
-    final sig = _cursorMarks?.signatureOf(_w.index, _w.rowKey);
+    final sig = _cursorMarks?.signatureOf(_w.index, _w.rowKey, _solution);
     final rf = _holdsRowFocus;
     if (rf != _rowFocused) {
       _rowFocused = rf;

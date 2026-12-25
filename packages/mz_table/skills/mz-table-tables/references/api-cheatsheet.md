@@ -37,7 +37,7 @@ Topic guides:
 - **`MzTableController`** (`class MzTableController`)
   - Constructors: `MzTableController()`
   - Properties: `MzCellCursor get cursor`, `MzCellRangeController get range`, `MzEditDraft get draft`, `bool get hasClients`
-  - Methods: `Future<void> revealCell(int row, Object columnId, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})`; `TextEditingController filterDraft(Object columnId)`; `bool endEdit({bool cancel = false})`; `void didChangeRows(bool Function(MzTableVicinity) rowGone)`; `void dispose()`
+  - Methods: `Future<void> revealCell(int row, Object columnId, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})`; `Iterable<(int row, List<Object> columns)> selectedCells({MzTableDelegate? rows})`; `TextEditingController filterDraft(Object columnId)`; `bool endEdit({bool cancel = false})`; `void didChangeRows(bool Function(MzTableVicinity) rowGone)`; `void dispose()`
 - **`MzTableDelegate`** (`abstract class MzTableDelegate`)
   - Properties: `Object? get dataVersion`, `int get rowCount`, `int? get itemRowCount`, `MzTableRowRuns? get rowRuns`
   - Methods: `Iterable<int>? fitRows(Object columnId)`; `MzTableGroup? groupAt(int index)`; `MzTableRowKind rowKindAt(int index)`; `MzTreeNode? treeAt(int index)`; `Object? rowKey(int index)`; `Widget? buildSpecialRow(BuildContext context, int index, MzTableRowKind kind)`; `int itemIndexOf(int index)`; `int? groupRowOf(int index)`; `int? indexOfRowKey(Object key)`
@@ -341,11 +341,11 @@ Topic guides:
 ## Selection, Checkboxes, Ranges & Clipboard (16)
 
 - **`MzCellClear`** (`class MzCellClear`)
-  - Constructors: `MzCellClear(List<MzCellRange> ranges)`
-  - Properties: `List<MzCellRange> get ranges`
+  - Constructors: `MzCellClear(List<MzCellRange> ranges, {required List<(int row, List<Object> columns)> cells})`
+  - Properties: `List<(int, List<Object>)> get cells`, `List<MzCellRange> get ranges`
 - **`MzCellCut`** (`class MzCellCut`)
-  - Constructors: `MzCellCut(List<MzCellRange> ranges, List<List<String>> grid)`
-  - Properties: `List<List<String>> get grid`, `List<MzCellRange> get ranges`
+  - Constructors: `MzCellCut(List<MzCellRange> ranges, List<List<String>> grid, {required List<(int row, List<Object> columns)> cells})`
+  - Properties: `List<(int, List<Object>)> get cells`, `List<List<String>> get grid`, `List<MzCellRange> get ranges`
 - **`MzCellPaste`** (`class MzCellPaste`)
   - Constructors: `MzCellPaste({required List<int> targetRows, required List<Object> targetColumns, required List<List<String?>> values, Object? rowKey, List<List<String?>> overflow = const [], MzCopiedCell? Function(int, int)? sourceAt})`
   - Properties: `List<List<String?>> get overflow`, `List<List<String?>> get values`, `MzCopiedCell? Function(int, int)? get sourceAt`, `List<Object> get targetColumns`, `List<int> get targetRows`, `Object get column`, `Object? get rowKey`, `int get row`

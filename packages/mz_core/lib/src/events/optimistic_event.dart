@@ -89,7 +89,12 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   bool _isSettled = false;
 
   @override
-  bool get _isOptimistic => true;
+  bool get _needsAdmission => true;
+
+  /// The [ledger] says what a save waits for, so without a key it waits for
+  /// nothing else.
+  @override
+  Object? get keylessLane => this;
 
   /// The record of the values this event writes. All events that write them
   /// share it, and run in one manager.

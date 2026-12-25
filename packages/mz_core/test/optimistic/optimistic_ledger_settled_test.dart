@@ -9,20 +9,16 @@ typedef _Write = OptimisticWrite<String, int>;
 
 class _Page {
   final told = <(String, _Write, OptimisticWriteStatus)>[];
-  final values = <int>[];
-  final rebased = <(String, int)>[];
   late final OptimisticLedger<String, int> ledger = OptimisticLedger(
-    onSettled: (key, write, by, value) {
-      final isHeld = ledger[key]!.confirmed == value;
+    onSettled: (key, write, by) {
+      final isHeld = ledger[key]!.confirmed == write.values[key];
       expect(
         by == null,
         write.status == OptimisticWriteStatus.confirmed || isHeld,
       );
       if (by != null) expect(by.sequence, greaterThan(write.sequence));
       told.add((key, write, write.status));
-      values.add(value);
     },
-    onRebased: (key, value) => rebased.add((key, value)),
   );
 
   _Write write(int value, {String key = 'title', bool keepsFailure = false}) =>
@@ -219,92 +215,13 @@ void main() {
     expect(page.ledger.isEmpty, isTrue);
   });
 
-  group('A ledger tells of a value from elsewhere', () {
-    test('that a write lies on, when it is another one', () {
-      final page = _Page()..write(1);
-      page.ledger
-        ..rebase('title', 7)
-        ..rebase('title', 7);
-      expect(page.rebased, [('title', 7)]);
-      expect(page.ledger['title']!.shown, 1);
-    });
-
-    test('but not when no write knows of its key', () {
-      final page = _Page();
-      page.ledger.succeed(page.write(1));
-      page.ledger.rebase('title', 7);
-      expect(page.rebased, isEmpty);
-    });
-
-    test('but not when it is older than what is stored', () {
-      final page = _Page();
-      final first = page.write(1);
-      final read = page.ledger.startRead();
-      page
-        ..ledger.succeed(first)
-        ..write(2)
-        ..ledger.rebase('title', 0, from: read);
-      expect(page.rebased, isEmpty);
-      expect(page.ledger['title']!.confirmed, 1);
-    });
-
-    test('that came back with a write of another key, but of none that this '
-        'one stored', () {
-      final rebased = <(String, int)>[];
-      final ledger = OptimisticLedger<String, int>(
-        scopeOf: (_) => 'page',
-        onRebased: (key, value) => rebased.add((key, value)),
-      );
-      final first = ledger.begin({'size': 5}, before: {'size': 0});
-      ledger
-        ..begin({'title': 1}, before: {'title': 0})
-        ..succeed(first, returned: {'page': (key) => key == 'size' ? 6 : 7});
-      expect(rebased, [('title', 7)]);
-      expect(ledger['title']!.shown, 1);
-      expect(ledger['title']!.confirmed, 7);
-    });
-  });
-
-  group('A ledger tells with a value that was stored', () {
-    test('what came back for it', () {
-      final page = _Page();
-      page.ledger.succeed(page.write(1), returned: {'title': (_) => 10});
-      expect(page.values, [10]);
-    });
-
-    test('what was written, when nothing came back', () {
-      final page = _Page();
-      page.ledger.succeed(page.write(1));
-      expect(page.values, [1]);
-    });
-
-    test('what came back, also when a later one was stored before it', () {
-      final page = _Page();
-      final (first, second) = (page.write(1), page.write(2));
-      page.ledger
-        ..succeed(second, returned: {'title': (_) => 20})
-        ..succeed(first, returned: {'title': (_) => 10});
-      expect(page.values, [20, 10]);
-      expect(page.told.map((it) => it.$2), [second, first]);
-    });
-  });
-
-  test('A ledger tells with a value that was refused under a newer one what '
-      'was written', () {
-    final page = _Page();
-    final first = page.write(1, keepsFailure: true);
-    page.ledger.fail(first, 'no');
-    page.ledger.succeed(page.write(2), returned: {'title': (_) => 20});
-    expect(page.values, [1, 20]);
-  });
-
   test('What is told last of a value under a stored one is what the server '
       'did, whatever is given up and whenever the replies come', () {
     for (final seed in fuzzSeeds(1000)) {
       final random = Random(seed);
       final isStoredAsTold = <_Write, bool?>{};
       final ledger = OptimisticLedger<String, int>(
-        onSettled: (key, write, by, _) => isStoredAsTold[write] =
+        onSettled: (key, write, by) => isStoredAsTold[write] =
             write.status == OptimisticWriteStatus.confirmed
             ? true
             : write.isOpen

@@ -360,6 +360,25 @@ void main() {
         ValueFilter.where(test, name: 'x'),
       );
     });
+
+    test('a range from JSON ends where it did', () {
+      ValueFilter? read(Object? json) =>
+          ValueFilter.fromJson(jsonDecode(jsonEncode(json)));
+      final utc = ValueFilter.range(
+        min: DateTime.utc(2024),
+        max: DateTime.utc(2024, 1, 2, 23, 59, 59, 999, 999),
+      );
+      expect(read(utc.toJson()), utc);
+      // What an older version wrote for a day of the calendar.
+      final day = ValueFilter.range(
+        min: DateTime(2024),
+        max: DateTime(2024, 1, 2, 23, 59, 59, 999, 999),
+      );
+      expect(
+        read(day.toJson()),
+        ValueFilter.range(min: DateTime(2024), max: DateTime(2024, 1, 2)),
+      );
+    });
   });
 
   group('FieldFilter', () {

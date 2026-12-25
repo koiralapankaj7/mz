@@ -37,6 +37,17 @@ class SelectionBench {
   /// Those of them that are hidden ([MzColumn.hidden]).
   Set<String> hidden = {};
 
+  /// Where the pinned ones are pinned.
+  Map<String, MzColumnPin> pins = {};
+
+  /// The room the pinned columns get.
+  MzPinBudget? budget;
+
+  /// The table's width; the screen's when null.
+  double? width;
+
+  TextDirection direction = TextDirection.ltr;
+
   /// The rows the table shows disabled, by key.
   Set<Object> disabled = {};
 
@@ -54,6 +65,9 @@ class SelectionBench {
 
   /// The columns without [MzColumnAction.select].
   Set<String> locked = {};
+
+  /// The columns without an editor.
+  Set<String> readOnly = {};
 
   /// Whether the delegate finds a row by its key.
   bool indexed = true;
@@ -103,72 +117,102 @@ class SelectionBench {
     MzTableContextMenuBuilder? menu,
     double itemExtent = 40,
     MzEditTrigger trigger = MzEditTrigger.focusedTap,
+    MzTableNavigation? navigation,
+    MzTableEditing? editing,
+    MzRowDetails? details,
+    MzTableFiltering? filtering,
   }) => pumpApp(
     tester,
+    direction: direction,
     ValueListenableBuilder(
       valueListenable: _table,
-      builder: (context, _, _) => MzTable(
-        controller: controller,
-        itemExtent: itemExtent,
-        delegate: MzTableBuilderDelegate(
-          rowCount: rows.length,
-          dataVersion: dataVersion,
-          rowKey: (i) {
-            keyReads++;
-            return loading.contains(rows[i]) ? null : rows[i];
-          },
-          indexOfRowKey: indexed
-              ? (key) => switch (rows.indexOf(key)) {
-                  -1 => null,
-                  final i => i,
-                }
-              : null,
-          isRowEnabled: (i) => !disabled.contains(rows[i]),
-          rowKindAt: (i) => _isGroup(i)
-              ? const MzTableRowKind.group(level: 0)
-              : MzTableRowKind.row,
-          groupAt: (i) => _isGroup(i)
-              ? MzTableGroup(
-                  key: rows[i],
-                  columnId: 'a',
-                  value: rows[i],
-                  depth: 0,
-                  count: 1,
-                  collapsed: false,
-                )
-              : null,
-        ),
-        grouping: rows.any((r) => r is String && r.startsWith('g'))
-            ? const MzTableGrouping()
-            : null,
-        columns: [
-          for (final id in ids)
-            MzColumn(
-              id: id,
-              title: id.toUpperCase(),
-              hidden: hidden.contains(id),
-              width: const MzColumnWidth.fixed(80),
-              text: (i) => '$id${rows[i]}',
-              actions: {...MzColumnAction.defaults}
-                  .difference({if (locked.contains(id)) MzColumnAction.select}),
-              editor: (_, cell, draft) =>
-                  MzCellTextEditor(cell: cell, draft: draft),
+      builder: (context, _, _) => Align(
+        alignment: AlignmentDirectional.topStart,
+        child: SizedBox(
+          width: width,
+          child: MzTable(
+            controller: controller,
+            itemExtent: itemExtent,
+            delegate: MzTableBuilderDelegate(
+              rowCount: rows.length,
+              dataVersion: dataVersion,
+              rowKey: (i) {
+                keyReads++;
+                return loading.contains(rows[i]) ? null : rows[i];
+              },
+              indexOfRowKey: indexed
+                  ? (key) => switch (rows.indexOf(key)) {
+                      -1 => null,
+                      final i => i,
+                    }
+                  : null,
+              isRowEnabled: (i) => !disabled.contains(rows[i]),
+              rowKindAt: (i) => _isGroup(i)
+                  ? const MzTableRowKind.group(level: 0)
+                  : MzTableRowKind.row,
+              groupAt: (i) => _isGroup(i)
+                  ? MzTableGroup(
+                      key: rows[i],
+                      columnId: 'a',
+                      value: rows[i],
+                      depth: 0,
+                      count: 1,
+                      collapsed: false,
+                    )
+                  : null,
             ),
-        ],
-        navigation: rowFocus
-            ? const MzTableNavigation.rows()
-            : const MzTableNavigation.cells(),
-        selection: (selection ?? () => cells)(),
-        editing: MzTableEditing(onFill: fills.add, trigger: trigger),
-        contextMenuBuilder: menu,
-        clipboard: MzTableClipboard(
-          onCut: cuts.add,
-          onClear: clears.add,
-          onPaste: pastes.add,
+            grouping: rows.any((r) => r is String && r.startsWith('g'))
+                ? const MzTableGrouping()
+                : null,
+            columns: [
+              for (final id in ids)
+                MzColumn(
+                  id: id,
+                  title: id.toUpperCase(),
+                  hidden: hidden.contains(id),
+                  pin: pins[id] ?? .none,
+                  width: const MzColumnWidth.fixed(80),
+                  text: (i) => '$id${rows[i]}',
+                  actions: {...MzColumnAction.defaults}.difference({
+                    if (locked.contains(id)) MzColumnAction.select,
+                  }),
+                  editor: readOnly.contains(id)
+                      ? null
+                      : (_, cell, draft) =>
+                            MzCellTextEditor(cell: cell, draft: draft),
+                ),
+            ],
+            navigation:
+                navigation ??
+                (rowFocus
+                    ? const MzTableNavigation.rows()
+                    : const MzTableNavigation.cells()),
+            selection: (selection ?? () => cells)(),
+            pinning: budget == null ? null : MzTablePinning(budget: budget),
+            editing:
+                editing ?? MzTableEditing(onFill: fills.add, trigger: trigger),
+            rowDetails: details,
+            filtering: filtering,
+            contextMenuBuilder: menu,
+            clipboard: MzTableClipboard(
+              onCut: cuts.add,
+              onClear: clears.add,
+              onPaste: pastes.add,
+            ),
+          ),
         ),
       ),
     ),
   );
+
+  /// The shown columns in the order the table draws them in.
+  List<String> get drawn {
+    final plan = controller.columnPlan!;
+    final s = plan.solve(width ?? tester.view.physicalSize.width);
+    return [
+      for (final id in [...s.leadingIds, ...s.bodyIds, ...s.trailingIds]) '$id',
+    ];
+  }
 
   /// Builds the table again with what changed here.
   Future<void> refresh() {
@@ -245,14 +289,16 @@ class SelectionBench {
     cuts.clear();
     await key(LogicalKeyboardKey.keyX, ctrl: true);
     await tester.pump();
-    return {for (final cut in cuts) ...cellsOf(cut.ranges)};
+    return {for (final cut in cuts) ..._cells(cut.cells, cut.ranges)};
   }
 
   /// The cells Delete reports cleared.
   Future<Set<String>> delete() async {
     clears.clear();
     await key(LogicalKeyboardKey.delete);
-    return {for (final clear in clears) ...cellsOf(clear.ranges)};
+    return {
+      for (final clear in clears) ..._cells(clear.cells, clear.ranges),
+    };
   }
 
   /// Pastes [text]: what each written cell gets.
@@ -270,21 +316,38 @@ class SelectionBench {
     };
   }
 
+  /// The cells of [event], which are those of its [ranges].
+  Set<String> _cells(
+    Iterable<(int, List<Object>)> event,
+    List<MzCellRange> ranges,
+  ) {
+    final cells = keysOf(event);
+    expect(cells.toSet(), cellsOf(ranges));
+    expect(cells, hasLength(cells.toSet().length), reason: 'each cell once');
+    return cells.toSet();
+  }
+
+  /// [cells] by column and row key.
+  List<String> keysOf(Iterable<(int, List<Object>)> cells) => [
+    for (final (row, columns) in cells)
+      for (final id in columns) '$id${rows[row]}',
+  ];
+
   /// The cells of [ranges], by column and row key, each row and column from the
-  /// first to the last as an app applies them.
+  /// first to the last as the table draws them.
   Set<String> cellsOf(Iterable<MzCellRange> ranges) => {
     for (final r in ranges)
       if (r.clampTo(rows.length)?.rows case (final top, final bottom))
         for (var row = top; row <= bottom; row++)
           for (final id in _between(r.anchorColumn, r.focusColumn))
-            if (!hidden.contains(id)) '$id${rows[row]}',
+            '$id${rows[row]}',
   };
 
   Iterable<String> _between(Object a, Object b) {
-    final (i, j) = (ids.indexOf('$a'), ids.indexOf('$b'));
+    final (i, j) = (drawn.indexOf('$a'), drawn.indexOf('$b'));
     return i < 0 || j < 0
         ? const []
-        : ids.sublist(i < j ? i : j, (i < j ? j : i) + 1);
+        : drawn.sublist(i < j ? i : j, (i < j ? j : i) + 1);
   }
 
   /// The cells the rows on screen show selected.

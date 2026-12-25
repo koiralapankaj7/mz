@@ -51,14 +51,16 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
   /// are its own, so typing edits no cell.
   bool get menuHoldsFocus;
 
-  /// Moves the cursor to [row] and the column at index [column], reported
-  /// with [cause]; a key's move is said on iOS unless not [announce].
+  /// Moves the cursor to [row] and the column at index [column], and unless not
+  /// [selects] the selection with it, reported with [cause]; a key's move is
+  /// said on iOS unless not [announce].
   @protected
   void focusCell(
     int row,
     int column, {
     SelectionChangedCause cause = SelectionChangedCause.keyboard,
     bool announce = true,
+    bool selects = true,
   });
 
   /// Moves the cursor by [move], extending the range with [extend].
@@ -327,8 +329,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
   }) {
     if (!editsAt(row, column)) return false;
     widget.onTip?.call(null);
-    final rows = widget.delegate;
-    final pointer = MzScreenPointer.at(rows, row);
+    final pointer = MzScreenPointer.at(widget.delegate, row);
     final reported = _reportedIn(row);
     final at = widget.leaves.indexWhere((c) => c.id == column);
     focusCell(row, at, cause: cause);
@@ -337,6 +338,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     if (liveRow == null || !editsAt(liveRow, column)) return false;
     final cell = _cellAt(liveRow, column);
     _seed(cell, reported, typed: typed, moved: moved);
+    final before = widget.controller.range.ranges;
     widget.controller.cursor.value = MzCellPosition(
       row: liveRow,
       rowKey: cell.rowKey,
@@ -344,6 +346,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
       active: true,
       byKeyboard: cause == SelectionChangedCause.keyboard,
     );
+    if (mounted) reportRange(before, cause: cause);
     if (!mounted || !draft.holds(cell)) return false;
     _editing?.onEdit?.call(
       MzCellEditStart(

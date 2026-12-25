@@ -76,22 +76,6 @@ class _ClipboardPageState extends State<ClipboardPage> with EmployeeTableData {
   void _write(Employee e, MzColumn column, Object? value) =>
       data.write(e, column.id, value);
 
-  /// Cells of [range] as (item, column) pairs, in display order.
-  Iterable<(Employee, MzColumn)> _cells(MzCellRange range) sync* {
-    final leaves = _leaves;
-    int col(Object id) => leaves.indexWhere((c) => c.id == id);
-    final (r0, r1) = range.rows;
-    final (c0, c1) = (col(range.anchorColumn), col(range.focusColumn));
-    if (c0 < 0 || c1 < 0) return;
-    for (var r = r0; r <= r1; r++) {
-      final item = data.itemAt(r);
-      if (item == null) continue;
-      for (var c = c0 < c1 ? c0 : c1; c <= (c0 < c1 ? c1 : c0); c++) {
-        yield (item, leaves[c]);
-      }
-    }
-  }
-
   /// MzTableClipboard.onPaste: parses, validates and writes each cell
   /// inside one data.batch (one undo step).
   void _onPaste(MzCellPaste event) {
@@ -132,40 +116,33 @@ class _ClipboardPageState extends State<ClipboardPage> with EmployeeTableData {
     );
   }
 
-  /// Writes the [_blank] values into [range] inside the current batch.
-  int _blankRange(MzCellRange range) {
+  /// Writes the [_blank] values into [cells] in one batch, one undo step.
+  int _blankCells(Iterable<(int, List<Object>)> cells) {
+    final columns = {for (final c in _leaves) c.id: c};
     var written = 0;
-    for (final (item, column) in _cells(range)) {
-      final blank = _blank[column.id];
-      if (blank == null || data.readsOf(column.id)?.write == null) continue;
-      _write(item, column, blank);
-      written++;
-    }
+    data.batch(() {
+      final items = [for (final (row, ids) in cells) (data.itemAt(row), ids)];
+      for (final (item, ids) in items) {
+        for (final id in ids) {
+          final (column, blank) = (columns[id], _blank[id]);
+          if (item == null || column == null || blank == null) continue;
+          if (data.readsOf(id)?.write == null) continue;
+          _write(item, column, blank);
+          written++;
+        }
+      }
+    });
     return written;
   }
 
   void _onClear(MzCellClear event) {
-    final counts = <(MzCellRange, int)>[];
-    data.batch(() {
-      for (final range in event.ranges) {
-        counts.add((range, _blankRange(range)));
-      }
-    });
-    for (final (range, count) in counts) {
-      _log.add('onClear $range: $count cells blanked');
-    }
+    final count = _blankCells(event.cells);
+    _log.add('onClear ${event.ranges.join(', ')}: $count cells blanked');
   }
 
   void _onCut(MzCellCut event) {
-    final counts = <(MzCellRange, int)>[];
-    data.batch(() {
-      for (final range in event.ranges) {
-        counts.add((range, _blankRange(range)));
-      }
-    });
-    for (final (range, count) in counts) {
-      _log.add('onCut $range (copied first): $count cells');
-    }
+    final count = _blankCells(event.cells);
+    _log.add('onCut ${event.ranges.join(', ')} (copied first): $count cells');
   }
 
   /// The active range (or the selected rows) as text, the way Ctrl/Cmd+C

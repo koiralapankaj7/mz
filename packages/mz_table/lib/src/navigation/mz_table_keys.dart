@@ -36,6 +36,7 @@ import 'package:mz_table/src/rendering/mz_table_node.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_swiping.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
+import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/selection/mz_selection_resolution.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart';
 import 'package:mz_table/src/selection/mz_table_selection_keys.dart';
@@ -470,7 +471,12 @@ class MzTableKeysState extends State<MzTableKeys>
     }
     final id = position.column;
     if (id == null) return (row, 0, between: false);
-    return switch (mzColumnPlaceOf(id, leaves, widget.plan.allLeaves)) {
+    return switch (mzColumnPlaceOf(
+      id,
+      leaves,
+      widget.plan.allLeaves,
+      widget.solvedColumns,
+    )) {
       (final before, final after) => (row, after, between: before != after),
       null => null,
     };
@@ -511,13 +517,17 @@ class MzTableKeysState extends State<MzTableKeys>
   // ---- Moving the cursor --------------------------------------------------
 
   /// Puts the cursor on the cell of row [row] at place [column], reveals
-  /// it and reports the move.
+  /// it and reports the move: every move the user makes ends here.
+  ///
+  /// The selection goes with the cursor, as the commands act on it, unless the
+  /// caller [selects] itself.
   @override
   void focusCell(
     int row,
     int column, {
     SelectionChangedCause cause = SelectionChangedCause.keyboard,
     bool announce = true,
+    bool selects = true,
   }) {
     final navigation = widget.navigation;
     // With no focus mode no cell takes the cursor; in row focus the
@@ -546,24 +556,57 @@ class MzTableKeysState extends State<MzTableKeys>
     // that cannot go further shows again, as the 1.x table's).
     if (keyboard &&
         navigation != null &&
-        (group ||
-            navigation.revealFocusedCells ||
-            navigation.focusMode == MzCellFocusMode.row)) {
+        (group || _rowFocus || navigation.revealFocusedCells)) {
       unawaited(widget.controller.revealCell(row, id));
     }
-    final isSame = cursor.value == position;
+    final (at, before) = (cursor.value, widget.controller.range.ranges);
     cursor.put(position, widget.view);
-    if (isSame || !mounted) return;
-    navigation?.onCursorChanged?.call(
-      MzCursorChange(row: row, rowKey: key, column: id, cause: cause),
-    );
-    if (!mounted || !keyboard || !announce) return;
+    final moves = at != null && (at.column != id || !at.isRow(row, key));
+    if (selects) _selectFocused(alone: moves);
+    if (at != position && mounted) {
+      navigation?.onCursorChanged?.call(
+        MzCursorChange(row: row, rowKey: key, column: id, cause: cause),
+      );
+    }
+    if (selects && mounted) reportRange(before, cause: cause);
+    if (at == position || !mounted || !keyboard || !announce) return;
     if (row >= widget.delegate.rowCount) return;
     if (group) {
       _announceGroupRow(row);
     } else if (column >= 0 && column < widget.leaves.length) {
       _announce(row, column);
     }
+  }
+
+  /// Code moves the cursor too, and has no word on the selection then.
+  @override
+  void cursorChanged() {
+    final byCode = widget.controller.cursor.isMovedByCode && !draft.inBuild;
+    if (byCode) _selectFocused(alone: false);
+    super.cursorChanged();
+  }
+
+  // Selects the cell the cursor is on [alone], or only where cells are selected
+  // and it is none of them: what the commands act on is where the cursor is.
+  //
+  // A group row and a cell the user may not select leave the selection.
+  void _selectFocused({required bool alone}) {
+    final position = widget.controller.cursor.value;
+    if (position == null || position.isHeader || !cellsSelectable) return;
+    final range = widget.controller.range;
+    final column = widget.plan.columnById(position.column ?? #none);
+    if (column == null || !MzSelectionResolution.takesColumn(column)) return;
+    final at = MzScreenPointer.cursor(position);
+    // Null for a row that comes with the next build.
+    final row = widget.rowOf(at, live: true);
+    bool selected() => row != null && cellSelected(row, column.id);
+    if (_isGroupRow(row ?? -1) ||
+        !alone &&
+            (range.isEmpty || range.isAt(widget.delegate) && selected())) {
+      return;
+    }
+    final cell = MzCellRange.cell(row ?? at.row, column.id);
+    range.put([cell], on: widget.view, at: at);
   }
 
   // Whether row [index] is a group row that holds the focus as a row.
@@ -885,66 +928,42 @@ class MzTableKeysState extends State<MzTableKeys>
   }
 
   void _moveTo(MzCellMove target, {required bool extend, bool down = false}) {
+    final MzCellMove(:row, :column, :pastEnd) = target;
     final before = widget.controller.range.ranges;
-    final id = widget.leaves[target.column].id;
-    final ended = target.pastEnd && cursorAt() != null;
-    // A group row holds the focus as a row: no cell, so the ranges stay.
-    if (_isGroupRow(target.row)) {
-      focusCell(target.row, target.column);
-      if (ended) _pastEnd(target.row, id, down: down);
-      return;
-    }
+    final leaves = widget.leaves;
+    final id = leaves[column].id;
     final from = cursorAt();
+    final extendsCells = extend && extendsRanges;
+    if (dataColumnAt(column) case final end? when extendsCells) {
+      final start = from == null ? null : dataColumnAt(from.$2);
+      rangeInput.extend(
+        row,
+        leaves[end].id,
+        from: start == null ? null : (from!.$1, leaves[start].id),
+      );
+    }
     final selectsRows = extend && from != null && keysSelectRows && extendsRows;
-    focusCell(target.row, target.column, announce: !selectsRows);
+    focusCell(row, column, announce: !selectsRows, selects: false);
     if (!mounted) return;
+    if (!extendsCells) _selectFocused(alone: true);
     if (selectsRows) {
-      final (rs, sel) = (widget.rowSelection, widget.selection);
-      if (rs == null ||
-          sel == null ||
-          from.$1 >= widget.delegate.rowCount ||
-          target.row >= widget.delegate.rowCount) {
-        return;
-      }
-      final selected = rs.extendByKey(
-        sel,
-        widget.delegate,
-        widget.style,
+      final MzTableKeys(:rowSelection, :selection, :delegate, :style) = widget;
+      if (rowSelection == null || selection == null) return;
+      if (math.max(from.$1, row) >= delegate.rowCount) return;
+      final selected = rowSelection.extendByKey(
+        selection,
+        delegate,
+        style,
         from.$1,
-        target.row,
+        row,
       );
       if (!mounted) return;
-      if (target.row < widget.delegate.rowCount &&
-          target.column < widget.leaves.length) {
-        _announce(target.row, target.column, selected: selected);
+      if (row < widget.delegate.rowCount && column < widget.leaves.length) {
+        _announce(row, column, selected: selected);
       }
     }
-    final liveLeaves = widget.leaves;
-    final colPlace =
-        target.column < liveLeaves.length && liveLeaves[target.column].id == id
-        ? target.column
-        : liveLeaves.indexWhere((c) => c.id == id);
-    final column =
-        colPlace < 0 ||
-            (!extend &&
-                !MzSelectionResolution.takesColumn(liveLeaves[colPlace]))
-        ? null
-        : dataColumnAt(colPlace);
-    if (cellsSelectable &&
-        column != null &&
-        target.row < widget.delegate.rowCount) {
-      final start = from == null || from.$2 >= liveLeaves.length
-          ? null
-          : dataColumnAt(from.$2);
-      rangeInput.move(
-        target.row,
-        liveLeaves[column].id,
-        extend: extend,
-        from: start == null ? null : (from!.$1, liveLeaves[start].id),
-      );
-    }
-    if (mounted) reportRange(before);
-    if (ended) _pastEnd(target.row, id, down: down);
+    reportRange(before);
+    if (pastEnd && from != null) _pastEnd(row, id, down: down);
   }
 
   void _pastEnd(int row, Object id, {required bool down}) {
@@ -1042,13 +1061,9 @@ class MzTableKeysState extends State<MzTableKeys>
         !add &&
         rowEnabled(row) &&
         editsAt(row, column);
-    final before = widget.controller.range.ranges;
     // Without the keys the press that edits may start a range: a picker waits
     // for a press on its field.
-    final moved =
-        _keysOff &&
-        cellsSelectable &&
-        (widget.selection?.cellSelection?.range ?? false);
+    final moved = _keysOff && extendsRanges;
     var focuses = true;
     // The pressed cell, once the row's edit went on there.
     MzTableVicinity? into;
@@ -1069,6 +1084,7 @@ class MzTableKeysState extends State<MzTableKeys>
     }
     final at = widget.leaves.indexWhere((c) => c.id == column);
     if (at < 0 || !rowEnabled(target)) return;
+    final before = widget.controller.range.ranges;
     // A press on the cell that had the focus edits it, as a second click
     // on a spreadsheet's cell does; without the keys, any press does.
     final focused = cursorAt();
@@ -1108,7 +1124,7 @@ class MzTableKeysState extends State<MzTableKeys>
     if (!keepsRowEdit && widget.navigation != null && _allows(target, column)) {
       final liveAt = widget.leaves.indexWhere((c) => c.id == column);
       if (liveAt >= 0) {
-        focusCell(target, liveAt, cause: SelectionChangedCause.tap);
+        focusCell(target, liveAt, cause: .tap, selects: false);
       }
     }
     if (!mounted) return;

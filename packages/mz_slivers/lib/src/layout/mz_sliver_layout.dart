@@ -800,9 +800,9 @@ final class MzMasonryLayout extends MzSliverLayout {
     TextDirection textDirection,
     MzItemExtents sink,
     bool Function(int index) spansAt, {
+    required double Function(int index) extentOf,
     MzSectionSpace? space,
     Float64List? offsets,
-    double Function(int index)? extentOf,
   }) {
     final pad = _resolvePadding(padding, constraints, textDirection);
     final crossExtent = constraints.crossAxisExtent;
@@ -874,6 +874,7 @@ final class MzMasonryLayout extends MzSliverLayout {
         srcOffsets,
         spansAt,
         space: laidOutSpace,
+        extentOf: items.extentOf,
       );
       // The items the columns end with stay readable in [sink], to resume a
       // later preview from it.
@@ -1195,8 +1196,8 @@ final class _MasonryFlow {
     this.store,
     this.offsets,
     this.spansAt, {
+    required this.extentOf,
     this.space,
-    this.extentOf,
   }) : extents = store.extentStore,
        crossOffsets = store.crossOffsetStore,
        crossExtents = store.crossExtentStore,
@@ -1207,7 +1208,7 @@ final class _MasonryFlow {
   Float64List offsets;
   final bool Function(int index) spansAt;
   final MzSectionSpace? space;
-  final double Function(int index)? extentOf;
+  final double Function(int index) extentOf;
   Float64List extents;
   Float64List crossOffsets;
   Float64List crossExtents;
@@ -1243,7 +1244,7 @@ final class _MasonryFlow {
   /// and the item after it.
   (double, int) runAt(int index) {
     final gap = space?[index] ?? 0;
-    final extent = extentOf!(index);
+    final extent = extentOf(index);
     if (spansAt(index)) return (gap + extent, index + 1);
     final end = runEnd(index);
     final rows = (end - index + spec.columns - 1) ~/ spec.columns;
@@ -1254,7 +1255,7 @@ final class _MasonryFlow {
   /// Where the open run ends with [count] more items of item [index]'s
   /// extent.
   double endWith(int count, int index) {
-    final step = extentOf!(index) + spec.spacing;
+    final step = extentOf(index) + spec.spacing;
     final bottom = bottoms.reduce(math.max);
     if (step <= 0) return _endOf(bottom);
     var left = count;
@@ -1349,7 +1350,7 @@ final class _MasonryFlow {
 
   void _takeExtent(int index, {required bool again}) {
     if (!again || !store.estimatedAt(index)) {
-      extents[index] = extentOf!(index);
+      extents[index] = extentOf(index);
     }
   }
 

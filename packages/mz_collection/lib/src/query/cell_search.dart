@@ -9,6 +9,7 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
+import '../controller/change_reports.dart' show rereadOf;
 import '../controller/collection_controller.dart';
 import '../core/core.dart';
 import 'safe_pattern.dart';
@@ -131,8 +132,11 @@ class CellSearch<T> with ChangeListenable {
   int _limit = 10000;
   FormatException? _patternError;
   _Matcher? _matcher;
-  bool _truncated = false;
   int _count = 0;
+
+  // The row slot of the first match over [_limit], or -1 when all are kept.
+  int _overflow = -1;
+  bool get _truncated => _overflow >= 0;
 
   // Text cache: one row slot per cached item (freed slots are recycled).
   int _capacity = 0;
@@ -177,6 +181,10 @@ class CellSearch<T> with ChangeListenable {
 
   // Whether cached texts were invalidated since the last full scan.
   bool _forgotten = false;
+
+  // Whether items can have changed in place that nobody named: the collection
+  // is not followed while there is nothing to match.
+  bool _isBehind = false;
 
   // Active current match key/field and cached index into _matches.
   String? _currentKey;
@@ -357,16 +365,20 @@ class CellSearch<T> with ChangeListenable {
   /// their display text from [textOf].
   void invalidate([Iterable<String>? keys]) {
     if (keys == null) {
-      for (var slot = 0; slot < _texts.length; slot++) {
-        _texts[slot].fillRange(0, _rowCount, _unread);
-        _folded[slot].fillRange(0, _rowCount, _unread);
-      }
+      _forgetAllTexts();
     } else {
       for (final key in keys) {
         if (_rowOf[key] case final row?) _forgetTexts(row);
       }
     }
     _forgotten = true;
+  }
+
+  void _forgetAllTexts() {
+    for (var slot = 0; slot < _texts.length; slot++) {
+      _texts[slot].fillRange(0, _rowCount, _unread);
+      _folded[slot].fillRange(0, _rowCount, _unread);
+    }
   }
 
   /// Clears the active query, pattern error, current match, and match list.
@@ -504,7 +516,7 @@ class CellSearch<T> with ChangeListenable {
   void _clearMatches() {
     _hits = Uint32List(_hitWords);
     _count = 0;
-    _truncated = false;
+    _overflow = -1;
     _matches = _MatchList.empty;
     _stale = false;
     _currentIndex = _unknownIndex;
@@ -630,6 +642,8 @@ class CellSearch<T> with ChangeListenable {
     _forgotten = false;
     final matcher = _matcher;
     if (matcher == null) return;
+    if (_isBehind) _forgetAllTexts();
+    _isBehind = false;
     final rows = _rows();
     _reserve(_collection?.length ?? (rows is List<T> ? rows.length : 0));
     final width = _fields.length;
@@ -648,7 +662,7 @@ class CellSearch<T> with ChangeListenable {
       for (var f = 0; f < width; f++) {
         if (!_test(matcher, f, row)) continue;
         if (cells.length == limit) {
-          _truncated = true;
+          _overflow = row;
           break;
         }
         _setHit(row * width + f);
@@ -705,7 +719,7 @@ class CellSearch<T> with ChangeListenable {
         keptBits.add(bit);
         continue;
       }
-      if (hit) _truncated = true;
+      if (hit && !_truncated) _overflow = row;
       if (!keptBits.contains(bit)) _clearHit(bit);
     }
     _count = cells.length;
@@ -744,7 +758,7 @@ class CellSearch<T> with ChangeListenable {
       for (var f = 0; f < width; f++) {
         if (!_hit(first + f)) continue;
         if (cells.length == limit) {
-          _truncated = true;
+          _overflow = row;
           break;
         }
         cells.add(index * width + f);
@@ -758,10 +772,9 @@ class CellSearch<T> with ChangeListenable {
     _matches = _MatchList(_fields, shown, cells, keys);
   }
 
-  // Re-tests item alone, optionally clearing cached texts when reread is true.
-  bool _retest(T item, {required bool reread}) {
+  // Re-tests item alone.
+  bool _retest(T item) {
     final row = _rowFor(item);
-    if (reread) _forgetTexts(row);
     final matcher = _matcher!;
     final width = _fields.length;
     var changed = false;
@@ -808,10 +821,18 @@ class CellSearch<T> with ChangeListenable {
   bool _apply(CollectionController<T> collection) {
     final changes = collection.changesSince(_serial);
     _serial = collection.changeSerial;
-    if (_matcher == null) return false;
+    if (_matcher == null) {
+      _isBehind = true;
+      return false;
+    }
     if (changes == null) {
+      _isBehind = true;
       _scan();
       return true;
+    }
+    for (final item in rereadOf(changes)) {
+      if (item is! T) continue;
+      if (_rowOf[keyOf(item)] case final row?) _forgetTexts(row);
     }
     final multiValue = collection.hasMultiValueSections;
     if (_truncated) {
@@ -824,14 +845,9 @@ class CellSearch<T> with ChangeListenable {
             break;
           case CollectionItemUpdated(replacement: (_, final Object? item))
               when item is T:
-            final key = keyOf(item);
-            final row = _rowOf[key];
-            if (row == null) {
-              // Row is past the truncated prefix: cannot alter the first
-              // [_limit] matches.
-              break;
-            }
-            full = _retest(item, reread: true);
+            // Without a row it is past the first match over [_limit].
+            final row = _rowOf[keyOf(item)];
+            full = row != null && (row == _overflow || _retest(item));
           default:
             full = true;
         }
@@ -873,7 +889,6 @@ class CellSearch<T> with ChangeListenable {
           }
         case CollectionItemInserted(
               entry: (final Object? item,),
-              :final isNew,
             )
             when item is T:
           if (multiValue) {
@@ -882,10 +897,10 @@ class CellSearch<T> with ChangeListenable {
           }
           moved = true;
           removed.remove(keyOf(item));
-          changed = _retest(item, reread: !isNew) || changed;
+          changed = _retest(item) || changed;
         case CollectionItemUpdated(replacement: (_, final Object? item))
             when item is T:
-          final itemChanged = _retest(item, reread: true);
+          final itemChanged = _retest(item);
           if (itemChanged) {
             changed = true;
             if (multiValue) full = true;

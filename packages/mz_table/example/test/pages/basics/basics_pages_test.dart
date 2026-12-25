@@ -87,7 +87,14 @@ void main() {
       final table = tester.widget<MzTable>(find.byType(MzTable));
       final before = shownItems<Employee>().first.startDate;
       table.clipboard!.onClear!(
-        const MzCellClear([MzCellRange.cell(0, 'start')]),
+        const MzCellClear(
+          [
+            MzCellRange.cell(0, 'start'),
+          ],
+          cells: [
+            (0, ['start']),
+          ],
+        ),
       );
       await tester.pump();
       expect(tester.takeException(), isNull);
@@ -98,6 +105,9 @@ void main() {
           [MzCellRange.cell(0, 'start')],
           [
             [''],
+          ],
+          cells: [
+            (0, ['start']),
           ],
         ),
       );

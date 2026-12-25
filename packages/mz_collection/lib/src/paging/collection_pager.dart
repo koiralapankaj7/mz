@@ -49,7 +49,8 @@ abstract interface class PagedItems<T> {
   /// Puts [items] before the others.
   void prepend(List<T> items);
 
-  /// Puts [items] after the others.
+  /// Puts [items] after the others; one that is stored already takes the place
+  /// of what is stored.
   void append(List<T> items);
 
   /// Puts [items] under the node with [nodeId], after those with the [dropped]
@@ -97,6 +98,11 @@ final class CollectionPager<T> {
   // their items yet (it is in flight or failed): their next load starts
   // from the first page and must replace what they hold.
   final Set<String> _staleIds = {};
+
+  // The group sections whose own pages start at their first row: they were
+  // empty when the first page came. The pages of the others continue after
+  // rows that came with a page of an edge or from the app.
+  final Set<String> _wholeSectionIds = {};
 
   static String _stateIdOf(String nodeId) => PaginationEdge.node(nodeId).id;
 
@@ -294,7 +300,12 @@ final class CollectionPager<T> {
                 : const <String>{};
             if (replace) {
               _staleIds.remove(stateId);
-              _replacing(dropped.map(_stateIdOf));
+              final below = _items.isTree ? dropped : _items.nodesBelow(nodeId);
+              _replacing([...?below?.map(_stateIdOf)]);
+            }
+            if (!_items.isTree &&
+                (replace || initial && _items.keysBelow(nodeId).isEmpty)) {
+              _wholeSectionIds.add(stateId);
             }
             _items.putChildren(nodeId, response.items, dropped: dropped);
             return;
@@ -341,11 +352,14 @@ final class CollectionPager<T> {
   }
 
   // The edges and nodes among [ids] whose next first page replaces what
-  // they hold after their paging was reset: edges and item tree nodes. A
-  // group section's rows partly come from the top-level pages (its own
-  // pages continue after them), so its first page does not replace them.
-  Iterable<String> _staleAfterReset(Iterable<String> ids) =>
-      _items.isTree ? ids : ids.where((id) => !_nodeAdapters.containsKey(id));
+  // they hold after their paging was reset: all but the group sections whose
+  // pages continue after rows that did not come with them.
+  Iterable<String> _staleAfterReset(Iterable<String> ids) => _items.isTree
+      ? ids
+      : ids.where(
+          (id) =>
+              !_nodeAdapters.containsKey(id) || _wholeSectionIds.contains(id),
+        );
 
   // A replacing page drops the children of the nodes with [ids]: none of them
   // is stale any more, and their paging starts again, since pages they
@@ -354,6 +368,7 @@ final class CollectionPager<T> {
   void _replacing(Iterable<String> ids) {
     for (final id in [...ids]) {
       _staleIds.remove(id);
+      _wholeSectionIds.remove(id);
       final adapter = _nodeAdapters[id];
       if (adapter == null) continue;
       if (_pagination.isLoading(id) && _pagination.getToken(id).isEmpty) {

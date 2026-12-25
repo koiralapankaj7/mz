@@ -2648,6 +2648,46 @@ void _runSection4() {
     expect(log.sections, [(5, 4, 0)]);
   });
 
+  testWidgets('a masonry in a pane that closes to nothing in a drag', (
+    tester,
+  ) async {
+    final masonry = CustomScrollView(
+      slivers: [
+        MzSliver(
+          layout: MzMasonryLayout.count(crossAxisCount: 2),
+          delegate: MzSliverChildBuilderDelegate(
+            builder: (_, i) => SizedBox(
+              key: ValueKey(i),
+              height: 40.0 + (i * 37) % 60,
+              child: Text('row $i'),
+            ),
+            childCount: 40,
+          ),
+          reorder: MzReorderConfig(onReorder: (_) {}),
+        ),
+      ],
+    );
+    Widget pane(double width) => MaterialApp(
+      home: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(width: width, child: masonry),
+      ),
+    );
+    await tester.pumpWidget(pane(400));
+    final gesture = await tester.startGesture(
+      tester.getTopLeft(find.text('row 2')) + const Offset(9, 9),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveBy(const Offset(30, 200));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pumpWidget(pane(0));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(pane(400));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('row 2').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('right-to-left horizontal sections move whole', (tester) async {
     final log = _Log();
     await tester.pumpWidget(

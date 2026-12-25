@@ -56,6 +56,11 @@
 
 **Copy, paste and fill**
 
+- `MzCellClear` and `MzCellCut` name every cell to empty in `cells`: the index of
+  each row with the ids of its columns, as the table shows them. Both need it when
+  they are created: `MzCellClear(ranges, cells: ...)`. Empty these cells instead of
+  those between the ends of `ranges`: with pinned, disabled or moved columns these
+  can be others.
 - `MzCellPaste` names every cell to write: `values[i][j]` goes into row
   `targetRows[i]` of column `targetColumns[j]`, and a `null` is a cell to leave
   alone. Lines past the last row are in `overflow`. Both lists are required to
@@ -132,6 +137,8 @@
   and `MzTableController.columnPlan`, the columns of the attached table as they
   lie (`MzColumnPlan`), for a status bar, a column panel or a banner around the
   table. It is `null` while no table is attached.
+- `MzTableController.selectedCells`, the selected cells as the table shows them:
+  the index of each row with the ids of its columns, for a sum or a toolbar.
 - `MzDefaultTableController.columnId` can be left out: the controller is then
   the one of every table below.
 - `MzTableController.isDisposed`.
@@ -337,12 +344,20 @@
 - The table broke when tree guides were taken away in the same update in which
   keyboard navigation, a menu or tooltips came or went.
 - Editors and widget cells of a row that moves are kept, not built again.
+- Tree guides without a color take `MzTableToggleThemeData.guideColor` also in a
+  table that names their style.
 - The box of the last group no longer ticks the rows below it that are in no
   group.
 - The header checkbox is disabled when there is no row to select.
 
 **Selected cells and tables side by side**
 
+- After Tab or Enter out of an editor, and after every other move of the cursor,
+  copy, cut, paste and Delete act on the cell the cursor is on. They took the
+  cells selected before. A cursor that code moves out of the selection selects its
+  cell.
+- In a table too narrow for all its pinned columns, "select all", Ctrl/Cmd+click,
+  cut, Delete and the status bar took other columns than the ones shown selected.
 - A cell range no longer takes in a row that a sort put between its end rows. A
   range that the sort tears apart goes back to its anchor cell.
 - Moving a column splits a range that would otherwise take in a column that was
@@ -355,6 +370,14 @@
   in.
 - The keys of a table inside a detail or a cell act on that table, no longer on
   the one around it, and only one of the two has an open editor.
+
+**Touch**
+
+- A finger or a stylus that rests on a cell and then scrolls no longer moves the
+  cursor, replaces the selection, or opens or ends an edit.
+- In a phone browser a touch no longer leaves a row, a resize handle, a timeline bar
+  or a link hovered.
+- The side sheet of the Material slots ends above the on-screen keyboard.
 
 **Drags**
 
@@ -371,6 +394,8 @@
   blank, and the error names its row and column, once, also when its column is
   scrolled out of the window. The whole row was blank before.
 - Right-aligned text ends at one edge in all rows.
+- From right to left a negative number shows its minus in front, in cells, totals,
+  tooltips, the status bar and the number editor.
 - The alignment and padding in the `cellStyle` of a header or band theme apply.
 - `MzColumn.richText` with a `WidgetSpan` says what to use instead.
 - With sorting plus column resizing or reordering, the sort tap and the label of

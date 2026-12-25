@@ -23,7 +23,6 @@ import 'package:mz_table/src/rows/mz_row_gesture_builder.dart';
 import 'package:mz_table/src/rows/mz_row_reordering.dart';
 import 'package:mz_table/src/rows/mz_table_row_shape.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
-import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
@@ -361,10 +360,10 @@ mixin MzHeaderGestures {
   }
 
   void _headerEnter(BuildContext row, PointerEnterEvent e) =>
-      _headerPointerAt(row, e.localPosition, e.position, e.kind);
+      _headerPointerAt(row, e.localPosition, e.position);
 
   void _headerHover(BuildContext row, PointerHoverEvent e) =>
-      _headerPointerAt(row, e.localPosition, e.position, e.kind);
+      _headerPointerAt(row, e.localPosition, e.position);
 
   bool _overBands(BuildContext row, Offset global) =>
       _scope(row).plan.firstGroup != null &&
@@ -373,15 +372,8 @@ mixin MzHeaderGestures {
         _ => false,
       };
 
-  void _headerPointerAt(
-    BuildContext row,
-    Offset local,
-    Offset global,
-    PointerDeviceKind kind,
-  ) {
-    final id = !_overBands(row, global) && MzRowGestureBuilder.hovers(kind)
-        ? columnAt(row, local)
-        : null;
+  void _headerPointerAt(BuildContext row, Offset local, Offset global) {
+    final id = _overBands(row, global) ? null : columnAt(row, local);
     showTip(row, -1, id);
     final scope = _scope(row);
     if (scope.table!.columnMenu == null &&
@@ -478,14 +470,9 @@ mixin MzHeaderGestures {
         final selection = table.selection;
         if ((selection?.cellSelection?.columns ?? false) &&
             column.can(.select)) {
-          final keys = delegate.keys.currentState!.widget;
-          MzRangeSelect(
-            selection,
-            scope.controller!.range,
-            plan: scope.plan,
-            table: keys.view,
-          ).tapHeader(column.id, add: add, extend: shift);
-          keys.focusNode.requestFocus();
+          delegate.keys.currentState!
+            ..rangeInput.tapHeader(column.id, add: add, extend: shift)
+            ..widget.focusNode.requestFocus();
         } else if (table.columnResizing != null && table.navigation == null) {
           delegate.selectResizeColumn(column.id);
           delegate.keys.currentState?.widget.focusNode.requestFocus();

@@ -1186,6 +1186,77 @@ void main() {
       },
     );
 
+    testWidgets('guides that name no color take that of the theme', (
+      tester,
+    ) async {
+      const nodes = [
+        MzTreeNode(
+          depth: 0,
+          hasChildren: true,
+          expanded: true,
+          connectsToNext: true,
+        ),
+        MzTreeNode(
+          depth: 1,
+          hasChildren: false,
+          expanded: false,
+          isLastSibling: true,
+        ),
+      ];
+      Future<Color?> shown({
+        MzTreeGuides? own,
+        MzTableToggleThemeData? toggles,
+        MzTableTokens tokens = MzTableTokens.fallback,
+      }) async {
+        final theme = MzTableThemeData.fromTokens(tokens);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MzTableTheme(
+              data: toggles == null
+                  ? theme
+                  : theme.copyWith(toggleTheme: toggles),
+              child: MzTable.builder(
+                rowCount: nodes.length,
+                rowKey: (i) => i,
+                treeAt: (i) => nodes[i],
+                tree: MzTableTree(guides: own),
+                columns: [MzColumn(id: 'name', text: (i) => 'n$i')],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return renderRow(tester, dataRow(1)).treeGuides?.color;
+      }
+
+      const green = Color(0xff00aa00);
+      const blue = Color(0xff0000ff);
+      for (final tokens in [
+        MzTableTokens.fallback,
+        MzTableTokens.fallbackDark,
+      ]) {
+        for (final (own, inTheme, color) in [
+          (const MzTreeGuides.rounded(), null, tokens.colors.outline),
+          (const MzTreeGuides.rounded(color: blue), null, blue),
+          (null, const MzTreeGuides.rail(), green),
+          (null, const MzTreeGuides.rail(color: blue), blue),
+          (const MzTreeGuides.solid(), const MzTreeGuides.rail(), green),
+        ]) {
+          expect(
+            await shown(
+              own: own,
+              tokens: tokens,
+              toggles: inTheme == null
+                  ? null
+                  : MzTableToggleThemeData(guides: inTheme, guideColor: green),
+            ),
+            color,
+            reason: '$own in $inTheme',
+          );
+        }
+      }
+    });
+
     testWidgets(
       'guides mirror in RTL, clip to scrolled/pinned columns, and inherit theme defaults',
       (tester) async {
@@ -2145,10 +2216,7 @@ void main() {
                       onExpansionChanged: (e) => expanded.add(e.key),
                       guides: MzTreeGuides.solid(
                         indent: 24,
-                        // Explicit default sentinel color must not be
-                        // clobbered by toggleTheme.guideColor when
-                        // tree.guides is explicitly provided.
-                        // ignore: avoid_redundant_argument_values
+                        // The app's own color, not toggleTheme.guideColor.
                         color: const Color(0x33000000),
                         onGuideTap: (index, level) =>
                             guideTaps.add((index, level)),

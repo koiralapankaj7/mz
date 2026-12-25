@@ -645,6 +645,7 @@ class EventManager<T> {
       _pump.canRunFastSync &&
       isInitialized &&
       event.concurrencyKey == null &&
+      event.keylessLane == null &&
       !event._needsAdmission &&
       _hasNoFastToken(event) &&
       event._stateControllerField == null &&

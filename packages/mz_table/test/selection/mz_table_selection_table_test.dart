@@ -1393,8 +1393,8 @@ void main() {
     testWidgets('a range whose column is hidden stays, and shows again with '
         'the column', (tester) async {
       await pump(tester);
-      await press(tester, down, shift: true);
       controller.cursor.focusCell(1, 'a');
+      controller.range.setRange(const MzCellRange(1, 'b', 2, 'b'));
       await setColumns(tester, hide: {'b'});
       expect(controller.range.ranges, [const MzCellRange(1, 'b', 2, 'b')]);
       expect(await copy(tester), isNull, reason: 'none of it shows');

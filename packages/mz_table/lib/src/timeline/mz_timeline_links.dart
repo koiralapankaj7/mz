@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzLazySemanticsMixin;
 import 'package:mz_table/extension.dart';
 import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/src/rows/mz_table_row_shape.dart' show mzHovers;
 import 'package:mz_table/src/timeline/mz_time_scale.dart';
 import 'package:mz_table/src/timeline/mz_timeline.dart';
 import 'package:mz_table/src/timeline/mz_timeline_bar.dart';
@@ -2050,7 +2051,7 @@ class _RenderMzTimelineLinks extends RenderBox
         _tapTouch = touch;
         _tap.addPointer(event);
       }
-    } else if (event is PointerHoverEvent) {
+    } else if (event is PointerHoverEvent && mzHovers(event.kind)) {
       final clip = _bodyClip();
       _hover(
         !clip.isEmpty && clip.contains(event.localPosition)

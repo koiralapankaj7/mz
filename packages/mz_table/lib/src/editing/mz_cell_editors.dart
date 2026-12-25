@@ -8,7 +8,7 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show GestureBinding, HitTestTarget;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -247,9 +247,8 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
     final style = (widget.style ?? DefaultTextStyle.of(context).style).merge(
       look?.textStyle,
     );
-    final x = (column?.textAlignment ?? AlignmentDirectional.centerStart)
-        .resolve(Directionality.of(context))
-        .x;
+    final align = column?.textAlignment ?? AlignmentDirectional.centerStart;
+    final x = align.resolve(Directionality.of(context)).x;
     final error = owns ? draft.error : null;
     Widget field = Shortcuts(
       includeSemantics: false,
@@ -275,6 +274,8 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
             backgroundCursorColor: colors.surface,
             selectionColor: colors.selection,
             textAlign: x < 0 ? .left : (x > 0 ? .right : .center),
+            // From right to left a minus would stand behind its number.
+            textDirection: widget.kind == .number ? .ltr : null,
             keyboardType: widget.keyboardType,
             inputFormatters: widget.inputFormatters,
             onChanged: _changed,
@@ -1148,7 +1149,7 @@ abstract class _MzCellEditorWidget extends StatefulWidget {
 
 mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   FocusNode? _focusNode;
-  int? _outsidePointer;
+  VoidCallback? _stopOutsideTap;
   FocusNode get _focus => _focusNode ??= FocusNode(
     debugLabel: objectRuntimeType(widget, 'cell editor'),
   )..addListener(_focusCame);
@@ -1255,26 +1256,26 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
     final press = _pressedBy(event);
     if (_coverHas(press) || _shows(press) || _scrolls(context, press)) return;
     if (_hitsDataRow(context, press)) return;
-    _stopOutsideTap();
-    _outsidePointer = event.pointer;
-    GestureBinding.instance.pointerRouter.addGlobalRoute(_handleOutsidePointer);
+    _stopOutsideTap?.call();
+    final router = GestureBinding.instance.pointerRouter;
+    void follow(PointerEvent next) => _handleOutsidePointer(event, next);
+    router.addGlobalRoute(follow);
+    _stopOutsideTap = () {
+      router.removeGlobalRoute(follow);
+      _stopOutsideTap = null;
+    };
   }
 
-  void _stopOutsideTap() {
-    if (_outsidePointer == null) return;
-    _outsidePointer = null;
-    GestureBinding.instance.pointerRouter.removeGlobalRoute(
-      _handleOutsidePointer,
-    );
-  }
-
-  void _handleOutsidePointer(PointerEvent event) {
-    if (event.pointer != _outsidePointer) return;
+  void _handleOutsidePointer(PointerDownEvent down, PointerEvent event) {
+    if (event.pointer != down.pointer) return;
+    // A finger that scrolls there does not leave the editor.
+    final moved = (event.position - down.position).distance > kTouchSlop;
+    final scrolls = moved && event.kind != .mouse;
     final isUp = event is PointerUpEvent;
-    if (!isUp && event is! PointerCancelEvent) return;
-    _stopOutsideTap();
+    if (!scrolls && !isUp && event is! PointerCancelEvent) return;
+    _stopOutsideTap?.call();
     // A route that opens as the pointer goes down takes the pointer away.
-    if (!mounted || (!isUp && !_isCovered(context))) return;
+    if (scrolls || !mounted || (!isUp && !_isCovered(context))) return;
     final press = isUp ? _pressedBy(event) : const <HitTestTarget>{};
     if (_hitsDataRow(context, press)) return;
     final inTable = _inTable(context, press, event.position);
@@ -1410,7 +1411,7 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   @override
   void deactivate() {
     _active = false;
-    _stopOutsideTap();
+    _stopOutsideTap?.call();
     if (_ownsDraft && identical(_draft.editorFocus, _focusNode)) {
       _draft.takesFocus = _hasFocus;
     }

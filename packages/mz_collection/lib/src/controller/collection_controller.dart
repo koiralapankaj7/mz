@@ -758,11 +758,12 @@ class CollectionController<T> with ChangeListenable {
   /// the edits and [changeSerial] and every `changeVersion` moved, but no
   /// listener of the collection or of the owners it holds (its [filter],
   /// [sort] and [group] managers, its [selection] and [pagination]) was
-  /// called. The edits run as one [batch]; the collection then follows the
-  /// owners whose `changeVersion` moved (filters, sorts, grouping, paging),
-  /// as its listeners of them would have, also as configured state, and a
-  /// remote query the edits changed starts its refresh (its loading state
-  /// is configured too; the page lands later and tells everyone).
+  /// called. The edits run as one [batch]; the collection follows the
+  /// owners whose `changeVersion` moved (filters, sorts, grouping, paging)
+  /// before the next edit of an item and when [edits] ends, as its listeners
+  /// of them would have, also as configured state, and a remote query the
+  /// edits changed starts its refresh (its loading state is configured too;
+  /// the page lands later and tells everyone).
   ///
   /// Readers follow by version: a `CollectionProjection` applies the
   /// changes ([changesSince]) as it is read next, readers of the selection
@@ -781,35 +782,39 @@ class CollectionController<T> with ChangeListenable {
     final filter = _places.filter;
     final sort = _order.sort;
     final group = _places.group;
-    final filterVersion = filter?.changeVersion;
-    final sortVersion = sort?.changeVersion;
-    final groupVersion = group?.changeVersion;
-    final pagingVersion = _pagination.changeVersion;
+    final outer = _followHeld;
+    outer?.call();
+    var filterVersion = filter?.changeVersion;
+    var sortVersion = sort?.changeVersion;
+    var groupVersion = group?.changeVersion;
+    var pagingVersion = _pagination.changeVersion;
+    void follow() {
+      if (_isDisposed) return;
+      if (sort != null && sort.changeVersion != sortVersion) {
+        sortVersion = sort.changeVersion;
+        _onSortChanged();
+      }
+      if (filter != null && filter.changeVersion != filterVersion) {
+        filterVersion = filter.changeVersion;
+        _onQueryChanged();
+      }
+      if (group != null && group.changeVersion != groupVersion) {
+        groupVersion = group.changeVersion;
+        _onGroupChanged();
+      }
+      if (_pagination.changeVersion != pagingVersion) {
+        pagingVersion = _pagination.changeVersion;
+        _onPaginationChanged();
+      }
+    }
+
     R run() => batch(() {
+      _followHeld = follow;
       try {
         return edits();
       } finally {
-        if (!_isDisposed) {
-          // The listeners of the held owners were not called: follow them.
-          if (filter != null &&
-              identical(filter, _places.filter) &&
-              filter.changeVersion != filterVersion) {
-            _onQueryChanged();
-          }
-          if (sort != null &&
-              identical(sort, _order.sort) &&
-              sort.changeVersion != sortVersion) {
-            _onSortChanged();
-          }
-          if (group != null &&
-              identical(group, _places.group) &&
-              group.changeVersion != groupVersion) {
-            _onGroupChanged();
-          }
-          if (_pagination.changeVersion != pagingVersion) {
-            _onPaginationChanged();
-          }
-        }
+        _followHeld = outer;
+        follow();
       }
     });
     return super.applyConfigured(
@@ -819,6 +824,16 @@ class CollectionController<T> with ChangeListenable {
         ),
       ),
     );
+  }
+
+  // Follows the owners that changed while [configure] keeps them from telling.
+  void Function()? _followHeld;
+
+  // Whether an edit can change the structure in place, which is the one of the
+  // queries as they are now, also in [configure].
+  bool _canPatch() {
+    _followHeld?.call();
+    return _structure.canPatch;
   }
 
   static R _held<R>(ChangeListenable? owner, R Function() changes) =>
@@ -1118,6 +1133,7 @@ class CollectionController<T> with ChangeListenable {
     List<T> next,
     CollectionRebuildCause cause, {
     bool keepSelection = false,
+    List<T> reread = const [],
   }) {
     _requireOpen();
     final revision = _dataVersion;
@@ -1148,7 +1164,7 @@ class CollectionController<T> with ChangeListenable {
       )
       ..itemsLeft(_heldItems, removed, keep: keepSelection);
     previousRoot.dispose();
-    _reports.report(_slicedRebuilds.takeChanges(cause));
+    _reports.report(_slicedRebuilds.takeChanges(cause, reread));
     if (superseded && !isRebuilding) _releaseWaiters();
   }
 
@@ -1215,6 +1231,7 @@ class CollectionController<T> with ChangeListenable {
   }
 
   void _insertInSection(String nodeId, int index, T item) {
+    _followHeld?.call();
     final place = _places.placesOf(item).first;
     final node = _structure.nodeAt(place);
     final id = place.lastOrNull ?? _structure.root.id;
@@ -1272,7 +1289,7 @@ class CollectionController<T> with ChangeListenable {
   // sections' moves. Returns false, changing nothing, when a rebuild is
   // needed.
   bool _patchMove(int from, int to) {
-    if (!_structure.canPatch) return false;
+    if (!_canPatch()) return false;
     final item = _source.items[from];
     final key = keyOf(item);
     final rank = _source.rankOf(item);
@@ -1331,7 +1348,7 @@ class CollectionController<T> with ChangeListenable {
   // take their moved items out and merge them in again. Returns false, changing
   // nothing, when a rebuild is needed.
   bool _patchOrder(List<T> next, Set<String> moved) {
-    if (!_structure.canPatch) return false;
+    if (!_canPatch()) return false;
     final ranked = StructureEdit<T>();
     void find(Node<T> node) {
       for (var i = 0; i < node.length; i++) {
@@ -1438,9 +1455,14 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 
-  // Applies [upserts] and [removals], by key, with one notification. Returns
-  // how many of the items are new.
-  int _applyDiff(Map<String, T> upserts, Set<String> removals) {
+  // Applies [upserts] and [removals], by key, with one notification: that of a
+  // batch of them one by one ([asBatch]) or of one edit. Returns how many of
+  // the items are new.
+  int _applyDiff(
+    Map<String, T> upserts,
+    Set<String> removals, {
+    bool asBatch = false,
+  }) {
     _requireOpen();
     final removed = [
       for (final key in removals)
@@ -1469,7 +1491,24 @@ class CollectionController<T> with ChangeListenable {
     }
     final (added, at) = _placed(fresh);
     if (!reenters &&
-        _patchMany(removed: removed, updates: updates, added: added, at: at)) {
+        (asBatch
+            ? _commitEdit(
+                _patch(
+                  updates: updates,
+                  added: added,
+                  at: at,
+                  batchMoves: math.max(
+                    maxReportedMoves,
+                    maxMergedMoves(_source.items.length),
+                  ),
+                ),
+              )
+            : _patchMany(
+                removed: removed,
+                updates: updates,
+                added: added,
+                at: at,
+              ))) {
       return fresh.length;
     }
     final changed = {
@@ -2254,6 +2293,7 @@ class CollectionController<T> with ChangeListenable {
   // Rebuilds the structure after a declaration change (in slices from
   // [sliceThreshold]).
   void _restructure() {
+    _followHeld?.call();
     final group = _places.group;
     if (isTree || group == null || group.isEmpty) return;
     _dataVersion++;
@@ -2361,7 +2401,11 @@ class CollectionController<T> with ChangeListenable {
 
   void _replace(int index, T item) {
     if (_patchReplace(_source.items[index], item)) return;
-    _commitItems([..._source.items]..[index] = item, .updated);
+    _commitItems(
+      [..._source.items]..[index] = item,
+      .updated,
+      reread: [item],
+    );
   }
 
   /// Puts [item] in the place of the item keyed [key], which goes on under the
@@ -2636,15 +2680,15 @@ class CollectionController<T> with ChangeListenable {
   /// the queue, and returns the number of items replaced.
   ///
   /// Each queued item replaces the stored item with its key, as [update]
-  /// does, inside one [batch]: listeners are called once, and a view
+  /// does, all in one change: listeners are called once, and a view
   /// rebuilds only the rows of the replaced items. Skipped: keys not
   /// stored, the stored item itself, and (with [revisionOf]) updates older
   /// than the stored item. With nothing to apply, nothing is notified.
   ///
   /// Updates queued while it applies (by a listener) wait for the next
-  /// flush, and ask for it. When an update throws (a parent cycle in a
-  /// tree, see [update]), the error propagates, the updates before it
-  /// stay applied and the rest are dropped.
+  /// flush, and ask for it. When a callback throws on an update, or it makes
+  /// a parent cycle in a tree (see [update]), the error propagates and none of
+  /// them is applied.
   ///
   /// While a sliced rebuild is in progress ([isRebuilding]), nothing is
   /// applied: the queue waits for the rebuild, and its flush is requested
@@ -2660,45 +2704,24 @@ class CollectionController<T> with ChangeListenable {
       return 0;
     }
     final queued = _updates.take();
-    var applied = 0;
     try {
       final revision = revisionOf;
-      // Item patches while the structure takes them; the updates a patch
-      // cannot place go in one rebuild together, not one each.
-      Map<String, T>? replaced;
-      batch(() {
-        for (final MapEntry(:key, value: queuedItem) in queued.entries) {
-          final found = _source.find(key);
-          if (found == null) continue;
-          final (stored,) = found;
-          if (identical(stored, queuedItem)) continue;
-          if (revision != null &&
-              revision(queuedItem).compareTo(revision(stored)) < 0) {
-            continue;
-          }
-          if (isTree || flatten != null) {
-            update(key, (_) => queuedItem);
-            applied++;
-            continue;
-          }
-          final laid = _layOne(key, queuedItem);
-          if (laid == null) continue;
-          final item = laid.item;
-          applied++;
-          if (replaced == null && _patchReplace(stored, item)) continue;
-          (replaced ??= <String, T>{})[key] = item;
+      final due = <String, T>{};
+      for (final MapEntry(:key, value: item) in queued.entries) {
+        if (_source.find(key) case (final stored,)
+            when !identical(stored, item) &&
+                (revision == null ||
+                    revision(item).compareTo(revision(stored)) >= 0)) {
+          due[key] = item;
         }
-        if (replaced case final replaced? when replaced.isNotEmpty) {
-          _commitItems([
-            for (final item in _source.items)
-              _source.replacedBy(replaced, item),
-          ], .updated);
-        }
-      });
+      }
+      if (due.isEmpty) return 0;
+      final laid = _lay(_prepareGiven(due.values));
+      _applyDiff(laid, const {}, asBatch: true);
+      return due.keys.where(laid.containsKey).length;
     } finally {
       _updates.recycle(queued);
     }
-    return applied;
   }
 
   /// Registers [listener] to be called when an update is queued
@@ -2785,7 +2808,8 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// If the refresh fails, the items stay as they were and the next [load]
   /// of [edge] (defaults to [PaginationEdge.trailing]) or [loadChildren] of an
-  /// item tree node replaces them with its first page instead of appending.
+  /// item tree node replaces them with its first page instead of appending. So
+  /// does [loadChildren] of a group whose rows all came with its own pages.
   Future<void> refresh({
     PaginationEdge edge = PaginationEdge.trailing,
     Map<String, dynamic>? extra,
@@ -2991,8 +3015,9 @@ class CollectionController<T> with ChangeListenable {
     List<(T, T)> updates = const [],
     List<T> added = const [],
     List<int>? at,
+    int? batchMoves,
   }) {
-    if (!_structure.canPatch) return null;
+    if (!_canPatch()) return null;
     final changedAt = [
       for (final (stored, _) in updates) _source.indexOf(stored),
     ];
@@ -3044,6 +3069,7 @@ class CollectionController<T> with ChangeListenable {
       sorted,
       ranks,
       isNew: fresh.toSet().contains,
+      batchMoves: batchMoves,
     );
     if (removed.isNotEmpty) {
       final left = {for (final item in removed) keyOf(item): item};
@@ -3054,12 +3080,13 @@ class CollectionController<T> with ChangeListenable {
     }
     return changes ??
         [
-          CollectionRebuilt(
-            cause: added.isNotEmpty
+          CollectionRebuilt.of(
+            added.isNotEmpty
                 ? .added
                 : removed.isNotEmpty
                 ? .removed
                 : .updated,
+            reread: [for (final (_, item) in updates) item],
           ),
         ];
   }
@@ -3095,6 +3122,7 @@ class CollectionController<T> with ChangeListenable {
   bool _patchRemoveMany(List<T> removed) => _patchMany(removed: removed);
 
   bool _patchReplace(T previous, T item) {
+    if (!_canPatch()) return false;
     // An item that changed in place does not tell where it was: only one that
     // is still shown in the one section it names can be there.
     if (identical(previous, item) &&
@@ -3364,8 +3392,7 @@ class CollectionController<T> with ChangeListenable {
       return true;
     }
     final count = changed.length + gone.length + misplaced.length;
-    if (!_structure.canPatch ||
-        (count > 1 && count * 4 > _source.items.length)) {
+    if (!_canPatch() || (count > 1 && count * 4 > _source.items.length)) {
       return false;
     }
     batch(() {
@@ -3569,7 +3596,7 @@ final class _PagedCollection<T> implements PagedItems<T> {
   void prepend(List<T> items) => _collection._prependPage(items);
 
   @override
-  void append(List<T> items) => _collection.addAll(items);
+  void append(List<T> items) => _collection.upsertAll(items);
 
   @override
   void putChildren(
