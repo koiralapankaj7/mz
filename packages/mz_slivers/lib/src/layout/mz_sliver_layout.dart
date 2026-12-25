@@ -9,8 +9,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
-import 'package:mz_slivers/src/data/mz_sliver_index.dart'
-    show MzSectionSpace, MzSliverIndex;
+import 'package:mz_slivers/src/data/mz_sliver_index.dart' show MzSectionSpace;
 import 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 import 'package:mz_slivers/src/layout/item_extents.dart';
 import 'package:mz_slivers/src/layout/item_places.dart' show MzAxisPadding;
@@ -1170,12 +1169,6 @@ final class _MasonryFit {
   bool keeps(int index) => index >= start && index < end;
 }
 
-bool _sectionBreak(MzSliverIndex? idx, int i) =>
-    i > 0 &&
-    idx != null &&
-    i < idx.itemCount &&
-    idx.sectionParentAt(i) != idx.sectionParentAt(i - 1);
-
 // Geometry spec shared by a [_MasonryFlow] and its copies.
 typedef _MasonrySpec = ({
   int columns,
@@ -1292,7 +1285,7 @@ final class _MasonryFlow {
       spansAt(index) ||
       spansAt(index - 1) ||
       (space?[index] ?? 0) != 0 ||
-      _sectionBreak(store.index, index);
+      store.breaksAt(index);
 
   void _closeRun() {
     if (inRun) y = _runEnd();
@@ -1306,7 +1299,7 @@ final class _MasonryFlow {
 
   void _spaceBefore(int index) {
     final gap = space?[index] ?? 0;
-    if (gap == 0 && !_sectionBreak(store.index, index)) return;
+    if (gap == 0 && !store.breaksAt(index)) return;
     _closeRun();
     y += gap;
   }
@@ -1824,12 +1817,12 @@ final class MzGridLayout extends MzSliverLayout {
   }) {
     final store = _store(sink);
     final laid = laidOut == null ? null : _store(laidOut);
-    final idx = laid?.index;
-    bool breaksAt(int i) =>
-        _sectionBreak(idx, i) && !idx!.isBoundary(i) && !idx.isBoundary(i - 1);
+    final breaksAt = (store.sectionEndsBefore == null ? laid : store)?.breaksAt;
     final spansAt = _spanTest(items, store);
     var from = start;
-    while (from > 0 && !spansAt(from - 1) && !breaksAt(from)) {
+    while (from > 0 &&
+        !spansAt(from - 1) &&
+        !(laid!.breaksAt(from) && breaksAt!(from))) {
       from--;
     }
     final top = from == 0
@@ -1848,7 +1841,7 @@ final class MzGridLayout extends MzSliverLayout {
       store,
       count,
       space: store.spaceForLayout ?? laid?.spaceForLayout,
-      sectionBreaksAt: idx == null ? null : breaksAt,
+      sectionBreaksAt: breaksAt,
       from: from,
       top: top,
     );

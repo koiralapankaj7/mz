@@ -118,6 +118,21 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// Set by the renderer as it resolves the spacing.
   MzSectionSpace? spaceForLayout;
 
+  /// Whether the item at a place follows the end of a section in the preview of
+  /// a drop, which has no [index].
+  bool Function(int place)? sectionEndsBefore;
+
+  /// Whether the item at [place] follows the end of a section: it starts a run
+  /// of columns.
+  bool breaksAt(int place) {
+    if (sectionEndsBefore case final ends?) return ends(place);
+    final index = this.index;
+    return index != null &&
+        place > 0 &&
+        place < index.itemCount &&
+        index.sectionAfter(place - 1) != index.sectionParentAt(place);
+  }
+
   /// The rows the previous layout laid out that this one keeps, in item
   /// order: the renderer holds the first in place, as [RenderSliverList]
   /// keeps its children, and [MzMasonryLayout] places the tiles above the
