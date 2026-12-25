@@ -9,6 +9,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzMenuFocus;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/clipboard/mz_table_clipboard_actions.dart';
 import 'package:mz_table/src/columns/mz_column_menu.dart';
@@ -537,10 +538,7 @@ mixin MzTableMenuAnchor
         );
         menu = IgnorePointer(
           ignoring: hiding,
-          child: ExcludeFocus(
-            excluding: hiding,
-            child: FadeTransition(opacity: _menuFade, child: builtMenu),
-          ),
+          child: FadeTransition(opacity: _menuFade, child: builtMenu),
         );
       case (_, final MzColumnMenuDetails details):
         menu = mzPlaceMenu(
@@ -560,12 +558,10 @@ mixin MzTableMenuAnchor
           ),
         );
       case (_, final MzColumnDialog dialog) when widget.columnDialog != null:
-        menu = FocusScope(
-          child: Center(
-            child: Builder(
-              builder: (dialogContext) =>
-                  widget.columnDialog!(dialogContext, dialog),
-            ),
+        menu = Center(
+          child: Builder(
+            builder: (dialogContext) =>
+                widget.columnDialog!(dialogContext, dialog),
           ),
         );
       default:
@@ -593,7 +589,11 @@ mixin MzTableMenuAnchor
         ),
         TapRegion(
           onTapOutside: dialog ? null : (_) => close(),
-          child: FocusTraversalGroup(child: menu),
+          child: FocusTraversalGroup(
+            // The table has the focus again while the menu fades out.
+            descendantsAreFocusable: _hideMenu == null,
+            child: MzMenuFocus(child: menu),
+          ),
         ),
       ],
     );
