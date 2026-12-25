@@ -260,6 +260,7 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   `onUndo: (MzEditUndo)`, `onRedo: (MzEditRedo)`.
 - **Clipboard (`MzTableClipboard`)**: enables copy automatically (`copyHeaders: false`),
   and reports `onPaste(MzCellPaste)`, `onCut(MzCellCut)`, `onClear(MzCellClear)`.
+  Empty the `cells` of a cut and a clear: `(row, columns)` as the table shows them.
   Write a paste to `event.targetRows` x `event.targetColumns`, skipping the
   `null`s of `event.values`; `event.overflow` holds the lines past the last row.
   A paste of cells this app copied also gives each cell's value:

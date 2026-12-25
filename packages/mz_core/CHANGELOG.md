@@ -88,6 +88,8 @@
   all when the answer to one that was given up comes late. `rename` is for a ledger
   whose keys get other names while writes are under way; with `scopes` it costs the
   values of those scopes only.
+- `BaseEvent.keylessLane`: an event without a key waits for the earlier events of its
+  lane only, not for every other event without a key.
 - `OperationTracker.changeLedger`, for an application that writes to the ledger of
   its events by itself: the operations of its failed saves stay in step with it.
 - `LogOutput.isBuffered`. An event failure that only reached a buffered output
