@@ -311,8 +311,14 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   // Whether [rect] (in [child]'s coordinates, null for all of it) of the
   // pinned [child] is inside the band its pin chain leaves visible: below
   // the leading chain for a footer, above the trailing chain for a header.
+  //
+  // What reaches past the child (the margin an `EditableText` asks for around
+  // its caret) is no part of it, and no scroll shows it beside a pinned child.
   bool _pinnedRectVisible(RenderBox child, MzSliverParentData pd, Rect? rect) {
-    final (start, end) = _mainRange(rect, child.size);
+    final (start, end) = _mainRange(
+      rect?.intersect(Offset.zero & child.size),
+      child.size,
+    );
     final top = pd.mainAxisOffset - constraints.scrollOffset;
     final isHeader = compiledIndex.isPinnedHeaderAt(pd.itemIndex);
     final bandStart = isHeader ? constraints.overlap : activeLeadingExtent;
