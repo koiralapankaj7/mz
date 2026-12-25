@@ -103,7 +103,7 @@ Future<void> _measure(WidgetTester tester, String label) async {
   final before = _cellBuilds;
   var wrapperBuilds = 0;
   debugOnRebuildDirtyWidget = (element, _) {
-    if (element.widget is MzReorderableItem) wrapperBuilds++;
+    if (element.widget is MzItemRow) wrapperBuilds++;
   };
   final watch = Stopwatch()..start();
   try {

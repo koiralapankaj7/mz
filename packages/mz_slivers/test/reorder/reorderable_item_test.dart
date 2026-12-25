@@ -2141,9 +2141,9 @@ void _runSection5() {
       );
 
       // 1. snapshotStartOffset before any drag (displaceAnim == null).
-      final itemState = tester.state<MzReorderableItemState>(
-        find.byType(MzReorderableItem).first,
-      );
+      final itemState = MzReorderableItemState.maybeOf(
+        tester.element(find.text('r0')),
+      )!;
       expect(itemState.engine.displaceAnim, isNull);
       itemState
         ..startOffset = Offset.zero

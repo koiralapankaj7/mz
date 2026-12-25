@@ -4,7 +4,7 @@ library;
 
 // ignore_for_file: avoid_setters_without_getters, only read inside
 
-import 'dart:async';
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -15,13 +15,17 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
+import 'package:mz_slivers/src/render/mz_item_box_render.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/render/render_parent_data.dart';
 import 'package:mz_slivers/src/reorder/config.dart';
 import 'package:mz_slivers/src/reorder/drag_engine.dart';
 import 'package:mz_slivers/src/reorder/types.dart';
-import 'package:mz_slivers/src/widgets/mount_pacing.dart';
+import 'package:mz_slivers/src/widgets/mz_keep_alive_mixin.dart';
 import 'package:mz_slivers/src/widgets/sliver.dart' show MzSliverState;
+
+export 'package:mz_slivers/src/render/mz_item_box_render.dart'
+    show timeFirstLayoutAndPaint;
 
 // ============================================================================
 // Reorder internals — MzDragSession, MzDragProxy, MzReorderableItem.
@@ -631,32 +635,87 @@ mixin _MzRowSettings on Widget {
   }
 }
 
-// An item's row in a list that does not reorder: builds the content, then
-// wraps it in the row's one box, its semantic index and repaint boundary,
-// as [SliverChildBuilderDelegate.build] builds the child and then wraps
-// it in a [RepaintBoundary] and an [IndexedSemantics].
-//
-// A [StatelessWidget]: a list without [MzSliver.reorder] keeps no state
-// per row. Giving or removing the configuration changes the row's widget
-// type, so the mounted rows mount again, as changing
-// `addRepaintBoundaries` does.
+// An item's row in an [MzSliver]: one render-object widget carrying its
+// keep-alive handling, semantic index, repaint boundary, and (lazily, only
+// when [engine] is non-null) its reorder state. Toggling [engine] between
+// null and non-null updates the element in place without remounting its child.
 @internal
-class MzItemRow extends StatelessWidget with _MzRowSettings {
-  /// Creates the row of an item.
-  const MzItemRow({
+class MzItemRow extends RenderObjectWidget with _MzRowSettings {
+  /// Creates an [MzItemRow], returning a repaint-boundary subclass when
+  /// [repaintBoundary] is `true` so toggling it cleanly swaps render objects.
+  factory MzItemRow({
+    required WidgetBuilder builder,
+    Key? key,
+    int index = 0,
+    MzSliverItemKind kind = MzSliverItemKind.item,
+    MzReorderEngine? engine,
+    bool parked = false,
+    bool repaintBoundary = false,
+    bool keepAlive = false,
+    int? semanticIndex,
+    MzSemanticIndexOf? semanticIndexOf,
+    FocusOrder? focusOrder,
+  }) => repaintBoundary
+      ? _MzBoundaryItemRow(
+          key: key,
+          index: index,
+          kind: kind,
+          engine: engine,
+          parked: parked,
+          builder: builder,
+          keepAlive: keepAlive,
+          semanticIndex: semanticIndex,
+          semanticIndexOf: semanticIndexOf,
+          focusOrder: focusOrder,
+        )
+      : MzItemRow._(
+          key: key,
+          index: index,
+          kind: kind,
+          engine: engine,
+          parked: parked,
+          builder: builder,
+          keepAlive: keepAlive,
+          semanticIndex: semanticIndex,
+          semanticIndexOf: semanticIndexOf,
+          focusOrder: focusOrder,
+        );
+
+  /// Creates the row of an item (without a repaint boundary).
+  const MzItemRow._({
     required this.builder,
     super.key,
-    this.repaintBoundary = false,
+    this.index = 0,
+    this.kind = MzSliverItemKind.item,
+    this.engine,
+    this.parked = false,
+    this.keepAlive = false,
     this.semanticIndex,
     this.semanticIndexOf,
     this.focusOrder,
   });
 
+  /// The row's index in the list.
+  final int index;
+
+  /// The row's kind, read from the list's index.
+  final MzSliverItemKind kind;
+
+  /// The list's reorder engine; null when the list does not reorder.
+  final MzReorderEngine? engine;
+
+  /// Whether the item is parked awaiting a deferred unmount and excluded from
+  /// reorder geometry.
+  final bool parked;
+
   @override
   final WidgetBuilder builder;
 
   @override
-  final bool repaintBoundary;
+  bool get repaintBoundary => false;
+
+  /// Whether this row honours [KeepAliveNotification]s from descendants.
+  final bool keepAlive;
 
   @override
   final int? semanticIndex;
@@ -668,17 +727,163 @@ class MzItemRow extends StatelessWidget with _MzRowSettings {
   final FocusOrder? focusOrder;
 
   @override
-  Widget build(BuildContext context) {
-    final built = builder(context);
-    final box = repaintBoundary ? _MzBoundaryItemBox.new : _MzItemBox.new;
-    return box(
-      semanticIndex: semanticIndexFor(built),
-      container: false,
-      actions: null,
-      onPointerDown: null,
-      child: ordered(built),
-    );
+  RenderObjectElement createElement() => _MzItemRowElement(this);
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => RenderMzItemBox();
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {}
+}
+
+class _MzBoundaryItemRow extends MzItemRow {
+  const _MzBoundaryItemRow({
+    required super.builder,
+    super.key,
+    super.index,
+    super.kind,
+    super.engine,
+    super.parked,
+    super.keepAlive,
+    super.semanticIndex,
+    super.semanticIndexOf,
+    super.focusOrder,
+  }) : super._();
+
+  @override
+  bool get repaintBoundary => true;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      RenderMzBoundaryItemBox();
+}
+
+class _MzItemRowElement extends RenderObjectElement
+    with NotifiableElementMixin, MzKeepAliveElementMixin {
+  _MzItemRowElement(MzItemRow super.widget);
+
+  Element? _child;
+  MzReorderableItemState? _reorder;
+
+  @override
+  MzItemRow get widget => super.widget as MzItemRow;
+
+  @override
+  MzItemBoxRender get renderObject => super.renderObject as MzItemBoxRender;
+
+  @override
+  bool get honoursKeepAlive => widget.keepAlive;
+
+  void _rebuildChild() {
+    Widget built;
+    try {
+      if (_reorder case final reorder?) {
+        built = reorder._buildBox();
+      } else {
+        final w = widget;
+        final content = w.builder(this);
+        renderObject.updateFields(
+          semanticIndex: w.semanticIndexFor(content),
+          container: false,
+          hidden: false,
+          actions: null,
+          onPointerDown: null,
+        );
+        built = w.ordered(content);
+      }
+    } on Object catch (e, s) {
+      final details = FlutterErrorDetails(
+        exception: e,
+        stack: s,
+        library: 'mz_slivers',
+        context: ErrorDescription('building $this'),
+      );
+      FlutterError.reportError(details);
+      built = ErrorWidget.builder(details);
+    }
+    _child = updateChild(_child, built, null);
   }
+
+  @override
+  void mount(Element? parent, Object? newSlot) {
+    super.mount(parent, newSlot);
+    if (widget.engine case final engine?) {
+      _reorder = MzReorderableItemState._(this, engine).._init();
+    }
+    rebuild(force: true);
+  }
+
+  @override
+  void update(MzItemRow newWidget) {
+    final oldWidget = widget;
+    final wasDirty = dirty;
+    super.update(newWidget);
+    if (wasDirty) markNeedsBuild();
+    if (oldWidget.keepAlive && !newWidget.keepAlive) clearKeepAliveHandles();
+    if (!identical(oldWidget.engine, newWidget.engine)) {
+      _reorder?._dispose(oldWidget.index);
+      _reorder = newWidget.engine == null
+          ? null
+          : (MzReorderableItemState._(this, newWidget.engine!).._init());
+    } else {
+      _reorder?._didUpdateWidget(oldWidget);
+    }
+    rebuild(force: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reorder?._didChangeDependencies();
+  }
+
+  @override
+  void performRebuild() {
+    _rebuildChild();
+    super.performRebuild();
+  }
+
+  @override
+  void deactivate() {
+    _reorder?._deactivate();
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _reorder?._activate();
+  }
+
+  @override
+  void unmount() {
+    _reorder?._dispose(widget.index);
+    _reorder = null;
+    super.unmount();
+  }
+
+  @override
+  void visitChildren(ElementVisitor visitor) {
+    if (_child != null) visitor(_child!);
+  }
+
+  @override
+  void forgetChild(Element child) {
+    assert(child == _child, 'forgetChild called with unknown child');
+    _child = null;
+    super.forgetChild(child);
+  }
+
+  @override
+  void insertRenderObjectChild(RenderBox child, Object? slot) =>
+      renderObject.child = child;
+
+  @override
+  void moveRenderObjectChild(RenderBox child, Object? o, Object? n) {}
+
+  @override
+  void removeRenderObjectChild(RenderBox child, Object? slot) =>
+      renderObject.child = null;
 }
 
 /// The reorder engine of the nearest reorderable [MzSliver], while its
@@ -703,86 +908,46 @@ class MzReorderScope extends InheritedWidget {
       !identical(engine, oldWidget.engine);
 }
 
-// An item's row in a list that reorders: registers the item with the
-// list's reorder engine while it is on; renders a placeholder while it is
-// the active drag source under hidden mode; drives its own item's gap
-// displacement via the shared animation. Made only for the rows of a list
-// with [MzSliver.reorder], as `SliverReorderableList` alone wraps its
-// items in a `_ReorderableItem`.
+/// The reorder controller of an [MzItemRow]: lazily created by
+/// [_MzItemRowElement] only when [MzItemRow.engine] is non-null, registering
+/// the item with the reorder engine and driving its displacement during drags.
 @internal
-class MzReorderableItem extends StatefulWidget with _MzRowSettings {
-  const MzReorderableItem({
-    required super.key,
-    required this.index,
-    required this.kind,
-    required this.engine,
-    required this.builder,
-    this.parked = false,
-    this.repaintBoundary = false,
-    this.semanticIndex,
-    this.semanticIndexOf,
-    this.focusOrder,
-  });
+class MzReorderableItemState {
+  MzReorderableItemState._(this._el, this.engine);
 
-  final int index;
-
-  /// The row's kind, read from the list's index.
-  final MzSliverItemKind kind;
-
-  /// Whether the item is parked awaiting a deferred unmount and excluded from
-  /// reorder geometry.
-  final bool parked;
-
-  /// The list's reorder engine, which the item registers with while it is
-  /// mounted and not parked, as `_ReorderableItemState` registers with its
-  /// `SliverReorderableListState`.
-  ///
-  /// The same for the row's whole life: the list makes it with its
-  /// [MzSliver.reorder] and the rows mount again without it.
-  final MzReorderEngine engine;
-
-  @override
-  final WidgetBuilder builder;
-
-  @override
-  final bool repaintBoundary;
-
-  @override
-  final int? semanticIndex;
-
-  @override
-  final MzSemanticIndexOf? semanticIndexOf;
-
-  @override
-  final FocusOrder? focusOrder;
-
-  @override
-  State<MzReorderableItem> createState() => MzReorderableItemState();
-}
-
-/// The state of an [MzReorderableItem]: registers the item with the
-/// reorder engine and drives its displacement while a drag runs.
-@internal
-class MzReorderableItemState extends State<MzReorderableItem> {
-  /// The item [context] is in: the item itself when [context] is the one its
-  /// content builds in ([MzReorderableItem.builder]), else the nearest one
-  /// above it.
-  ///
-  /// Adds no dependency.
-  static MzReorderableItemState? maybeOf(BuildContext context) {
-    if (context case StatefulElement(
-      state: final MzReorderableItemState item,
-    )) {
-      return item;
-    }
-    return context.findAncestorStateOfType<MzReorderableItemState>();
-  }
+  final _MzItemRowElement _el;
 
   /// The list's reorder engine.
   ///
   /// Its configuration is null while the list's reorder is off
   /// ([MzReorderConfig.enabled]): the item is inert.
-  MzReorderEngine get engine => widget.engine;
+  final MzReorderEngine engine;
+
+  /// The element/context of this row.
+  BuildContext get context => _el;
+
+  /// The row widget.
+  MzItemRow get widget => _el.widget;
+
+  /// Whether this row's element is currently mounted.
+  bool get mounted => _el.mounted;
+
+  /// The item [context] is in: the item itself when [context] is the one its
+  /// content builds in ([MzItemRow.builder]), else the nearest one above it.
+  ///
+  /// Adds no dependency.
+  static MzReorderableItemState? maybeOf(BuildContext context) {
+    if (context is _MzItemRowElement) return context._reorder;
+    MzReorderableItemState? found;
+    context.visitAncestorElements((e) {
+      if (e is _MzItemRowElement) {
+        found = e._reorder;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
 
   MzReorderConfig get _config => engine.requireConfig();
   int get index => widget.index;
@@ -799,9 +964,7 @@ class MzReorderableItemState extends State<MzReorderableItem> {
   /// without rebuilding the row's subtree.
   void syncHidden() {
     if (!mounted) return;
-    if (context.findRenderObject() case final _MzItemBoxRender box) {
-      box.hidden = _isHiddenSource || _needsPlaceholder;
-    }
+    _el.renderObject.hidden = _isHiddenSource || _needsPlaceholder;
   }
 
   bool _dragging = false;
@@ -810,7 +973,7 @@ class MzReorderableItemState extends State<MzReorderableItem> {
     final wasPlaceholder = _wiring?.placeholder ?? false;
     _dragging = value;
     syncHidden();
-    if ((_needsPlaceholder || wasPlaceholder) && mounted) setState(() {});
+    if ((_needsPlaceholder || wasPlaceholder) && mounted) _el.markNeedsBuild();
   }
 
   /// Ends this item's drag without rebuilding it: the host list's configuration
@@ -837,7 +1000,7 @@ class MzReorderableItemState extends State<MzReorderableItem> {
   /// item, so the item rebuilds in the same frame. Configurations built
   /// anew every build (new callbacks, same answers) rebuild nothing.
   void didChangeConfig(RenderMzSliver? renderer) {
-    if (!mounted || (context as Element).dirty) return;
+    if (!mounted || _el.dirty) return;
     // An item past the list's new data (it shrank in this frame) is dropped
     // by the layout that asks.
     final engine = this.engine;
@@ -849,14 +1012,14 @@ class MzReorderableItemState extends State<MzReorderableItem> {
     // the layout that keeps it builds it with its new row and wiring.
     if (host != null && _isStaleIn(host)) return;
     if (_resolveWiring(host) == _wiring) return;
-    setState(() {});
+    _el.markNeedsBuild();
   }
 
   // Whether [host] left this item as built when a data update moved it
   // ([MzSliverChildManager.isStale]).
   bool _isStaleIn(RenderMzSliver host) {
-    final node = (context as Element).renderObject;
-    final data = identical(node?.parent, host) ? node?.parentData : null;
+    final node = _el.renderObject;
+    final data = identical(node.parent, host) ? node.parentData : null;
     return data is MzSliverParentData &&
         host.childManager.isStale(data.itemIndex);
   }
@@ -1094,23 +1257,14 @@ class MzReorderableItemState extends State<MzReorderableItem> {
     }
   }
 
-  @override
-  void initState() {
-    super.initState();
+  void _init() {
     if (!widget.parked) {
       _dragging = engine.session?.index == widget.index;
       engine.registerItem(this);
     }
   }
 
-  @override
-  void didUpdateWidget(MzReorderableItem oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    assert(
-      identical(oldWidget.engine, widget.engine),
-      "A row keeps its list's engine: a list that loses its reorder "
-      'mounts its rows again.',
-    );
+  void _didUpdateWidget(MzItemRow oldWidget) {
     if (oldWidget.parked != widget.parked) {
       if (widget.parked) {
         engine.unregisterItem(oldWidget.index, this);
@@ -1130,25 +1284,20 @@ class MzReorderableItemState extends State<MzReorderableItem> {
   // An inactive item (moved by a global key, or about to be dropped) is
   // not in the tree: the engine must not read its render object, so it
   // leaves the engine until it is active again.
-  @override
-  void deactivate() {
+  void _deactivate() {
     if (!widget.parked) engine.unregisterItem(widget.index, this);
-    super.deactivate();
   }
 
-  @override
-  void activate() {
-    super.activate();
+  void _activate() {
     if (!widget.parked) engine.reattachItem(this);
   }
 
-  @override
-  void dispose() {
+  void _dispose(int lastIndex) {
     _indexListeners?.clear();
     _indexListeners = null;
-    engine.unregisterItem(widget.index, this);
+    engine.unregisterItem(lastIndex, this);
     _childActions?.dispose();
-    super.dispose();
+    _childActions = null;
   }
 
   /// Drives this item's displacement target for [gap] of [session], shifting
@@ -1234,26 +1383,20 @@ class MzReorderableItemState extends State<MzReorderableItem> {
     return widget.ordered(_built!);
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  void _didChangeDependencies() {
     _builtBy = null;
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildBox() {
     final wiring = _wiring = _resolveWiring(null);
     final actions = _actionsOf(context, engine, wiring.moves);
     final onChild = _actionsOnChild =
         engine.config?.semanticActionsOnChild ?? _actionsOnChild;
     _childActions?.update(onChild ? actions : const {});
-    final box = widget.repaintBoundary
-        ? _MzBoundaryItemBox.new
-        : _MzItemBox.new;
     final child = wiring.placeholder
         ? SizedBox.fromSize(size: engine.session?.itemSize ?? .zero)
         : _content();
-    return box(
+    _el.renderObject.updateFields(
       hidden: _isHiddenSource || wiring.placeholder,
       semanticIndex: widget.semanticIndexOf == null
           ? widget.semanticIndex
@@ -1261,8 +1404,8 @@ class MzReorderableItemState extends State<MzReorderableItem> {
       container: wiring.actions && !onChild,
       actions: onChild || actions.isEmpty ? null : actions,
       onPointerDown: wiring.longPress ? _handlePointerDown : null,
-      child: child,
     );
+    return child;
   }
 
   Object? _actionsKey;
@@ -1393,186 +1536,6 @@ abstract final class MzReorderSemanticActions {
       item._actionsOnChild
           ? item._actions
           : const <CustomSemanticsAction, VoidCallback>{},
-    );
-  }
-}
-
-/// Has the box of [row] (an item's row element, or an element around it)
-/// time its next layout and its next paint for [pacer], the first ones of
-/// content recently mounted in it (mount pacing that counts them,
-/// [MzMountPacing.mountBudgetIncludesLayout]).
-///
-/// The row's own render object does the timing, so it adds nothing to a
-/// row: a layout or paint of a box always runs its `performLayout` or
-/// `paint`, whether the list lays it out and paints it or the box, as a
-/// relayout or repaint boundary, does so on its own (a placeholder filling
-/// in under its repaint boundary).
-@internal
-void timeFirstLayoutAndPaint(Element row, MzMountPacer pacer) {
-  if (row.renderObject case final _MzItemBoxRender box) {
-    box
-      .._layoutTimer = pacer
-      .._paintTimer = pacer;
-  }
-}
-
-// The box of an item's row ([MzItemRow] or [MzReorderableItem]): its one
-// render object, which carries its reorder semantics and pointer, its
-// semantic index (like [IndexedSemantics]; none leaves the item without
-// one) and, as [_MzBoundaryItemBox], its repaint boundary. It stays in the
-// tree whatever these are, so none of them remounts the item.
-class _MzItemBox extends SingleChildRenderObjectWidget {
-  const _MzItemBox({
-    required this.semanticIndex,
-    required this.container,
-    required this.actions,
-    required this.onPointerDown,
-    this.hidden = false,
-    super.child,
-  });
-
-  /// The item's semantic index, or null for none.
-  final int? semanticIndex;
-
-  final bool container;
-  final bool hidden;
-  final Map<CustomSemanticsAction, VoidCallback>? actions;
-  final PointerDownEventListener? onPointerDown;
-
-  _MzItemBoxRender _create() => _RenderMzItemBox();
-
-  @override
-  _MzItemBoxRender createRenderObject(BuildContext context) =>
-      _create().._update(this);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _MzItemBoxRender renderObject,
-  ) => renderObject._update(this);
-}
-
-// [_MzItemBox] that is also the item's repaint boundary, as a
-// [RepaintBoundary] around it would be.
-class _MzBoundaryItemBox extends _MzItemBox {
-  const _MzBoundaryItemBox({
-    required super.semanticIndex,
-    required super.container,
-    required super.actions,
-    required super.onPointerDown,
-    super.hidden,
-    super.child,
-  });
-
-  @override
-  _MzItemBoxRender _create() => _RenderMzBoundaryItemBox();
-}
-
-// The render object of an [_MzItemBox].
-class _RenderMzItemBox extends RenderProxyBox with _MzItemBoxRender {}
-
-// The render object of an [_MzBoundaryItemBox]: a [RenderRepaintBoundary]
-// that is the item's box too.
-class _RenderMzBoundaryItemBox extends RenderRepaintBoundary
-    with _MzItemBoxRender {}
-
-// What an item's box carries: its reorder semantics and pointer, and its
-// semantic index.
-mixin _MzItemBoxRender on RenderProxyBox {
-  // The item's semantic index, or null for none: with one, the item is a
-  // semantics boundary with [SemanticsConfiguration.indexInParent] set to
-  // it, like [RenderIndexedSemantics].
-  int? _semanticIndex;
-  bool _container = false;
-  bool _hidden = false;
-  Map<CustomSemanticsAction, VoidCallback>? _actions;
-
-  // Whether this row is hidden as the active drag source in
-  // [MzDragSourceMode.hidden]: excluded from semantics without unmounting
-  // its child subtree.
-  set hidden(bool value) {
-    if (_hidden == value) return;
-    _hidden = value;
-    clearSemantics();
-    markNeedsSemanticsUpdate();
-  }
-
-  // Picks the item up; while set, the box takes the hits on its whole
-  // area (as an opaque [Listener]), else only its child's.
-  PointerDownEventListener? _onPointerDown;
-
-  // Takes [box]'s settings, updating the semantics when they change.
-  void _update(_MzItemBox box) {
-    _onPointerDown = box.onPointerDown;
-    hidden = box.hidden;
-    if (box.semanticIndex == _semanticIndex &&
-        box.container == _container &&
-        identical(box.actions, _actions)) {
-      return;
-    }
-    _semanticIndex = box.semanticIndex;
-    _container = box.container;
-    _actions = box.actions;
-    markNeedsSemanticsUpdate();
-  }
-
-  // The pacer the box's next layout and next paint are timed for
-  // ([timeFirstLayoutAndPaint]), or null: a pending target, taken by the
-  // layout or paint it times.
-  MzMountPacer? _layoutTimer;
-  MzMountPacer? _paintTimer;
-
-  @override
-  void performLayout() {
-    final pacer = _layoutTimer;
-    if (pacer == null) return super.performLayout();
-    _layoutTimer = null;
-    final start = pacer.now;
-    super.performLayout();
-    pacer.recordLayout(pacer.now - start);
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final pacer = _paintTimer;
-    if (pacer == null) return super.paint(context, offset);
-    _paintTimer = null;
-    final start = pacer.now;
-    super.paint(context, offset);
-    pacer.recordPaint(pacer.now - start);
-  }
-
-  @override
-  bool hitTestSelf(Offset position) => _onPointerDown != null;
-
-  @override
-  void handleEvent(PointerEvent event, HitTestEntry entry) {
-    if (event is PointerDownEvent) _onPointerDown?.call(event);
-  }
-
-  @override
-  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    if (!_hidden) super.visitChildrenForSemantics(visitor);
-  }
-
-  @override
-  void describeSemanticsConfiguration(SemanticsConfiguration config) {
-    super.describeSemanticsConfiguration(config);
-    if (_hidden) return;
-    if (_semanticIndex case final index?) {
-      config
-        ..isSemanticBoundary = true
-        ..indexInParent = index;
-    }
-    if (_container) config.isSemanticBoundary = true;
-    if (_actions case final actions?) config.customSemanticsActions = actions;
-  }
-
-  @override
-  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-    super.debugFillProperties(properties);
-    properties.add(
-      IntProperty('semanticIndex', _semanticIndex, defaultValue: null),
     );
   }
 }

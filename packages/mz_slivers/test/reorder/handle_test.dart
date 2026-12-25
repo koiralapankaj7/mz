@@ -584,18 +584,15 @@ void main() {
       await tester.pump();
       expect(tester.state(find.byKey(const ValueKey('f1'))), same(before));
     }
-    // Removing the configuration mounts the rows again, without reorder
-    // wrappers, and giving one back mounts them again with them.
+    // Removing or restoring the configuration keeps the rows and their state
+    // mounted in place on the unified MzItemRow.
     update(() => reorder = null);
     await tester.pump();
     final without = tester.state(find.byKey(const ValueKey('f1')));
-    expect(without, isNot(same(before)));
+    expect(without, same(before));
     update(() => reorder = MzReorderConfig(onReorder: (_) {}));
     await tester.pump();
-    expect(
-      tester.state(find.byKey(const ValueKey('f1'))),
-      isNot(same(without)),
-    );
+    expect(tester.state(find.byKey(const ValueKey('f1'))), same(without));
   });
 
   group('MzDragHandle.longPress supportedDevices & diagnostics', () {

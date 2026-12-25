@@ -111,7 +111,7 @@ Future<void> _moveAndSettle(
 
 Finder _item(String id) => find.ancestor(
   of: find.byKey(ValueKey<String>(id)),
-  matching: find.byType(MzReorderableItem),
+  matching: find.byWidgetPredicate((w) => w is MzItemRow),
 );
 
 void _runSection0() {
@@ -904,7 +904,7 @@ void _runSection1() {
     );
     var rebuilds = 0;
     debugOnRebuildDirtyWidget = (element, _) {
-      if (element.widget is MzReorderableItem) rebuilds++;
+      if (element.widget is MzItemRow) rebuilds++;
     };
     addTearDown(() => debugOnRebuildDirtyWidget = null);
     await tester.pump();
@@ -1785,7 +1785,7 @@ void _runSection4() {
         for (var i = 0; i < ids.length; i++) {
           final rect = tester.getRect(
             find.descendant(
-              of: find.byType(MzReorderableItem),
+              of: find.byWidgetPredicate((w) => w is MzItemRow),
               matching: find.text('i$i'),
             ),
           );
@@ -3311,15 +3311,13 @@ void _runSection6() {
       // Unmount sliver first so host.mounted == false -> hostRenderer == null.
       await tester.pumpWidget(const SizedBox());
 
-      // Mount standalone MzReorderableItem inside a Scrollable without an
+      // Mount standalone MzItemRow inside a Scrollable without an
       // ancestor RenderMzSliver so mzReorderKey exercises Scrollable fallback.
       await tester.pumpWidget(
         MaterialApp(
           home: SingleChildScrollView(
-            child: MzReorderableItem(
+            child: MzItemRow(
               key: const ValueKey('solo'),
-              index: 0,
-              kind: MzSliverItemKind.item,
               engine: engine,
               builder: (_) =>
                   Focus(focusNode: focus, child: const SizedBox(height: 50)),
@@ -3727,7 +3725,7 @@ void _runSection7() {
       );
 
       final sourceFinder = find.descendant(
-        of: find.byType(MzReorderableItem),
+        of: find.byWidgetPredicate((w) => w is MzItemRow),
         matching: find.byKey(const ValueKey('row:s1')),
       );
       final stateBefore = tester.state<_StatefulCounterRowState>(sourceFinder)

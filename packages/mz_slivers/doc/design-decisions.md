@@ -284,16 +284,13 @@ or the state is disposed. The deprecated controller facade that
 forwarded to the state is gone.
 
 Rows read reorder through constructor arguments, not a listenable: a list
-without `reorder` builds `MzItemRow` (stateless) per item, and a list with
-it builds `MzReorderableItem`, which registers with the engine as
-`_ReorderableItemState` registers with its list. Handles find their list's
-active engine through `MzReorderScope`, an `InheritedWidget`; rows do not
-depend on it. So flipping `enabled` builds no row (the engine's attach and
-detach refresh the registered rows), and giving or removing `reorder`
-changes the row widget's type, which mounts the rows again, as
-`Widget.canUpdate` decides for any type change. That is the documented
-contract of `MzSliver.reorder`; a configuration with `enabled: false`
-keeps row state across the switch.
+builds a single-element `MzItemRow` per item (combining keep-alive, repaint
+boundary, semantics, and optional reorder registration in one element and
+render object). When `reorder` is set, the row registers with the engine
+directly; handles find their list's active engine through `MzReorderScope`,
+an `InheritedWidget`, and rows do not depend on it. Flipping `enabled` builds
+no row (the engine's attach and detach refresh the registered rows), and a
+configuration with `enabled: false` keeps row state across the switch.
 
 A row builds its content and then wraps it in its `IndexedSemantics`, the
 order of `SliverChildBuilderDelegate.build`, so a `semanticIndexCallback`

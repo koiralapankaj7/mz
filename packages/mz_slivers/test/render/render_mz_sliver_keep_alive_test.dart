@@ -497,7 +497,7 @@ ScrollController _controller() {
 }
 
 Finder _inList(String text) => find.descendant(
-  of: find.byType(MzReorderableItem),
+  of: find.byWidgetPredicate((w) => w is MzItemRow),
   matching: find.text(text),
 );
 

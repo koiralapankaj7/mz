@@ -331,8 +331,12 @@ Topic guides:
 
 ### `MzSliverFocus` (`with Diagnosticable`)
 
-- `const MzSliverFocus({bool addTraversalOrders = false, bool moveFocusOnRemove = true, MzTabStopCallback? tabStop, bool arrowKeyTraversal = false})`
+- `const MzSliverFocus({bool addTraversalOrders = false, bool moveFocusOnRemove = true, MzTabStopCallback? tabStop, bool arrowKeyTraversal = false, bool Function(FocusNode)? isItemNode})`
 - Method: `copyWith(...)`
+
+### `MzMenuFocus` (`class extends StatelessWidget`)
+
+- `const MzMenuFocus({required Widget child, Key? key, FocusScopeNode? node, bool autofocus = true})`: claims keyboard focus when a menu opens, handles arrow navigation, and restores focus when it closes
 
 ### `MzDismissIntent` (`final class extends Intent`)
 
@@ -392,7 +396,7 @@ Topic guides:
 ### `MzTreeGuides` (`with Diagnosticable`)
 
 - Constructors: `MzTreeGuides(...)`, `MzTreeGuides.solid({double cornerRadius = 0.0, ...})`, `MzTreeGuides.dashed({double dashLength = 4.0, double dashGap = 3.0, double cornerRadius = 0.0, ...})`, `MzTreeGuides.rounded({double cornerRadius = 6.0, bool dashed = false, double dashLength = 4.0, double dashGap = 3.0, ...})`, `MzTreeGuides.rail(...)`, `MzTreeGuides.thread(...)`, `MzTreeGuides.custom({required MzTreeGuidePainter painter, ...})`
-- Key fields: `style`, `color`, `gradient`, `hoverColor`, `hoverGradient`, `activeColor`, `activeGradient`, `strokeWidth`, `hoverStrokeWidth`, `activeStrokeWidth`, `indent`, `startIndent`, `cornerRadius`, `dashLength`, `dashGap`, `anchorX`, `anchorY`, `anchorGap`, `connectorLength`, `railWidth`, `paintOrder`, `activeIndex`, `activeLevel`, `highlight`, `painter`, `repaint`, `onGuideTap`, `onGuideHover`
+- Key fields: `style`, `color` (`Color?`, `null` defers to theme/background), `restingColor` (`Color` getter), `gradient`, `hoverColor`, `hoverGradient`, `activeColor`, `activeGradient`, `strokeWidth`, `hoverStrokeWidth`, `activeStrokeWidth`, `indent`, `startIndent`, `cornerRadius`, `dashLength`, `dashGap`, `anchorX`, `anchorY`, `anchorGap`, `connectorLength`, `railWidth`, `paintOrder`, `activeIndex`, `activeLevel`, `highlight`, `painter`, `repaint`, `onGuideTap`, `onGuideHover`
 - Methods: `copyWith(...)`, `static MzTreeGuides? lerp(MzTreeGuides? a, MzTreeGuides? b, double t)`, `static void paintDefaultGuides(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details)`
 
 ### `MzTreeGuideRowPainter` (`final class`)

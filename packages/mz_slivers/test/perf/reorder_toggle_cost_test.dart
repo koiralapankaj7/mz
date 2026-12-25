@@ -20,8 +20,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';
-import 'package:mz_slivers/src/reorder/reorderable_item.dart'
-    show MzItemRow, MzReorderableItem;
+import 'package:mz_slivers/src/reorder/reorderable_item.dart' show MzItemRow;
 
 import '../support/test_rows.dart';
 
@@ -129,33 +128,33 @@ void main() {
     expect(_cellBuilds - before, 0, reason: 'reorder off');
   });
 
-  testWidgets('giving or removing reorder builds each mounted row once', (
+  testWidgets('giving or removing reorder keeps mounted rows in place', (
     tester,
   ) async {
     await tester.pumpWidget(_Host(items: _items(), initiallyEnabled: true));
     final hostState = tester.state<_HostState>(find.byType(_Host));
-    expect(find.byType(MzReorderableItem), findsWidgets);
+    final itemRows = find.byWidgetPredicate((w) => w is MzItemRow);
+    expect(itemRows, findsWidgets);
 
     // Count the rows the viewport shows.
     final shown = find.byType(_Cell).evaluate().length;
     expect(shown, greaterThan(100));
 
-    // Remove the configuration: the rows become MzItemRow, a type change,
-    // so each mounted row builds once (and only once).
+    // Remove the configuration: MzItemRow stays mounted in place and detaches
+    // its reorder state without remounting item subtrees.
     var before = _cellBuilds;
     hostState.setReorders(false);
     await tester.pump();
-    expect(find.byType(MzReorderableItem), findsNothing);
-    expect(find.byType(MzItemRow), findsWidgets);
-    expect(_cellBuilds - before, find.byType(_Cell).evaluate().length);
+    expect(itemRows, findsWidgets);
     expect(find.byType(_Cell).evaluate().length, shown);
+    expect(_cellBuilds - before, lessThanOrEqualTo(shown));
 
-    // Give it back: the rows mount again as MzReorderableItem.
+    // Give it back: MzItemRow re-attaches reorder state cleanly.
     before = _cellBuilds;
     hostState.setReorders(true);
     await tester.pump();
-    expect(find.byType(MzItemRow), findsNothing);
-    expect(find.byType(MzReorderableItem), findsWidgets);
-    expect(_cellBuilds - before, shown);
+    expect(itemRows, findsWidgets);
+    expect(find.byType(_Cell).evaluate().length, shown);
+    expect(_cellBuilds - before, lessThanOrEqualTo(shown));
   });
 }

@@ -1453,23 +1453,18 @@ void main() {
       final rows = find.byType(_RcCell, skipOffstage: false).evaluate().length;
       expect(rows, greaterThan(10));
       expect(_rowChain(tester), [
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
-        // The row, which builds the content and then its one render object,
-        // the row's semantic index and repaint boundary too. A stateless
-        // widget: no reorder wrapper in a list that does not reorder.
-        'MzItemRow',
-        '_MzBoundaryItemBox',
+        // One unified RenderObjectWidget per row: handles KeepAlive,
+        // optional reorder, semantic index, and repaint boundary directly.
+        '_MzBoundaryItemRow',
       ]);
       // Nothing per row: no reorder wrapper listening to the list, no ticker
       // mode of its own.
       expect(notifiers, lessThan(rows));
-      // One State per row, the keep-alive's, as in a SliverList.
-      expect(_rowStates(tester), 1);
+      // Zero StatefulElement States per row.
+      expect(_rowStates(tester), 0);
     });
 
-    testWidgets('a list that reorders wraps its rows for the drag', (
+    testWidgets('a list that reorders keeps the same single row element', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -1480,18 +1475,10 @@ void main() {
           ),
         ),
       );
-      expect(_rowChain(tester), [
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
-        // The reorder wrapper (with reorder only, as SliverReorderableList
-        // alone wraps its items), which builds the row: one render object,
-        // the row's semantic index and repaint boundary too.
-        'MzReorderableItem',
-        '_MzBoundaryItemBox',
-      ]);
-      // The reorder wrapper's State besides the keep-alive's.
-      expect(_rowStates(tester), 2);
+      expect(_rowChain(tester), ['_MzBoundaryItemRow']);
+      // Reorder state is lazily hosted on the row element without an extra
+      // StatefulElement wrapper.
+      expect(_rowStates(tester), 0);
     });
 
     testWidgets('addTickerModes gives each row a ticker mode of its own', (
@@ -1504,14 +1491,7 @@ void main() {
         // Outermost: a parked row updates only the wrappers that follow it.
         'TickerMode',
         '_EffectiveTickerMode',
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
-        // The row, which builds the content and then its one render object,
-        // the row's semantic index and repaint boundary too. A stateless
-        // widget: no reorder wrapper in a list that does not reorder.
-        'MzItemRow',
-        '_MzBoundaryItemBox',
+        '_MzBoundaryItemRow',
       ]);
     });
 
@@ -1528,14 +1508,7 @@ void main() {
         // pooled row: no focus wrapper per row.
         'TickerMode',
         '_EffectiveTickerMode',
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
-        // The row, which builds the content and then its one render object,
-        // the row's semantic index and repaint boundary too. A stateless
-        // widget: no reorder wrapper in a list that does not reorder.
-        'MzItemRow',
-        '_MzBoundaryItemBox',
+        '_MzBoundaryItemRow',
       ]);
     });
 
@@ -1556,14 +1529,7 @@ void main() {
         // times its first layout and first paint.
         'TickerMode',
         '_EffectiveTickerMode',
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
-        // The row, which builds the content and then its one render object,
-        // the row's semantic index and repaint boundary too. A stateless
-        // widget: no reorder wrapper in a list that does not reorder.
-        'MzItemRow',
-        '_MzBoundaryItemBox',
+        '_MzBoundaryItemRow',
       ]);
     });
 
@@ -1607,13 +1573,9 @@ void main() {
       expect(chain.reversed, [
         'TickerMode',
         '_EffectiveTickerMode',
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
         // The placeholder's row, which builds the content once it is ready.
         'MzFillIn',
-        'MzItemRow',
-        '_MzBoundaryItemBox',
+        '_MzBoundaryItemRow',
       ]);
     });
 
@@ -2015,10 +1977,22 @@ void main() {
     testWidgets('addAutomaticKeepAlives reaches the mounted items', (
       tester,
     ) async {
+      bool? rowKeepAlive() {
+        bool? value;
+        tester.element(find.text('row 2')).visitAncestorElements((e) {
+          if (e.widget case final MzItemRow row) {
+            value = row.keepAlive;
+            return false;
+          }
+          return true;
+        });
+        return value;
+      }
+
       await tester.pumpWidget(_wsHost());
-      expect(_above('row 2', AutomaticKeepAlive), findsOneWidget);
+      expect(rowKeepAlive(), isTrue);
       await tester.pumpWidget(_wsHost(addAutomaticKeepAlives: false));
-      expect(_above('row 2', AutomaticKeepAlive), findsNothing);
+      expect(rowKeepAlive(), isFalse);
     });
 
     testWidgets('the mount pacing settings keep the mounted items', (

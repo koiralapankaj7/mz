@@ -436,7 +436,9 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
   }
 
   void _paintContents(PaintingContext context, Offset offset) {
-    final baseRowsClip = clipRowsAtPinnedEdges ? _rowsClipRect() : null;
+    final (baseRowsClip, rowClipStart) = clipRowsAtPinnedEdges
+        ? _rowsClip()
+        : (null, _paintOverlap);
     final hasDecorated =
         sectionDecoration != null &&
         (compiledIndex.hasHeaders || compiledIndex.hasLooseSections);
@@ -451,13 +453,13 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     _usedCornerClips = _usedPinnedCornerClips = _usedRowCardClips = 0;
     if (rowsClip == null) {
       _rowsClipLayer.layer = null;
-      _paintRows(context, offset, sections);
+      _paintRows(context, offset, sections, rowClipStart);
     } else {
       _rowsClipLayer.layer = context.pushClipRect(
         needsCompositing,
         offset,
         rowsClip,
-        (ctx, off) => _paintRows(ctx, off, sections),
+        (ctx, off) => _paintRows(ctx, off, sections, rowClipStart),
         oldLayer: _rowsClipLayer.layer,
       );
     }
@@ -633,10 +635,10 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     PaintingContext context,
     Offset offset,
     _SectionPaint? sections,
+    double clipStart,
   ) {
     sections?.paintBackgrounds(context.canvas, offset, pinned: false);
     final guides = treeGuidesController;
-    final clipStart = _paintOverlap;
     if (guides != null &&
         guides.guides.paintOrder == MzTreeGuidePaintOrder.behindItems) {
       guides.paintVisibleUnpinned(
@@ -722,16 +724,18 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     }
   }
 
-  Rect? _rowsClipRect() {
+  (Rect?, double) _rowsClip() {
     final scroll = constraints.scrollOffset;
     final overlap = _paintOverlap;
-    if (overlap >= _extent) return .zero;
+    if (overlap >= _extent) return (.zero, _extent);
     final start = _heldHeaderEndBefore(pinnedHeaders.length, scroll);
     final end = _heldFooterStartBefore(pinnedFooters.length, scroll);
-    if (start <= overlap && end >= _extent) return null;
+    if (start <= overlap && end >= _extent) return (null, overlap);
     final s = start.clamp(overlap, _extent);
-    return _mainAxisRect(s, math.max(s, end.clamp(overlap, _extent)));
+    return (_mainAxisRect(s, math.max(s, end.clamp(overlap, _extent))), s);
   }
+
+  Rect? _rowsClipRect() => _rowsClip().$1;
 
   bool rowsClippedAt(double x, double y) {
     if (!clipRowsAtPinnedEdges || !hasPinnedItems) return false;

@@ -60,6 +60,10 @@
 - `MzSliverFocus.isItemNode`, which tells the focus of an item from that of a
   control inside one. With it the controls of the items keep their Tab stops
   beside the one that `tabStop` gives the items.
+- `MzSliverState.revealPage`, which advances or reverses by exactly one visible
+  page below pinned headers.
+- `MzMenuFocus`, which claims keyboard focus when a menu opens, handles arrow
+  navigation, and restores focus when it closes.
 
 **Semantics**
 
@@ -81,6 +85,13 @@
 
 **Speed**
 
+- Each row wrapper (`MzItemRow`) now mounts as a single element and render
+  object (fusing keep-alive, repaint boundary, semantics, and drag/reorder
+  wrapping), cutting row-mount and scroll overhead across lists, grids, and
+  tables.
+- Rows fully hidden behind pinned headers are culled during paint and hit
+  testing, avoiding wasted work for covered items while preserving sticky
+  transitions.
 - A masonry of a million tiles places only the tiles near the view, as it mounts
   and as tiles are added, and a jump far away in it places its tiles a run of
   columns at a time: a third less time per frame.
@@ -161,7 +172,8 @@
   for example through a filter.
 - A jump far away during a drag froze the app for seconds.
 - The tiles on screen keep their columns as tiles above them are measured, and a
-  drag shows the tiles where the drop leaves them.
+  drag shows the tiles where the drop leaves them, including section ends in
+  grid and masonry drag previews.
 - A masonry failed with a `RangeError` when it got new data twice before it laid
   out. `visibleRange()` of a masonry, `itemSpan` of a pinned item and a reveal
   failed in the same moment; `visibleRange()` is `null` until the layout.
@@ -173,6 +185,8 @@
   its end at 1.0, its middle at 0.5.
 - `revealIndex` left an item hidden behind pinned headers in a small view under
   a pinned app bar.
+- Typing in a text field inside a pinned header no longer scrolls the list to
+  the top.
 - A pinned header could be taken for the first item while deeper levels of
   headers were found on the way.
 - A pinned footer flickered in small views with nested sections, and a header or

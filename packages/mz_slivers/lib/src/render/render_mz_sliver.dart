@@ -2318,6 +2318,11 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
+  /// Requests a next-frame relayout to drop keep-alive items released during
+  /// active layout or build.
+  @internal
+  void requestKeepAliveCleanup() => childManager.layoutNextFrame();
+
   @override
   void performLayout() {
     if (mzSliverCounters case final counters?) counters.layouts++;
@@ -2809,6 +2814,18 @@ class RenderMzSliver extends RenderMzSliverBase
     final cm = childManager;
     final promotions = _scratchPromotions..clear();
     final revealItem = pendingRevealItem ?? fillAnchor;
+    if (anyPins) {
+      aliveSorted
+        ..addAll(alive)
+        ..sort();
+      for (final i in aliveSorted) {
+        if (!cm.isBuilt(i) || cm.isStale(i)) {
+          _scratchBuilds.add(i);
+        } else if (cm.isPlaceholder(i)) {
+          promotions.add(i);
+        }
+      }
+    }
     for (var i = firstCacheIdx; i <= lastCacheIdx; i++) {
       if (anyPins && index.flagsAt(i) != 0) continue;
       if (skipEmpty(i) case final next when next > i) {
@@ -2821,18 +2838,6 @@ class RenderMzSliver extends RenderMzSliverBase
           ? cm.isPlaceholder(i)
           : !cm.pacesVisible && itemVisible(i) && cm.isOffscreenDeferred(i)) {
         promotions.add(i);
-      }
-    }
-    if (anyPins) {
-      aliveSorted
-        ..addAll(alive)
-        ..sort();
-      for (final i in aliveSorted) {
-        if (!cm.isBuilt(i) || cm.isStale(i)) {
-          _scratchBuilds.add(i);
-        } else if (cm.isPlaceholder(i)) {
-          promotions.add(i);
-        }
       }
     }
     for (final child in mountedChildren) {

@@ -464,7 +464,6 @@ final class MzMountPacer {
   int _pinnedThisLayout = 0;
   bool _isFirstLayout = false;
   bool _inFirstMount = false;
-  bool _isProgrammaticJump = false;
   int _firstLayoutRemaining = 0;
   int _firstLayoutShifted = 0;
 
@@ -480,7 +479,6 @@ final class MzMountPacer {
     _waitingUnbuilt = false;
     _visibleThisLayout = _pinnedThisLayout = 0;
     _isFirstLayout = firstLayout;
-    _isProgrammaticJump = programmaticJump;
     if (firstLayout) {
       _firstLayoutRemaining = settings.firstLayoutFrames ?? 0;
       _inFirstMount = _firstLayoutRemaining > 0;
@@ -490,13 +488,20 @@ final class MzMountPacer {
     }
     final unbudgeted = settings.chunkedMountBudget == null;
     final pacedJump =
-        programmaticJump && settings.progressiveJumps && unbudgeted;
+        programmaticJump &&
+        unbudgeted &&
+        (settings.progressiveJumps ||
+            (settings.firstLayoutFrames != null &&
+                settings.mountBudgetIncludesLayout &&
+                !_inFirstMount));
+    if (pacedJump) _pacingJump = true;
     _layout = jumping ? .userJump : (pacedJump ? .pacedJump : .steady);
     _paceVisible =
         unbudgeted &&
         !firstLayout &&
-        (programmaticJump ? pacedJump : settings.progressiveMounting);
-    if (pacedJump) _pacingJump = true;
+        (programmaticJump
+            ? pacedJump
+            : settings.progressiveMounting || _pacingJump);
   }
 
   /// Ends a layout.
@@ -504,7 +509,6 @@ final class MzMountPacer {
   /// [filledIn]: no placeholder waits to fill in.
   void endLayout({required bool filledIn}) {
     _layout = .outside;
-    _isProgrammaticJump = false;
     _updatedSinceLayout = false;
     if (_inFirstMount && !_waitingUnbuilt && _firstLayoutRemaining == 0) {
       _inFirstMount = false;
@@ -529,7 +533,6 @@ final class MzMountPacer {
       settings.chunkedMountBudget != null ||
       _layout == .userJump ||
       _layout == .pacedJump ||
-      (_isProgrammaticJump && settings.firstLayoutFrames != null) ||
       (settings.progressiveMounting && _updatedSinceLayout);
 
   /// How a new item at [index] of [render] mounts.
@@ -563,7 +566,8 @@ final class MzMountPacer {
     // once. Measured items mount at once:
     // layout places the rest from their extents.
     if (settings.firstLayoutFrames case final frames?
-        when render.itemHasFixedExtent(index) &&
+        when !_pacingJump &&
+            render.itemHasFixedExtent(index) &&
             !SemanticsBinding.instance.semanticsEnabled) {
       if (_waitsForScreen(index, render, frames)) return .unbuilt;
       if (_inFirstMount &&
@@ -602,10 +606,11 @@ final class MzMountPacer {
         render.lastItemIntersecting(scrollOffset + remainingPaintExtent) -
         firstVis +
         1;
+    final visibleItems = math.max(1, shown - _pinnedThisLayout);
     if (frames <= 0) return false;
-    var share = (shown / frames).ceil();
+    var share = (visibleItems / frames).ceil();
     if (_isFirstLayout && _pinnedThisLayout > 0 && frames > 1) {
-      final reduced = math.max(1, share - _pinnedThisLayout * 3);
+      final reduced = math.max(1, share - _pinnedThisLayout * 4);
       _firstLayoutShifted = share - reduced;
       share = reduced;
     } else if (_firstLayoutShifted > 0 &&
@@ -782,9 +787,16 @@ final class MzMountPacer {
   /// Records the first paint of an item's new content, in microseconds.
   ///
   /// Paint follows this frame's admissions, so it only informs the next frames'
-  /// estimate.
+  /// estimate. Adapts quickly when paint gets more expensive (e.g. cache
+  /// misses) and decays slowly during warm cache-hit stretches so returning to
+  /// unvisited rows does not overrun a frame.
   void recordPaint(int micros) {
-    _averagePaint = _average(_averagePaint, micros);
+    final prev = _averagePaint;
+    _averagePaint = prev == null
+        ? micros.toDouble()
+        : micros >= prev
+        ? prev * 0.65 + micros * 0.35
+        : prev * 0.995 + micros * 0.005;
   }
 
   static double _average(double? average, int micros) =>
