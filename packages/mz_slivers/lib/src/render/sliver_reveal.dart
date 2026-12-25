@@ -426,6 +426,180 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     return reveal.done;
   }
 
+  /// Scrolls to the page after item [index], or to the one before it unless
+  /// [forward], and returns the items the focus may go to there. See
+  /// [MzSliverState.revealPage].
+  Future<List<int>>? revealPage(int index, {required bool forward}) {
+    if (!canReveal || _geometryStale || index < 0 || index >= itemCount) {
+      return null;
+    }
+    final (start, end) = _shownBand();
+    final size = end - start;
+    if (size <= _kRevealTolerance) {
+      return revealItem(index).then((_) => [index]);
+    }
+    final beyond = itemBox(
+      forward
+          ? firstItemIntersecting(end + _kRevealTolerance)
+          : math.max(0, lastItemIntersecting(start - _kRevealTolerance)),
+    );
+    if (forward
+        ? beyond.mainEnd <= end + _kRevealTolerance
+        : beyond.main >= start - _kRevealTolerance) {
+      final page = _pageItems(index, start, end, forward: forward);
+      return page.isEmpty ? null : Future.value(page);
+    }
+    // Where the two pages meet: at the item, or at the edge of the view when it
+    // cuts the item off there or does not show it.
+    final from = itemBox(index);
+    final shows =
+        from.mainEnd > start + _kRevealTolerance &&
+        from.main < end - _kRevealTolerance;
+    final line = forward
+        ? (shows ? math.min(from.mainEnd, end) : end)
+        : (shows ? math.max(from.main, start) : start);
+    final next = forward
+        ? firstItemIntersecting(line + _kRevealTolerance)
+        : math.max(0, lastItemIntersecting(line - _kRevealTolerance));
+    if (enclosingViewport!.offset
+        case ScrollPosition(
+          hasContentDimensions: true,
+          :final minScrollExtent,
+          :final maxScrollExtent,
+        )
+        when minScrollExtent == maxScrollExtent) {
+      // The view shows the whole list, so every item is measured. What scrolls
+      // is a view around it, no further than the page's last item needs.
+      final (pageStart, pageEnd) = forward
+          ? (line, line + size)
+          : (line - size, line);
+      final page = _pageItems(index, pageStart, pageEnd, forward: forward);
+      final last = page.isEmpty ? index : page.first;
+      final box = itemBox(last);
+      return revealItem(
+        last,
+        rect: _partOf(
+          last,
+          math.max(box.main, pageStart),
+          math.min(box.mainEnd, pageEnd),
+        ),
+      ).then((_) => page);
+    }
+    // An item the view cut off shows whole on the page, unless it fills the
+    // view or lies beside others that end elsewhere.
+    final box = itemBox(next);
+    final edge = forward ? box.main : box.mainEnd;
+    final isCut = line == (forward ? end : start);
+    final fits = (forward ? edge - start : end - edge) > _kRevealTolerance;
+    final follows = (forward ? edge - line : line - edge) >= -_kRevealTolerance;
+    final at = sliverLayout.offsetsMonotonic && (follows || isCut && fits)
+        ? edge
+        : line;
+    return revealItem(
+      next,
+      alignment: forward ? 0 : 1,
+      rect: itemMeasured(next) ? _partOf(next, at, at) : null,
+    ).then((_) {
+      if (!canReveal || _geometryStale || geometry == null) return const [];
+      final (start, end) = _shownBand();
+      return _pageItems(index, start, end, forward: forward);
+    });
+  }
+
+  // The items that show between [start] and [end] (offsets of this list) and
+  // lie after item [index] ([forward]) or before it if that shows too: those
+  // that show whole first, of these the ones of its column, and of these the
+  // farthest from it.
+  List<int> _pageItems(
+    int index,
+    double start,
+    double end, {
+    required bool forward,
+  }) {
+    final from = itemBox(index);
+    double ahead(int i) => (itemBox(i).main - from.main) * (forward ? 1 : -1);
+    bool shows(int i) {
+      final box = itemBox(i);
+      return box.mainEnd > start + _kRevealTolerance &&
+          box.main < end - _kRevealTolerance;
+    }
+
+    // 0 for an item that shows whole, 1 for one that is cut off.
+    int cut(int i) {
+      final box = itemBox(i);
+      return box.main < start - _kRevealTolerance ||
+              box.mainEnd > end + _kRevealTolerance
+          ? 1
+          : 0;
+    }
+
+    // How far item [i] is from the column of item [index]: 0 inside it.
+    double aside(int i) {
+      final box = itemBox(i);
+      final shared =
+          math.min(box.crossEnd, from.crossEnd) -
+          math.max(box.cross, from.cross);
+      return shared > _kRevealTolerance ? 0 : 1 - shared;
+    }
+
+    final isShown = shows(index);
+    final last = lastItemIntersecting(end);
+    return [
+      for (var i = firstItemIntersecting(start); i <= last; i++)
+        if (shows(i) && (!isShown || ahead(i) > _kRevealTolerance)) i,
+    ]..sort((a, b) {
+      for (final order in [
+        cut(a) - cut(b),
+        aside(a).compareTo(aside(b)),
+        ahead(b).compareTo(ahead(a)),
+      ]) {
+        if (order != 0) return order;
+      }
+      return a - b;
+    });
+  }
+
+  // What lies between [start] and [end] (offsets of this list), in the
+  // coordinates of the child of item [index].
+  Rect _partOf(int index, double start, double end) {
+    final box = itemBox(index);
+    final (from, to) = axisDirectionIsReversed(paintAxisDirection)
+        ? (box.mainEnd - end, box.mainEnd - start)
+        : (start - box.main, end - box.main);
+    final cross = box.crossEnd - box.cross;
+    return constraints.axis == .vertical
+        ? .fromLTRB(0, from, cross, to)
+        : .fromLTRB(from, 0, to, cross);
+  }
+
+  // Where what shows of this list between its pinned items starts and ends, in
+  // its own offsets. A scroll view around the list may cut more off than its
+  // own does.
+  (double, double) _shownBand() {
+    final extent = geometry!.paintExtent;
+    var start = math.max(constraints.overlap, activeLeadingExtent);
+    var end = extent - activeTrailingExtent;
+    for (
+      var view = RenderAbstractViewport.maybeOf(enclosingViewport!.parent);
+      view != null;
+      view = RenderAbstractViewport.maybeOf(view.parent)
+    ) {
+      final seen = MatrixUtils.inverseTransformRect(
+        getTransformTo(view),
+        view.paintBounds,
+      );
+      final (from, to) = switch (paintAxisDirection) {
+        .down => (seen.top, seen.bottom),
+        .up => (extent - seen.bottom, extent - seen.top),
+        .right => (seen.left, seen.right),
+        .left => (extent - seen.right, extent - seen.left),
+      };
+      start = math.max(start, from);
+      end = math.min(end, to);
+    }
+    return (constraints.scrollOffset + start, constraints.scrollOffset + end);
+  }
+
   /// Whether this list can scroll items into view: it is attached under a
   /// [RenderViewportBase] (directly or through sliver groups).
   bool get canReveal => attached && enclosingViewport != null;

@@ -652,6 +652,26 @@ class MzSliverState extends State<MzSliver>
     );
   }
 
+  /// Scrolls one page on from item [index], as Page Down does, or one page back
+  /// unless [forward], as Page Up does, and returns the items that show there
+  /// beyond item [index], in the order in which the focus should try them.
+  ///
+  /// The next page starts where the item ends, and the page before ends where
+  /// it starts, so that paging shows every item, whatever their extents. An
+  /// item cut off at the edge of the view is shown whole, and one larger than
+  /// the view goes on where it was cut off. From an item that does not show,
+  /// the page follows what does. Pinned headers and footers are no part of a
+  /// page.
+  ///
+  /// Items that show whole come before those that are cut off, then those that
+  /// share the column of the item before the others, and then the farthest
+  /// first. There are none while an item larger than the view still fills it.
+  ///
+  /// Returns `null` when nothing lies that way or [index] is no item of the
+  /// list as last laid out.
+  Future<List<int>>? revealPage(int index, {required bool forward}) =>
+      _renderSliver?.revealPage(index, forward: forward);
+
   /// Scrolls so the item in this sliver containing [context] lands within the
   /// unobstructed band between pinned headers and footers.
   ///
