@@ -756,16 +756,18 @@ class Filter<T, V> with ChangeListenable {
   }
 
   // The values of a snapshot as V. All that was [written] as JSON or in a URL
-  // goes through [valueFromJson]. Without it, DateTimes are read from ISO-8601
-  // text, and numbers and booleans from text a URL spells another way ('007',
-  // '1.50', 'TRUE').
-  List<V> _read(List<dynamic> saved, {required bool written}) {
+  // goes through [valueFromJson]. Without it, text is what was written,
+  // DateTimes are read from ISO-8601 text, and numbers and booleans from text a
+  // URL spells another way ('007', '1.50', 'TRUE').
+  List<V> _read(List<dynamic> saved, {required List<dynamic>? written}) {
     final decode = valueFromJson;
+    final isText = '' is V && 0 is! V;
     return [
-      for (final Object? value in saved)
+      for (final Object? value
+          in isText && decode == null ? written ?? saved : saved)
         // The null of a nullable filter needs no reader, and one that returns
         // null says that a value is gone.
-        if (value is V && (value == null || decode == null || !written))
+        if (value is V && (value == null || decode == null || written == null))
           value
         else if (decode != null)
           ?decode(value)
@@ -1255,7 +1257,10 @@ class FieldFilter<T> extends Filter<T, ValueFilter> {
   final Map<String, ValueTest> names;
 
   @override
-  List<ValueFilter> _read(List<dynamic> saved, {required bool written}) => [
+  List<ValueFilter> _read(
+    List<dynamic> saved, {
+    required List<dynamic>? written,
+  }) => [
     for (final value in saved)
       if (value is ValueFilter)
         value
@@ -2209,7 +2214,7 @@ class FilterManager<T> with ChangeListenable {
         try {
           values = filter._read(
             snapshot._values[filter.id] ?? const [],
-            written: snapshot._written.contains(filter.id),
+            written: snapshot._written[filter.id],
           );
         } on Object catch (error, stack) {
           failure ??= (error, stack);
@@ -2275,8 +2280,7 @@ class FilterManager<T> with ChangeListenable {
 /// {@endtemplate}
 @immutable
 class FilterSnapshot {
-  const FilterSnapshot._(this._values, {Set<String> written = const {}})
-    : _written = written;
+  const FilterSnapshot._(this._values, [this._written = const {}]);
 
   /// Creates an empty filter snapshot.
   const FilterSnapshot.empty() : this._(const {});
@@ -2304,10 +2308,8 @@ class FilterSnapshot {
         values[entry.key] = List<dynamic>.unmodifiable(list);
       }
     }
-    return FilterSnapshot._(
-      Map.unmodifiable(values),
-      written: values.keys.toSet(),
-    );
+    final all = Map<String, List<dynamic>>.unmodifiable(values);
+    return FilterSnapshot._(all, all);
   }
 
   /// Creates a snapshot from a URL query string.
@@ -2318,6 +2320,7 @@ class FilterSnapshot {
     if (queryString.isEmpty) return const FilterSnapshot.empty();
 
     final values = <String, List<dynamic>>{};
+    final texts = <String, List<dynamic>>{};
     final params = rawQueryParameters(queryString);
 
     for (final entry in params.entries) {
@@ -2326,22 +2329,21 @@ class FilterSnapshot {
       final filterId = entry.key.substring(7); // Remove 'filter.' prefix
       if (filterId.isEmpty) continue;
 
+      final written = texts[filterId] = readQueryList(entry.value).toList();
       values[filterId] = List<dynamic>.unmodifiable([
-        for (final text in readQueryList(entry.value))
+        for (final text in written)
           if (text == null) null else _parseValue(text),
       ]);
     }
 
-    return FilterSnapshot._(
-      Map.unmodifiable(values),
-      written: values.keys.toSet(),
-    );
+    return FilterSnapshot._(Map.unmodifiable(values), texts);
   }
 
   final Map<String, List<dynamic>> _values;
 
-  // The filters whose values are as JSON or a URL holds them.
-  final Set<String> _written;
+  // What JSON or a URL holds for the filters that were read from one: a URL has
+  // the text of a value only, and '3.0' is the same number as '3'.
+  final Map<String, List<dynamic>> _written;
 
   /// Returns the selected values for a filter by [id].
   ///
@@ -2371,9 +2373,11 @@ class FilterSnapshot {
           if (!changed.contains(key)) key: value,
         for (final id in changed) id: ?to[id],
       }),
-      written: _written
-          .difference(changed)
-          .union(to._written.intersection(changed)),
+      {
+        for (final MapEntry(:key, :value) in _written.entries)
+          if (!changed.contains(key)) key: value,
+        for (final id in changed) id: ?to._written[id],
+      },
     );
   }
 
@@ -2413,7 +2417,7 @@ class FilterSnapshot {
     for (final entry in _values.entries) {
       if (entry.value.isEmpty) continue;
       final encodedValues = writeQueryList(
-        entry.value.map(
+        (_written[entry.key] ?? entry.value).map(
           (value) => value == null ? null : _valueToString(value),
         ),
       );
