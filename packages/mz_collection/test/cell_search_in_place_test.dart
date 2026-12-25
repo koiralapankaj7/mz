@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 class _Person {
   _Person(this.id, this.name, this.team);
 
@@ -136,7 +138,7 @@ void main() {
 
   test('random changes in place: as a new search finds it', () {
     const names = ['ann', 'anna', 'bob', 'nan', 'zoe'];
-    for (var seed = 0; seed < 300; seed++) {
+    for (final seed in fuzzSeeds(300)) {
       final random = Random(seed);
       start(grouped: random.nextBool());
       String any(List<String> of) => of[random.nextInt(of.length)];

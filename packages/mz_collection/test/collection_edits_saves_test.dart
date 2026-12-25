@@ -645,6 +645,7 @@ void main() {
               saves.underWay[random.nextInt(saves.underWay.length)],
             );
           case 9 when random.nextInt(4) == 0:
+            saves.accept();
             edits.accept();
             accepted = saves.values;
           case _:
@@ -2513,4 +2514,245 @@ void main() {
       expect(saves.values, last, reason: 'seed $seed: $steps');
     }
   });
+
+  test('when somebody else puts the accepted value back, the cell is clean '
+      'and revert writes nothing', () async {
+    final saves = _Saves()
+      ..set('0', _a, 5)
+      ..accept();
+    expect(saves.edits.isDirty, isTrue);
+    expect(saves.edits.dirtyKeys, {'0'});
+    expect(saves.edits.dirtyFieldsOf('0'), {'a'});
+    expect(saves.edits.isDirtyAt('0', 'a'), isTrue);
+
+    saves.setByOthers('0', _a, 0);
+    expect(saves.edits.canUndo, isFalse);
+    expect(saves.edits.isDirty, isFalse);
+    expect(saves.edits.dirtyKeys, isEmpty);
+    expect(saves.edits.dirtyFieldsOf('0'), isEmpty);
+    expect(saves.edits.isDirtyAt('0', 'a'), isFalse);
+
+    saves.calls.clear();
+    await saves.edits.revert();
+    expect(saves.calls, isEmpty);
+    expect(saves.edits.isDirty, isFalse);
+  });
+
+  group('a step passed by undo is not offered by redo', () {
+    test('across two steps', () async {
+      final saves = _Saves()
+        ..set('0', _a, 5)
+        ..set('0', _b, 5)
+        ..accept();
+      saves.setByOthers('0', _b, 0);
+
+      await saves.edits.undo();
+      saves.accept();
+      expect(saves.rows['0'], (id: '0', a: 0, b: 0));
+      expect(saves.edits.canUndo, isFalse);
+      expect(saves.edits.canRedo, isTrue);
+
+      await saves.edits.redo();
+      saves.accept();
+      expect(saves.rows['0'], (id: '0', a: 5, b: 0));
+      expect(saves.edits.canRedo, isFalse);
+    });
+
+    test('within one step', () async {
+      final saves = _Saves()
+        ..enter([FieldChange('0', _a, 5), FieldChange('0', _b, 5)])
+        ..accept();
+      saves.setByOthers('0', _b, 0);
+
+      await saves.edits.undo();
+      saves.accept();
+      expect(saves.rows['0'], (id: '0', a: 0, b: 0));
+
+      await saves.edits.redo();
+      saves.accept();
+      expect(saves.rows['0'], (id: '0', a: 5, b: 0));
+      expect(saves.edits.canRedo, isFalse);
+    });
+  });
+
+  test(
+    'an older superseded edit stored after the newer one stays a step',
+    () async {
+      final saves = _Saves()
+        ..set('0', _a, 1)
+        ..set('0', _a, 2)
+        ..set('0', _a, 3);
+      final [first, second, third] = [...saves.underWay];
+      saves
+        ..giveUpOlder(second, isSent: true)
+        ..giveUpOlder(third, isSent: true)
+        ..refuse([third]);
+      expect(saves.rows['0']!.a, 0);
+
+      saves.answerGivenUp(second, isStored: true);
+      expect(saves.rows['0']!.a, 2);
+
+      saves.answerGivenUp(first, isStored: true);
+      expect(saves.rows['0']!.a, 2);
+
+      await saves.edits.undo();
+      saves.accept();
+      expect(saves.rows['0']!.a, 1);
+
+      await saves.edits.undo();
+      saves.accept();
+      expect(saves.rows['0']!.a, 0);
+      expect(saves.edits.canUndo, isFalse);
+    },
+  );
+
+  test('accept while a save is under way does not keep a refused value as '
+      'accepted', () async {
+    final saves = _Saves()..set('0', _a, 5);
+    saves.edits.accept();
+    expect(saves.edits.isDirty, isFalse);
+
+    saves.refuse();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.isDirty, isFalse);
+    expect(saves.edits.dirtyFieldsOf('0'), isEmpty);
+
+    saves.calls.clear();
+    await saves.edits.revert();
+    expect(saves.calls, isEmpty);
+    expect(saves.rows['0']!.a, 0);
+  });
+
+  test('accept while a second save is under way unwraps to the stored first '
+      'value when refused', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..accept()
+      ..set('0', _a, 2);
+    saves.edits.accept();
+    saves.refuse();
+    expect(saves.rows['0']!.a, 1);
+    expect(saves.edits.isDirty, isFalse);
+
+    saves.calls.clear();
+    await saves.edits.revert();
+    expect(saves.calls, isEmpty);
+    expect(saves.rows['0']!.a, 1);
+  });
+
+  test(
+    'a revert stored late updates the next edit so undo reaches the start',
+    () async {
+      final saves = _Saves()
+        ..set('0', _a, 1)
+        ..accept();
+      await saves.edits.revert();
+      final reverted = saves.underWay.single;
+      saves
+        ..timeOut(reverted)
+        ..set('0', _a, 2);
+      final second = saves.underWay.single;
+      saves
+        ..answerGivenUp(reverted, isStored: true)
+        ..timeOut(second)
+        ..answerGivenUp(second, isStored: true);
+
+      expect(saves.rows['0']!.a, 2);
+      await saves.edits.undo();
+      saves.accept();
+      expect(saves.rows['0']!.a, 0);
+      expect(saves.edits.canUndo, isFalse);
+    },
+  );
+
+  test('refusing a large batch one cell at a time keeps canUndo linear in '
+      'field reads', () {
+    const count = 1200;
+    final rows = CollectionController<_Row>(keyOf: (row) => row.id)
+      ..addAll([for (var i = 0; i < count; i++) (id: '$i', a: 0, b: 0)]);
+    addTearDown(rows.dispose);
+    var reads = 0;
+    final trackedA = ItemField<_Row>(
+      id: 'a',
+      read: (row) {
+        reads++;
+        return row.a;
+      },
+      write: (row, value) => (id: row.id, a: value! as int, b: row.b),
+    );
+    final sent = <FieldChange<_Row>>[];
+    final edits = CollectionEdits<_Row>(
+      rows,
+      write: (changes) {
+        sent.addAll(changes);
+        for (final change in changes) {
+          rows.update(
+            change.key,
+            (row) => change.field.write(row, change.value),
+          );
+        }
+      },
+    );
+    addTearDown(edits.dispose);
+
+    edits.setFields([
+      for (var i = 0; i < count; i++) FieldChange('$i', trackedA, 1),
+    ]);
+    reads = 0;
+    for (var i = 0; i < count; i++) {
+      final change = sent[i];
+      edits.forget(
+        [change],
+        restore: () => rows.update(change.key, (row) => trackedA.write(row, 0)),
+      );
+      expect(edits.canUndo, i < count - 1);
+    }
+    // Linear work across 1,200 single-cell refusals (quadratic would be >700k).
+    expect(reads, lessThan(count * 10));
+  });
+
+  test(
+    'repeated canUndo with away rows does not rescan absent cells',
+    () async {
+      const count = 1000;
+      final page1 = [for (var i = 0; i < count; i++) (id: 'p1_$i', a: 0, b: 0)];
+      final rows = CollectionController<_Row>(keyOf: (row) => row.id)
+        ..addAll(page1);
+      addTearDown(rows.dispose);
+      var reads = 0;
+      final trackedA = ItemField<_Row>(
+        id: 'a',
+        read: (row) {
+          reads++;
+          return row.a;
+        },
+        write: (row, value) => (id: row.id, a: value! as int, b: row.b),
+      );
+      final edits = CollectionEdits<_Row>(rows);
+      addTearDown(edits.dispose);
+
+      edits.setFields([
+        for (var i = 0; i < count; i++) FieldChange('p1_$i', trackedA, 1),
+      ]);
+      final editedPage1 = rows.sourceItems.toList();
+
+      // Switch to page 2 so every edited row is away.
+      rows.replaceAll(const [(id: 'p2_0', a: 0, b: 0)]);
+      reads = 0;
+      for (var i = 1; i <= 200; i++) {
+        rows.update('p2_0', (row) => (id: row.id, a: i, b: row.b));
+        expect(edits.canUndo, isFalse);
+        expect(edits.canRedo, isFalse);
+        expect(edits.canUndo, isFalse);
+      }
+      expect(reads, 0);
+
+      // Return to page 1: membership changes so undo becomes available again.
+      rows.replaceAll(editedPage1);
+      expect(edits.canUndo, isTrue);
+      await edits.undo();
+      expect(rows['p1_0']!.a, 0);
+      expect(rows['p1_${count - 1}']!.a, 0);
+    },
+  );
 }

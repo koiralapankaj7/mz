@@ -25,7 +25,7 @@ class _Shown {
   final int value;
   final _Write? by;
 
-  _Shown get now => (by?.isOut ?? false) ? by!.before.now : this;
+  _Shown get now => (by?.isOut ?? false) ? by!.over.now : this;
 }
 
 /// A change that is saved.
@@ -49,9 +49,23 @@ class _Write {
   // made, and when it was undone, and what put its value there again.
   num step = 0;
   late final int madeIn;
+  late _Shown over;
   late _Shown before;
   late _Shown after;
   final again = <_Write>[];
+
+  bool _isIn(_Shown value) {
+    for (var v = value; v.by != null; v = v.by!.over) {
+      if (identical(v.by, this)) return true;
+    }
+    return false;
+  }
+
+  void setBefore(_Shown value) {
+    final next = value.now;
+    before = next;
+    if (!_isIn(next)) over = next;
+  }
 
   /// The accepted value of its cell when it was made.
   late final _Shown accepted;
@@ -133,10 +147,25 @@ class _Cell {
     _late = null;
   }
 
+  bool _isUnderDone(_Write write) {
+    final origin = write.shows.by;
+    if (origin == null) return false;
+    for (final edit in done) {
+      if (edit.isOut) continue;
+      for (var v = edit.before; v.by != null; v = v.by!.over) {
+        if (identical(v.by, origin)) return true;
+      }
+    }
+    return false;
+  }
+
   void store(_Write write, int value) {
     final wasBack = write.isBack || write.fate == _Fate.refused;
-    // One that was stored since lies over it.
-    if (wasBack && write.number < _storedNumber) return;
+    // One that was stored since lies over it, unless a live done step rests on
+    // it.
+    if (wasBack && write.number < _storedNumber && !_isUnderDone(write)) {
+      return;
+    }
     write
       ..fate = _Fate.stored
       ..isBack = false;
@@ -210,6 +239,10 @@ class _Cell {
   // that it leads to is done, and what was made after that is undone.
   void _follow(_Write write) {
     if (write.kind == _Kind.revert) {
+      final after = done.reversed
+          .takeWhile((it) => !write.edits.contains(it))
+          .toList();
+      if (after.isNotEmpty) after.last.setBefore(write.shows);
       done.removeWhere(write.edits.contains);
       return undone.removeWhere(write.edits.contains);
     }
@@ -235,6 +268,7 @@ class _Cell {
     final other = _Write(writes.last.change, -1, _Kind.edit)
       ..fate = _Fate.stored
       ..madeIn = madeIn
+      ..over = accepted.now
       ..before = accepted.now
       ..after = from;
     return [other, ...done];
@@ -328,6 +362,7 @@ class _Saves {
 
   void _save(List<FieldChange<_Row>> changes) {
     final (step, madeIn) = (_between(), _count);
+    final before = {for (final cell in cells.values) cell: cell.shown};
     final made = <_Write>[];
     for (final change in changes) {
       final cell = cells[(change.key, change.field)]!;
@@ -339,6 +374,7 @@ class _Saves {
           ..edits = [write]
           ..step = step
           ..madeIn = madeIn
+          ..over = shown
           ..before = shown
           ..after = write.shows;
       } else if (_kind == _Kind.revert) {
@@ -350,14 +386,16 @@ class _Saves {
         write
           ..shows = to
           ..edits = [edit];
-        _kind == _Kind.undo ? edit.after = shown : edit.before = shown;
       }
       expect(change.value, write.shows.value, reason: '$change: $log');
       write.shows.by?.again.add(write);
       made.add(write);
       cell.add(write);
     }
-    _moveSteps(made.expand((write) => write.edits).map((edit) => edit.step));
+    _moveSteps(
+      made.expand((write) => write.edits).map((edit) => edit.step),
+      before,
+    );
     if (_kind == _Kind.edit) {
       for (final write in made) {
         cells[(write.change.key, write.change.field)]!.done.add(write);
@@ -368,9 +406,10 @@ class _Saves {
 
   // Undoes or redoes all up to [steps] in every cell. The edits of a row that
   // is not there stay on their side, as the next ones.
-  void _moveSteps(Iterable<num> steps) {
+  void _moveSteps(Iterable<num> steps, [Map<_Cell, _Shown>? shown]) {
     final passed = <_Write>[];
-    for (final _Cell(:done, :undone, :isAway) in cells.values) {
+    for (final cell in cells.values) {
+      final _Cell(:done, :undone, :isAway) = cell;
       final from = _kind == _Kind.redo ? undone : done;
       final to = isAway ? passed : (_kind == _Kind.redo ? done : undone);
       bool isReached(_Write edit) => switch (_kind) {
@@ -380,7 +419,12 @@ class _Saves {
         _Kind.edit => false,
       };
       while (from.isNotEmpty && isReached(from.last)) {
-        to.add(from.removeLast());
+        final edit = from.removeLast();
+        if (!isAway && !edit.isOut && shown != null) {
+          final value = shown[cell]!.now;
+          _kind == _Kind.undo ? edit.after = value : edit.setBefore(value);
+        }
+        to.add(edit);
       }
       if (_kind == _Kind.revert) done.clear();
       if (_kind == _Kind.revert || _kind == _Kind.edit) undone.clear();

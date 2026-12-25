@@ -189,8 +189,10 @@ class CollectionController<T> with ChangeListenable {
   /// - [treeInGroups] - With [parentKeyOf], an active grouping groups the
   ///   items instead of being ignored, and each section shows its items
   ///   as a tree: an item whose parent is in the same section shows under
-  ///   it (see [isGroupedTree]). Without a grouping the collection is an
-  ///   item tree as usual.
+  ///   it (see [isGroupedTree]). Cycles inside a grouped section are broken at
+  ///   the cycle edge rather than throwing; removing grouping returns to an
+  ///   item tree, which throws an [ArgumentError] on parent cycles. Without a
+  ///   grouping the collection is an item tree as usual.
   /// - [sliceThreshold] - From this many items, filter, sort and grouping
   ///   changes rebuild in slices of at most [sliceBudget] of work, yielding
   ///   ([yieldSlice], next event loop turn by default) between them, so no
@@ -953,6 +955,19 @@ class CollectionController<T> with ChangeListenable {
 
   bool _isDisposed = false;
   int _dataVersion = 0;
+  int _membershipVersion = 0;
+
+  /// Monotonic counter bumped on every item mutation or rebuild.
+  @internal
+  int get dataVersion => _dataVersion;
+
+  /// Monotonic counter bumped whenever the set of stored item keys may change.
+  @internal
+  int get membershipVersion => _membershipVersion;
+
+  /// Whether no items are stored in the source list, regardless of filters.
+  @internal
+  bool get isSourceEmpty => _source.items.isEmpty;
 
   /// Read-only live source order, independent of filtering/grouping.
   List<T> get sourceItems => UnmodifiableListView(_source.items);
@@ -1153,6 +1168,7 @@ class CollectionController<T> with ChangeListenable {
     _source.replaceAll(next, indexed);
     final previousRoot = _structure.take(built);
     _dataVersion++;
+    _membershipVersion++;
     final superseded = _slicedRebuilds.supersede();
     if (_places.loadedParents.isNotEmpty) {
       removed.keys.forEach(_places.loadedParents.remove);
@@ -3078,6 +3094,7 @@ class CollectionController<T> with ChangeListenable {
       left.keys.forEach(_structure.forgetSectionOf);
       _selection.itemsLeft(_heldItems, left);
     }
+    if (added.isNotEmpty || removed.isNotEmpty) _membershipVersion++;
     return changes ??
         [
           CollectionRebuilt.of(
@@ -3277,6 +3294,7 @@ class CollectionController<T> with ChangeListenable {
     _updates.close();
     _streams.close();
     _dataVersion++;
+    _membershipVersion++;
     _pager.dispose();
     _places.filter?.removeChangeListener(_onQueryChanged);
     _order.sort?.removeChangeListener(_onSortChanged);

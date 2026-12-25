@@ -308,6 +308,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A text filter such as `3.0` comes back from a URL as it was written, NaN and
   infinity in a number filter no longer make `jsonEncode` of the state throw, and a
   range of dates in UTC keeps its end through JSON.
+- Non-existent typed dates (such as February 31) are rejected instead of rolling
+  into the next month.
+- `NaN` is treated as a single distinct value in value sets and value counts.
 - A `CellSearch` that reached its limit stays right as items change. It dropped
   to a single match when an update moved a match to another field.
 - A `CellSearch` finds the new text of an item that was changed in place, and is no

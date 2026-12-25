@@ -8,6 +8,8 @@ import 'dart:math' as math;
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 typedef _Row = ({String id, int a, int rank});
 
 _Row _row(int i, {int? rank}) => (id: '$i', a: i % 3, rank: rank ?? i);
@@ -347,7 +349,7 @@ void _managersWithItems() {
   });
 
   test('random ones', () {
-    for (var seed = 0; seed < 300; seed++) {
+    for (final seed in fuzzSeeds(300)) {
       check(
         reason: 'seed $seed',
         before: (bench) => bench.edit(math.Random(seed), 4),

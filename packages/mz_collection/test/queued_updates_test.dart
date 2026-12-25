@@ -9,6 +9,8 @@ import 'package:mz_collection/mz_collection.dart';
 import 'package:mz_collection/src/utils/list_utils.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 /// A quote: `seq` is the feed's sequence number, newer is greater.
 typedef _Quote = ({String id, int price, int seq});
 
@@ -374,7 +376,7 @@ void main() {
     });
 
     test('random flushes: the changes lead from the old rows to the new', () {
-      for (var seed = 0; seed < 300; seed++) {
+      for (final seed in fuzzSeeds(300)) {
         final random = math.Random(seed);
         final count = 1 + random.nextInt(80);
         final prices = 1 + random.nextInt(100);

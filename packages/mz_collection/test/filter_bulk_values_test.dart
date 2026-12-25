@@ -59,7 +59,7 @@ void main() {
       );
       final manager = FilterManager<int>(filters: [filter]);
       addTearDown(manager.dispose);
-      final Object? value = 1;
+      const Object value = 1;
       expect(() => manager['f']!.add(value), throwsA(isA<TypeError>()));
       expect(() => manager['f']!.toggle(value), throwsA(isA<TypeError>()));
       expect(filter.values, {'a'});

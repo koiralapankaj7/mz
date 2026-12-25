@@ -143,6 +143,29 @@ void main() {
     expect(sheet.edits.isDirty, isFalse);
   });
 
+  test('revert restores fields after a custom step is undone and branched '
+      'away', () async {
+    final sheet = _Sheet(3);
+    sheet.set('1', 2);
+    sheet.edits.transaction(() {
+      sheet.controller.update('1', (r) => (id: r.id, n: 1));
+      sheet.edits.record(
+        undo: () => sheet.controller.update('1', (r) => (id: r.id, n: 2)),
+        redo: () => sheet.controller.update('1', (r) => (id: r.id, n: 1)),
+      );
+      sheet.set('1', 8);
+    });
+    await sheet.edits.undo();
+    // Branching drops the custom step from redo history while row 1 still holds
+    // the edited value 2.
+    sheet.set('2', 9);
+    await sheet.edits.undo();
+
+    await sheet.edits.revert();
+    expect(sheet.rows, _Sheet(3).rows);
+    expect(sheet.edits.isDirty, isFalse);
+  });
+
   test('random nested edits undo, redo and revert to the rows before', () {
     fuzzSeeds(400).forEach(_run);
   });
@@ -151,7 +174,8 @@ void main() {
 /// Random steps, compared with the rows that were there before and after each.
 ///
 /// In half of the runs the callbacks of the recorded steps edit what they like,
-/// so only the accepted rows are known.
+/// so only the accepted rows are known, and the number of steps until such a
+/// callback changes a row: an undo passes a step that has nothing left to undo.
 void _run(int seed) {
   final random = math.Random(seed);
   final isKnown = random.nextBool();
@@ -182,8 +206,10 @@ void _run(int seed) {
   var accepted = sheet.rows;
   var now = accepted;
   var redoes = false;
+  var isCounted = true;
   var reason = '';
   edits.addChangeListener(() {
+    if (!isCounted) return;
     final before = now;
     now = sheet.rows;
     if (edits.undoCount > past.length) {
@@ -224,8 +250,14 @@ void _run(int seed) {
   void record() {
     final key = anyKey();
     final (from, to) = (sheet[key], random.nextInt(8));
+    void change() {
+      final before = '${sheet.rows}';
+      edit();
+      if ('${sheet.rows}' != before) isCounted = false;
+    }
+
     if (!isKnown) {
-      edits.record(undo: edit, redo: edit);
+      edits.record(undo: change, redo: change);
     } else if (from != null) {
       void put(int n) => controller.update(key, (r) => (id: r.id, n: n));
       put(to);
@@ -255,6 +287,7 @@ void _run(int seed) {
         expect(edits.isDirty, isFalse, reason: reason);
         past.clear();
         future.clear();
+        isCounted = true;
       case 9 || 10:
         unawaited(edits.undo());
       case _:
