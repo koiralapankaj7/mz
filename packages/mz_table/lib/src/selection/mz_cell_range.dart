@@ -13,7 +13,6 @@ import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
-import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/selection/mz_selection_resolution.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart';
@@ -123,10 +122,16 @@ class MzCellRange {
   ///
   /// When [all] is provided (all leaf columns including hidden ones), an
   /// endpoint on a hidden column resolves to its position between neighboring
-  /// visible columns. Defaults to [leaves] when [all] is `null`.
-  (int, int, int, int)? rectIn(List<MzColumn> leaves, [List<MzColumn>? all]) {
-    final a = mzColumnPlaceOf(anchorColumn, leaves, all ?? leaves);
-    final b = mzColumnPlaceOf(focusColumn, leaves, all ?? leaves);
+  /// visible columns. Defaults to [leaves] when [all] is `null`. Neighboring is
+  /// what the pins make of it, or [solution] where it is given: a pin budget
+  /// may release a pinned column into the body.
+  (int, int, int, int)? rectIn(
+    List<MzColumn> leaves, [
+    List<MzColumn>? all,
+    MzColumnSolution? solution,
+  ]) {
+    final a = mzColumnPlaceOf(anchorColumn, leaves, all ?? leaves, solution);
+    final b = mzColumnPlaceOf(focusColumn, leaves, all ?? leaves, solution);
     if (a == null || b == null) return null;
     final first = math.min(a.$2, b.$2);
     final last = math.max(a.$1, b.$1);
@@ -231,8 +236,10 @@ class MzCellRangeController extends ChangeNotifier {
   /// and visible [columnOrder], each cell counted once.
   ///
   /// Ranges are clamped to `[0, rowCount - 1]` via [MzCellRange.clampTo] and
-  /// span the columns between their anchor and focus in [columnOrder]; ranges
-  /// referencing columns outside [columnOrder] are ignored.
+  /// span the columns between their anchor and focus in [columnOrder], so that
+  /// has to be the order the table shows them in; ranges referencing columns
+  /// outside [columnOrder] are ignored. The cells a command takes, without
+  /// disabled rows and columns, are [MzTableController.selectedCells].
   int cellCount({required int rowCount, required List<Object> columnOrder}) {
     final places = <Object, int>{};
     for (final id in columnOrder) {
@@ -409,26 +416,28 @@ class MzCellRangeController extends ChangeNotifier {
       range.isColumn || range.rows.$1 < 0 || range.rows.$2 >= rows.rowCount;
 
   /// Makes the ranges made on [table] follow their rows to where they are in
-  /// it, when [rows] changed, and their columns from the order of the plan
-  /// [from] to that of its plan now; the [cursor] goes from the end of an
-  /// active range that came apart to the anchor cell it is left with, once that
-  /// is there. Returns whether a range changed.
+  /// it, when [rows] changed, and their columns from the order [from] to the
+  /// one it shows them in now; the [cursor] goes from the end of an active
+  /// range that came apart to the anchor cell it is left with, once that is
+  /// there. Returns whether a range changed, or may hold other columns: with
+  /// others shown than those of [was], the plan before, or at the first order.
   ///
-  /// The table's, as it builds: the listeners hear of it from [tellFollowed].
+  /// The table's, as it builds and as it lays out its columns for another
+  /// width, which may release a pinned one into the body: the listeners hear of
+  /// it from [tellFollowed].
   /// The ranges of another table on the same controller are left to that one.
   @internal
   bool follow(
     MzTableViewClient table,
     MzCellCursor cursor, {
     required bool rows,
-    MzColumnPlan? from,
+    List<Object>? from,
+    MzColumnPlan? was,
   }) {
     if (_ranges.isEmpty || (of ?? table) != table) return false;
-    final to = table.activeColumnPlan;
-    final orders = from == null || to == null || identical(from, to)
-        ? null
-        : (mzColumnOrderOf(from), mzColumnOrderOf(to));
-    final moved = orders != null && !listEquals(orders.$1, orders.$2);
+    Set<Object> shown(MzColumnPlan plan) => {for (final c in plan.leaves) c.id};
+    final to = table.columnOrder;
+    final moved = from != null && to != null && !listEquals(from, to);
     final delegate = table.delegate;
     final now = Map.fromEntries([
       if (rows)
@@ -471,13 +480,16 @@ class MzCellRangeController extends ChangeNotifier {
           );
         }
       }
-      for (final part in moved ? _runsOf(at, orders.$1, orders.$2) : [at]) {
+      for (final part in moved ? _runsOf(at, from, to) : [at]) {
         next.add((part, holds));
       }
     }
     _rows = [for (final (_, held) in next) held];
     final ranges = [for (final (range, _) in next) range];
-    if (listEquals(ranges, _ranges)) return false;
+    final reshown = was == null
+        ? from == null && to != null
+        : !setEquals(shown(was), shown(table.activeColumnPlan!));
+    if (listEquals(ranges, _ranges) && !reshown) return false;
     _ranges = List.unmodifiable(ranges);
     return _untold = true;
   }
@@ -619,24 +631,6 @@ Iterable<MapEntry<Object, int>> mzRowsOfKeys(
   }
 }
 
-/// The id of every column of [plan] in the order the app has them show, a
-/// hidden one at the place it would show at.
-@internal
-List<Object> mzColumnOrderOf(MzColumnPlan plan) {
-  const regions = <Set<MzColumnPin>>[
-    {.leading},
-    {.leadingScrollArea},
-    {.none, .leadingWhenScrolledPast, .trailingWhenScrolledPast},
-    {.trailingScrollArea},
-    {.trailing},
-  ];
-  return [
-    for (final pins in regions)
-      for (final column in plan.allLeaves)
-        if (pins.contains(column.pin)) column.id,
-  ];
-}
-
 /// Returns an unmodifiable list of [ranges] clamped to [rowCount] rows and,
 /// when [geometry] defines column spans, widened horizontally across any
 /// merged cells intersected by each range's top and bottom rows.
@@ -741,6 +735,7 @@ class MzRangeSelect {
     this.selection,
     this.ranges, {
     required this.plan,
+    required this.leaves,
     required this.table,
     this.geometry,
     this.solution,
@@ -754,6 +749,9 @@ class MzRangeSelect {
 
   /// The table's columns.
   final MzColumnPlan plan;
+
+  /// The shown ones, in the order they show in.
+  final List<MzColumn> leaves;
 
   /// The table, on whose rows the ranges made here end.
   final MzTableViewClient table;
@@ -860,11 +858,10 @@ class MzRangeSelect {
 
   /// The ids of the shown, selectable columns a range covers whole.
   Set<Object> _wholeColumns() {
-    final leaves = plan.displayLeaves;
     return {
       for (final range in ranges.ranges)
         if (range.isColumn)
-          if (range.rectIn(leaves, plan.allLeaves) case final rect?)
+          if (range.rectIn(leaves, plan.allLeaves, solution) case final rect?)
             for (final column in leaves.sublist(rect.$3, rect.$4 + 1))
               if (MzSelectionResolution.takesColumn(column)) column.id,
     };
@@ -875,7 +872,7 @@ class MzRangeSelect {
   // below it. A whole column stays one under a cut of all rows; one with a
   // cell cut out ends at the last row there is.
   List<MzCellRange> _without(int? row, Set<Object> columns) {
-    final order = mzColumnOrderOf(plan);
+    final order = table.columnOrder ?? const [];
     final left = order.indexWhere(columns.contains);
     final right = order.lastIndexWhere(columns.contains);
     final next = <MzCellRange>[];
@@ -910,12 +907,10 @@ class MzRangeSelect {
 
   /// Selects every cell the user may select.
   void selectAll() {
-    final leaves = plan.displayLeaves
-        .where(MzSelectionResolution.takesColumn)
-        .toList();
+    final taken = leaves.where(MzSelectionResolution.takesColumn);
     _put([
-      MzCellRange.column(leaves.first.id)
-          .withFocus(MzCellRange.lastRow, leaves.last.id),
+      MzCellRange.column(taken.first.id)
+          .withFocus(MzCellRange.lastRow, taken.last.id),
     ]);
   }
 

@@ -32,19 +32,23 @@ MzRangeSelect _input(
   MzTableSelection selection,
   MzCellRangeController ranges, {
   required List<String> columns,
-}) => MzRangeSelect(
-  selection,
-  ranges,
-  plan: MzColumnPlan([for (final id in columns) MzColumn(id: id)]),
-  table: _Table(),
-);
+}) {
+  final plan = MzColumnPlan([for (final id in columns) MzColumn(id: id)]);
+  return MzRangeSelect(
+    selection,
+    ranges,
+    plan: plan,
+    leaves: plan.leaves,
+    table: _Table()..columnOrder = columns,
+  );
+}
 
 class _Table extends Fake implements MzTableViewClient {
   @override
   MzTableDelegate delegate = const MzTableBuilderDelegate(rowCount: 10);
 
   @override
-  MzColumnPlan? get activeColumnPlan => null;
+  List<Object>? columnOrder;
 
   /// Shows rows of these [keys], null for one that is still to load.
   void show(List<String?> keys) => delegate = MzTableBuilderDelegate(

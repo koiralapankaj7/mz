@@ -44,6 +44,7 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
     widget.selection,
     widget.controller.range,
     plan: widget.plan,
+    leaves: widget.leaves,
     table: widget.view,
     geometry: widget.geometry,
     solution: widget.solvedColumns,

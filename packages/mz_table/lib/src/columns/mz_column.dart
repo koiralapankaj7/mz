@@ -1046,24 +1046,34 @@ List<MzColumn> mzLeavesOf(List<MzColumnNode> nodes) => [
     },
 ];
 
+/// [columns] in display order, each in the region [pinOf] gives for it.
+@internal
+List<MzColumn> mzDisplayOrder(
+  List<MzColumn> columns,
+  MzColumnPin Function(MzColumn column) pinOf,
+) {
+  // Each pin's place in the display order (MzColumnPin's order of values).
+  int side(MzColumn c) => const [2, 0, 4, 2, 2, 1, 3][pinOf(c).index];
+  return [for (var s = 0; s < 5; s++) ...columns.where((c) => side(c) == s)];
+}
+
 /// Returns the `(before, after)` display index pair of column [id] among
 /// [shown] columns, or `null` when [all] contains no column [id].
 ///
 /// When [id] is visible, returns `(place, place)`. When [id] is hidden or
 /// collapsed, returns the gap `(after - 1, after)` between its visible
-/// neighbors in pin-grouped order.
+/// neighbors in the order of [solution], without one in pin-grouped order.
 @internal
 (int, int)? mzColumnPlaceOf(
   Object id,
   List<MzColumn> shown,
-  List<MzColumn> all,
-) {
+  List<MzColumn> all, [
+  MzColumnSolution? solution,
+]) {
   int placeOf(Object id) => shown.indexWhere((c) => c.id == id);
   final place = placeOf(id);
   if (place >= 0) return (place, place);
-  // Each pin's place in the display order (MzColumnPin's order of values).
-  int side(MzColumn c) => const [2, 0, 4, 2, 2, 1, 3][c.pin.index];
-  final order = [for (var s = 0; s < 5; s++) ...all.where((c) => side(c) == s)];
+  final order = mzDisplayOrder(all, solution?.pinOf ?? (c) => c.pin);
   final at = order.indexWhere((c) => c.id == id);
   if (at < 0) return null;
   for (var i = at + 1; i < order.length; i++) {

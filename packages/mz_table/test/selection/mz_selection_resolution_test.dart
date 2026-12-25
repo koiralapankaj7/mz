@@ -70,7 +70,7 @@ void main() {
         disabled: {1},
         locked: {'b'},
       );
-      expect(cells.ranges, const [
+      expect(mzRangesOf(cells.taken, cells.leaves), const [
         MzCellRange.cell(0, 'a'),
         MzCellRange.cell(0, 'c'),
         MzCellRange.cell(2, 'a'),
@@ -106,7 +106,7 @@ void main() {
           ],
           delegate: const MzTableBuilderDelegate(rowCount: 6),
         );
-        expect(cells.ranges, const [
+        expect(mzRangesOf(cells.taken, cells.leaves), const [
           MzCellRange(0, 'a', 1, 'b'),
           MzCellRange(3, 'a', 3, 'b'),
         ]);
@@ -544,6 +544,184 @@ void main() {
       await b.refresh();
       await b.key(LogicalKeyboardKey.arrowRight, shift: true);
       expect(b.shown, {'a0', 'b0', 'e0'});
+    });
+  });
+
+  group('pinned columns a narrow table releases into its body', () {
+    // Declared c, e | a, b, d and drawn c | a, b, d, e.
+    Future<SelectionBench> pump(
+      WidgetTester tester, {
+      double width = 440,
+      MzPinBudget budget = const MzPinBudget(
+        maxLeading: MzPinExtent.pixels(100),
+      ),
+      TextDirection direction = TextDirection.ltr,
+    }) async {
+      final b = SelectionBench(tester, columns: ['a', 'b', 'c', 'd', 'e'])
+        ..pins = {'c': .leading, 'e': .leading}
+        ..budget = budget
+        ..width = width
+        ..direction = direction;
+      await b.pump();
+      return b;
+    }
+
+    for (final direction in TextDirection.values) {
+      testWidgets('every command takes the cells drawn between the ends '
+          '(${direction.name})', (tester) async {
+        final b = await pump(tester, direction: direction);
+        expect(b.drawn, ['c', 'a', 'b', 'd', 'e']);
+        await b.tap(1, 'c');
+        await b.tap(1, 'b', shift: true);
+        const cells = {'c1', 'a1', 'b1'};
+        expect(b.shown, cells);
+        expect(await b.copy(), 'c1|a1|b1');
+        expect(await b.cut(), cells);
+        expect(await b.delete(), cells);
+        expect((await b.paste('v')).keys.toSet(), cells);
+        expect(b.keysOf(b.controller.selectedCells()), ['c1', 'a1', 'b1']);
+        await b.key(LogicalKeyboardKey.keyD, ctrl: true);
+        expect(b.fills.single.targetRows, [1]);
+        expect(b.fills.single.targetColumns, ['c', 'a', 'b']);
+      });
+    }
+
+    testWidgets('Ctrl+A takes them all', (tester) async {
+      final b = await pump(tester);
+      await b.tap(0, 'c');
+      await b.key(LogicalKeyboardKey.keyA, ctrl: true);
+      expect((await b.copy())!.split('\n').first, 'c0|a0|b0|d0|e0');
+      expect(await b.delete(), hasLength(30));
+    });
+
+    testWidgets('Ctrl+click takes out the one cell', (tester) async {
+      final b = await pump(tester);
+      await b.tap(1, 'c');
+      await b.tap(1, 'e', shift: true);
+      await b.tap(1, 'a', ctrl: true);
+      const left = {'c1', 'b1', 'd1', 'e1'};
+      expect(b.shown, left);
+      expect(await b.delete(), left);
+    });
+
+    testWidgets('Ctrl+click on a header takes out the one column', (
+      tester,
+    ) async {
+      final b = await pump(tester);
+      await b.tapHeader('c');
+      await b.tapHeader('b', shift: true);
+      expect(b.changes.last.columns, {'c', 'a', 'b'});
+      await b.tapHeader('a', ctrl: true);
+      expect(b.changes.last.columns, {'c', 'b'});
+      expect(b.shown.where((cell) => cell.endsWith('0')), ['c0', 'b0']);
+    });
+
+    testWidgets('a hidden end column keeps its place among them', (
+      tester,
+    ) async {
+      final b = await pump(tester);
+      await b.tap(1, 'b');
+      await b.tap(1, 'd', shift: true);
+      b.hidden = {'d'};
+      await b.refresh();
+      expect(b.shown, {'b1'});
+      expect(await b.delete(), {'b1'});
+      await b.key(LogicalKeyboardKey.arrowRight);
+      expect(b.controller.cursor.value?.column, 'e');
+    });
+
+    testWidgets('a range keeps its columns as the width changes', (
+      tester,
+    ) async {
+      final b = await pump(
+        tester,
+        width: 700,
+        budget: const MzPinBudget(minBody: MzPinExtent.pixels(300)),
+      );
+      expect(b.drawn, ['c', 'e', 'a', 'b', 'd']);
+      await b.tap(1, 'c');
+      await b.tap(1, 'e', shift: true);
+      var told = 0;
+      b.range.addListener(() => told++);
+      b.width = 420;
+      await b.refresh();
+      expect(b.drawn, ['c', 'a', 'b', 'd', 'e']);
+      expect(b.shown, {'c1', 'e1'});
+      expect(told, 1);
+      expect(await b.delete(), {'c1', 'e1'});
+      b.width = 700;
+      await b.refresh();
+      expect(b.shown, {'c1', 'e1'});
+    });
+  });
+
+  group('selectedCells', () {
+    testWidgets('are the cells a command takes, by row', (tester) async {
+      final b = SelectionBench(tester, rows: [0, 'g', 2, 3, 4])
+        ..disabled = {3}
+        ..locked = {'b'};
+      expect(b.controller.selectedCells(), isEmpty);
+      await b.pump();
+      expect(b.controller.selectedCells(), isEmpty);
+      b.range.setRanges(const [
+        MzCellRange(0, 'a', 3, 'c'),
+        MzCellRange(2, 'c', 4, 'c'),
+      ]);
+      expect(
+        [
+          for (final (row, columns) in b.controller.selectedCells())
+            (row, columns.join()),
+        ],
+        [(0, 'ac'), (2, 'ac'), (4, 'c')],
+      );
+    });
+
+    testWidgets('listeners hear of a column hidden among them, once', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester);
+      await b.pump();
+      b.range.setRange(const MzCellRange(1, 'a', 1, 'c'));
+      final told = <List<String>>[];
+      b.range.addListener(
+        () => told.add(b.keysOf(b.controller.selectedCells())),
+      );
+      b.hidden = {'b'};
+      await b.refresh();
+      await b.refresh();
+      b.hidden = {};
+      await b.refresh();
+      expect(told, [
+        ['a1', 'c1'],
+        ['a1', 'b1', 'c1'],
+      ]);
+    });
+
+    testWidgets('of a selection made before the table shows are told once it '
+        'has its width', (tester) async {
+      final b = SelectionBench(tester, columns: ['a', 'b', 'c', 'd', 'e'])
+        ..pins = {'c': .leading, 'e': .leading}
+        ..budget = const MzPinBudget(maxLeading: MzPinExtent.pixels(100))
+        ..width = 440;
+      final told = <List<String>>[];
+      b.range
+        ..setRange(const MzCellRange(1, 'c', 1, 'b'))
+        ..addListener(
+          () => told.add(b.keysOf(b.controller.selectedCells())),
+        );
+      await b.pump();
+      expect(told, [
+        ['c1', 'a1', 'b1'],
+      ]);
+    });
+
+    testWidgets('of rows the table is about to show', (tester) async {
+      final b = SelectionBench(tester);
+      await b.pump();
+      b.range.setRange(const MzCellRange.column('a'));
+      const more = MzTableBuilderDelegate(rowCount: 8);
+      expect(b.controller.selectedCells(), hasLength(6));
+      expect(b.controller.selectedCells(rows: more), hasLength(8));
     });
   });
 

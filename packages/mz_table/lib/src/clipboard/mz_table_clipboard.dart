@@ -40,7 +40,9 @@ import 'package:mz_table/src/selection/mz_cell_range.dart';
 ///     // paste.targetColumns[j].
 ///   },
 ///   onClear: (clear) {
-///     // Clear cells in clear.ranges.
+///     for (final (row, columns) in clear.cells) {
+///       // Empty the cells of the row in these columns, in one go.
+///     }
 ///   },
 /// )
 /// ```
@@ -202,7 +204,7 @@ class MzCopiedCell {
 /// Clipboard payload reported to [MzTableClipboard.onCut] after selected cells
 /// are copied to the system clipboard.
 ///
-/// The application is responsible for clearing the cells covered by [ranges].
+/// The application is responsible for clearing the [cells].
 ///
 /// See also:
 ///
@@ -210,8 +212,9 @@ class MzCopiedCell {
 ///    [MzTableClipboard.onCut] is `null`.
 @immutable
 class MzCellCut {
-  /// Creates an [MzCellCut] for [ranges] with the copied cell text [grid].
-  const MzCellCut(this.ranges, this.grid);
+  /// Creates an [MzCellCut] for [ranges], which hold [cells], with the copied
+  /// cell text [grid].
+  const MzCellCut(this.ranges, this.grid, {required this.cells});
 
   /// The cut cell ranges resolved against current row indices.
   ///
@@ -219,6 +222,10 @@ class MzCellCut {
   /// ranges follow their keys and drop rows that were removed. They hold every
   /// cut cell once, and only enabled data rows.
   final List<MzCellRange> ranges;
+
+  /// The cells of [ranges]: the index of each row, once, with the columns to
+  /// clear in it, in display order.
+  final Iterable<(int row, List<Object> columns)> cells;
 
   /// The copied cell strings written to the clipboard, one inner list per row.
   final List<List<String>> grid;
@@ -235,12 +242,16 @@ class MzCellCut {
 ///  * [MzCellCut], reported when [MzTableClipboard.onCut] is provided.
 @immutable
 class MzCellClear {
-  /// Creates an [MzCellClear] for [ranges].
-  const MzCellClear(this.ranges);
+  /// Creates an [MzCellClear] for [ranges], which hold [cells].
+  const MzCellClear(this.ranges, {required this.cells});
 
   /// The cell ranges to clear: every selected cell once, from the first column
   /// to the last of each, and only enabled data rows.
   final List<MzCellRange> ranges;
+
+  /// The cells of [ranges]: the index of each row, once, with the columns to
+  /// clear in it, in display order.
+  final Iterable<(int row, List<Object> columns)> cells;
 
   @override
   String toString() => 'MzCellClear(${ranges.length} ranges)';

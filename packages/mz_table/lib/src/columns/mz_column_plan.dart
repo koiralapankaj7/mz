@@ -589,20 +589,7 @@ class MzColumnPlan {
       return _displayLeaves!;
     }
     _displayLeavesPreview = current;
-    return _displayLeaves = List.unmodifiable([
-      for (final c in leaves)
-        if (pinOf(c) == .leading) c,
-      for (final c in leaves)
-        if (pinOf(c) == .leadingScrollArea) c,
-      for (final c in leaves)
-        if (pinOf(c)
-            case .none || .leadingWhenScrolledPast || .trailingWhenScrolledPast)
-          c,
-      for (final c in leaves)
-        if (pinOf(c) == .trailingScrollArea) c,
-      for (final c in leaves)
-        if (pinOf(c) == .trailing) c,
-    ]);
+    return _displayLeaves = List.unmodifiable(mzDisplayOrder(leaves, pinOf));
   }
 
   /// Returns an unmodifiable list of visible [leaves] in solved display order
@@ -614,6 +601,16 @@ class MzColumnPlan {
   List<MzColumn> displayLeavesAt(double viewportWidth) {
     if (!viewportWidth.isFinite) return leaves;
     return _solvedAt(viewportWidth).display;
+  }
+
+  /// The id of every column in the order of [displayLeavesAt], a hidden one at
+  /// the place its pin gives it, and one that is being moved where the
+  /// application has it.
+  @internal
+  List<Object> columnOrderAt(double viewportWidth) {
+    final plan = preview?.value?.order == null ? this : withoutPreview;
+    final solution = plan.solve(viewportWidth);
+    return [for (final c in mzDisplayOrder(allLeaves, solution.pinOf)) c.id];
   }
 
   @override
@@ -832,16 +829,10 @@ class _MzSolved {
   final MzColumnSolution solution;
   final List<MzColumn> leaves;
 
-  late final List<MzColumn> display = () {
-    final result = solution;
-    if (result.leadingIds.isEmpty && result.trailingIds.isEmpty) return leaves;
-    final byId = plan._byId;
-    return List<MzColumn>.unmodifiable([
-      for (final id in result.leadingIds) ?byId[id],
-      for (final id in result.bodyIds) ?byId[id],
-      for (final id in result.trailingIds) ?byId[id],
-    ]);
-  }();
+  late final List<MzColumn> display =
+      solution.leadingIds.isEmpty && solution.trailingIds.isEmpty
+      ? leaves
+      : List.unmodifiable(mzDisplayOrder(leaves, solution.pinOf));
 }
 
 /// State mixin on [MzSliverTable] that builds and caches the table's

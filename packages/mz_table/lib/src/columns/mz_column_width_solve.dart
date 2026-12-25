@@ -715,6 +715,11 @@ class MzColumnSolution {
       ? .trailingScrollArea
       : pinById[id] ?? .none;
 
+  /// The region [column] shows in, or when it is hidden the one of its own pin.
+  @internal
+  MzColumnPin pinOf(MzColumn column) =>
+      pinById.containsKey(column.id) ? regionOf(column.id) : column.pin;
+
   // Start of every pinned column at zero scroll (see [pinnedStartOf]),
   // and of every body column within the body, computed once on first use
   // so hit testing ([columnAt], [spanOf]) does not walk the id lists.

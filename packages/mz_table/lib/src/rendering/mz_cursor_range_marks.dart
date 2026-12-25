@@ -147,12 +147,13 @@ class MzCursorRangeMarks {
   List<(int, int, int, int)> resolveRects(
     List<MzColumn> leaves,
     List<MzCellRange> shown,
-    Map<Object, int> indexById,
-  ) {
+    Map<Object, int> indexById, [
+    MzColumnSolution? solution,
+  ]) {
     if (shown.isEmpty) return const [];
     (int, int)? at(Object id) => switch (indexById[id]) {
       final i? => (i, i),
-      null => mzColumnPlaceOf(id, leaves, allLeaves),
+      null => mzColumnPlaceOf(id, leaves, allLeaves, solution),
     };
     return [
       for (final r in shown)
@@ -166,11 +167,12 @@ class MzCursorRangeMarks {
   /// per row paint pass, or null when no fill drag is active.
   (int, int, int, int)? resolveFillPreview(
     List<MzColumn> leaves,
-    Map<Object, int> indexById,
-  ) {
+    Map<Object, int> indexById, [
+    MzColumnSolution? solution,
+  ]) {
     final preview = fillPreview?.value?.clampTo(rowCount);
     if (preview == null) return null;
-    final rects = resolveRects(leaves, [preview], indexById);
+    final rects = resolveRects(leaves, [preview], indexById, solution);
     return rects.isEmpty ? null : rects.first;
   }
 
@@ -239,12 +241,12 @@ class MzCursorRangeMarks {
   /// without a handle.
   (MzCellRange, int, int)? fillHandleOf(
     List<MzColumn> leaves, [
-    List<MzCellRange>? shown,
+    MzColumnSolution? solution,
   ]) {
     if (!_fills) return null;
     final places = [
-      for (final range in shown ?? shownRanges)
-        if (range.rectIn(leaves, allLeaves) case final rect?)
+      for (final range in shownRangesFor(solution))
+        if (range.rectIn(leaves, allLeaves, solution) case final rect?)
           (range, rect.$2, rect.$4),
     ];
     return places.length == 1 ? places.single : null;
@@ -281,14 +283,16 @@ class MzCursorRangeMarks {
   /// A range the row is in counts by its part in the row (its columns, whether
   /// the row is its top or bottom, and on its bottom whether it shows the fill
   /// handle), so a range that grows repaints only the rows
-  /// whose part changed.
-  Object? signatureOf(int index, Object? key) {
+  /// whose part changed. The table's columns are solved in [solution].
+  Object? signatureOf(int index, Object? key, [MzColumnSolution? solution]) {
     final cursorAt = holdsCursor(index, key);
     final preview = fillPreview?.value?.clampTo(rowCount);
     final inPreview =
         preview != null && index >= preview.rows.$1 && index <= preview.rows.$2;
     if (!cursorAt && range.isEmpty && !inPreview) return null;
-    final shown = range.ranges.isEmpty ? const <MzCellRange>[] : shownRanges;
+    final shown = range.ranges.isEmpty
+        ? const <MzCellRange>[]
+        : shownRangesFor(solution);
     final touching = [
       for (final r in shown)
         if (index >= r.rows.$1 && index <= r.rows.$2)

@@ -1370,7 +1370,7 @@ mixin MzCellRangePress {
     final sol = w != null && w.isFinite ? scope.plan.solve(w) : null;
     final leaves = scope.plan.displayLeavesAt(w ?? double.infinity);
     final marks = scope.cursorMarks;
-    final handle = marks?.fillHandleOf(leaves, marks.shownRangesFor(sol));
+    final handle = marks?.fillHandleOf(leaves, sol);
     if (handle == null || (handle.$2 != index && handle.$2 != index - 1)) {
       return null;
     }

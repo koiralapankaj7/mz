@@ -10,6 +10,7 @@ import 'package:mz_table/src/editing/mz_cell_editors.dart'
     show MzCellEditorKind;
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_table_keys.dart';
+import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/selection/mz_selection_resolution.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart';
@@ -102,18 +103,20 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     };
   }
 
-  /// The cells of [ranges].
+  /// The cells of [ranges], in [rows] instead of the table's when given.
   @protected
-  MzSelectionResolution resolveRanges(Iterable<MzCellRange> ranges) =>
-      MzSelectionResolution(
-        ranges,
-        leaves: widget.leaves,
-        delegate: widget.delegate,
-        plan: widget.plan,
-        style: widget.style,
-        geometry: widget.geometry,
-        solution: widget.solvedColumns,
-      );
+  MzSelectionResolution resolveRanges(
+    Iterable<MzCellRange> ranges, {
+    MzTableDelegate? rows,
+  }) => MzSelectionResolution(
+    ranges,
+    leaves: widget.leaves,
+    delegate: rows ?? widget.delegate,
+    plan: widget.plan,
+    style: widget.style,
+    geometry: widget.geometry,
+    solution: widget.solvedColumns,
+  );
 
   bool get _cellFocus => widget.navigation?.focusMode == .cell;
 
@@ -150,9 +153,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   _CopiedGrid? _gridOf(MzSelectionResolution cells, {required bool headers}) {
     final leaves = widget.leaves;
     final blocks = [
-      for (final block in cells.blocks)
-        if (cells.rowsOf(block).toList() case final rows when rows.isNotEmpty)
-          (rows, block.columns.toSet()),
+      for (final (rows, columns) in cells.taken) (rows, columns.toSet()),
     ];
     if (blocks.isEmpty || _tooScattered(blocks)) return null;
     final columns = _startingColumns(
@@ -321,32 +322,33 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     final held = _hold(cells);
     // Refused, the cells keep their values.
     if (!await _setClipboard(grid) || !mounted) return;
-    final leaves = widget.leaves;
-    final ranges = [
-      for (final (rows, columns) in _find(held))
-        ...mzRangesOf(rows, columns, leaves),
-    ];
+    _report(_find(held), grid.texts);
+  }
+
+  // Reports [taken] cut with its [grid], or cleared where no cut is asked for.
+  void _report(List<MzTakenCells> taken, [List<List<String>>? grid]) {
+    final clipboard = widget.clipboard;
+    final cells = mzCellsOf(taken, widget.leaves);
+    final ranges = mzRangesOf(taken, widget.leaves);
     if (ranges.isEmpty) return;
-    if (widget.clipboard?.onCut case final onCut?) {
-      onCut(MzCellCut(ranges, grid.texts));
+    if ((grid, clipboard?.onCut) case (final grid?, final onCut?)) {
+      onCut(MzCellCut(ranges, grid, cells: cells));
     } else {
-      widget.clipboard?.onClear?.call(MzCellClear(ranges));
+      clipboard?.onClear?.call(MzCellClear(ranges, cells: cells));
     }
   }
 
   _HeldCells _hold(MzSelectionResolution cells) => [
-    for (final block in cells.blocks)
-      if ([
-            for (final row in cells.rowsOf(block))
-              MzScreenPointer.at(widget.delegate, row),
-          ]
-          case final rows when rows.isNotEmpty)
-        (rows, {for (final c in block.columns) cells.leaves[c].id}),
+    for (final (rows, columns) in cells.taken)
+      (
+        [for (final row in rows) MzScreenPointer.at(widget.delegate, row)],
+        {for (final c in columns) cells.leaves[c].id},
+      ),
   ];
 
   // Where the cells of [held] are now: the rows of each block in order and the
   // places of its columns, without those that are gone.
-  List<(List<int>, List<int>)> _find(_HeldCells held) {
+  List<MzTakenCells> _find(_HeldCells held) {
     final rows = widget.delegate;
     final now = Map.fromEntries(
       mzRowsOfKeys(rows, [
@@ -373,9 +375,12 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
 
   /// Reports what the keys act on cleared (Delete, Backspace).
   @protected
-  void clearCells() {
-    final ranges = resolveSelection().ranges;
-    if (ranges.isNotEmpty) widget.clipboard?.onClear?.call(MzCellClear(ranges));
+  void clearCells() => _report(resolveSelection().taken);
+
+  /// The cells of the ranges, in [rows] instead of the table's when given.
+  Iterable<(int, List<Object>)> selectedCells(MzTableDelegate? rows) {
+    final ranges = widget.controller.range.ranges;
+    return mzCellsOf(resolveRanges(ranges, rows: rows).taken, widget.leaves);
   }
 
   /// Pastes the clipboard's text over what the keys act on: from its first

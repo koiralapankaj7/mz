@@ -363,20 +363,11 @@ class _PlaygroundPageState extends State<PlaygroundPage>
   }
 
   Map<MzRangeAggregate, num> _rangeAggregates(MzCellRange range) {
-    final rows = data.rows;
-    final shownColumns = data.shownColumns;
-    final clamped = range.clampTo(rows.rowCount);
-    if (clamped == null) return const {};
-    final (r0, r1) = clamped.rows;
-    final c0 = shownColumns.indexWhere((c) => c.id == clamped.anchorColumn);
-    final c1 = shownColumns.indexWhere((c) => c.id == clamped.focusColumn);
-    if (r0 < 0 || c0 < 0 || c1 < 0) return const {};
+    final columns = {for (final c in data.shownColumns) c.id: c};
     final numbers = <num>[
-      for (var r = math.min(r0, r1); r <= math.max(r0, r1); r++)
-        if (rows.rowKindAt(r).isRow)
-          for (var c = math.min(c0, c1); c <= math.max(c0, c1); c++)
-            if (shownColumns[c].value?.call(r) case final num n when n.isFinite)
-              n,
+      for (final (row, ids) in controller.selectedCells(rows: data.rows))
+        for (final id in ids)
+          if (columns[id]?.value?.call(row) case final num n when n.isFinite) n,
     ];
     if (numbers.isEmpty) return const {};
     final sum = numbers.fold<num>(0, (a, b) => a + b);
@@ -387,35 +378,25 @@ class _PlaygroundPageState extends State<PlaygroundPage>
     };
   }
 
-  void _clearRanges(List<MzCellRange> ranges) {
-    final leaves = data.shownColumns;
-    final rowCount = data.rows.rowCount;
+  void _clearCells(Iterable<(int, List<Object>)> cells) {
+    final columns = {for (final c in data.shownColumns) c.id: c};
     data.batch(() {
-      for (final range in ranges) {
-        final clamped = range.clampTo(rowCount);
-        if (clamped == null) continue;
-        final (r0, r1) = clamped.rows;
-        final c0 = leaves.indexWhere((c) => c.id == clamped.anchorColumn);
-        final c1 = leaves.indexWhere((c) => c.id == clamped.focusColumn);
-        if (r0 < 0 || c0 < 0 || c1 < 0) continue;
-        for (var r = math.min(r0, r1); r <= math.max(r0, r1); r++) {
-          final e = itemAt(r);
-          if (e == null) continue;
-          for (var c = math.min(c0, c1); c <= math.max(c0, c1); c++) {
-            final col = leaves[c];
-            if (col.id == 'start' ||
-                col.id == 'level' ||
-                data.readsOf(col.id)?.write == null) {
-              continue;
-            }
-            final blank = switch (col.id) {
-              'salary' || 'bonus' || 'rating' || 'projects' => 0,
-              'active' => false,
-              _ when col.filterKind == MzFilterInputKind.date => null,
-              _ => '',
-            };
-            data.write(e, col.id, blank);
+      final items = [for (final (row, ids) in cells) (itemAt(row), ids)];
+      for (final (item, ids) in items) {
+        for (final id in ids) {
+          if (item == null ||
+              id == 'start' ||
+              id == 'level' ||
+              data.readsOf(id)?.write == null) {
+            continue;
           }
+          final blank = switch (id) {
+            'salary' || 'bonus' || 'rating' || 'projects' => 0,
+            'active' => false,
+            _ when columns[id]?.filterKind == MzFilterInputKind.date => null,
+            _ => '',
+          };
+          data.write(item, id, blank);
         }
       }
     });
@@ -614,8 +595,8 @@ class _PlaygroundPageState extends State<PlaygroundPage>
           cellMarks: data.marks,
           clipboard: MzTableClipboard(
             onPaste: data.paste(context),
-            onClear: (e) => _clearRanges(e.ranges),
-            onCut: (e) => _clearRanges(e.ranges),
+            onClear: (e) => _clearCells(e.cells),
+            onCut: (e) => _clearCells(e.cells),
           ),
           tooltips: const MzCellTooltips(overflow: true),
           emptyBuilder: (context) => Center(

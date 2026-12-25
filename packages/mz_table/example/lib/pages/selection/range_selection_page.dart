@@ -64,26 +64,14 @@ class _RangeSelectionPageState extends State<RangeSelectionPage>
   /// The bar's [MzRangeAggregates]: the page reduces the range.
   MzRangeAggregates get _rangeAggregatesOf => _rangeAggregates;
 
-  /// The chosen aggregates of the numbers in [range], computed here: the
-  /// table only reports the range. Its cells are the rows between its
-  /// ends as the delegate gives them, in the columns between its ends as
-  /// they show.
+  /// The chosen aggregates of the numbers in the selected cells, computed
+  /// here: the table only knows which cells those are.
   Map<MzRangeAggregate, num> _rangeAggregates(MzCellRange range) {
-    final rows = data.rows;
-    final columns = data.shownColumns;
-    // The range is by row index, clamped to the rows.
-    final (r0, r1) = switch (range.clampTo(rows.rowCount)?.rows) {
-      final rows? => rows,
-      null => (-1, -1),
-    };
-    final c0 = columns.indexWhere((c) => c.id == range.anchorColumn);
-    final c1 = columns.indexWhere((c) => c.id == range.focusColumn);
-    if (r0 < 0 || c0 < 0 || c1 < 0) return const {};
+    final columns = {for (final c in data.shownColumns) c.id: c};
     final numbers = <num>[
-      for (var r = math.min(r0, r1); r <= math.max(r0, r1); r++)
-        if (rows.rowKindAt(r).isRow)
-          for (var c = math.min(c0, c1); c <= math.max(c0, c1); c++)
-            if (columns[c].value?.call(r) case final num n when n.isFinite) n,
+      for (final (row, ids) in controller.selectedCells(rows: data.rows))
+        for (final id in ids)
+          if (columns[id]?.value?.call(row) case final num n when n.isFinite) n,
     ];
     if (numbers.isEmpty) return const {};
     final sum = numbers.fold<num>(0, (a, b) => a + b);
