@@ -136,7 +136,6 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   static int _accepted = 0;
 
   /// When it was accepted or, in a batch, its place there.
-  @override
   final int order;
 
   List<int> get _places => [...?batch?._admission._places, order];
