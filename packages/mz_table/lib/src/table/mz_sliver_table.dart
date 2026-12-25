@@ -135,6 +135,7 @@ class MzSliverTable extends StatefulWidget {
     this.mergedCells,
     this.emptyBuilder,
     this.emptyHasScrollBody = false,
+    this.emptyFillsViewport = true,
     this.foregroundBuilder,
     this.performance = const MzTablePerformance(),
     this.mountOverFrames = false,
@@ -209,6 +210,7 @@ class MzSliverTable extends StatefulWidget {
     this.mergedCells,
     this.emptyBuilder,
     this.emptyHasScrollBody = false,
+    this.emptyFillsViewport = true,
     this.foregroundBuilder,
     this.performance = const MzTablePerformance(),
     this.mountOverFrames = false,
@@ -427,6 +429,13 @@ class MzSliverTable extends StatefulWidget {
   /// Defaults to `false`.
   /// {@endtemplate}
   final bool emptyHasScrollBody;
+
+  /// Whether the [emptyBuilder] view takes the rest of the viewport.
+  ///
+  /// When `false` it is as tall as its content, so that the slivers below the
+  /// table stay in view, and [emptyHasScrollBody] has no effect. Defaults to
+  /// `true`.
+  final bool emptyFillsViewport;
 
   /// {@template mz_table.MzSliverTable.foregroundBuilder}
   /// Optional builder for a foreground overlay widget painted above visible
@@ -682,10 +691,13 @@ class MzSliverTable extends StatefulWidget {
     opt('mergedCells', mergedCells);
     has<WidgetBuilder>('emptyBuilder', emptyBuilder);
     has<WidgetBuilder>('foregroundBuilder', foregroundBuilder);
-    flag(
-      'emptyHasScrollBody',
-      'empty view scrolls itself',
-      value: emptyHasScrollBody,
+    flag('emptyHasScrollBody', 'empty view scrolls', value: emptyHasScrollBody);
+    a(
+      FlagProperty(
+        'emptyFillsViewport',
+        value: emptyFillsViewport,
+        ifFalse: 'empty view does not fill the viewport',
+      ),
     );
     a(DiagnosticsProperty('performance', performance));
     flag('mountOverFrames', 'mounts over frames', value: mountOverFrames);
@@ -1994,7 +2006,8 @@ class _MzSliverTableState extends State<MzSliverTable>
   // The [MzSliverTable.emptyBuilder] view after the header, as the
   // table's one row (a row node of one cell), with the footer slot's
   // rows under it, filling the rest of the viewport as a
-  // [SliverFillRemaining] ([MzSliverTable.emptyHasScrollBody]).
+  // [SliverFillRemaining] ([MzSliverTable.emptyHasScrollBody]), or not
+  // ([MzSliverTable.emptyFillsViewport]).
   Widget _emptyView(WidgetBuilder empty) {
     final Widget view = Semantics(
       role: .row,
@@ -2011,27 +2024,7 @@ class _MzSliverTableState extends State<MzSliverTable>
         final rows = trailingRows(context, 0);
         if (rows.isEmpty) return view;
         final footer = pinnedSlot(MzTableTokens.of(context), rows);
-        // SliverFillRemaining(hasScrollBody: true) forces exact remaining
-        // height onto its child: when the viewport is shorter than the
-        // trailing footer/scrollbar slot, clip the footer cleanly instead
-        // of letting Column overflow.
-        if (bounded && widget.emptyHasScrollBody) {
-          return LayoutBuilder(
-            builder: (_, box) => Column(
-              crossAxisAlignment: .stretch,
-              children: [
-                Expanded(child: view),
-                ClipRect(
-                  child: _MzBoundedSlot(
-                    maxHeight: box.maxHeight,
-                    child: footer,
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-        return Column(
+        Widget body(Widget footer) => Column(
           mainAxisSize: bounded ? .max : .min,
           crossAxisAlignment: .stretch,
           children: [
@@ -2039,11 +2032,24 @@ class _MzSliverTableState extends State<MzSliverTable>
             footer,
           ],
         );
+        // SliverFillRemaining(hasScrollBody: true) forces exact remaining
+        // height onto its child: when the viewport is shorter than the
+        // trailing footer/scrollbar slot, clip the footer cleanly instead
+        // of letting Column overflow.
+        if (!bounded || !widget.emptyHasScrollBody) return body(footer);
+        return LayoutBuilder(
+          builder: (_, box) => body(
+            ClipRect(
+              child: _MzBoundedSlot(maxHeight: box.maxHeight, child: footer),
+            ),
+          ),
+        );
       },
     );
     return SliverLayoutBuilder(
       builder: (context, constraints) =>
-          constraints.viewportMainAxisExtent.isFinite
+          widget.emptyFillsViewport &&
+              constraints.viewportMainAxisExtent.isFinite
           ? SliverFillRemaining(
               hasScrollBody: widget.emptyHasScrollBody,
               child: buildBody(bounded: true),

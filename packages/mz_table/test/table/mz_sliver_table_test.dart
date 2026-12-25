@@ -135,6 +135,53 @@ void main() {
       expect(rowsOf(tester, role: MzTableRowRole.header), hasLength(1));
     });
 
+    for (final hasScrollBody in [false, true]) {
+      testWidgets('an empty view that does not fill the viewport leaves the '
+          'slivers below in view (scrolls itself: $hasScrollBody)', (
+        tester,
+      ) async {
+        Future<Rect> below({required bool fills}) async {
+          await pumpApp(
+            tester,
+            CustomScrollView(
+              slivers: [
+                MzSliverTable.builder(
+                  rowCount: 0,
+                  columns: testColumns(),
+                  emptyBuilder: (context) => const SizedBox(height: 50),
+                  emptyHasScrollBody: hasScrollBody,
+                  emptyFillsViewport: fills,
+                  footer: MzTableFooter(
+                    height: 30,
+                    cellBuilder: (_, _) => const Text('foot'),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(key: ValueKey('b'))),
+              ],
+            ),
+          );
+          return tester.getRect(
+            find.byKey(const ValueKey('b'), skipOffstage: false),
+          );
+        }
+
+        final all = await below(fills: true);
+        expect(
+          all.top,
+          greaterThanOrEqualTo(
+            tester.getSize(find.byType(CustomScrollView)).height,
+          ),
+        );
+        final own = await below(fills: false);
+        final head = tester.getRect(
+          find.byWidgetPredicate(
+            (w) => w is RawMzTableRow && w.role == MzTableRowRole.header,
+          ),
+        );
+        expect(own.top, head.bottom + 50 + 30);
+      });
+    }
+
     testWidgets('a Listenable delegate that notifies is read again', (
       tester,
     ) async {
