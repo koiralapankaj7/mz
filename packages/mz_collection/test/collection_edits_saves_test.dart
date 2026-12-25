@@ -185,6 +185,12 @@ class _Saves {
     edits.setFields([again], again: {again: stored[_cell(change)]});
   }
 
+  /// Enters [value], which the cell shows although it was not stored.
+  void enterAgain(String key, ItemField<_Row> field, int value) {
+    final change = FieldChange(key, field, value);
+    edits.setFields([change], again: {change: stored[(key, field.id)]});
+  }
+
   List<FieldChange<_Row>> _olderThan(FieldChange<_Row> change) => [
     for (final other in underWay.take(underWay.indexOf(change)))
       if (_cell(other) == _cell(change)) other,
@@ -1397,6 +1403,553 @@ void main() {
       await saves.edits.undo();
       expect(saves.rows['0']!.a, 0);
     });
+  });
+
+  group('an undo before the answer, once that shows that the server had made '
+      'the new value of the edit,', () {
+    Future<_Saves> undoneTooSoon({bool isRevert = false}) async {
+      final saves = _Saves()
+        ..set('0', _a, 1)
+        ..setByOthers('0', _a, 10);
+      final edit = saves.underWay.single;
+      await (isRevert ? saves.edits.revert() : saves.edits.undo());
+      expect(saves.rows['0']!.a, 10);
+      saves.storeAs(edit, 10);
+      return saves;
+    }
+
+    for (final isRevert in [false, true]) {
+      test('goes on to the value from before, revert: $isRevert', () async {
+        final saves = await undoneTooSoon(isRevert: isRevert);
+        expect(saves.rows['0']!.a, 0);
+        saves.accept();
+        expect(saves.rows['0']!.a, 0);
+        expect(saves.edits.canUndo, isFalse);
+        expect(saves.edits.isDirty, isFalse);
+      });
+    }
+
+    test('goes on in all fields of the row at once', () async {
+      final saves = _Saves()
+        ..enter([FieldChange('1', _a, 6), FieldChange('1', _b, 7)])
+        ..setByOthers('1', _a, 60)
+        ..setByOthers('1', _b, 70);
+      final [ofA, ofB] = [...saves.underWay];
+      await saves.edits.undo();
+      saves.calls.clear();
+      saves.storeAs(ofA, 60);
+      expect(saves.calls, isEmpty);
+      saves.storeAs(ofB, 70);
+      expect(saves.calls, ['1b=10 1a=1']);
+      saves.accept();
+      expect(saves.rows['1'], (id: '1', a: 1, b: 10));
+      expect(saves.edits.isDirty, isFalse);
+      await saves.edits.redo();
+      saves.accept();
+      expect(saves.rows['1'], (id: '1', a: 6, b: 7));
+      await saves.edits.undo();
+      expect(saves.rows['1'], (id: '1', a: 1, b: 10));
+      expect(saves.edits.canUndo, isFalse);
+    });
+
+    test('goes on when the other field of the row is refused', () async {
+      final saves = _Saves()
+        ..enter([FieldChange('1', _a, 6), FieldChange('1', _b, 7)])
+        ..setByOthers('1', _a, 60)
+        ..setByOthers('1', _b, 70);
+      final [ofA, ofB] = [...saves.underWay];
+      await saves.edits.undo();
+      saves
+        ..storeAs(ofA, 60)
+        ..refuse([ofB])
+        ..accept();
+      expect(saves.rows['1'], (id: '1', a: 1, b: 70));
+      expect(saves.edits.isDirty, isFalse);
+      expect(saves.edits.canUndo, isFalse);
+    });
+
+    for (final undoes in [1, 2]) {
+      test('goes on after two edits, undone: $undoes', () async {
+        final saves = _Saves()
+          ..set('1', _a, 6)
+          ..set('1', _a, 7)
+          ..setByOthers('1', _a, 70);
+        final [first, second] = [...saves.underWay];
+        for (var i = 0; i < undoes; i++) {
+          await saves.edits.undo();
+        }
+        saves
+          ..storeAs(first, 60)
+          ..storeAs(second, 70)
+          ..accept();
+        expect(saves.rows['1']!.a, undoes == 1 ? 6 : 1);
+        expect(saves.edits.isDirty, undoes == 1);
+        while (saves.edits.canUndo) {
+          await saves.edits.undo();
+          saves.accept();
+        }
+        expect(saves.rows['1']!.a, 1);
+        expect(saves.edits.isDirty, isFalse);
+      });
+    }
+
+    test('goes on when another edit was made and undone after it', () async {
+      final saves = _Saves()
+        ..set('1', _a, 6)
+        ..setByOthers('1', _a, 60);
+      final edit = saves.underWay.single;
+      await saves.edits.undo();
+      saves.set('1', _a, 7);
+      await saves.edits.undo();
+      saves
+        ..storeAs(edit, 60)
+        ..accept();
+      expect(saves.rows['1']!.a, 1);
+      expect(saves.edits.isDirty, isFalse);
+      expect(saves.edits.canUndo, isFalse);
+    });
+
+    for (final isRevert in [false, true]) {
+      test(
+        'is still to be done when its row is away, revert: $isRevert',
+        () async {
+          final saves = _Saves()
+            ..set('1', _a, 6)
+            ..setByOthers('1', _a, 60);
+          final edit = saves.underWay.single;
+          await (isRevert ? saves.edits.revert() : saves.edits.undo());
+          final undo = saves.underWay.last;
+          saves
+            ..rows.remove('1')
+            ..edits.settle([edit], isStored: true, storedAs: {edit: 60})
+            ..edits.settle([undo], isStored: true)
+            ..underWay.clear()
+            ..stored[('1', 'a')] = 60
+            ..rows.insert(1, (id: '1', a: 60, b: 10));
+          expect(saves.edits.dirtyFieldsOf('1'), {'a'});
+          expect(saves.edits.undoCount, 1);
+          await saves.edits.undo();
+          saves.accept();
+          expect(saves.rows['1']!.a, 1);
+          expect(saves.edits.isDirty, isFalse);
+          expect(saves.edits.canUndo, isFalse);
+        },
+      );
+
+      test('is still to be done when it was stored before, as nothing tells '
+          'whether that is what came back, revert: $isRevert', () async {
+        final saves = _Saves()
+          ..set('1', _a, 6)
+          ..setByOthers('1', _a, 60);
+        final edit = saves.underWay.single;
+        await (isRevert ? saves.edits.revert() : saves.edits.undo());
+        saves
+          ..accept([saves.underWay.last])
+          ..storeAs(edit, 60);
+        expect(saves.underWay, isEmpty);
+        expect(saves.rows['1']!.a, 60);
+        expect(saves.edits.dirtyFieldsOf('1'), {'a'});
+        expect(saves.edits.undoCount, 1);
+        await saves.edits.undo();
+        saves.accept();
+        expect(saves.rows['1']!.a, 1);
+        expect(saves.edits.isDirty, isFalse);
+        expect(saves.edits.canUndo, isFalse);
+      });
+    }
+
+    test('can be done again when it is refused', () async {
+      final saves = await undoneTooSoon();
+      final [first, second] = [...saves.underWay];
+      saves
+        ..accept([first])
+        ..refuse([second]);
+      expect(saves.rows['0']!.a, 10);
+      expect(saves.edits.dirtyFieldsOf('0'), {'a'});
+      await saves.edits.undo();
+      saves.accept();
+      expect(saves.rows['0']!.a, 0);
+      expect(saves.edits.isDirty, isFalse);
+    });
+
+    test('is no step when it can never be made', () async {
+      final saves = _Saves()
+        ..set('0', _a, 1)
+        ..setByOthers('0', _a, 10);
+      final edit = saves.underWay.single;
+      await saves.edits.undo();
+      saves
+        ..impossible.add(0)
+        ..storeAs(edit, 10)
+        ..accept();
+      expect(saves.rows['0']!.a, 10);
+      expect(saves.edits.canUndo, isFalse);
+      expect(saves.edits.isDirty, isTrue);
+    });
+  });
+
+  test('a redo that was stored before the answer to the edit leads back to the '
+      'start', () async {
+    final saves = _Saves()
+      ..set('1', _a, 6)
+      ..setByOthers('1', _a, 60);
+    final edit = saves.underWay.single;
+    await saves.edits.undo();
+    final undo = saves.underWay.last;
+    await saves.edits.redo();
+    saves
+      ..storeAs(saves.underWay.last, 60)
+      ..storeAs(undo, 60)
+      ..storeAs(edit, 60);
+    expect(saves.rows['1']!.a, 60);
+    expect(saves.edits.isDirty, isTrue);
+    await saves.edits.undo();
+    saves.accept();
+    expect(saves.rows['1']!.a, 1);
+    expect(saves.edits.isDirty, isFalse);
+  });
+
+  test(
+    'a refused edit back to what the server has made of the one before it is '
+    'no change',
+    () async {
+      final saves = _Saves()
+        ..set('1', _a, 6)
+        ..set('1', _a, 1);
+      final [first, second] = [...saves.underWay];
+      saves
+        ..storeAs(first, 1)
+        ..refuse([second]);
+      expect(saves.rows['1']!.a, 1);
+      expect(saves.edits.isDirty, isFalse);
+    },
+  );
+
+  // Undoes all there is, each step stored before the next one is undone.
+  Future<void> undoAll(_Saves saves) async {
+    while (saves.edits.canUndo) {
+      await saves.edits.undo();
+      saves.accept();
+    }
+  }
+
+  void expectStart(_Saves saves) {
+    expect(saves.rows['1'], (id: '1', a: 1, b: 10));
+    expect(saves.edits.isDirty, isFalse);
+  }
+
+  test('what somebody else stored after an edit lies over it, also when the '
+      'answer to the edit comes later', () async {
+    final saves = _Saves()
+      ..set('1', _a, 6)
+      ..setByOthers('1', _a, 60)
+      ..setByOthers('1', _a, 99);
+    final edit = saves.underWay.single;
+    saves
+      ..set('1', _a, 7)
+      ..storeAs(edit, 60)
+      ..accept();
+    await saves.edits.undo();
+    saves.accept();
+    expect(saves.rows['1']!.a, 99);
+    await undoAll(saves);
+    expectStart(saves);
+  });
+
+  group('The answer that comes after the one to a later edit', () {
+    test(
+      'is no change of somebody else, when the edit had timed out',
+      () async {
+        final saves = _Saves()..set('1', _a, 6);
+        final edit = saves.underWay.single;
+        saves
+          ..timeOut(edit)
+          ..set('1', _a, 7)
+          ..setByOthers('1', _a, 60)
+          ..accept()
+          ..storeAs(edit, 60);
+        await undoAll(saves);
+        expectStart(saves);
+      },
+    );
+
+    for (final isRevert in [false, true]) {
+      test('is no change of somebody else, when one between the two was '
+          'refused, revert: $isRevert', () async {
+        final saves = _Saves()
+          ..set('1', _a, 6)
+          ..set('1', _a, 7);
+        final [first, second] = [...saves.underWay];
+        saves
+          ..refuse([second])
+          ..set('1', _a, 8)
+          ..setByOthers('1', _a, 60)
+          ..storeAs(saves.underWay.last, 80)
+          ..storeAs(first, 60);
+        expect(saves.rows['1']!.a, 80);
+        if (isRevert) {
+          await saves.edits.revert();
+          saves.accept();
+        } else {
+          await undoAll(saves);
+        }
+        expectStart(saves);
+      });
+    }
+
+    for (final isShown in [false, true]) {
+      test('says nothing when it has what the later one was stored as, which '
+          'came in before: $isShown', () async {
+        final saves = _Saves()
+          ..set('1', _a, 6)
+          ..setByOthers('1', _a, 60)
+          ..set('1', _a, 7);
+        final [first, second] = [...saves.underWay];
+        if (isShown) saves.setByOthers('1', _a, 70);
+        saves
+          ..storeAs(first, 70)
+          ..storeAs(second, 70);
+        await undoAll(saves);
+        expectStart(saves);
+      });
+    }
+  });
+
+  test('reverting everything ends at the accepted values, also with a step of '
+      'the application', () async {
+    final saves = _Saves()..set('1', _a, 6);
+    await saves.edits.undo();
+    saves
+      ..set('1', _a, 7)
+      ..edits.record(undo: () {}, redo: () {})
+      ..setByOthers('1', _a, 99)
+      ..accept();
+    await saves.edits.revert();
+    saves.accept();
+    expect(saves.rows['1']!.a, 99);
+    expect(saves.edits.isDirty, isFalse);
+  });
+
+  test(
+    'a refused revert gives back an edit that is no step any more',
+    () async {
+      final saves = _Saves(maxEntries: 1)
+        ..set('1', _a, 6)
+        ..accept()
+        ..set('2', _b, 7)
+        ..accept();
+      await saves.edits.revert();
+      saves
+        ..set('1', _a, 8)
+        ..refuse();
+      expect(saves.rows['1']!.a, 6);
+      expect(saves.edits.dirtyFieldsOf('1'), {'a'});
+      await undoAll(saves);
+      await saves.edits.revert();
+      saves.accept();
+      expectStart(saves);
+    },
+  );
+
+  test(
+    'an undo that has undone nothing is done by the one of the next edit',
+    () async {
+      final saves = _Saves()
+        ..set('1', _a, 6)
+        ..setByOthers('1', _a, 60);
+      final edit = saves.underWay.single;
+      await saves.edits.undo();
+      final undo = saves.underWay.last;
+      saves.set('1', _a, 7);
+      final later = saves.underWay.last;
+      saves
+        ..storeAs(edit, 60)
+        ..accept([undo])
+        ..storeAs(later, 70);
+      await saves.edits.undo();
+      saves.accept();
+      expectStart(saves);
+      expect(saves.edits.canUndo, isFalse);
+    },
+  );
+
+  test('an undo that has undone nothing goes on once the edit over it is '
+      'refused', () async {
+    final saves = _Saves()
+      ..set('1', _a, 6)
+      ..setByOthers('1', _a, 60);
+    final edit = saves.underWay.single;
+    await saves.edits.undo();
+    final undo = saves.underWay.last;
+    saves.set('1', _a, 7);
+    final later = saves.underWay.last;
+    saves
+      ..storeAs(edit, 60)
+      ..accept([undo])
+      ..refuse([later])
+      ..accept();
+    expectStart(saves);
+    expect(saves.edits.canUndo, isFalse);
+  });
+
+  test('a value that was refused twice, for two undos, and is entered again '
+      'leads back to the start', () async {
+    final saves = _Saves()..set('1', _a, 6);
+    final edit = saves.underWay.single;
+    await saves.edits.undo();
+    final undo = saves.underWay.last;
+    saves.set('1', _a, 7);
+    await saves.edits.undo();
+    final last = saves.underWay.last;
+    saves
+      ..accept([edit])
+      ..enterAgain('1', _a, 1)
+      ..accept([last])
+      ..accept([undo])
+      ..accept();
+    await undoAll(saves);
+    expectStart(saves);
+  });
+
+  test('an edit that can never be undone is no step, also when it is stored '
+      'after that', () async {
+    final saves = _Saves()..set('0', _a, 1);
+    saves.impossible.add(0);
+    await saves.edits.undo();
+    expect(saves.edits.canUndo, isFalse);
+    saves.accept();
+    expect(saves.rows['0']!.a, 1);
+    expect(saves.edits.canUndo, isFalse);
+    expect(saves.edits.isDirty, isTrue);
+  });
+
+  for (final isStored in [true, false]) {
+    for (final isRedo in [false, true]) {
+      test('an edit over a value that can never be undone leads back to that, '
+          'or past it when it is refused, stored: $isStored, '
+          'redone: $isRedo', () async {
+        final saves = _Saves()..set('0', _a, 1);
+        saves.impossible.add(0);
+        if (isRedo) {
+          saves.set('0', _a, 2);
+          await saves.edits.undo();
+          await saves.edits.undo();
+          await saves.edits.redo();
+        } else {
+          await saves.edits.undo();
+          saves.set('0', _a, 2);
+        }
+        final ofFirst = [...saves.underWay.where((it) => it.value == 1)];
+        isStored ? saves.accept(ofFirst) : saves.refuse(ofFirst);
+        saves.accept();
+        expect(saves.rows['0']!.a, 2);
+        await saves.edits.undo();
+        saves.accept();
+        expect(saves.rows['0']!.a, isStored ? 1 : 2);
+        expect(saves.edits.canUndo, isFalse);
+        expect(saves.edits.isDirty, isTrue);
+      });
+    }
+  }
+
+  test('an edit after an undo is undone to the start, whatever the server had '
+      'made of the undone one', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..setByOthers('0', _a, 10);
+    final first = saves.underWay.single;
+    await saves.edits.undo();
+    saves
+      ..set('0', _a, 2)
+      ..storeAs(first, 10)
+      ..accept();
+    expect(saves.rows['0']!.a, 2);
+    await saves.edits.undo();
+    saves.accept();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.canUndo, isFalse);
+    expect(saves.edits.isDirty, isFalse);
+  });
+
+  test(
+    'a value that an undo had stored is of nobody else, also when the answer '
+    'to a newer change comes first',
+    () async {
+      final saves = _Saves()..set('0', _a, 1);
+      await saves.edits.undo();
+      await saves.edits.redo();
+      await saves.edits.undo();
+      final [edit, undo, redo, last] = [...saves.underWay];
+      saves
+        ..accept([edit])
+        ..setByOthers('0', _a, 0)
+        ..accept([redo])
+        ..accept([undo])
+        ..refuse([last]);
+      expect(saves.rows['0']!.a, 1);
+      expect(saves.edits.dirtyFieldsOf('0'), {'a'});
+      await saves.edits.undo();
+      saves.accept();
+      expect(saves.rows['0']!.a, 0);
+      expect(saves.edits.isDirty, isFalse);
+    },
+  );
+
+  test('an edit over a value that its row cannot show is one on that, not on '
+      'the older one that shows', () async {
+    final saves = _Saves()..set('0', _a, 1);
+    final first = saves.underWay.single;
+    saves.rows.update('0', (row) => _a.write(row, 7));
+    final second = FieldChange('0', _a, 5);
+    saves.edits.setFields([second], over: {second: 1});
+    saves
+      ..refuse([first])
+      ..accept();
+    expect(saves.rows['0']!.a, 5);
+    await saves.edits.undo();
+    saves.accept();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.canUndo, isFalse);
+    expect(saves.edits.isDirty, isFalse);
+  });
+
+  test('a refused value that is entered again is a step on what it was entered '
+      'on, also when that is an undo that was refused', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..accept();
+    await saves.edits.undo();
+    saves.set('0', _a, 2);
+    final [undo, edit] = [...saves.underWay];
+    saves
+      ..retry(edit)
+      ..refuse([undo, edit])
+      ..accept();
+    expect(saves.rows['0']!.a, 2);
+    while (saves.edits.canUndo) {
+      await saves.edits.undo();
+      saves.accept();
+    }
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.isDirty, isFalse);
+  });
+
+  test('a value that is entered again after it timed out is one step with the '
+      'first one, once that was stored after all', () async {
+    final saves = _Saves()..set('0', _a, 1);
+    final first = saves.underWay.single;
+    saves
+      ..timeOut(first)
+      ..set('0', _a, 1)
+      ..setByOthers('0', _a, 10);
+    await saves.edits.undo();
+    saves
+      ..givenUp.remove(first)
+      ..storeAs(first, 10)
+      ..accept();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.canUndo, isFalse);
+    expect(saves.edits.isDirty, isFalse);
   });
 
   for (final isDone in [true, false]) {

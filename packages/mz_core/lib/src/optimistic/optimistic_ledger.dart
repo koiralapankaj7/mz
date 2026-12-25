@@ -314,19 +314,21 @@ final class OptimisticLedger<K, V> {
   /// when that compares only a part of a value, such as the id of a row.
   ///
   /// [onSettled] is told of a value that was stored, without a `by`. Then the
-  /// `value` is what came back for the key, or the one of the write when nothing
-  /// did. The server can have read it after it stored a newer one, so it need
-  /// not be what has become of this one. It is also told of one
-  /// that is not shown or marked again because of a newer write `by` of its
-  /// key: it was refused or given up while `by` lies on it or after `by` was
-  /// stored, or it was marked until `by` was stored or refused as well. The
+  /// `value` is what came back for the key, or the one of the write when
+  /// nothing did. The server can have read it after it stored a newer one, so
+  /// it need not be what has become of this one. It is also told of one that is
+  /// not shown or marked again because of a newer write `by` of its key: it was
+  /// refused or given up while `by` lies on it or after `by` was stored, or it
+  /// was marked until `by` was stored or refused as well. The
   /// [OptimisticWrite.status] says which. While the write
   /// [OptimisticWrite.isOpen], as after a timeout or when it was given up, the
   /// value can still be stored or refused, and is told of again then. When it
   /// was refused after it was given up it stays
   /// [OptimisticWriteStatus.abandoned], and [OptimisticWrite.error] says why.
-  /// Of a value without a newer one nothing is told but that it was stored: who
-  /// calls [fail], [abandon] or [revert] knows.
+  /// Of a value without a newer one it is told, without a `by`, that it was
+  /// stored, or that it was refused and will never be marked, because the
+  /// server holds an equal one. Else who calls [fail], [abandon] or [revert]
+  /// knows.
   ///
   /// [onRebased] is told of a value from elsewhere that takes the place of the
   /// confirmed one under the writes of its key: [rebase] brought it, or the
@@ -847,7 +849,12 @@ final class OptimisticLedger<K, V> {
     if (record._open == 0 && record.failure == null) {
       // The server holds what the last refused write asked for, or there is
       // none.
+      final refused = [...record.failedWrites.where((it) => it.keepsFailure)];
       record._writes.clear();
+      for (final write in refused) {
+        final value = write.values[record.key] as V;
+        _onSettled?.call(record.key, write, null, value);
+      }
       if (record._confirmation.list == null) scope.records.remove(record.key);
     }
     record._count();

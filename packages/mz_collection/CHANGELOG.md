@@ -185,7 +185,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `settle(isOpen: true)` says that one that was given up can still be answered,
   and `rebase` that somebody else has put a value under those that are on their
   way: undo leads there. `settle(storedAs: ...)` gives the values that the server
-  made of others, so that undo does not take those for somebody else's.
+  made of others, so that undo does not take those for somebody else's. An undo
+  that was made before such an answer is put right by a second write, of all
+  fields of a row together, or the edit is a step again when nothing tells
+  whether it was undone.
+  `setFields(over: ...)` is for an edit over a value that its row cannot show.
 - `ItemField.areSame`, which says whether an edit from one value to the other
   changes a field.
 - `ExportGrid.toMaps({bool useDisplayText = false})` and
