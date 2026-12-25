@@ -247,9 +247,8 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
     final style = (widget.style ?? DefaultTextStyle.of(context).style).merge(
       look?.textStyle,
     );
-    final x = (column?.textAlignment ?? AlignmentDirectional.centerStart)
-        .resolve(Directionality.of(context))
-        .x;
+    final align = column?.textAlignment ?? AlignmentDirectional.centerStart;
+    final x = align.resolve(Directionality.of(context)).x;
     final error = owns ? draft.error : null;
     Widget field = Shortcuts(
       includeSemantics: false,
@@ -275,6 +274,8 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
             backgroundCursorColor: colors.surface,
             selectionColor: colors.selection,
             textAlign: x < 0 ? .left : (x > 0 ? .right : .center),
+            // From right to left a minus would stand behind its number.
+            textDirection: widget.kind == .number ? .ltr : null,
             keyboardType: widget.keyboardType,
             inputFormatters: widget.inputFormatters,
             onChanged: _changed,
