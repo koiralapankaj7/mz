@@ -412,6 +412,49 @@ void main() {
     });
   });
 
+  testWidgets('the label of a group row goes to another column with the pin '
+      'that a narrow table releases, and back', (tester) async {
+    MzColumn column(
+      String id, {
+      MzColumnPin pin = MzColumnPin.none,
+      bool sums = false,
+    }) => MzColumn(
+      id: id,
+      text: (_) => id,
+      width: const MzColumnWidth.fixed(150),
+      pin: pin,
+      aggregate: sums ? MzAggregate.sum : null,
+    );
+    final table = MzTable(
+      delegate: GroupedRows([tableGroup('East'), 'e1'], keyOf: (e) => e),
+      columns: [
+        column('name'),
+        column('amount', sums: true),
+        column('region', pin: MzColumnPin.leading),
+      ],
+      grouping: const MzTableGrouping(pinned: false),
+      pinning: const MzTablePinning(
+        budget: MzPinBudget(
+          keepOutermost: false,
+          minBody: MzPinExtent.pixels(300),
+        ),
+      ),
+    );
+    Future<List<Object>> labelled(double width) async {
+      await pumpGrouped(tester, table, width: width);
+      return [
+        for (final MapEntry(:key, :value) in _groupRow(
+          tester,
+        ).debugCellTexts.entries)
+          if (value.contains('East')) key,
+      ];
+    }
+
+    expect(await labelled(460), ['region']);
+    expect(await labelled(440), ['name']);
+    expect(await labelled(460), ['region']);
+  });
+
   group('app data', () {
     testWidgets('a group renamed by the app shows its new label', (
       tester,
