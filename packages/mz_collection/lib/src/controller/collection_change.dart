@@ -79,10 +79,20 @@ enum CollectionRebuildCause {
 final class CollectionRebuilt extends CollectionChange {
   /// Creates a [CollectionRebuilt] change with the given [cause] (defaults to
   /// [CollectionRebuildCause.other]).
-  const CollectionRebuilt({this.cause = CollectionRebuildCause.other});
+  const CollectionRebuilt({this.cause = CollectionRebuildCause.other})
+    : reread = const [];
+
+  /// Creates an internal [CollectionRebuilt] that names the items to [reread].
+  @internal
+  const CollectionRebuilt.of(this.cause, {required this.reread});
 
   /// Cause that triggered the rebuild.
   final CollectionRebuildCause cause;
+
+  /// Items that can be the same objects as before with other contents: what a
+  /// reader keeps of them by identity is out of date.
+  @internal
+  final List<Object?> reread;
 }
 
 /// Change emitted when an item is inserted at [index] in section [nodeId].

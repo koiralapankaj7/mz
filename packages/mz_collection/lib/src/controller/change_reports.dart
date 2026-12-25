@@ -326,8 +326,22 @@ List<CollectionChange> _mergedRebuilt(
     }
   }
   if (causes.isEmpty) causes.add(CollectionRebuildCause.updated);
-  return [for (final cause in causes) CollectionRebuilt(cause: cause)];
+  final reread = [for (final list in lists) ...rereadOf(list)];
+  return [
+    for (final cause in causes) CollectionRebuilt.of(cause, reread: reread),
+  ];
 }
+
+/// The items that [changes] tell to read again, whatever was kept of them.
+@internal
+Iterable<Object?> rereadOf(List<CollectionChange> changes) => changes.expand(
+  (change) => switch (change) {
+    CollectionRebuilt(:final reread) => reread,
+    CollectionItemUpdated(replacement: (_, final item)) ||
+    CollectionItemInserted(entry: (final item,)) => [item],
+    _ => const [],
+  },
+);
 
 // Whether the change after [list]'s change at [i] (a removal) is the
 // insertion that ends its move.
