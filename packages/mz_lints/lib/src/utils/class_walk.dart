@@ -674,9 +674,29 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
         whenFalse: _opposite(check),
       );
 
+  bool _isAlwaysMatched(DartPattern pattern) => switch (pattern) {
+    DeclaredVariablePattern(:final type) => type == null,
+    WildcardPattern(:final type) => type == null,
+    ParenthesizedPattern(:final pattern) => _isAlwaysMatched(pattern),
+    LogicalAndPattern(:final leftOperand, :final rightOperand) =>
+      _isAlwaysMatched(leftOperand) && _isAlwaysMatched(rightOperand),
+    LogicalOrPattern(:final leftOperand, :final rightOperand) =>
+      _isAlwaysMatched(leftOperand) || _isAlwaysMatched(rightOperand),
+    _ => false,
+  };
+
+  bool _alwaysMatches(CaseClause? clause) =>
+      clause != null &&
+      clause.guardedPattern.whenClause == null &&
+      _isAlwaysMatched(clause.guardedPattern.pattern);
+
   @override
   TrackedObjects? visitIfStatement(IfStatement node) {
     final condition = _condition(node.expression, node.caseClause);
+    if (_alwaysMatches(node.caseClause)) {
+      node.thenStatement.accept(this);
+      return null;
+    }
     _either([
       (
         check: condition.whenTrue,
@@ -693,6 +713,9 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
   @override
   TrackedObjects? visitIfElement(IfElement node) {
     final condition = _condition(node.expression, node.caseClause);
+    if (_alwaysMatches(node.caseClause)) {
+      return node.thenElement.accept(this);
+    }
     return _either([
       (
         check: condition.whenTrue,
@@ -725,9 +748,9 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
       final pattern = guarded?.pattern;
       isExhaustive |=
           member is SwitchDefault ||
-          (pattern is WildcardPattern &&
-              pattern.type == null &&
-              guarded?.whenClause == null);
+          (pattern != null &&
+              guarded?.whenClause == null &&
+              _isAlwaysMatched(pattern));
       if (member.statements.isEmpty) continue;
       branches.add((
         check: null,
