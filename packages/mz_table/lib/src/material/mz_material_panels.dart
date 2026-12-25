@@ -54,12 +54,16 @@ Future<void> mzShowMaterialSideSheet(
           child: SizedBox(
             width: _kSideSheetWidth,
             height: double.infinity,
-            child: SafeArea(
-              child: details.builder(context, () {
-                if (closed) return;
-                closed = true;
-                mzPopMaterialDialog(context, ModalRoute.of(context));
-              }),
+            child: Padding(
+              // Clear of the keyboard, as a Dialog is.
+              padding: MediaQuery.viewInsetsOf(context),
+              child: SafeArea(
+                child: details.builder(context, () {
+                  if (closed) return;
+                  closed = true;
+                  mzPopMaterialDialog(context, ModalRoute.of(context));
+                }),
+              ),
             ),
           ),
         ),
