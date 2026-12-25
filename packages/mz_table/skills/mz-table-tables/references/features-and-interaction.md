@@ -142,7 +142,10 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   row the focus may rest on, so a key passes the run in one call.
 - `MzTableController.cursor` (`MzCellCursor`) holds `MzCellPosition`
   (`row`, `rowKey`, `column`, `active`, `byKeyboard`, `isHeader`, `headerLevel`;
-  or `MzCellPosition.header(...)`).
+  or `MzCellPosition.header(...)`). Selected cells go with it: every move of the
+  user selects the cell the cursor goes to, also Tab and Enter out of an editor;
+  code that puts it on a cell outside the selection selects that cell
+  (unreported), on one inside leaves the selection.
 - Callbacks: `onCursorChanged(MzCursorChange)`, `onCursorPastEnd(MzCursorPastEnd)`,
   `onCellActivate(MzCellActivate)`.
 - Default shortcuts come from `MzTable.defaultShortcuts` /

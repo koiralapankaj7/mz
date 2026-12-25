@@ -55,6 +55,9 @@ class SelectionBench {
   /// The columns without [MzColumnAction.select].
   Set<String> locked = {};
 
+  /// The columns without an editor.
+  Set<String> readOnly = {};
+
   /// Whether the delegate finds a row by its key.
   bool indexed = true;
 
@@ -103,6 +106,10 @@ class SelectionBench {
     MzTableContextMenuBuilder? menu,
     double itemExtent = 40,
     MzEditTrigger trigger = MzEditTrigger.focusedTap,
+    MzTableNavigation? navigation,
+    MzTableEditing? editing,
+    MzRowDetails? details,
+    MzTableFiltering? filtering,
   }) => pumpApp(
     tester,
     ValueListenableBuilder(
@@ -151,15 +158,21 @@ class SelectionBench {
               text: (i) => '$id${rows[i]}',
               actions: {...MzColumnAction.defaults}
                   .difference({if (locked.contains(id)) MzColumnAction.select}),
-              editor: (_, cell, draft) =>
-                  MzCellTextEditor(cell: cell, draft: draft),
+              editor: readOnly.contains(id)
+                  ? null
+                  : (_, cell, draft) =>
+                        MzCellTextEditor(cell: cell, draft: draft),
             ),
         ],
-        navigation: rowFocus
-            ? const MzTableNavigation.rows()
-            : const MzTableNavigation.cells(),
+        navigation:
+            navigation ??
+            (rowFocus
+                ? const MzTableNavigation.rows()
+                : const MzTableNavigation.cells()),
         selection: (selection ?? () => cells)(),
-        editing: MzTableEditing(onFill: fills.add, trigger: trigger),
+        editing: editing ?? MzTableEditing(onFill: fills.add, trigger: trigger),
+        rowDetails: details,
+        filtering: filtering,
         contextMenuBuilder: menu,
         clipboard: MzTableClipboard(
           onCut: cuts.add,

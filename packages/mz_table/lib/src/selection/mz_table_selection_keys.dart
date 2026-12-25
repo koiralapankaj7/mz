@@ -30,11 +30,14 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
     rowFocus: widget.navigation?.focusMode == MzCellFocusMode.row,
   );
 
+  /// Whether a drag or Shift makes a range of cells.
+  @protected
+  bool get extendsRanges =>
+      cellsSelectable && (widget.selection?.cellSelection?.range ?? false);
+
   @override
   bool get rangesSelectable =>
-      cellsSelectable &&
-      (widget.selection?.cellSelection?.range ?? false) &&
-      widget.selection?.cellSelection?.mode == MzSelectionMode.multi;
+      extendsRanges && widget.selection?.cellSelection?.mode == .multi;
 
   /// The user's input on the cells.
   MzRangeSelect get rangeInput => MzRangeSelect(
@@ -115,14 +118,11 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
         return;
       }
     }
-    focusCell(range.focusRow, end);
+    focusCell(range.focusRow, end, selects: false);
   }
 
   void dragToCell(int row, Object column) {
-    if (!cellsSelectable ||
-        !(widget.selection?.cellSelection?.range ?? false)) {
-      return;
-    }
+    if (!extendsRanges) return;
     final ranges = widget.controller.range;
     if (ranges.isCut || row < 0 || row >= widget.delegate.rowCount) return;
     final beside = dataColumnAt(

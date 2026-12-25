@@ -170,6 +170,11 @@ class MzCellPosition {
 /// resolves [MzCellPosition.rowKey] and bounds against the active delegate
 /// when reading it.
 ///
+/// Where cells are selected ([MzTableController.range]), a cursor put on a cell
+/// that is none of them selects that cell alone, so the clipboard commands act
+/// where the cursor is; on one of them it leaves the selection. This is not
+/// reported either, and where nothing is selected nothing gets selected.
+///
 /// Callers that instantiate an [MzCellCursor] directly are responsible for
 /// calling [dispose] when it is no longer needed. When accessed through
 /// [MzTableController.cursor], [MzTableController.dispose] disposes it.
@@ -201,16 +206,26 @@ class MzCellCursor extends ValueNotifier<MzCellPosition?> {
   @internal
   MzTableViewClient? of;
 
-  @override
-  set value(MzCellPosition? value) =>
-      put(value, value?.rowKey == _at?.rowKey ? of : null);
-
-  /// Sets [value], on a row of [table].
+  /// Whether the last change was code that put the cursor on another cell; the
+  /// user's input on a table says itself what it selects.
   @internal
-  void put(MzCellPosition? value, MzTableViewClient? table) {
-    of = table;
-    if (_at == value) return;
-    _at = value;
+  bool isMovedByCode = false;
+
+  @override
+  set value(MzCellPosition? value) {
+    final moves =
+        (value?.row, value?.rowKey, value?.column) !=
+        (_at?.row, _at?.rowKey, _at?.column);
+    put(value, value?.rowKey == _at?.rowKey ? of : null, byCode: moves);
+  }
+
+  /// Sets [value] to [at], on a row of the table [on].
+  @internal
+  void put(MzCellPosition? at, MzTableViewClient? on, {bool byCode = false}) {
+    of = on;
+    isMovedByCode = byCode;
+    if (_at == at) return;
+    _at = at;
     notifyListeners();
   }
 

@@ -293,9 +293,16 @@ class MzCellRangeController extends ChangeNotifier {
   /// Makes [next] the ranges, notifying once when they differ.
   ///
   /// A change the user makes names the table it is made [on], and says whether
-  /// it took cells out ([cut]).
+  /// it took cells out ([cut]). Where the last range is a cell selected anew it
+  /// names the row it is [at], as the table may have given its place to another
+  /// row than the one the ranges had there.
   @internal
-  void put(List<MzCellRange> next, {MzTableViewClient? on, bool cut = false}) {
+  void put(
+    List<MzCellRange> next, {
+    MzTableViewClient? on,
+    bool cut = false,
+    MzScreenPointer? at,
+  }) {
     _isCut = cut;
     final isSame = listEquals(next, _ranges);
     // On a table the user selects rows of that table, also where the ranges
@@ -317,10 +324,21 @@ class MzCellRangeController extends ChangeNotifier {
     _ranges = List.unmodifiable(next);
     _rows = [
       for (final range in next)
-        held[range] ?? (on == null ? null : _rowsOf(range, on, known, active)),
+        if (at != null && identical(range, next.last))
+          (anchor: at, focus: at, between: const [])
+        else
+          held[range] ??
+              (on == null ? null : _rowsOf(range, on, known, active)),
     ];
     if (!isSame) _tell();
   }
+
+  /// Whether the ranges are where their rows are in [rows], which may tell of a
+  /// new order before the table builds with it.
+  @internal
+  bool isAt(MzTableDelegate rows) => _rows.nonNulls
+      .expand((held) => [held.anchor, held.focus])
+      .every((end) => end.rowKey == null || end.rowIn(rows) == end.row);
 
   /// Goes on with the keys that [newKeyOf] gives for those of the rows.
   @internal
@@ -751,7 +769,8 @@ class MzRangeSelect {
   Iterable<MzCellRange> get _others =>
       ranges.ranges.take(ranges.ranges.length - 1);
 
-  void _put(List<MzCellRange> next) => ranges.put(next, on: table);
+  void _put(List<MzCellRange> next, {MzScreenPointer? at}) =>
+      ranges.put(next, on: table, at: at);
 
   /// Returns whether [selection] enables cell selection when row focus is
   /// [rowFocus].
@@ -795,7 +814,7 @@ class MzRangeSelect {
       return _put([
         if (add && _multi) ...ranges.ranges,
         MzCellRange.cell(row, column),
-      ]);
+      ], at: MzScreenPointer.at(table.delegate, row));
     }
     final start = from ?? (row, column);
     _put([
@@ -814,19 +833,11 @@ class MzRangeSelect {
     if (left.isNotEmpty) ranges.put(left, on: table, cut: true);
   }
 
-  /// A key's move of the cursor from [from] to [row] in [column]: the cell
-  /// becomes the selection. With [extend] the active range goes on to it, a
-  /// whole column by columns only, when it ends where the cursor was and both
-  /// its columns show; else a new one starts there.
-  void move(
-    int row,
-    Object column, {
-    required bool extend,
-    required (int, Object)? from,
-  }) {
-    if (!extend || !(_cells?.range ?? false)) {
-      return _put([MzCellRange.cell(row, column)]);
-    }
+  /// Shift with a key that moves the cursor from [from] to [row] in [column]:
+  /// the active range goes on to it, a whole column by columns only, when it
+  /// ends where the cursor was and both its columns show; else a new one starts
+  /// there.
+  void extend(int row, Object column, {required (int, Object)? from}) {
     final range = ranges.range;
     final shown = plan.leavesById;
     final whole = range?.isColumn ?? false;

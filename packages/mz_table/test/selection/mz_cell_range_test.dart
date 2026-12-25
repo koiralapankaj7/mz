@@ -352,7 +352,7 @@ void main() {
       expect(change.range, const MzCellRange.cell(1, 'a'));
     });
 
-    group('MzRangeSelect.move with Shift', () {
+    group('MzRangeSelect.extend', () {
       const selection = MzTableSelection.cells();
       late MzCellRangeController ranges;
       setUp(() => ranges = MzCellRangeController());
@@ -369,7 +369,7 @@ void main() {
           for (final id in ['a', 'b', 'c'])
             if (!(hidden?.contains(id) ?? false)) id,
         ],
-      ).move(row, column, extend: true, from: from);
+      ).extend(row, column, from: from);
 
       test("from the range's end it grows the range", () {
         ranges.setRange(const MzCellRange(0, 'a', 1, 'b'));
