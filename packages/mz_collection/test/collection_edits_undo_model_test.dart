@@ -53,6 +53,13 @@ class _Write {
   late _Shown before;
   late _Shown after;
   final again = <_Write>[];
+  final carrying = <_Write>[];
+  final carriers = <_Write>[];
+  bool storedByCarry = false;
+  bool refusedByCarry = false;
+
+  bool get isStored =>
+      storedByCarry || [this, ...again].any((it) => it.fate == _Fate.stored);
 
   bool _isIn(_Shown value) {
     for (var v = value; v.by != null; v = v.by!.over) {
@@ -64,7 +71,7 @@ class _Write {
   void setBefore(_Shown value) {
     final next = value.now;
     before = next;
-    if (!_isIn(next)) over = next;
+    if (!isStored && !_isIn(next)) over = next;
   }
 
   /// The accepted value of its cell when it was made.
@@ -74,9 +81,13 @@ class _Write {
 
   /// Whether the value was refused, and no save of it can be stored.
   bool get isOut {
+    if (storedByCarry) return false;
     final all = [this, ...again];
     if (all.any((it) => it.isOpen || it.fate == _Fate.stored)) return false;
-    return isBack || all.any((it) => it.fate == _Fate.refused);
+    if (carriers.any((it) => it.isOpen)) return false;
+    return isBack ||
+        refusedByCarry ||
+        all.any((it) => it.fate == _Fate.refused);
   }
 }
 
@@ -169,6 +180,11 @@ class _Cell {
     write
       ..fate = _Fate.stored
       ..isBack = false;
+    if (!wasBack) {
+      for (final target in write.carrying) {
+        target.storedByCarry = true;
+      }
+    }
     if (write.number > _storedNumber) {
       _storedNumber = write.number;
       _stored = value == write.shows.value ? write.shows : _Shown(value);
@@ -192,6 +208,11 @@ class _Cell {
 
   void fail(_Write write, _Fate fate) {
     write.fate = fate;
+    if (fate == _Fate.refused) {
+      for (final target in write.carrying) {
+        target.refusedByCarry = true;
+      }
+    }
     if (forgotten.contains(write)) return;
     final back = <_Write>[];
     for (final write in writes.reversed) {
@@ -388,7 +409,18 @@ class _Saves {
           ..edits = [edit];
       }
       expect(change.value, write.shows.value, reason: '$change: $log');
-      write.shows.by?.again.add(write);
+      if (write.shows.by case final origin?) {
+        origin.again.add(write);
+        if (!origin.isBack) {
+          for (final target in origin.carrying) {
+            if (!identical(target, origin) &&
+                !write.carrying.contains(target)) {
+              write.carrying.add(target);
+              target.carriers.add(write);
+            }
+          }
+        }
+      }
       made.add(write);
       cell.add(write);
     }
@@ -422,7 +454,35 @@ class _Saves {
         final edit = from.removeLast();
         if (!isAway && !edit.isOut && shown != null) {
           final value = shown[cell]!.now;
+          final target = (_kind == _Kind.undo ? edit.before : edit.after).now;
           _kind == _Kind.undo ? edit.after = value : edit.setBefore(value);
+          if (value.value == target.value &&
+              target.by != null &&
+              !identical(value.by, target.by) &&
+              !target.by!.isStored) {
+            final targetOrigin = target.by!;
+            final vOrigin = value.by;
+            if (vOrigin == null || vOrigin.isStored) {
+              for (final other in [targetOrigin, ...targetOrigin.carrying]) {
+                other.storedByCarry = true;
+              }
+            } else {
+              final targets = [targetOrigin, ...targetOrigin.carrying];
+              for (final it in cell.writes) {
+                if (it.isOpen &&
+                    it.number > cell._storedNumber &&
+                    identical(it.shows.by, vOrigin)) {
+                  for (final other in targets) {
+                    if (!identical(other, vOrigin) &&
+                        !it.carrying.contains(other)) {
+                      it.carrying.add(other);
+                      other.carriers.add(it);
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
         to.add(edit);
       }

@@ -839,16 +839,10 @@ class CollectionEdits<T> with ChangeListenable {
   }
 
   // Whether a live undone-able edit of [cell] was made on top of [turn].
-  bool _isUnderDone((String, Object) cell, _Turn<T> turn) {
-    final origin = turn._origin;
-    for (final edit in _editsOf(cell, redo: false)) {
-      if (edit.isOut) continue;
-      for (var v = edit.before; v._by != null; v = v._by!._origin.over) {
-        if (identical(v._by!._origin, origin)) return true;
-      }
-    }
-    return false;
-  }
+  bool _isUnderDone((String, Object) cell, _Turn<T> turn) =>
+      _editsOf(cell, redo: false).any(
+        (edit) => !edit.isOut && turn._isIn(edit.before),
+      );
 
   // The edits of [cell] that are done or, with [redo], undone, the next one
   // first.
@@ -1380,7 +1374,10 @@ class CollectionEdits<T> with ChangeListenable {
           if (shown == null || edit.isOut) continue;
           final to = (forward ? edit.after : edit.before).now;
           edit.leave(shown, isUndo: !forward);
-          if (_sameValue(shown.now.value, to.value)) continue;
+          if (_sameValue(shown.now.value, to.value)) {
+            _carrySame(key, edit.field, shown, to);
+            continue;
+          }
           final turn = _Turn.again(
             [edit],
             shows: to,
@@ -1406,6 +1403,39 @@ class CollectionEdits<T> with ChangeListenable {
           controller.insert(index, item);
         }
         _trackInsert(row.key, item);
+    }
+  }
+
+  // When a move skips writing [to] because [shown] already has its value, the
+  // open turn(s) saving [shown] stand in for [to] (or keep it if already
+  // stored).
+  void _carrySame(
+    String key,
+    ItemField<T> field,
+    _Value<T> shown,
+    _Value<T> to,
+  ) {
+    final target = to._by?._origin;
+    if (target == null) return;
+    final current = shown.now;
+    if (current._by == null) {
+      target._keep();
+      if (target._also case final also?) {
+        for (final other in also) {
+          other._keep();
+        }
+      }
+      return;
+    }
+    final currentOrigin = current._by!._origin;
+    if (identical(currentOrigin, target)) return;
+    final ofField = _unsettled[key]?[field.id];
+    if (ofField == null) return;
+    final targets = [target, ...?target._also];
+    for (final turn in ofField.turns) {
+      if (!turn._isClosed && identical(turn._origin, currentOrigin)) {
+        targets.forEach(turn._carry);
+      }
     }
   }
 
@@ -1757,7 +1787,7 @@ final class _FieldEdit<T> {
   }
 
   /// Whether nothing of it is left, as it was refused.
-  bool get isOut => _made.isOut && identical(_made.now, before.now);
+  bool get isOut => _made.isOut && identical(_made.now, _first.over.now);
 
   /// Whether it leads nowhere.
   bool get isIdle =>
@@ -1771,7 +1801,7 @@ final class _FieldEdit<T> {
       after = value;
     } else {
       before = value;
-      if (!_first._isIn(value)) _first.over = value;
+      if (!_first._isStored && !_first._isIn(value)) _first.over = value;
     }
   }
 }
@@ -1784,6 +1814,13 @@ final class _Value<T> {
 
   // The edit that put it there, as long as that can be refused.
   _Turn<T>? _by;
+
+  // Nearest unsettled ancestor turn once [_by] is stored, held weakly so
+  // [_Turn._isIn] still sees unsettled turns underneath without pinning
+  // evicted history.
+  WeakReference<_Turn<T>>? _under;
+
+  _Turn<T>? get _origin => _by?._origin ?? _under?.target;
 
   /// Whether it was refused.
   bool get isOut => _by?._isOut ?? false;
@@ -1835,6 +1872,11 @@ final class _Turn<T> {
     : over = shows,
       _first = shows._by?._origin {
     _origin._open++;
+    if (_first case final first? when !first.isBack) {
+      if (first._also case final also?) {
+        also.forEach(_carry);
+      }
+    }
   }
 
   final _TurnKind kind;
@@ -1850,23 +1892,45 @@ final class _Turn<T> {
   // value was stored or refused, and how many changes that put it there can
   // still be stored.
   final _Turn<T>? _first;
+  List<_Turn<T>>? _also;
   int _open = 0;
   bool _isStored = false;
   bool _isRefused = false;
 
   _Turn<T> get _origin => _first ?? this;
 
+  void _carry(_Turn<T> target) {
+    final origin = target._origin;
+    if (identical(origin, _origin) || origin._isStored) return;
+    final also = _also ??= [];
+    if (also.any((other) => identical(other, origin))) return;
+    also.add(origin);
+    if (!_isClosed) {
+      origin._open++;
+    } else if (_state == _TurnState.stored && !isBack) {
+      origin._keep();
+    }
+  }
+
   /// Whether [_origin] appears in the unwrap chain of [value].
   bool _isIn(_Value<T> value) {
     final origin = _origin;
-    for (var v = value; v._by != null; v = v._by!._origin.over) {
-      if (identical(v._by!._origin, origin)) return true;
+    var v = value;
+    while (true) {
+      final turn = v._origin;
+      if (turn == null) return false;
+      if (identical(turn, origin)) return true;
+      v = turn.over;
     }
-    return false;
   }
 
   /// The edits that can count or not count any more by what becomes of this.
-  Iterable<_FieldEdit<T>> get concerned => {...edits, ..._origin.edits};
+  Iterable<_FieldEdit<T>> get concerned => {
+    ...edits,
+    ..._origin.edits,
+    if (_also case final also?)
+      for (final other in also) ...other.edits,
+  };
 
   bool get _isOut {
     final _Turn(:_open, :_isStored, :_isRefused) = _origin;
@@ -1874,9 +1938,14 @@ final class _Turn<T> {
   }
 
   void _keep() {
+    if (_isStored) return;
     _isStored = true;
-    // Nobody asks for what was there before it.
-    shows._by = null;
+    // Preserve reachability to any still-unsettled ancestor without pinning
+    // evicted history.
+    final under = over._by?._origin;
+    shows
+      .._under = under == null ? over._under : WeakReference(under)
+      .._by = null;
   }
 
   _TurnState _state = _TurnState.sent;
@@ -1909,10 +1978,27 @@ final class _Turn<T> {
   /// It is [state] now. Returns whether that is news.
   bool end(_TurnState state) {
     if (state.index <= _state.index) return false;
+    final wasBack = isBack;
     _state = state;
     if (state != _TurnState.givenUp) _close();
-    if (state == _TurnState.refused) _origin._isRefused = true;
-    if (state == _TurnState.stored) _origin._keep();
+    if (state == _TurnState.refused) {
+      _origin._isRefused = true;
+      if (_also case final also?) {
+        for (final other in also) {
+          other._isRefused = true;
+        }
+      }
+    }
+    if (state == _TurnState.stored) {
+      _origin._keep();
+      if (!wasBack) {
+        if (_also case final also?) {
+          for (final other in also) {
+            other._keep();
+          }
+        }
+      }
+    }
     return true;
   }
 
@@ -1927,6 +2013,11 @@ final class _Turn<T> {
     if (_isClosed) return;
     _isClosed = true;
     _origin._open--;
+    if (_also case final also?) {
+      for (final other in also) {
+        other._open--;
+      }
+    }
   }
 }
 

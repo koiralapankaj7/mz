@@ -343,6 +343,9 @@ final class CollectionPager<T> {
     Map<String, dynamic>? extra,
   }) async {
     _requireOpen();
+    if (_items.isTree && nodeId != 'root' && !_items.containsKey(nodeId)) {
+      return;
+    }
     final stateId = _stateIdOf(nodeId);
     if (_loader == null || !_pagination.canLoad(stateId)) return;
     await _adapter(nodeId, edge, nodeId: nodeId).load(
