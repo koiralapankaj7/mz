@@ -13,7 +13,6 @@ import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/navigation/mz_cell_moves.dart';
 import 'package:mz_table/src/navigation/mz_table_intents.dart';
 import 'package:mz_table/src/navigation/mz_table_keys.dart';
-import 'package:mz_table/src/rows/mz_row_reordering.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/selection/mz_selection_resolution.dart';
@@ -89,16 +88,6 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
   MzCellEditorBuilder? editorOf(MzColumn column) =>
       MzTableEditScope.editorOf(_editing, column);
 
-  /// Returns whether [column] is one the table adds for a feature of its own
-  /// (row numbers, the selection's checkbox, the row drag handle): it holds no
-  /// data, so it never edits (even when `editorFor` gives every column an
-  /// editor).
-  @protected
-  bool isFeatureColumn(MzColumn column) =>
-      column.rowNumberStart != null ||
-      column.id == widget.selection?.checkboxColumn?.id ||
-      column.id == MzRowReordering.handleColumnId;
-
   /// The shown column a range takes for shown column [at]: [at], or for one the
   /// user may not select the nearest beside it that is ([at] on first, never a
   /// minimized one); null with none.
@@ -133,7 +122,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     final column = leafOf(id);
     if (column == null ||
         !MzTableKeysState.takesKeys(column) ||
-        isFeatureColumn(column) ||
+        widget.plan.isFeatureColumn(column) ||
         editorOf(column) == null) {
       return false;
     }
@@ -448,7 +437,7 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     final pending = stagedOf(row);
     return Map.unmodifiable({
       for (final col in widget.plan.allLeaves)
-        if (!isFeatureColumn(col))
+        if (!widget.plan.isFeatureColumn(col))
           col.id: overrides.containsKey(col.id)
               ? overrides[col.id]
               : MzTableEditScope.startOf(col, row, pending).$1,

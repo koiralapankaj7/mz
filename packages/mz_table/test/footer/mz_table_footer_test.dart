@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/perf_harness.dart';
 import '../support/table_harness.dart';
 
@@ -10,6 +13,7 @@ void main() {
   _run0(); // mz_table_footer
   _run1(); // mz_table_footer_row
   _run2(); // mz_table_footer_table
+  _run3(); // where the label of the totals goes
 }
 
 // ---- footer/mz_table_footer_test.dart ----
@@ -415,4 +419,191 @@ void _run2() {
       expect(footer.totalsText, isNot(footerWithTotal.totalsText));
     },
   );
+}
+
+// ---- where the label of the totals goes ----
+
+/// A column named [id], with a total when [sums].
+MzColumn _data(
+  String id, {
+  MzColumnPin pin = MzColumnPin.none,
+  bool sums = false,
+  bool hidden = false,
+}) => MzColumn(
+  id: id,
+  title: id,
+  text: nameOf,
+  width: const MzColumnWidth.fixed(100),
+  pin: pin,
+  hidden: hidden,
+  aggregate: sums ? MzAggregate.sum : null,
+);
+
+/// A table with every column that holds no data before [columns]: a drag
+/// handle, checkboxes and row numbers.
+Widget _totalsTable(
+  List<MzColumnNode> columns, {
+  Map<Object, Object?> totals = const {'amount': 7},
+  MzPinBudget? budget,
+}) => MzTable.builder(
+  rowCount: 3,
+  rowKey: (row) => row,
+  indexOfRowKey: (key) => key as int,
+  columns: [
+    MzColumn.rowNumber(id: '#'),
+    ...columns,
+  ],
+  rowReordering: MzRowReordering(onReorder: (_) {}, pickup: MzRowPickup.handle),
+  selection: MzTableSelection.rows(
+    selected: MzSelectedRows.none,
+    onChanged: (_) {},
+    checkboxColumn: const MzCheckboxColumn(),
+  ),
+  pinning: MzTablePinning(budget: budget),
+  performance: const MzTablePerformance(columnCacheExtent: 5000),
+  footer: MzTableFooter.totals(totals: totals),
+);
+
+RenderMzTableRow _footerOf(WidgetTester tester) =>
+    rowsOf(tester, role: MzTableRowRole.footer).single;
+
+/// The column whose footer cell says 'Total'.
+Object? _labelled(WidgetTester tester) => [
+  for (final MapEntry(:key, :value) in _footerOf(tester).debugCellTexts.entries)
+    if (value == MzTableFooter.defaultLabel) key,
+].singleOrNull;
+
+void _run3() {
+  group('the label of the totals', () {
+    for (final direction in TextDirection.values) {
+      testWidgets('goes past the columns without data, whole '
+          '(${direction.name})', (tester) async {
+        await pumpApp(
+          tester,
+          _totalsTable([_data('name'), _data('amount', sums: true)]),
+          direction: direction,
+        );
+        final footer = _footerOf(tester);
+        expect(
+          footer.debugCellRects.keys,
+          containsAll(['select', '#', MzRowReordering.handleColumnId]),
+        );
+        expect(footer.debugCellTexts, {'name': 'Total', 'amount': '7'});
+      });
+    }
+
+    testWidgets('goes past a column with a total, and stays away where each '
+        'has one', (tester) async {
+      await pumpApp(
+        tester,
+        _totalsTable([_data('amount', sums: true), _data('name')]),
+      );
+      expect(_footerOf(tester).debugCellTexts, {
+        'amount': '7',
+        'name': 'Total',
+      });
+      await pumpApp(tester, _totalsTable([_data('amount', sums: true)]));
+      expect(_footerOf(tester).debugCellTexts, {'amount': '7'});
+    });
+
+    testWidgets('leaves its column to a total given for it', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpApp(
+        tester,
+        _totalsTable(
+          [_data('name'), _data('city')],
+          totals: const {'name': 12},
+        ),
+      );
+      expect(_footerOf(tester).debugCellTexts, {'name': '12', 'city': 'Total'});
+      expect(
+        find.semantics.byLabel('12').evaluate().single,
+        matchesSemantics(label: '12', hint: 'name'),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('follows the columns that are hidden and moved', (
+      tester,
+    ) async {
+      Future<Object?> labelled(List<MzColumnNode> columns) async {
+        await pumpApp(tester, _totalsTable(columns));
+        return _labelled(tester);
+      }
+
+      expect(await labelled([_data('name'), _data('city')]), 'name');
+      expect(
+        await labelled([_data('name', hidden: true), _data('city')]),
+        'city',
+      );
+      expect(await labelled([_data('city'), _data('name')]), 'city');
+    });
+
+    testWidgets('goes with the first column drawn as a narrow table releases a '
+        'pin', (tester) async {
+      final table = _totalsTable(
+        [
+          _data('name'),
+          _data('region', pin: MzColumnPin.leading),
+          _data('amount', sums: true),
+        ],
+        budget: const MzPinBudget(minBody: MzPinExtent.pixels(200)),
+      );
+      await pumpApp(tester, table);
+      expect(_labelled(tester), 'region');
+      tester.view.physicalSize = const Size(320, 600);
+      await tester.pump();
+      expect(_labelled(tester), 'name');
+      tester.view.physicalSize = const Size(800, 600);
+      await tester.pump();
+      expect(_labelled(tester), 'region');
+    });
+
+    for (final seed in fuzzSeeds(12)) {
+      testWidgets('is in the first column drawn with data and no total '
+          '(seed $seed)', (tester) async {
+        final random = math.Random(seed);
+        for (var step = 0; step < 6; step++) {
+          final columns = [
+            for (var i = 0; i < 5; i++)
+              _data(
+                'c$i',
+                pin: random.nextBool() ? MzColumnPin.leading : MzColumnPin.none,
+                sums: random.nextInt(3) == 0,
+                hidden: random.nextInt(5) == 0,
+              ),
+          ]..shuffle(random);
+          final given = 'c${random.nextInt(5)}';
+          await pumpApp(
+            tester,
+            _totalsTable(
+              columns,
+              totals: {given: 1},
+              budget: const MzPinBudget(minBody: MzPinExtent.pixels(150)),
+            ),
+            size: Size(200 + 100.0 * random.nextInt(7), 600),
+            direction: TextDirection.values[random.nextInt(2)],
+          );
+          final footer = _footerOf(tester);
+          final free = [
+            for (final column in columns)
+              if (!column.hidden &&
+                  column.aggregate == null &&
+                  column.id != given)
+                column.id,
+          ];
+          final drawn = footer.debugCellRects.entries.toList()
+            ..sort((a, b) => a.value.left.compareTo(b.value.left));
+          final ids = [
+            for (final cell in footer.rtl ? drawn.reversed : drawn) cell.key,
+          ];
+          expect(
+            _labelled(tester),
+            ids.where(free.contains).firstOrNull,
+            reason: 'step $step: $ids, without a total $free',
+          );
+        }
+      });
+    }
+  });
 }

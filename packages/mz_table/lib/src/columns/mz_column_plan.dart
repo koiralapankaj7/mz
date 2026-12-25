@@ -93,6 +93,7 @@ class MzColumnPlan {
     this.preview,
     this.budgetOpened = const [],
     this.editedColumn,
+    this.checkboxColumn,
     this.slide,
   }) : columns = List.unmodifiable(columns),
        allLeaves = List.unmodifiable(mzLeavesOf(columns)) {
@@ -129,6 +130,19 @@ class MzColumnPlan {
   /// from [MzPinBudget.minimizeFirst], or `null` when none applies.
   @internal
   final Object? editedColumn;
+
+  /// Identifier of the selection's checkbox column among [columns], or `null`
+  /// without one.
+  @internal
+  final Object? checkboxColumn;
+
+  /// Whether [column] is one the table adds for a feature of its own (row
+  /// numbers, the selection's checkbox, the row drag handle): it holds no data.
+  @internal
+  bool isFeatureColumn(MzColumn column) =>
+      column.rowNumberStart != null ||
+      column.id == checkboxColumn ||
+      column.id == MzRowReordering.handleColumnId;
 
   /// The body width floor from [MzPinBudget.bodyFloor], or `null` when unset.
   @internal
@@ -603,6 +617,16 @@ class MzColumnPlan {
     return _solvedAt(viewportWidth).display;
   }
 
+  /// The visible [leaves] that hold data, in the order of [displayLeavesAt]:
+  /// without the row numbers, the selection's checkboxes and the row drag
+  /// handles.
+  ///
+  /// With a `null` [viewportWidth] they come in the order of [displayLeaves],
+  /// which stays when a [MzPinBudget] releases a pin.
+  Iterable<MzColumn> dataLeavesAt(double? viewportWidth) =>
+      (viewportWidth == null ? displayLeaves : displayLeavesAt(viewportWidth))
+          .where((column) => !isFeatureColumn(column));
+
   /// The id of every column in the order of [displayLeavesAt], a hidden one at
   /// the place its pin gives it, and one that is being moved where the
   /// application has it.
@@ -1006,6 +1030,7 @@ mixin MzColumnPlanning
       preview: columnPreview,
       budgetOpened: budgetOpened,
       editedColumn: edited,
+      checkboxColumn: checkbox.$1?.id,
       slide: columnSlide,
     );
     final prev = _plan;

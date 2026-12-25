@@ -237,22 +237,11 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
   static List<(MzColumn, MzColumnPin)> shownColumnPins(
     MzColumnPlan plan,
     double width,
-  ) {
-    final solution = plan.solve(width);
-    final leading = solution.leadingIds.toSet();
-    final trailing = solution.trailingIds.toSet();
-    return [
-      for (final c in plan.displayLeavesAt(width))
-        (
-          c,
-          leading.contains(c.id)
-              ? .leading
-              : trailing.contains(c.id)
-              ? .trailing
-              : .none,
-        ),
-    ];
-  }
+  ) => [
+    for (final c in plan.displayLeavesAt(width))
+      if (plan.solve(width).pinById[c.id]! case final pin)
+        (c, pin.isBodyLaid ? .none : pin),
+  ];
 
   // Reports column [id]'s chosen [item] through the feature that owns it,
   // as the features are when it is chosen.

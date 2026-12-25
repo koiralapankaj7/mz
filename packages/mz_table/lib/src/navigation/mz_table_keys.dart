@@ -1249,7 +1249,7 @@ class MzTableKeysState extends State<MzTableKeys>
     var text = '';
     for (final c in rowFocus ? leaves : [leaves[column]]) {
       if (rowFocus
-          ? isFeatureColumn(c)
+          ? widget.plan.isFeatureColumn(c)
           : c.id == selection?.checkboxColumn?.id) {
         continue;
       }

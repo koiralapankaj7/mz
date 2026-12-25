@@ -141,6 +141,9 @@ abstract class MzTableRowCellText {
   /// null for none.
   String? textOf(MzColumnPlan plan, MzColumn column, double width);
 
+  /// Whether [column]'s cell is for a total, not for a label.
+  bool isTotal(MzColumn column) => column.aggregate != null;
+
   /// [column]'s own cell style in this row, over the column's; null for
   /// none (an app row's `MzTableRow.cells` `cellFormat`).
   MzCellStyle? styleOf(MzColumn column) => null;
