@@ -300,7 +300,9 @@ final class BuiltStructure<T> {
   /// before the collection has them ([take]).
   BuiltItems<T> buildFor(List<T> items, Map<String, T> index) {
     if (_places.isTree) {
-      final build = _treeBuild(items, filtered: true, index: index)..finish();
+      final build = _treeBuild(items, filtered: true, index: index)
+        ..finish()
+        ..checkHidden();
       return (kept: build.kept, sorted: null, root: build.root);
     }
     final (:kept, :sorted) = _itemsToShow(items);

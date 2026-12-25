@@ -161,44 +161,50 @@ final class TreeBuild<T> {
     return true;
   }
 
-  // Items whose parent chain loops back to them are never reached from
-  // the root: reports them instead of dropping them.
   void _checkAllPlaced() {
-    if (_placed == _kept.length) return;
-    final placed = <String>{};
-    final stack = <Node<T>>[root];
-    while (stack.isNotEmpty) {
-      final node = stack.removeLast();
-      for (final item in node) {
-        placed.add(keyOf(item));
+    if (_placed != _kept.length) _checkParents(_kept, {});
+  }
+
+  // Checks the items that the filter hides too, once the tree is done: they
+  // could not be shown without it.
+  void checkHidden() {
+    if (_keptKeys case final kept?) _checkParents(items, kept);
+  }
+
+  // Items whose parent chain loops back to them are never reached from the
+  // root: reports them instead of dropping them. [rooted] has keys of items
+  // that are reached, and gets the others.
+  void _checkParents(List<T> items, Set<String> rooted) {
+    final looped = <String>{};
+    final cycle = <String>[];
+    final path = <String>{};
+    for (final item in items) {
+      var key = keyOf(item);
+      var current = item;
+      var loops = false;
+      while (!rooted.contains(key)) {
+        loops = looped.contains(key) || !path.add(key);
+        if (loops) {
+          if (cycle.isEmpty) {
+            cycle
+              ..addAll(path.skipWhile((above) => above != key))
+              ..add(key);
+          }
+          break;
+        }
+        final parent = parentKeyOf(current);
+        // By presence: a nullable T's null item reads as null.
+        if (parent == null || !_byKey.containsKey(parent)) break;
+        key = parent;
+        current = _byKey[parent] as T;
       }
-      stack.addAll(node.children);
+      (loops ? looped : rooted).addAll(path);
+      path.clear();
     }
-    final unreachable = [
-      for (final item in _kept)
-        if (!placed.contains(keyOf(item))) item,
-    ];
-    // Following parents from an unreachable item ends in the cycle.
-    final path = <String>[];
-    var current = unreachable.first;
-    while (true) {
-      final key = keyOf(current);
-      final seen = path.indexOf(key);
-      if (seen >= 0) {
-        path
-          ..removeRange(0, seen)
-          ..add(key);
-        break;
-      }
-      path.add(key);
-      final parent = parentKeyOf(current);
-      // By presence: a nullable T's null item reads as null.
-      if (parent == null || !_byKey.containsKey(parent)) break;
-      current = _byKey[parent] as T;
-    }
+    if (cycle.isEmpty) return;
     throw ArgumentError(
-      'Item tree has a parent cycle: ${path.join(' -> ')} '
-          '(items unreachable from the root: ${unreachable.length})',
+      'Item tree has a parent cycle: ${cycle.join(' -> ')} '
+          '(items unreachable from the root: ${looped.length})',
       'parentKeyOf',
     );
   }
