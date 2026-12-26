@@ -359,6 +359,9 @@
 - The box of the last group no longer ticks the rows below it that are in no
   group.
 - The header checkbox is disabled when there is no row to select.
+- `MzTableController.cellRect`, and tooltips and menus with it, took a leading
+  pinned cell for visible that lies under the trailing pins of a table too narrow
+  for both. It returns the part that shows.
 
 **Selected cells and tables side by side**
 

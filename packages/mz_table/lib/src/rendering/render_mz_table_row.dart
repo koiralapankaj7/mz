@@ -2940,9 +2940,16 @@ class RenderMzTableRow extends RenderBox
   }
 
   /// The visible clip rect of [reg] at the current horizontal offset
-  /// (accounting for stuck scrolled-past columns).
+  /// (accounting for stuck scrolled-past columns, and for trailing pins that
+  /// lie over the leading ones where the table is too narrow for both).
   Rect visibleClipOf(MzColumnSolution s, MzColumnPin reg) {
     final clip = clipOf(s, reg);
+    if (reg == .leading) {
+      final covered = s.trailingPinnedWidth;
+      return rtl
+          ? .fromLTRB(covered, clip.top, clip.right, clip.bottom)
+          : .fromLTRB(clip.left, clip.top, clip.right - covered, clip.bottom);
+    }
     if (reg != .none && !mzIsScrolledPast(reg)) return clip;
     final (lead, trail) = s.stuckWidths(bodyPixels);
     final bw = math.max<double>(

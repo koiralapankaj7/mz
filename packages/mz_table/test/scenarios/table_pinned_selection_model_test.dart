@@ -77,6 +77,16 @@ class _Run {
     random.nextInt(bench.rows.length),
   );
 
+  /// The selected cells of the columns that are laid out. A scroll area that is
+  /// too narrow for its columns lays out those near what it shows.
+  Set<String> get _laidOut {
+    final client = bench.controller.client!;
+    return {
+      for (final cell in cells)
+        if (client.cellRect(0, cell[0], clipped: false) != null) cell,
+    };
+  }
+
   Future<void> press((String, int) cell) async {
     await bench.tap(cell.$2, cell.$1);
     cells = {'${cell.$1}${cell.$2}'};
@@ -119,7 +129,7 @@ class _Run {
         await bench.refresh();
         await tester.pump();
         expect(bench.shown, {
-          for (final cell in cells)
+          for (final cell in _laidOut)
             if (cell[0] != hidden) cell,
         }, reason: '$hidden hidden');
         bench.hidden = {};
@@ -144,7 +154,7 @@ class _Run {
 
   Future<void> check(String log) async {
     final order = bench.drawn;
-    expect(bench.shown, cells, reason: '$log\nshown of $order');
+    expect(bench.shown, _laidOut, reason: '$log\nshown of $order');
     final selected = bench.keysOf(bench.controller.selectedCells());
     expect(selected.toSet(), cells, reason: '$log\nselectedCells');
     final lines = [
