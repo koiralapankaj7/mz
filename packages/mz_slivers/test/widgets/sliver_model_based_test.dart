@@ -620,20 +620,29 @@ void _checkInvariants(
   final viewport = _shape == _Shape.shrinkWrap
       ? math.min(_mbViewport, total)
       : _mbViewport;
+  final atEdge = <String>{};
   final footers = _expectedFooters(
     entries,
     offsets,
     scroll,
     viewport,
     chain.keys,
+    atEdge,
   );
   for (final MapEntry(key: id, value: rect) in rendered.entries) {
     final i = byId[id]!;
     if (entries[i].kind != TestRowKind.footer) continue;
-    final top = footers[id] ?? offsets[i] - scroll;
+    final natural = offsets[i] - scroll;
+    final top = footers[id] ?? natural;
+    final header = byId[entries[i].parent];
     expect(
       rect.top,
-      moreOrLessEquals(top),
+      atEdge.contains(id)
+          ? anyOf(
+              moreOrLessEquals(natural),
+              moreOrLessEquals(offsets[header!] + entries[header].h - scroll),
+            )
+          : moreOrLessEquals(top),
       reason:
           '${footers.containsKey(id) ? 'pinned' : 'unpinned'} footer $id '
           'top $when footers $footers',
@@ -668,12 +677,17 @@ void _checkInvariants(
 /// headers that pin in its own section, whole, scrolls with its rows, and so do
 /// the deeper ones. Those headers are the pinned [chain] if its own is one of
 /// it, and its own with the ones around it otherwise.
+///
+/// Whether a header starts above an edge that it lies on is a matter of
+/// rounding. Its footer, below the edge either way, goes in [atEdge]: it is
+/// under its header or in its own place.
 Map<String, double> _expectedFooters(
   List<_MbEntry> entries,
   List<double> offsets,
   double scroll,
   double viewport,
   Iterable<String> chain,
+  Set<String> atEdge,
 ) {
   final index = {for (var i = 0; i < entries.length; i++) entries[i].id: i};
   double heightOf(String id) => entries[index[id]!].h;
@@ -708,7 +722,9 @@ Map<String, double> _expectedFooters(
     final bottom = viewport - stackedBottom;
     int? candidate;
     for (final f in byDepth[depth]!) {
-      if (offsets[index[entries[f].parent]!] - scroll < bottom) candidate = f;
+      final start = offsets[index[entries[f].parent]!] - scroll;
+      if ((start - bottom).abs() <= 1e-10) atEdge.add(entries[f].id);
+      if (start < bottom) candidate = f;
     }
     if (candidate == null) continue;
     final h = entries[candidate].h;
