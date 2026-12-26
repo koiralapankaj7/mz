@@ -337,6 +337,8 @@ const _texts = {
   'PASSWORD="a\$(echo "b" "\$(c)")SECRET"\nuser=bob':
       'PASSWORD="$_mask"\nuser=bob',
   'PASSWORD=\$(cat <<EOF\nSECRET\nuser=bob': 'PASSWORD=$_mask',
+  'token = " cookie: <(cat <<EOF\na "b" "\nSECRET\nEOF\n)\nuser=bob':
+      'token = $_mask\nuser=bob',
   'mysql --password=<(cat <<EOF\nSECRET\nEOF\n)\nuser=bob':
       'mysql --password=$_mask\nuser=bob',
   // An option that reads the value from the input.

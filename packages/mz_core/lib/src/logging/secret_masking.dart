@@ -444,10 +444,18 @@ final class _SecretMasker {
   int _stringsStop = 0;
   int _documentStop = 0;
 
-  // The same for the commands and strings of a shell script, and for the tags
-  // before a value. Many names in these can ask for the string behind them.
+  // The last command or string of a shell script. What begins in one that never
+  // ends has no end either.
   int _shellStart = 0;
   int _shellStop = 0;
+
+  // The end of the outermost command or string that each one was found in. It
+  // ends with that or before. In quotes, comments and here-documents nothing is
+  // found: what looks like a command there can go on behind them.
+  final _shellStops = <int, int>{};
+
+  // The same for the commands of a value, and for the tags before one. Many
+  // names in these can ask for the string behind them.
   final _commands = <int, ({int from, int stop})>{};
   ({int from, int stop}) _run = (from: 0, stop: 0);
   int _propertiesStop = 0;
@@ -905,9 +913,10 @@ final class _SecretMasker {
   /// script. In both of them other ones can begin, and in a command a
   /// here-document, which holds whatever it likes up to its last line.
   int _endOfShell(int opening) {
-    // The quote that ends a string can begin the next value.
-    if (_shellStart <= opening && opening < _shellStop - 1) return _shellStop;
+    if (_shellStops[opening] case final stop?) return stop;
+    if (_shellStart <= opening && _shellStop == text.length) return _shellStop;
     _shellStart = opening;
+    final openings = <int>[];
     final open = <_Shell>[];
     final documents = <String>[];
     var index = opening;
@@ -920,8 +929,10 @@ final class _SecretMasker {
         case _doubleQuote when isInQuotes:
           open.removeLast();
         case _doubleQuote:
+          openings.add(index);
           open.add(_Shell.quotes);
         case _dollar when text.startsWith(r'$(', index):
+          openings.add(index);
           index++;
           open.add(
             text.startsWith('(', index + 1)
@@ -931,6 +942,7 @@ final class _SecretMasker {
         case _ when isInQuotes:
           break;
         case _less || _greater when text.startsWith(_command, index):
+          openings.add(index);
           index++;
           open.add(_Shell.command);
         case _openParenthesis:
@@ -954,9 +966,13 @@ final class _SecretMasker {
           documents.clear();
       }
       index++;
-      if (open.isEmpty) return _shellStop = index;
+      if (open.isEmpty) break;
     }
-    return _shellStop = text.length;
+    _shellStop = min(index, text.length);
+    for (final opening in openings) {
+      _shellStops[opening] = _shellStop;
+    }
+    return _shellStop;
   }
 
   /// The end of the here-document whose sign is at [index].
