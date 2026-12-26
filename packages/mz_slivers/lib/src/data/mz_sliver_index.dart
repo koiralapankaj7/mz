@@ -45,7 +45,7 @@ import 'package:mz_slivers/src/debug.dart';
 @internal
 @immutable
 class MzSliverIndex {
-  MzSliverIndex._(_IndexCompiler c, _Tables t)
+  MzSliverIndex._(_IndexCompiler c, _Tables t, _Starts pins, _Starts all)
     : itemCount = c._writer._rows,
       _segStart = t.segStart,
       _segFlags = t.segFlags,
@@ -58,8 +58,8 @@ class MzSliverIndex {
       _sums = _ExtentSums(c._writer._rows, t),
       _measuring = _MeasuringItems.none,
       pinnedIndicesSorted = c.pinnedIndicesSorted,
-      headerIndices = c.headerIndices,
-      headerBoundaries = _nextBoundaries(c.headerIndices, c._headerDepths),
+      headerIndices = pins.at,
+      headerBoundaries = pins.next,
       anchorOfFooter = c.anchorOfFooter,
       footersByDepth = c.footersByDepth,
       topLevelFooters = c.topLevelFooters,
@@ -70,8 +70,8 @@ class MzSliverIndex {
       maxPinDepth = c.maxDepth,
       maxHeaderDeclared = c.maxHeaderDeclared,
       hasLooseSections = c._loose,
-      sectionIndices = c._sectionIndices,
-      sectionBoundaries = _nextBoundaries(c._sectionIndices, c._sectionDepths);
+      sectionIndices = all.at,
+      sectionBoundaries = all.next;
 
   // The items of [of], [_measuring] of them measured.
   MzSliverIndex._measuring(MzSliverIndex of, this._measuring)
@@ -623,10 +623,13 @@ class MzSliverIndex {
   }
 }
 
-// The next-boundary table of section [starts] (in item order) at
-// [depths] (by place in [starts]): per start, the next start at its
-// depth or shallower, or -1. With a monotonic stack of places.
-Int32List _nextBoundaries(List<int> starts, List<int> depths) {
+// The starts of sections, in item order, and for each the next one at its
+// depth or shallower, or -1.
+typedef _Starts = ({List<int> at, Int32List next});
+
+// The section [starts] at [depths] (by place in [starts]). With a monotonic
+// stack of places.
+_Starts _startsAt(List<int> starts, List<int> depths) {
   final next = Int32List(starts.length);
   final stack = <int>[];
   for (var k = 0; k < starts.length; k++) {
@@ -637,7 +640,7 @@ Int32List _nextBoundaries(List<int> starts, List<int> depths) {
     next[k] = -1;
     stack.add(k);
   }
-  return next;
+  return (at: starts, next: next);
 }
 
 /// The item at [place] once the item at [from] moved to [to].
@@ -1015,8 +1018,6 @@ final class _ExtentSums {
 final class _IndexCompiler {
   final _writer = _TableWriter();
   final pinnedIndicesSorted = <int>[];
-  final headerIndices = <int>[];
-  final _headerDepths = <int>[];
   final _sectionIndices = <int>[];
   final _sectionDepths = <int>[];
   final _closes = <int, int>{};
@@ -1031,16 +1032,15 @@ final class _IndexCompiler {
   // then differ from the pin tables.
   bool _loose = false;
 
-  // Open section stack of a level-based compile ([place]).
-  final _open =
-      <({int level, int item, bool pinned, int pinParent, int pinDepth})>[];
+  // The innermost open section of a level-based compile ([place]).
+  _OpenSection? _open;
 
   // The kind of the plain items last placed: more of them join their segment.
   MzSliverItemKind? _runKind;
 
   void _closeTo(int level) {
-    while (_open.isNotEmpty && _open.last.level >= level) {
-      _open.removeLast();
+    while (_open != null && _open!.level >= level) {
+      _open = _open!.around;
     }
   }
 
@@ -1058,18 +1058,16 @@ final class _IndexCompiler {
     _runKind = kind.isItem ? kind : null;
     if (kind.endsFrom case final level?) _closeTo(level);
     if (kind.isItem) {
-      final top = _open.isEmpty ? null : _open.last;
-      _writer.rows(count, 0, -1, top?.pinParent ?? -1, top?.item ?? -1, -1);
+      _writer.rows(count, 0, -1, _open?.pin ?? -1, _open?.item ?? -1, -1);
       return;
     }
     final level = kind.level!;
     if (kind.closes case final closes?) _closes[i] = closes;
     if (kind.isFooter) {
-      final matched = _open.isNotEmpty && _open.last.level == level
-          ? _open.removeLast()
-          : null;
+      final matched = _open?.level == level ? _open : null;
+      if (matched != null) _open = matched.around;
       final sectionIdx = matched?.item ?? -1;
-      final parentIdx = matched?.pinParent ?? -1;
+      final parentIdx = matched?.pin ?? -1;
       if (!kind.pinned) {
         // A row of the group it closes that scrolls: in the section tables
         // only, so the pinning code never sees it. Store its level in
@@ -1080,7 +1078,7 @@ final class _IndexCompiler {
         return;
       }
       assert(() {
-        if (sectionIdx >= 0 && !(matched?.pinned ?? false)) {
+        if (sectionIdx >= 0 && parentIdx != sectionIdx) {
           throw FlutterError.fromParts([
             ErrorSummary(
               'MzSliverIndex.compile: the footer at index $i closes a header '
@@ -1118,9 +1116,9 @@ final class _IndexCompiler {
       );
       return;
     }
-    final top = _open.isEmpty ? null : _open.last;
+    final top = _open;
     final sectionIdx = top?.item ?? -1;
-    final parentIdx = top?.pinParent ?? -1;
+    final parentIdx = top?.pin ?? -1;
     final pinDepth = top?.pinDepth ?? -1;
     // A header, pinned or not: its section depth is its level.
     final int depth;
@@ -1134,8 +1132,6 @@ final class _IndexCompiler {
       if (depth > maxDepth) maxDepth = depth;
       if (extent > maxHeaderDeclared) maxHeaderDeclared = extent;
       pinnedIndicesSorted.add(i);
-      headerIndices.add(i);
-      _headerDepths.add(depth);
       if (depth != level) _loose = true;
     } else {
       depth = -1;
@@ -1149,18 +1145,40 @@ final class _IndexCompiler {
       sectionIdx,
       level,
     );
+    final (pin, at) = kind.pinned ? (i, depth) : (parentIdx, pinDepth);
+    _open = _OpenSection(top, level, i, pin, at);
     _sectionIndices.add(i);
-    _sectionDepths.add(_open.length);
-    _open.add((
-      level: level,
-      item: i,
-      pinned: kind.pinned,
-      pinParent: kind.pinned ? i : parentIdx,
-      pinDepth: kind.pinned ? depth : pinDepth,
-    ));
+    _sectionDepths.add(_open!.depth);
   }
 
-  MzSliverIndex finish() => MzSliverIndex._(this, _writer.finish());
+  MzSliverIndex finish() {
+    final t = _writer.finish();
+    final sections = _startsAt(_sectionIndices, _sectionDepths);
+    if (!_loose) return MzSliverIndex._(this, t, sections, sections);
+    final pins = [
+      for (var k = 0; k < t.segFlags.length; k++)
+        if (t.segFlags[k] == mzPinHeaderFlag) k,
+    ];
+    final headers = _startsAt(
+      [for (final k in pins) t.segStart[k]],
+      [for (final k in pins) t.segDepth[k]],
+    );
+    return MzSliverIndex._(this, t, headers, sections);
+  }
+}
+
+// A section that [_IndexCompiler.place] opened in the one [around] it. One
+// that pins is its own [pin].
+final class _OpenSection {
+  _OpenSection(this.around, this.level, this.item, this.pin, this.pinDepth)
+    : depth = (around?.depth ?? -1) + 1;
+
+  final _OpenSection? around;
+  final int level;
+  final int item;
+  final int pin;
+  final int pinDepth;
+  final int depth;
 }
 
 // An index's segment and extent-run tables ([MzSliverIndex._segStart]
