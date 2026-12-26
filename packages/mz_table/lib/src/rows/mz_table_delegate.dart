@@ -195,16 +195,25 @@ class MzTableRowRuns {
   MzTableRowRuns.of(MzTableDelegate delegate)
     : this.build((add) {
         int? around;
-        var level = 0;
+        var (level, count) = (0, 0);
+        MzTableRowKind? run;
         for (var i = 0; i < delegate.rowCount; i++) {
           final kind = delegate.rowKindAt(i);
+          final single = kind.isGroup || kind.isGroupFooter;
           final group = kind.isGroup ? around : delegate.groupRowOf(i);
+          if (!single && group == around && identical(kind, run)) {
+            count++;
+            continue;
+          }
+          if (count > 0) add(count, kind: run!, level: level);
           if (group != around) {
             around = group;
             level = group == null ? 0 : delegate.rowKindAt(group).level + 1;
           }
-          add(1, kind: kind, level: level);
+          if (single) add(1, kind: kind, level: level);
+          (count, run) = (single ? 0 : 1, kind);
         }
+        if (count > 0) add(count, kind: run!, level: level);
       });
 
   // Of each run its kind, the group row around it, its level and its first row,

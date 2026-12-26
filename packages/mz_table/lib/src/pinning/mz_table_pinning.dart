@@ -332,7 +332,12 @@ final class MzRowSlotKinds {
       at += _pins(pin) ? pin?.level ?? 0 : _belowPins;
       g = _rows.groupRowOf(g);
     }
-    return .header(level: at, pinned: _pins(_rowPin?.call(group)));
+    final pinned = _pins(_rowPin?.call(group));
+    return switch ((at, pinned)) {
+      (1, true) => const .header(level: 1),
+      (2, true) => const .header(level: 2),
+      _ => .header(level: at, pinned: pinned),
+    };
   }
 
   /// The kind of the slot of row [index].
@@ -361,7 +366,13 @@ final class MzRowSlotKinds {
         pinned: (pin?.isTrailing ?? all) && (header?.pinned ?? true),
       );
     }
-    if (run != null) return .itemAt(run.$2 + 1);
+    if (run != null) {
+      return switch (run.$2) {
+        0 => const .itemAt(1),
+        1 => const .itemAt(2),
+        final l => .itemAt(l + 1),
+      };
+    }
     // Only a row that comes after another group closes what that opened: a
     // pinned row above in the same group stays pinned over this one.
     final before = grouped && index > _first ? _groupAfter(index - 1) : group;
