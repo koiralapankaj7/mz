@@ -215,9 +215,6 @@
   mount using a shared table-level window memo and flat child list, avoiding
   redundant layout-callback passes and per-row map allocations on mount and far
   jumps.
-- Horizontal widget-cell caching starts half-staggered at the leading edge and
-  ramps smoothly with horizontal scroll offset, eliminating first-scroll spikes
-  while keeping mount and jump times faster than a plain `ListView`.
 - Batched plain-text paragraph slices align their vertical baseline identically
   to individually laid-out cells across fonts and text scales.
 - The rows of a delegate with `rowKindAt` are read once each when they change,

@@ -1505,38 +1505,6 @@ class RenderMzTableRow extends RenderBox
     return (start, start + width);
   }
 
-  bool get _verticallyVisible {
-    for (RenderObject? n = this; n != null; n = n.parent) {
-      final up = n.parent;
-      if (up is RenderFlex) return true;
-      if (up is! RenderSliver) continue;
-      final (c, off) = (up.constraints, up.childScrollOffset(n));
-      final p = c.remainingPaintExtent;
-      if (!p.isFinite || p <= 0 || off == null) return true;
-      final (top, h) = (off - c.scrollOffset, _scope.table?.header);
-      final pin = h != null && h.pinned && !h.autoHeight
-          ? (h.height ?? _scope.theme.headerHeight)
-          : 0.0;
-      return top + (_w.extent ?? size.height) > 0 && top < p - pin;
-    }
-    return true;
-  }
-
-  double get _effectiveColumnCache {
-    final c = _scope.columnCacheExtent;
-    if (_w.role != .data ||
-        _w.extent == null ||
-        !_scope.plan.hasWidgetColumns ||
-        c <= 0 ||
-        !c.isFinite) {
-      return c;
-    }
-    if (!_verticallyVisible) return 0;
-    if (_w.index == 0) return c;
-    final dense = _scope.plan.denseWidgetColumns;
-    return _w.index.isOdd ? (dense ? 0 : c * 0.25) : c * (dense ? 0.25 : 0.75);
-  }
-
   _PreMount? _pre;
 
   /// Pre-computes widget cells during initial element mount when a solved
@@ -1561,7 +1529,7 @@ class RenderMzTableRow extends RenderBox
       bodyPixels,
       leadingPixels,
       trailingPixels,
-      _effectiveColumnCache,
+      _scope.columnCacheExtent,
     );
     final ids = sol.windowAt(
       scroll: key.$1,
@@ -1606,7 +1574,7 @@ class RenderMzTableRow extends RenderBox
     scroll: bodyPixels,
     leadingScrollAreaScroll: leadingPixels,
     trailingScrollAreaScroll: trailingPixels,
-    cacheExtent: _effectiveColumnCache,
+    cacheExtent: _scope.columnCacheExtent,
   );
 
   MzTableStates _states(MzRowStyle? rs) {
@@ -2117,7 +2085,12 @@ class RenderMzTableRow extends RenderBox
         pre != null &&
         identical(pre.$1, solution) &&
         pre.$2 ==
-            (bodyPixels, leadingPixels, trailingPixels, _effectiveColumnCache);
+            (
+              bodyPixels,
+              leadingPixels,
+              trailingPixels,
+              _scope.columnCacheExtent,
+            );
     final ids = hit ? pre.$3 : _windowOf(solution);
     final least = _w.extent ?? _baseHeight;
     final fixed = constraints.hasTightHeight

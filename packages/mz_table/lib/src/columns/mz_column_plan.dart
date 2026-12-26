@@ -319,11 +319,6 @@ class MzColumnPlan {
   @internal
   late final bool hasWidgetColumns = _leaves.any((c) => c.cellBuilder != null);
 
-  /// Whether more than half of visible leaf columns mount widget cells.
-  @internal
-  late final bool denseWidgetColumns =
-      _leaves.where((c) => c.cellBuilder != null).length * 2 > _leaves.length;
-
   /// The first top-level [MzColumnGroup] in [columns], or `null` when columns
   /// are flat.
   @internal

@@ -657,6 +657,61 @@ void main() {
       });
     });
 
+    testWidgets('every row mounts its widget cells within the cache extent', (
+      tester,
+    ) async {
+      final horizontal = ScrollController();
+      addTearDown(horizontal.dispose);
+      await pumpApp(
+        tester,
+        MzTable.builder(
+          rowCount: 40,
+          itemExtent: 40,
+          header: null,
+          horizontalDetails: ScrollableDetails.horizontal(
+            controller: horizontal,
+          ),
+          performance: const MzTablePerformance(columnCacheExtent: 250),
+          columns: [
+            for (var c = 0; c < 30; c++)
+              MzColumn(
+                id: 'c$c',
+                width: const MzColumnWidth.fixed(100),
+                text: c.isEven ? (row) => '$row' : null,
+                cellBuilder: c.isEven
+                    ? null
+                    : (_, cell) => SizedBox(key: ValueKey((cell.row, c))),
+              ),
+          ],
+        ),
+        size: const Size(400, 200),
+      );
+      final rows = [for (final row in mountedDataRows()) row.index];
+      expect(rows.length, greaterThan(5));
+      Map<int, List<int>> mounted() => {
+        for (final row in rows)
+          row: [
+            for (var c = 0; c < 30; c++)
+              if (find
+                  .byKey(ValueKey((row, c)), skipOffstage: false)
+                  .evaluate()
+                  .isNotEmpty)
+                c,
+          ],
+      };
+
+      // The view ends at 400, the cache at 650.
+      expect(mounted(), {
+        for (final row in rows) row: [1, 3, 5],
+      });
+      // The view is 1000 to 1400, the cache 750 to 1650.
+      horizontal.jumpTo(1000);
+      await tester.pump();
+      expect(mounted(), {
+        for (final row in rows) row: [7, 9, 11, 13, 15],
+      });
+    });
+
     testWidgets('positions match an eager row while scrolled', (tester) async {
       final windowedLog = _M6Log();
       final eagerLog = _M6Log();
