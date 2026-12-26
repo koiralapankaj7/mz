@@ -4,21 +4,20 @@
 // Build: flutter build web --release --no-web-resources-cdn
 //   --target lib/frame_gate.dart --output ../build/frame-gate-js
 //
-// The page exposes `mzFrameGate(scene, rows, warmup, frames, mounts)`: it
-// mounts one scene `mounts` times (unmounted in between), and shows the
-// last of `rows` rows by 30 columns, drives it for `warmup` and then
-// `frames` frames, and resolves with the engine's FrameTiming of every
-// measured frame as JSON (the same shape as mz_slivers' host, so the same
-// runner judges both), with, for each mount, the FrameTiming of every
-// frame from its start until the app stops asking for frames
-// (`mount_build_ms`, `mount_raster_ms`: a list a mount, each from an
-// empty image cache, as an app's first table), a scroll scene's first
-// frames after each mount
-// (`after_mount_build_ms`, `after_mount_raster_ms`), and the frames of the
-// jump to the middle where the measured frames start (`jump_build_ms`,
-// `jump_raster_ms`). A scene that mounts over frames
-// ([TableScene.heavyScrollPaced]) says how many it is set to take
-// (`paced_frames`).
+// The page exposes `mzFrameGate(scene, rows, warmup, frames, mounts, mountRows,
+// busyMs)`: it mounts one scene `mounts` times (unmounted in between), and
+// shows the last of `rows` rows by 30 columns, drives it for `warmup` and then
+// `frames` frames, and resolves with the engine's FrameTiming of every measured
+// frame as JSON (the same shape as mz_slivers' host, so the same runner judges
+// both), with, for each mount, the FrameTiming of every frame from its start
+// until the app stops asking for frames (`mount_build_ms`, `mount_raster_ms`: a
+// list a mount, each from an empty image cache, as an app's first table), a
+// scroll scene's first frames after each mount (`after_mount_build_ms`,
+// `after_mount_raster_ms`), and the frames of the jump to the middle where the
+// measured frames start (`jump_build_ms`, `jump_raster_ms`). A scene that
+// mounts over frames ([TableScene.heavyScrollPaced]) says how many it is set to
+// take (`paced_frames`). With `busyMs`, the processor works that long before
+// each mount and before the jump ([_work]).
 
 import 'dart:async';
 import 'dart:convert';
@@ -76,6 +75,10 @@ enum TableScene {
   /// [jump] without mount pacing (`pacing: null`, the table's
   /// default): every row the jump shows mounts in the frame it comes.
   jumpUnpaced,
+
+  /// [jumpUnpaced]'s Flutter frame twin: its texts and its thumb drag on the
+  /// `ListView` of [mountTwin].
+  jumpUnpacedTwin,
 
   /// [scroll] with a keyboard cell cursor
   /// (`navigation: MzTableNavigation.cells()`).
@@ -149,10 +152,6 @@ enum TableScene {
   /// [scroll] does.
   mountTwin,
 
-  /// [mountTwin] with the widget `Text`s of [widgetTextScroll]
-  /// ([_textCell]) in every column, the twin of those scenes' mounts.
-  mountTwinText,
-
   /// [mountTwin] with the heavy cells of [mixedScroll] in its columns 5
   /// and 11, the twin of the mixed scenes' mounts.
   mountTwinMixed,
@@ -183,11 +182,12 @@ enum TableScene {
 
   /// [widgetTextSideways]'s Flutter frame twin: the same cells, columns,
   /// rows and cache extents on Flutter's own scroll views ([_SidewaysTwin]),
-  /// scrolled sideways as [sideways] is.
+  /// scrolled sideways as [sideways] is. The twin of the mounts of both scenes
+  /// with these cells, too: a list that scrolls sideways, as the table does.
   widgetTextSidewaysTwin,
 
   /// [heavySideways]'s Flutter frame twin ([_SidewaysTwin]), and the twin of
-  /// the heavy scenes' mounts: a list that scrolls sideways too, as the table.
+  /// the heavy scenes' mounts, as [widgetTextSidewaysTwin] is.
   heavySidewaysTwin,
 
   /// [heavyScroll] with `mountOverFrames: true` (owner ruling 2026-11-30):
@@ -307,8 +307,9 @@ Future<void> main() async {
             JSNumber warmup,
             JSNumber frames,
             JSNumber mounts,
-            JSString mountRows,
-          ) => _run(
+            JSString mountRows, [
+            JSNumber? busyMs,
+          ]) => _run(
             host.currentState!,
             scene.toDart,
             rows.toDartInt,
@@ -319,6 +320,7 @@ Future<void> main() async {
               for (final r in mountRows.toDart.split(','))
                 if (r.isNotEmpty) int.parse(r),
             ],
+            Duration(milliseconds: busyMs?.toDartInt ?? 0),
           ).then((result) => jsonEncode(result).toJS).toJS)
           .toJS;
 }
@@ -331,6 +333,7 @@ Future<Map<String, Object?>> _run(
   int frames,
   int mounts,
   List<int> mountRows,
+  Duration busy,
 ) async {
   // `scene` or `scene@look`: a TableScene and a TableLook (light when
   // left out), for example `heavySideways@medium`.
@@ -391,7 +394,6 @@ Future<Map<String, Object?>> _run(
           TableScene.treeGuides ||
           TableScene.treeGuidesGlow ||
           TableScene.mountTwin ||
-          TableScene.mountTwinText ||
           TableScene.mountTwinMixed ||
           TableScene.mountTwinFilter ||
           TableScene.widgetTextScroll ||
@@ -529,7 +531,9 @@ Future<Map<String, Object?>> _run(
           to = position.pixels + direction * _step;
         }
         position.jumpTo(to);
-      case TableScene.jump || TableScene.jumpUnpaced:
+      case TableScene.jump ||
+          TableScene.jumpUnpaced ||
+          TableScene.jumpUnpacedTwin:
         if (frame % 16 < 8) {
           drag ??= position.drag(DragStartDetails(), () {});
           var delta = direction * position.maxScrollExtent / 200;
@@ -570,6 +574,7 @@ Future<Map<String, Object?>> _run(
   final sizes = mountRows.isEmpty ? List.filled(mounts, rows) : mountRows;
   for (var m = 0; m < sizes.length; m++) {
     if (m > 0) await host.present(const SizedBox.shrink());
+    _work(busy);
     final start = _nowMicros();
     await host.present(
       _scene(scene, look, sizes[m], vertical, horizontal, controller),
@@ -601,6 +606,7 @@ Future<Map<String, Object?>> _run(
   }
   // Start in the middle, far from both ends: a far jump, whose frames
   // are judged each on its own too.
+  _work(busy);
   final jumpStart = _nowMicros();
   position.jumpTo(position.maxScrollExtent / 2);
   if (_navigates(scene)) {
@@ -698,11 +704,14 @@ Future<Map<String, Object?>> _run(
       'data_frames': _dataFrames(measured),
       if (scene == TableScene.filterTyping) 'twin': 'filterTypingTwin',
     },
-    // The sideways widget scenes: the runner runs their Flutter frame twin
-    // interleaved with them and judges their frames against its frames
-    // (within the budget, or no slower than the twin), as mz_slivers'
-    // text-row scenes are judged against Flutter's own list.
-    if (scene == TableScene.heavySideways)
+    // The sideways widget scenes and the scene that jumps in every frame: the
+    // runner runs their Flutter frame twin interleaved with them and judges
+    // their frames against its frames (within the budget, or no slower than
+    // the twin), as mz_slivers' text-row scenes are judged against Flutter's
+    // own list.
+    if (scene == TableScene.jumpUnpaced)
+      'twin': TableScene.jumpUnpacedTwin.name
+    else if (scene == TableScene.heavySideways)
       'twin': TableScene.heavySidewaysTwin.name
     else if (scene == TableScene.widgetTextSideways)
       'twin': TableScene.widgetTextSidewaysTwin.name,
@@ -712,14 +721,22 @@ Future<Map<String, Object?>> _run(
       'mount_twin': TableScene.mountTwinFilter.name
     else if (!_typing(scene) &&
         !_mountTwins.contains(scene) &&
-        !_sidewaysTwins.contains(scene))
+        !_frameTwins.contains(scene))
       'mount_twin': switch (_setOf(scene)) {
-        _ColumnSet.widgetText => TableScene.mountTwinText,
+        _ColumnSet.widgetText => TableScene.widgetTextSidewaysTwin,
         _ColumnSet.heavy => TableScene.heavySidewaysTwin,
         _ColumnSet.mixed => TableScene.mountTwinMixed,
         _ => TableScene.mountTwin,
       }.name,
   };
+}
+
+/// Keeps the processor busy for [time]. Between cheap frames it rests and
+/// slows down, so the next dear frame takes longer than after dear ones. A
+/// scene and its Flutter twin start a mount and a jump alike after this.
+void _work(Duration time) {
+  final watch = Stopwatch()..start();
+  while (watch.elapsed < time) {}
 }
 
 /// Waits until the app stops asking for frames, at most [_settleFrames]
@@ -1455,15 +1472,22 @@ Widget _table(
     horizontal: horizontalDetails.controller!,
     set: _setOf(scene),
   ),
+  TableScene.jumpUnpacedTwin ||
   TableScene.mountTwin ||
-  TableScene.mountTwinText ||
   TableScene.mountTwinMixed ||
   TableScene.mountTwinFilter => _MountTwin(
     rows: rows,
     vertical: vertical,
     filters: scene == TableScene.mountTwinFilter,
+    text: switch (scene) {
+      TableScene.jumpUnpacedTwin => _freshText,
+      TableScene.mountTwinFilter => (row, c) => _freshText(
+        _filteredRow(row, 1),
+        c,
+      ),
+      _ => _text,
+    },
     set: switch (scene) {
-      TableScene.mountTwinText => _ColumnSet.widgetText,
       TableScene.mountTwinMixed => _ColumnSet.mixed,
       _ => _ColumnSet.painted,
     },
@@ -1503,8 +1527,9 @@ const Set<TableScene> _scrollsAfterMount = {
   TableScene.heavySidewaysTwin,
 };
 
-/// The sideways scenes' Flutter frame twins ([_SidewaysTwin]).
-const Set<TableScene> _sidewaysTwins = {
+/// The Flutter frame twins of table scenes.
+const Set<TableScene> _frameTwins = {
+  TableScene.jumpUnpacedTwin,
   TableScene.widgetTextSidewaysTwin,
   TableScene.heavySidewaysTwin,
 };
@@ -1564,7 +1589,6 @@ MzTreeNode _gateTreeNodeAt(int index) {
 /// The mount twins ([TableScene.mountTwin]).
 const Set<TableScene> _mountTwins = {
   TableScene.mountTwin,
-  TableScene.mountTwinText,
   TableScene.mountTwinMixed,
   TableScene.mountTwinFilter,
 };
@@ -1612,6 +1636,7 @@ class _MountTwin extends StatelessWidget {
     required this.vertical,
     required this.set,
     required this.filters,
+    required this.text,
   });
 
   final int rows;
@@ -1622,8 +1647,11 @@ class _MountTwin extends StatelessWidget {
   /// [_heavyCell]).
   final _ColumnSet set;
 
-  /// Whether it shows [TableScene.filterTyping]'s filter row and texts.
+  /// Whether it shows [TableScene.filterTyping]'s filter row.
   final bool filters;
+
+  /// The text of a row's cell in a column.
+  final String Function(int row, int column) text;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -1646,8 +1674,7 @@ class _MountTwin extends StatelessWidget {
           itemExtent: _rowHeight,
           itemCount: rows,
           itemBuilder: (context, row) => _twinRow(
-            (c) =>
-                filters ? _freshText(_filteredRow(row, 1), c) : _text(row, c),
+            (c) => text(row, c),
             widget: (c) => switch (_kindOf(set, c)) {
               _CellKind.painted => null,
               _CellKind.widgetText => _textCell(row, c),
