@@ -1403,8 +1403,10 @@ class RenderMzSliver extends RenderMzSliverBase
   double extentOf(int index) {
     // The layout's item extent first, then the declared one, then the
     // measured one (MzSliverLayout.itemExtent states the precedence).
-    final flags = compiledIndex.flagsAt(index);
-    if (_layout.itemExtent case final fixed? when flags == 0) return fixed;
+    if (_layout.itemExtent case final fixed?
+        when compiledIndex.flagsAt(index) == 0) {
+      return fixed;
+    }
     final declared = compiledIndex.declaredAt(index);
     // A declared extent is the item's, pinned or not, as
     // SliverVariedExtentList lays every child out at its extent.

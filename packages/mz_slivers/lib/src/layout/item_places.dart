@@ -287,7 +287,7 @@ final class MzItemPlaces {
           run &&
           ((i > 0 &&
                   (index != null
-                      ? index.sectionParentAt(i) != index.sectionParentAt(i - 1)
+                      ? index.sectionParentAt(i - 1) != index.sectionParentAt(i)
                       : (breaksAt?.call(i) ?? false))) ||
               (space != null && space[i] != 0))) {
         _at[0] += _pad.trail;
@@ -353,16 +353,24 @@ final class MzItemPlaces {
     double extent, [
     int times = 1,
   ]) {
+    final n = times * (to - from);
     if (!extent.isNaN) {
-      out[0] += times * (to - from) * extent;
+      out[0] += n * extent;
       return;
     }
     final index = _index!;
-    out[0] += times * (index.declaredBefore(to) - index.declaredBefore(from));
-    for (var kind = 0; kind < mzEstimateKinds; kind++) {
-      out[kind + 1] +=
-          times *
-          (index.measuringBefore(to, kind) - index.measuringBefore(from, kind));
+    if (to == from + 1 || index.stretchEndAfter(from) >= to) {
+      final d = index.declaredAt(from);
+      out[d.isNaN ? index.estimateKindAt(from) + 1 : 0] += d.isNaN ? n : n * d;
+      return;
+    }
+    final d0 = index.declaredBefore(from);
+    out[0] += times * (index.declaredBefore(to) - d0);
+    for (var k = 0; k < mzEstimateKinds; k++) {
+      out[k + 1] -= times * index.measuringBefore(from, k);
+    }
+    for (var k = 0; k < mzEstimateKinds; k++) {
+      out[k + 1] += times * index.measuringBefore(to, k);
     }
   }
 

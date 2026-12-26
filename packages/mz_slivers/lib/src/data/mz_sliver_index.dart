@@ -197,6 +197,7 @@ class MzSliverIndex {
     if (index < 0 || index >= itemCount) {
       RangeError.checkValueInInterval(index, 0, itemCount - 1, 'index');
     }
+    if (starts.length == itemCount) return index;
     final cursor = _cursor;
     var k = cursor[which];
     if (starts[k] <= index) {
@@ -1333,6 +1334,19 @@ final class MzSectionSpace {
   /// The number of items with space before them.
   int get length => _at.length;
 
+  int _seek(int target) {
+    final (at, n) = (_at, _at.length);
+    var k = _cursor;
+    if (k > 0 && at[k - 1] >= target) {
+      k = mzLowerBound(at, target);
+    } else {
+      for (final stop = k + 4; k < n && at[k] < target; k++) {
+        if (k == stop) return _cursor = mzLowerBound(at, target);
+      }
+    }
+    return _cursor = k;
+  }
+
   /// Space before item [index], or after the last item when [index] is the item
   /// count; 0 when none.
   ///
@@ -1340,28 +1354,14 @@ final class MzSectionSpace {
   @pragma('vm:prefer-inline')
   @pragma('dart2js:prefer-inline')
   double operator [](int index) {
-    final at = _at;
-    final n = at.length;
-    var k = _cursor;
-    if (k > n) k = n;
-    if (k > 0 && at[k - 1] >= index) {
-      k = mzLowerBound(at, index);
-    } else {
-      for (final stop = k + 4; k < n && at[k] < index; k++) {
-        if (k == stop) {
-          k = mzLowerBound(at, index);
-          break;
-        }
-      }
-    }
-    _cursor = k;
-    return k < n && at[k] == index ? _gaps[k] : 0;
+    final k = _seek(index);
+    return k < _at.length && _at[k] == index ? _gaps[k] : 0;
   }
 
   /// The first item after [index] with space before it, or a number past any
   /// item.
   int after(int index) {
-    final k = mzLowerBound(_at, index + 1);
+    final k = _seek(index + 1);
     return k < _at.length ? _at[k] : 0x3fffffff;
   }
 

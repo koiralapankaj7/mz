@@ -1362,11 +1362,14 @@ final class _MasonryFlow {
   // [previous].
   void _join(int index, double previous, {required bool stay}) {
     var column = stay ? _columnOf(index) : 0;
-    for (var c = 1; c < spec.columns && !stay; c++) {
-      if (bottoms[c] < bottoms[column]) column = c;
+    var highest = bottoms[0];
+    for (var c = 1; c < spec.columns; c++) {
+      final b = bottoms[c];
+      if (!stay && b < bottoms[column]) column = c;
+      if (b > highest) highest = b;
     }
     final top = bottoms[column];
-    if (top < previous) noteSlackAt(top);
+    if (top < previous) store.noteOffsetSlack(highest - top);
     offsets[index] = top;
     crossOffsets[index] = _columnOffset(column);
     crossExtents[index] = spec.colWidth;
