@@ -324,6 +324,30 @@ void main() {
       expect(_mounted(tester), _range(0, 17));
     });
 
+    _testWidgets('a first frame that mounts a pinned header takes fewer rows, '
+        'the frames after it one more each', (tester) async {
+      await tester.pumpWidget(
+        testHost([
+          MzSliver.builder(
+            pacing: const MzMountPacing(firstLayoutFrames: 3),
+            itemCount: 1000,
+            itemExtentBuilder: (_) => 25,
+            itemKindBuilder: (i) => i == 0
+                ? const MzSliverItemKind.header(level: 0)
+                : MzSliverItemKind.item,
+            itemBuilder: (_, i) => Text('r$i'),
+          ),
+        ], height: 24 * 25),
+      );
+      // The header and 23 rows on screen, 8 a frame: the first takes two rows
+      // fewer for the header, the two after it one more each.
+      expect(_mounted(tester), _range(0, 1 + 6));
+      await tester.pump();
+      expect(_mounted(tester), _range(0, 1 + 6 + 9));
+      await tester.pump();
+      expect(_mounted(tester).take(24), _range(0, 24));
+    });
+
     _testWidgets('without progressiveJumps a far jump mounts its rows within '
         'the frames, however long each one takes', (tester) async {
       final controller = ScrollController();

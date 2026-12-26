@@ -190,12 +190,14 @@ class MzMountPacing with Diagnosticable {
   ///
   /// When non-null, no layout pass mounts more than
   /// `ceil(visibleCount / firstLayoutFrames)` new visible items on the initial
-  /// frame, when populating an empty list, or after a jump to a new screen.
-  /// Deferred visible items paint [MzSliver.skeleton] (or empty space) until
-  /// their turn, and cache rows wait until visible rows finish. Scrolls
-  /// introducing fewer items than one frame's share are not held back.
-  /// Measured rows, edge-pinned headers and footers, and all rows while a
-  /// screen reader is active always mount immediately.
+  /// frame, when populating an empty list, or after a jump to a new screen. An
+  /// initial frame that also mounts pinned headers takes fewer items, and the
+  /// frames after it share those. Deferred visible items paint
+  /// [MzSliver.skeleton] (or empty space) until their turn, and cache rows wait
+  /// until visible rows finish. Scrolls introducing fewer items than one
+  /// frame's share are not held back. Measured rows, edge-pinned headers and
+  /// footers, and all rows while a screen reader is active always mount
+  /// immediately.
   ///
   /// Defaults to `null`, mounting visible rows in the frame they appear.
   final int? firstLayoutFrames;
@@ -596,7 +598,9 @@ final class MzMountPacer {
   // new; the rest of them, and the cache area behind them, wait for the
   // next frames' layouts. One rule for every layout: the first, rows
   // arriving in an empty list, a jump to a new screen. A scroll that
-  // brings in fewer items than the share is not held.
+  // brings in fewer items than the share is not held. A pinned header costs
+  // about as much as three items, so the first layout mounts two items fewer
+  // for each, and the later ones share them.
   bool _waitsForScreen(int index, RenderMzSliver render, int frames) {
     final SliverConstraints(:scrollOffset, :remainingPaintExtent) =
         render.constraints;
@@ -609,7 +613,7 @@ final class MzMountPacer {
     if (frames <= 0) return false;
     var share = (visibleItems / frames).ceil();
     if (_isFirstLayout && _pinnedThisLayout > 0 && frames > 1) {
-      final reduced = math.max(1, share - _pinnedThisLayout * 4);
+      final reduced = math.max(1, share - _pinnedThisLayout * 2);
       _firstLayoutShifted = share - reduced;
       share = reduced;
     } else if (_firstLayoutShifted > 0 &&

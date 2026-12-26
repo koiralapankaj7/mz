@@ -96,6 +96,8 @@
   tiles near the view, as it mounts and as tiles are added, and a jump far away
   in it places its tiles a run of columns at a time: a third less time per
   frame.
+- With `MzMountPacing(firstLayoutFrames:)` a first frame that also mounts pinned
+  headers takes fewer rows, and the frames after it share those.
 - A jump far past the measured rows ends in one frame, whatever the difference
   between the estimate and the rows. It used to stop with "exceeded its maximum
   number of layout cycles", or with an empty view.
