@@ -1604,6 +1604,174 @@ void main() {
     expectStart(saves);
   });
 
+  test('a row that stops showing a refused value is dirty again', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..accept();
+    await saves.edits.undo();
+    final undo = saves.underWay.removeLast();
+    // The row goes on showing the value until it is told to go back.
+    saves.edits
+      ..forget([undo], restore: () {})
+      ..setFields([FieldChange('0', _a, 0)]);
+    final again = saves.underWay.removeLast();
+    saves.edits
+      ..forget([again], restore: () {})
+      ..forget([
+        again,
+      ], restore: () => saves.rows.update('0', (row) => _a.write(row, 1)));
+    expect(saves.edits.isDirty, isTrue);
+    await saves.edits.revert();
+    saves.accept();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.isDirty, isFalse);
+  });
+
+  test('an edit over a redo that was given up is a step on it once it is '
+      'stored after all', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..accept();
+    await saves.edits.undo();
+    saves.accept();
+    await saves.edits.redo();
+    saves.set('0', _a, 2);
+    final edit = saves.underWay.last;
+    saves
+      ..giveUpOlder(edit)
+      ..refuse()
+      ..answerGivenUp(edit, isStored: true);
+    expect(saves.rows['0']!.a, 2);
+    expect(saves.edits.canRedo, isFalse);
+    await undoAll(saves);
+    expectStart(saves);
+  });
+
+  test('an edit over a stored value is no step once it is refused, whatever '
+      'that value was made on', () async {
+    final saves = _Saves()
+      ..setByOthers('1', _a, 100)
+      ..set('1', _a, 0)
+      ..set('1', _a, 1);
+    final [first, second] = saves.underWay;
+    saves
+      ..timeOut(first)
+      ..edits.forget([first], restore: () {});
+    await saves.edits.undo();
+    final undo = saves.underWay.last;
+    saves.storeAs(second, 101);
+    await saves.edits.redo();
+    saves
+      ..set('1', _a, 0)
+      ..answerGivenUp(first, isStored: true);
+    await saves.edits.undo();
+    saves.storeAs(undo, 103);
+    await saves.edits.undo();
+    for (final change in [...saves.underWay]) {
+      saves.refuse([change]);
+    }
+    expect(saves.rows['1']!.a, 103);
+    expect(saves.edits.canUndo, isFalse);
+  });
+
+  test('an edit that leads to where it began is no step, also when another '
+      'save brought the value there', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..set('0', _a, 0)
+      ..setByOthers('0', _a, 100);
+    final [_, second] = saves.underWay;
+    await saves.edits.revert();
+    saves.refuse([second]);
+    await saves.edits.revert();
+    saves
+      ..refuse()
+      ..set('0', _a, 0);
+    await saves.edits.undo();
+    saves.refuse();
+    expect(saves.edits.canUndo, isFalse);
+  });
+
+  test('an edit that led nowhere is a step again once an undo puts its value '
+      'back', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..enter([FieldChange('0', _a, 0), FieldChange('0', _b, 5)]);
+    final [first, second, _] = saves.underWay;
+    saves
+      ..giveUpOlder(second, isSent: true)
+      ..set('0', _a, 1)
+      ..giveUpOlder(saves.underWay.last, isSent: true)
+      ..answerGivenUp(second, isStored: false);
+    await saves.edits.undo();
+    saves
+      ..answerGivenUp(first, isStored: false)
+      ..set('0', _a, 0)
+      ..giveUpOlder(saves.underWay.last);
+    await saves.edits.undo();
+    saves.giveUpOlder(saves.underWay.last);
+    expect(saves.rows['0']!.a, 1);
+    expect(saves.edits.canUndo, isTrue);
+  });
+
+  test('an edit after a revert is the one to undo when it is stored after it '
+      'was refused, and what was undone before the revert is not', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..set('0', _a, 0);
+    saves.giveUpOlder(saves.underWay.last);
+    await saves.edits.undo();
+    final undo = saves.underWay.last;
+    saves.giveUpOlder(undo);
+    await saves.edits.redo();
+    saves
+      ..giveUpOlder(saves.underWay.last, isSent: true)
+      ..storeAs(undo, 100);
+    await saves.edits.revert();
+    saves.set('0', _a, 1);
+    final edit = saves.underWay.last;
+    saves.giveUpOlder(edit);
+    saves.refuse([edit]);
+    saves.answerGivenUp(edit, isStored: true);
+    expect(saves.rows['0']!.a, 1);
+    expect(saves.edits.undoCount, 1);
+    expect(saves.edits.canRedo, isTrue);
+  });
+
+  test('edits after a refused revert are steps of their own when another '
+      'revert is refused', () async {
+    final saves = _Saves()
+      ..set('0', _a, 1)
+      ..set('0', _a, 0);
+    saves.giveUpOlder(saves.underWay.last);
+    await saves.edits.undo();
+    final undo = saves.underWay.last;
+    saves.giveUpOlder(undo);
+    await saves.edits.redo();
+    final redo = saves.underWay.last;
+    saves
+      ..giveUpOlder(redo, isSent: true)
+      ..storeAs(undo, 100);
+    await saves.edits.revert();
+    saves
+      ..refuse([redo])
+      ..set('0', _a, 0)
+      ..set('0', _a, 1);
+    final edit = saves.underWay.last;
+    saves
+      ..giveUpOlder(edit)
+      ..refuse([edit])
+      ..answerGivenUp(edit, isStored: true);
+    await saves.edits.revert();
+    saves.refuse();
+    expect(saves.rows['0']!.a, 1);
+    await saves.edits.undo();
+    expect(saves.rows['0']!.a, 100);
+    await saves.edits.undo();
+    expect(saves.rows['0']!.a, 0);
+    expect(saves.edits.canUndo, isFalse);
+  });
+
   group('The answer that comes after the one to a later edit', () {
     test(
       'is no change of somebody else, when the edit had timed out',

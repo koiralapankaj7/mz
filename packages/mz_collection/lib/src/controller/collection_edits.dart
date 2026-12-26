@@ -513,6 +513,7 @@ class CollectionEdits<T> with ChangeListenable {
       } else {
         final ofField = unsettled[index]..add(change.turn);
         (_unsettled[change.key] ??= {})[change.field.id] = ofField;
+        _sort((change.key, change.field.id), change.turn);
       }
     }
     _trackShown(changes);
@@ -721,7 +722,10 @@ class CollectionEdits<T> with ChangeListenable {
         final accepted = isOfOthers ? shown : ofField.accepted.now.value;
         _originals[key]?[field.id] = FieldChange(key, field, accepted);
         _track(FieldChange(key, field, shown), before: accepted);
-        if (ofField.turns.isEmpty && _sameValue(shown, accepted)) {
+        // One that goes on showing what was refused is not there.
+        if (ofField.turns.isEmpty &&
+            _sameValue(shown, accepted) &&
+            !ofField.isRefused(shown)) {
           ofField.hasChanged = false;
         }
         if (ofField.isDone) _unsettled[key]!.remove(field.id);
@@ -773,8 +777,8 @@ class CollectionEdits<T> with ChangeListenable {
       if (isFinal && turn.kind != _TurnKind.edit) _drop(cell, turn);
       back.addAll(ofField.takeBack());
     }
-    for (final edit in {turn, ...back}.expand((it) => it.concerned)) {
-      edit.step.sort(cell, edit);
+    for (final turn in {turn, ...back}) {
+      _sort(cell, turn);
     }
     _invalidateCache();
     // The steps of a row that is gone are out of reach.
@@ -785,6 +789,13 @@ class CollectionEdits<T> with ChangeListenable {
       ofField.late = null;
     }
     return true;
+  }
+
+  // Looks which edits count, once [turn] can be stored or can not be any more.
+  void _sort((String, Object) cell, _Turn<T> turn) {
+    for (final edit in turn.concerned) {
+      edit.step.sort(cell, edit);
+    }
   }
 
   // Moves the steps of [turns], which were refused or given up, back to where
@@ -803,9 +814,20 @@ class CollectionEdits<T> with ChangeListenable {
         // One that can never be made is no part of its step any more.
         final isLeft = identical(edit.step.fields[cell], edit);
         if (isLeft && !_editsOf(cell, redo: isRedo).contains(edit)) {
+          if (isRedo) _undoOn(cell, edit);
           _put(cell, edit, redo: isRedo);
         }
       }
+    }
+  }
+
+  // The refused edits that were made on [edit] are undone before it, so that it
+  // is done again before one of them that is stored after all.
+  void _undoOn((String, Object) cell, _FieldEdit<T> edit) {
+    final done = _editsOf(cell, redo: false).toList();
+    if (!done.contains(edit)) return;
+    for (final later in done.takeWhile((it) => !identical(it, edit))) {
+      _put(cell, later, redo: true);
     }
   }
 
@@ -1437,6 +1459,7 @@ class CollectionEdits<T> with ChangeListenable {
         targets.forEach(turn._carry);
       }
     }
+    _sort((key, field.id), target);
   }
 
   /// Marks the current collection state as clean while preserving undo
@@ -1513,12 +1536,10 @@ class CollectionEdits<T> with ChangeListenable {
   void _writeAcceptedFields({Set<String>? only}) {
     final done = _history.steps.take(_history.undoCount).toList();
     final since = <(String, Object), List<_FieldEdit<T>>>{};
-    if (_toBaseline.isEmpty) {
-      final steps = done.skip(math.max(0, done.length - _sinceAccept));
-      for (final step in steps.expand(_fieldsEditsIn)) {
-        for (final MapEntry(key: cell, value: edit) in step.fields.entries) {
-          (since[cell] ??= []).add(edit);
-        }
+    final steps = done.skip(math.max(0, done.length - _sinceAccept));
+    for (final step in steps.expand(_fieldsEditsIn)) {
+      for (final MapEntry(key: cell, value: edit) in step.fields.entries) {
+        (since[cell] ??= []).add(edit);
       }
     }
     final changes = <_StepChange<T>>[];
@@ -1787,7 +1808,9 @@ final class _FieldEdit<T> {
   }
 
   /// Whether nothing of it is left, as it was refused.
-  bool get isOut => _made.isOut && identical(_made.now, _first.over.now);
+  bool get isOut =>
+      _made.isOut &&
+      CollectionEdits._sameValue(_made.now.value, _first.over.now.value);
 
   /// Whether it leads nowhere.
   bool get isIdle =>
@@ -1814,13 +1837,6 @@ final class _Value<T> {
 
   // The edit that put it there, as long as that can be refused.
   _Turn<T>? _by;
-
-  // Nearest unsettled ancestor turn once [_by] is stored, held weakly so
-  // [_Turn._isIn] still sees unsettled turns underneath without pinning
-  // evicted history.
-  WeakReference<_Turn<T>>? _under;
-
-  _Turn<T>? get _origin => _by?._origin ?? _under?.target;
 
   /// Whether it was refused.
   bool get isOut => _by?._isOut ?? false;
@@ -1917,7 +1933,7 @@ final class _Turn<T> {
     final origin = _origin;
     var v = value;
     while (true) {
-      final turn = v._origin;
+      final turn = v._by?._origin;
       if (turn == null) return false;
       if (identical(turn, origin)) return true;
       v = turn.over;
@@ -1940,12 +1956,7 @@ final class _Turn<T> {
   void _keep() {
     if (_isStored) return;
     _isStored = true;
-    // Preserve reachability to any still-unsettled ancestor without pinning
-    // evicted history.
-    final under = over._by?._origin;
-    shows
-      .._under = under == null ? over._under : WeakReference(under)
-      .._by = null;
+    shows._by = null;
   }
 
   _TurnState _state = _TurnState.sent;

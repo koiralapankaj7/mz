@@ -53,17 +53,27 @@ class _Write {
   late _Shown before;
   late _Shown after;
   final again = <_Write>[];
+
+  /// Whether it was done when a revert found nothing to put back in its cell.
+  bool isAccepted = false;
   final carrying = <_Write>[];
   final carriers = <_Write>[];
+
+  /// Of an edit that takes the place of those that the history has not any
+  /// more: the value that they led to.
+  _Shown? standsFor;
   bool storedByCarry = false;
   bool refusedByCarry = false;
 
   bool get isStored =>
       storedByCarry || [this, ...again].any((it) => it.fate == _Fate.stored);
 
+  /// Whether [value] is of this one or falls back to it. Nothing under a value
+  /// that was stored shows through.
   bool _isIn(_Shown value) {
     for (var v = value; v.by != null; v = v.by!.over) {
       if (identical(v.by, this)) return true;
+      if (v.by!.isStored) return false;
     }
     return false;
   }
@@ -81,6 +91,10 @@ class _Write {
 
   /// Whether the value was refused, and no save of it can be stored.
   bool get isOut {
+    if (standsFor case final value?) {
+      final now = value.now;
+      return !identical(now, value) && now.value == over.now.value;
+    }
     if (storedByCarry) return false;
     final all = [this, ...again];
     if (all.any((it) => it.isOpen || it.fate == _Fate.stored)) return false;
@@ -158,16 +172,11 @@ class _Cell {
     _late = null;
   }
 
+  /// Whether an edit that is done leads back to the value of [write].
   bool _isUnderDone(_Write write) {
     final origin = write.shows.by;
-    if (origin == null) return false;
-    for (final edit in done) {
-      if (edit.isOut) continue;
-      for (var v = edit.before; v.by != null; v = v.by!.over) {
-        if (identical(v.by, origin)) return true;
-      }
-    }
-    return false;
+    return origin != null &&
+        done.any((edit) => !edit.isOut && origin._isIn(edit.before));
   }
 
   void store(_Write write, int value) {
@@ -230,6 +239,12 @@ class _Cell {
       }
     }
     for (final write in back.where((it) => it.kind != _Kind.edit)) {
+      // Those that were made on a redo lie on it on the other side, too.
+      if (write.kind == _Kind.redo && done.contains(write.edits.single)) {
+        while (done.last != write.edits.single) {
+          _put(done.last, isDone: false);
+        }
+      }
       _move(write, isDone: write.kind != _Kind.redo);
     }
     _settle();
@@ -252,6 +267,7 @@ class _Cell {
   }
 
   void _put(_Write edit, {required bool isDone}) {
+    if (isDone) edit.isAccepted = false;
     (isDone ? undone : done).remove(edit);
     (isDone ? done : undone).add(edit..step = _placeOf(edit, isDone));
   }
@@ -284,15 +300,17 @@ class _Cell {
   /// and before them one that nobody made here, if it takes that. That one is
   /// [madeIn] a step of its own.
   List<_Write> allSinceAccepted({required int madeIn}) {
-    final from = (done.firstOrNull?.before ?? shown).now;
-    if (from.value == accepted.now.value) return [...done];
+    final since = [...done.where((it) => !it.isAccepted)];
+    final from = (since.firstOrNull?.before ?? shown).now;
+    if (from.value == accepted.now.value) return since;
     final other = _Write(writes.last.change, -1, _Kind.edit)
       ..fate = _Fate.stored
       ..madeIn = madeIn
       ..over = accepted.now
       ..before = accepted.now
-      ..after = from;
-    return [other, ...done];
+      ..after = from
+      ..standsFor = from;
+    return [other, ...since];
   }
 
   /// The edits that undoing or redoing one after the other comes to, with what
@@ -384,6 +402,11 @@ class _Saves {
   void _save(List<FieldChange<_Row>> changes) {
     final (step, madeIn) = (_between(), _count);
     final before = {for (final cell in cells.values) cell: cell.shown};
+    // A move passes those that are refused when it begins.
+    final out = {
+      for (final cell in cells.values)
+        ...cell.done.followedBy(cell.undone).where((it) => it.isOut),
+    };
     final made = <_Write>[];
     for (final change in changes) {
       final cell = cells[(change.key, change.field)]!;
@@ -411,7 +434,7 @@ class _Saves {
       expect(change.value, write.shows.value, reason: '$change: $log');
       if (write.shows.by case final origin?) {
         origin.again.add(write);
-        if (!origin.isBack) {
+        if (!origin.isBack && !origin.isStored) {
           for (final target in origin.carrying) {
             if (!identical(target, origin) &&
                 !write.carrying.contains(target)) {
@@ -426,7 +449,8 @@ class _Saves {
     }
     _moveSteps(
       made.expand((write) => write.edits).map((edit) => edit.step),
-      before,
+      shown: before,
+      out: out,
     );
     if (_kind == _Kind.edit) {
       for (final write in made) {
@@ -438,7 +462,11 @@ class _Saves {
 
   // Undoes or redoes all up to [steps] in every cell. The edits of a row that
   // is not there stay on their side, as the next ones.
-  void _moveSteps(Iterable<num> steps, [Map<_Cell, _Shown>? shown]) {
+  void _moveSteps(
+    Iterable<num> steps, {
+    Map<_Cell, _Shown>? shown,
+    Set<_Write> out = const {},
+  }) {
     final passed = <_Write>[];
     for (final cell in cells.values) {
       final _Cell(:done, :undone, :isAway) = cell;
@@ -452,7 +480,7 @@ class _Saves {
       };
       while (from.isNotEmpty && isReached(from.last)) {
         final edit = from.removeLast();
-        if (!isAway && !edit.isOut && shown != null) {
+        if (!isAway && !out.contains(edit) && shown != null) {
           final value = shown[cell]!.now;
           final target = (_kind == _Kind.undo ? edit.before : edit.after).now;
           _kind == _Kind.undo ? edit.after = value : edit.setBefore(value);
@@ -486,7 +514,12 @@ class _Saves {
         }
         to.add(edit);
       }
-      if (_kind == _Kind.revert) done.clear();
+      if (_kind == _Kind.revert) {
+        for (final edit in done) {
+          edit.isAccepted = !steps.contains(edit.step);
+        }
+        done.clear();
+      }
       if (_kind == _Kind.revert || _kind == _Kind.edit) undone.clear();
     }
     if (_kind == _Kind.revert) {
