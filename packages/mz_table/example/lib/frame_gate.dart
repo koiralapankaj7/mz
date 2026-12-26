@@ -152,10 +152,6 @@ enum TableScene {
   /// ([_textCell]) in every column, the twin of those scenes' mounts.
   mountTwinText,
 
-  /// [mountTwin] with the heavy cells of [heavyScroll] ([_heavyCell]) in
-  /// every column, the twin of the heavy scenes' mounts.
-  mountTwinHeavy,
-
   /// [mountTwin] with the heavy cells of [mixedScroll] in its columns 5
   /// and 11, the twin of the mixed scenes' mounts.
   mountTwinMixed,
@@ -189,7 +185,8 @@ enum TableScene {
   /// scrolled sideways as [sideways] is.
   widgetTextSidewaysTwin,
 
-  /// [heavySideways]'s Flutter frame twin ([_SidewaysTwin]).
+  /// [heavySideways]'s Flutter frame twin ([_SidewaysTwin]), and the twin of
+  /// the heavy scenes' mounts: a list that scrolls sideways too, as the table.
   heavySidewaysTwin,
 
   /// [heavyScroll] with `mountOverFrames: true` (owner ruling 2026-11-30):
@@ -394,7 +391,6 @@ Future<Map<String, Object?>> _run(
           TableScene.treeGuidesGlow ||
           TableScene.mountTwin ||
           TableScene.mountTwinText ||
-          TableScene.mountTwinHeavy ||
           TableScene.mountTwinMixed ||
           TableScene.mountTwinFilter ||
           TableScene.widgetTextScroll ||
@@ -718,7 +714,7 @@ Future<Map<String, Object?>> _run(
         !_sidewaysTwins.contains(scene))
       'mount_twin': switch (_setOf(scene)) {
         _ColumnSet.widgetText => TableScene.mountTwinText,
-        _ColumnSet.heavy => TableScene.mountTwinHeavy,
+        _ColumnSet.heavy => TableScene.heavySidewaysTwin,
         _ColumnSet.mixed => TableScene.mountTwinMixed,
         _ => TableScene.mountTwin,
       }.name,
@@ -1460,7 +1456,6 @@ Widget _table(
   ),
   TableScene.mountTwin ||
   TableScene.mountTwinText ||
-  TableScene.mountTwinHeavy ||
   TableScene.mountTwinMixed ||
   TableScene.mountTwinFilter => _MountTwin(
     rows: rows,
@@ -1468,7 +1463,6 @@ Widget _table(
     filters: scene == TableScene.mountTwinFilter,
     set: switch (scene) {
       TableScene.mountTwinText => _ColumnSet.widgetText,
-      TableScene.mountTwinHeavy => _ColumnSet.heavy,
       TableScene.mountTwinMixed => _ColumnSet.mixed,
       _ => _ColumnSet.painted,
     },
@@ -1570,7 +1564,6 @@ MzTreeNode _gateTreeNodeAt(int index) {
 const Set<TableScene> _mountTwins = {
   TableScene.mountTwin,
   TableScene.mountTwinText,
-  TableScene.mountTwinHeavy,
   TableScene.mountTwinMixed,
   TableScene.mountTwinFilter,
 };
