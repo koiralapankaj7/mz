@@ -404,7 +404,10 @@ class _BatchChild<T, E extends BaseEvent<T>> {
         debugKey: event.debugKey,
       );
     }
-    switch (state ?? batch._event.state) {
+    // A batch that was canceled itself stays so, also when one that hears of it
+    // closes the manager.
+    final own = batch._event.state;
+    switch (own is EventCancel ? own : state) {
       case EventCancel() when batch.hasTimedOut && _isStarted:
         admission.timeOut(manager);
       case EventCancel(:final reason, :final retriable):

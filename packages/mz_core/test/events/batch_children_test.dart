@@ -470,6 +470,23 @@ void main() {
       });
     });
 
+    test('is canceled, its events can run again, also when one that hears of '
+        'it closes the manager', () {
+      inTime((clock) {
+        final work = _Work(() => 'done');
+        final batch = _Batch([work])
+          ..listen(onCancel: (_) => manager.dispose());
+        add(_Work(() => Future<void>.delayed(const Duration(seconds: 1))));
+        add(batch);
+        batch.cancel(reason: 'Later');
+        expect(work.runs, 0);
+        manager = EventManager<void>(turnScheduler: _timerTurn);
+        final results = add(batch);
+        clock.elapse(const Duration(seconds: 1));
+        expect(results, ['done']);
+      });
+    });
+
     test('takes too long, its events end with it', () {
       inTime((clock) {
         final slow = _Work(
