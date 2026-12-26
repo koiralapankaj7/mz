@@ -68,6 +68,7 @@ class MzSliverIndex {
           ? (c.footersByDepth!.keys.toList()..sort())
           : const <int>[],
       maxPinDepth = c.maxDepth,
+      maxHeaderDeclared = c.maxHeaderDeclared,
       hasLooseSections = c._loose,
       sectionIndices = c._sectionIndices,
       sectionBoundaries = _nextBoundaries(c._sectionIndices, c._sectionDepths);
@@ -93,6 +94,7 @@ class MzSliverIndex {
       _closes = of._closes,
       sortedFooterDepths = of.sortedFooterDepths,
       maxPinDepth = of.maxPinDepth,
+      maxHeaderDeclared = of.maxHeaderDeclared,
       hasLooseSections = of.hasLooseSections,
       sectionIndices = of.sectionIndices,
       sectionBoundaries = of.sectionBoundaries;
@@ -295,7 +297,7 @@ class MzSliverIndex {
   }
 
   /// The largest extent declared for a pinned header, 0 for none.
-  double get maxHeaderDeclared => _sums.header;
+  final double maxHeaderDeclared;
 
   /// Which estimate item [index] takes before it is measured: that of an item
   /// ([mzEstimateItem]), a pinned header, a pinned footer, or a header or
@@ -982,21 +984,6 @@ final class _ExtentSums {
     return sums;
   }();
 
-  // The largest extent a pinned header declares.
-  late final double header = () {
-    var max = 0.0;
-    var r = 0;
-    for (var s = 0; s < _t.segStart.length; s++) {
-      if (_t.segFlags[s] != mzPinHeaderFlag) continue;
-      while (_endOf(_t.runStart, r) <= _t.segStart[s]) {
-        r++;
-      }
-      final extent = _t.runExtent[r];
-      if (extent > max) max = extent;
-    }
-    return max;
-  }();
-
   late final _MeasuringItems measuring = () {
     final t = _t;
     final starts = <int>[];
@@ -1037,6 +1024,7 @@ final class _IndexCompiler {
   Map<int, List<int>>? footersByDepth;
   List<int>? topLevelFooters;
   int maxDepth = -1;
+  double maxHeaderDeclared = 0;
 
   // Whether a section start or footer that does not pin, or a header
   // level that its pin depth does not show, was seen: the section tables
@@ -1144,6 +1132,7 @@ final class _IndexCompiler {
         'of range [0, $_kMaxLevel]',
       );
       if (depth > maxDepth) maxDepth = depth;
+      if (extent > maxHeaderDeclared) maxHeaderDeclared = extent;
       pinnedIndicesSorted.add(i);
       headerIndices.add(i);
       _headerDepths.add(depth);
