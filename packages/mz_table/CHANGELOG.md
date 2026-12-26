@@ -431,6 +431,8 @@
 - The number editor can hold NaN and infinity.
 - The set filter of the Material dialog finds `NaN`, and theme animations that
   overshoot stay within valid colors and sizes.
+- The checkbox of a row is named by `MzTableLocalizations.selectRow` for screen
+  readers. A translation of it had no effect.
 
 **Timeline**
 

@@ -252,10 +252,12 @@ final class MzRowSemantics {
       showOnScreen: row.showOnScreen,
     ))..rect = rect;
     final config = SemanticsConfiguration()
-      ..label = [
-        cell.column.labelOr(pass.untitled),
-        ?_firstText,
-      ].where((part) => part.isNotEmpty).join(' ')
+      ..label = switch (_firstText) {
+        final text? =>
+          (row.table?.raw.words ?? const DefaultMzTableLocalizations())
+              .selectRow(text),
+        null => cell.column.labelOr(pass.untitled),
+      }
       ..textDirection = row.textDirection
       ..isChecked = row.raw.selected ?? false
       ..isCheckStateMixed = row.raw.selected == null

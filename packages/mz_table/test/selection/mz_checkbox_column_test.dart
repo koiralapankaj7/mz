@@ -53,6 +53,9 @@ class _Picked extends DefaultMzTableLocalizations {
 
   @override
   final String selectionColumnTitle;
+
+  @override
+  String selectRow(String row) => '$row: $selectionColumnTitle';
 }
 
 late AppRows _rows;
@@ -616,6 +619,25 @@ void main() {
       expectName('Select');
       await show(const _Picked('Auswahl'), title: 'Pick');
       expectName('Pick');
+      handle.dispose();
+    });
+
+    testWidgets('a row checkbox has the name the localizations give it', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpApp(
+        tester,
+        Builder(
+          builder: (context) => Localizations.override(
+            context: context,
+            delegates: const [_WordsDelegate(_Picked('auswählen'))],
+            child: _table(),
+          ),
+        ),
+      );
+      expect(find.semantics.byLabel('a1: auswählen'), findsOne);
+      expect(find.semantics.byLabel('Select a1'), findsNothing);
       handle.dispose();
     });
 
