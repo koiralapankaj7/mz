@@ -737,6 +737,52 @@ void main() {
       );
     });
 
+    testWidgets('a text and its shadow look the same in the first frame and '
+        'in later ones', (tester) async {
+      final boundary = GlobalKey();
+      await pumpApp(
+        tester,
+        RepaintBoundary(
+          key: boundary,
+          child: MzTableTheme(
+            data: const MzTableThemeData(
+              rowTextStyle: WidgetStatePropertyAll(
+                TextStyle(
+                  fontSize: 14,
+                  shadows: [
+                    Shadow(color: Color(0xFFFF0000), offset: Offset(6, 9)),
+                  ],
+                ),
+              ),
+            ),
+            child: MzTable.builder(
+              rowCount: 8,
+              itemExtent: 40,
+              columns: testColumns(more: 2, pinned: false),
+            ),
+          ),
+        ),
+      );
+      Future<Uint8List> pixels() async => (await tester.runAsync(() async {
+        final box =
+            boundary.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = await box.toImage();
+        final data = await image.toByteData();
+        image.dispose();
+        return data!.buffer.asUint8List();
+      }))!;
+
+      final first = await pixels();
+      for (var frame = 0; frame < 8; frame++) {
+        for (final row in mountedDataRows()) {
+          row.markNeedsPaint();
+        }
+        await tester.pump();
+      }
+      expect(await pixels(), first);
+    });
+
     testWidgets('columns with a cell builder mount their widget', (
       tester,
     ) async {

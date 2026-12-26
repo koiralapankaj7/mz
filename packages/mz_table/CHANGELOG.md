@@ -215,8 +215,6 @@
   mount using a shared table-level window memo and flat child list, avoiding
   redundant layout-callback passes and per-row map allocations on mount and far
   jumps.
-- Batched plain-text paragraph slices align their vertical baseline identically
-  to individually laid-out cells across fonts and text scales.
 - The rows of a delegate with `rowKindAt` are read once each when they change,
   not up to six times, and a cell range over 1,000,000 rows takes about a fifth
   of the time.

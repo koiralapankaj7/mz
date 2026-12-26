@@ -7,8 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/pinning/mz_pin_shadow.dart';
-import 'package:mz_table/src/rendering/mz_row_cell.dart'
-    show MzRowCell, MzRowCellText;
+import 'package:mz_table/src/rendering/mz_row_cell.dart' show MzRowCell;
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
 final RegExp _beforeMinus = RegExp(
@@ -28,17 +27,6 @@ String mzHoldMinus(String text, TextDirection direction) =>
     ? text
     : text.replaceAll(_beforeMinus, '\u200e');
 
-final class _SharedParagraph {
-  _SharedParagraph(this.paragraph);
-  final ui.Paragraph paragraph;
-  int refs = 0;
-
-  void release() {
-    assert(refs > 0, 'shared paragraph released more often than retained');
-    if (--refs == 0) paragraph.dispose();
-  }
-}
-
 /// A reference-counted, pre-laid-out [ui.Paragraph] managed by [MzTextCache].
 ///
 /// Paragraphs are laid out once—either as a single unbounded line or wrapped
@@ -51,40 +39,19 @@ final class _SharedParagraph {
 ///  * [MzTextCache], which creates and caches instances of this class.
 ///  * [TextPainter], Flutter's general-purpose text layout utility.
 final class MzCachedParagraph {
-  MzCachedParagraph._(ui.Paragraph p, _Key key)
-    : _paragraph = p,
-      layoutWidth = key.width,
-      exactWidth = p.longestLine,
-      width = p.longestLine.ceilToDouble(),
-      exceeded = p.didExceedMaxLines,
-      height = p.height,
+  MzCachedParagraph._(this.paragraph, _Key key)
+    : layoutWidth = key.width,
+      exactWidth = paragraph.longestLine,
+      width = paragraph.longestLine.ceilToDouble(),
+      exceeded = paragraph.didExceedMaxLines,
+      height = paragraph.height,
       boxed = key.slot.boxed,
       _rtl = key.slot.direction == .rtl;
-
-  MzCachedParagraph._slice(
-    _SharedParagraph s,
-    double w,
-    this.height,
-    this._sliceTop,
-    this._owner,
-    this._sliceText,
-    this._sliceSlot,
-  ) : _paragraph = s.paragraph,
-      layoutWidth = .infinity,
-      exactWidth = w,
-      width = w.ceilToDouble(),
-      exceeded = false,
-      boxed = true,
-      _rtl = false,
-      _shared = s {
-    s.refs++;
-  }
 
   /// The underlying laid-out [ui.Paragraph] ready for painting.
   ///
   /// Must not be laid out again after creation.
-  ui.Paragraph get paragraph => _paragraph;
-  ui.Paragraph _paragraph;
+  final ui.Paragraph paragraph;
 
   /// The width constraint at which [paragraph] was laid out, or
   /// [double.infinity] for an unbounded single line.
@@ -134,51 +101,29 @@ final class MzCachedParagraph {
   /// bounding box.
   final bool boxed;
   final bool _rtl;
-  _SharedParagraph? _shared;
-  double _sliceTop = 0;
-  MzTextCache? _owner;
-  String? _sliceText;
-  MzTextStyleSlot? _sliceSlot;
-  int _slicePaints = 0;
   int _holders = 0;
 
   /// Increments the reference count, keeping [paragraph] alive until a matching
   /// [release] call.
   void retain() => _holders++;
 
-  void _drop() => _shared != null ? _shared!.release() : _paragraph.dispose();
-
   /// Decrements the reference count and disposes [paragraph] when the last
   /// holder releases it.
   void release() {
     assert(_holders > 0, 'released more often than retained');
-    if (--_holders == 0) _drop();
+    if (--_holders == 0) paragraph.dispose();
   }
 
   /// Disposes [paragraph] immediately if no holder has retained it.
   void discard() {
-    if (_holders == 0) _drop();
+    if (_holders == 0) paragraph.dispose();
   }
 
   /// Paints [paragraph] onto [canvas] with the top-start corner of its text box
   /// at [offset].
   void paint(Canvas canvas, Offset offset) {
-    if (_shared != null) {
-      if (++_slicePaints >= 5 && (_owner?._tryPromote(this, canvas) ?? false)) {
-        return canvas.drawParagraph(_paragraph, offset);
-      }
-      canvas
-        ..save()
-        ..clipRect(
-          .fromLTWH(offset.dx - 1, offset.dy, width + 2, height),
-          doAntiAlias: false,
-        )
-        ..drawParagraph(_paragraph, offset.translate(0, -_sliceTop))
-        ..restore();
-      return;
-    }
     final s = start;
-    canvas.drawParagraph(_paragraph, s == 0 ? offset : offset.translate(-s, 0));
+    canvas.drawParagraph(paragraph, s == 0 ? offset : offset.translate(-s, 0));
   }
 
   // Whether this layout matches a fresh layout at [width]: either laid out at
@@ -270,13 +215,6 @@ final class MzTextStyleSlot {
   late final TextStyle _shown;
   late final ui.ParagraphStyle paragraphStyle;
   late final ui.TextStyle textStyle;
-  late final ui.ParagraphStyle batchParagraphStyle = _shown.getParagraphStyle(
-    textDirection: _k.$1,
-    textScaler: _k.$2,
-    textAlign: _k.$4,
-    locale: _k.$6.locale,
-  );
-
   TextDirection get direction => _k.$1;
   TextScaler get scaler => _k.$2;
   _TextSettings get _settings => _k.$6;
@@ -458,13 +396,6 @@ final class MzTextCache {
   final _entries = <_Key, MzCachedParagraph>{};
   final _slots = <MzTextStyleSlot>[];
   static const int _maxStyleSlots = 16;
-  int _promoteCanvasId = 0;
-  int _promoteBudget = 0;
-
-  /// Number of newly laid-out plain data rows awaiting first paint since the
-  /// last table paint pass; triggers table-wide cold-burst text batching.
-  @internal
-  int coldUnlaidRows = 0;
 
   /// Table-scoped last-hit memo for `RenderMzTableRow.preMountCells`.
   @internal
@@ -481,11 +412,6 @@ final class MzTextCache {
   /// Shared cell buckets for pinned-row painting across rows of this table.
   @internal
   final List<List<MzRowCell>> pinBuckets = [for (var i = 0; i < 6; i++) []];
-
-  /// Shared scratch buffer for row-batched plain-text prewarming.
-  @internal
-  final List<(MzRowCell, String, double, EdgeInsets, double, double)> batchBuf =
-      [];
 
   /// The number of paragraphs currently stored in this cache.
   int get length => _entries.length;
@@ -566,134 +492,6 @@ final class MzTextCache {
     TextScaler scaler,
   ) => _slotOf(style, direction, scaler, 1, .start, true);
 
-  MzCachedParagraph _touch(_Key key, MzCachedParagraph kept) {
-    _hits++;
-    if (_entries.length >= _capacity) {
-      _entries.remove(key);
-      _entries[key] = kept;
-    }
-    return kept;
-  }
-
-  /// Returns a cached single-line non-overflowing paragraph for [text] if one
-  /// already serves [width], bumping hit stats without laying out.
-  @internal
-  MzCachedParagraph? lookupPlainHit(
-    String text,
-    MzTextStyleSlot slot,
-    double width,
-  ) {
-    final key = _Key(text, slot, width);
-    final kept = _entries[key];
-    return kept != null && !kept.exceeded && kept._serves(width)
-        ? _touch(key, kept)
-        : null;
-  }
-
-  bool _tryPromote(MzCachedParagraph e, Canvas canvas) {
-    final cid = identityHashCode(canvas);
-    if (cid != _promoteCanvasId) {
-      _promoteCanvasId = cid;
-      _promoteBudget = 96;
-    }
-    if (_promoteBudget <= 0) return false;
-    final (text, slot) = (e._sliceText, e._sliceSlot);
-    if (text == null || slot == null) return false;
-    _promoteBudget--;
-    final p =
-        (ui.ParagraphBuilder(slot.paragraphStyle)
-              ..pushStyle(slot.textStyle)
-              ..addText(text))
-            .build()
-          ..layout(const ui.ParagraphConstraints(width: .infinity));
-    e._shared!.release();
-    e
-      .._paragraph = p
-      .._shared = e._owner = e._sliceText = e._sliceSlot = null
-      .._sliceTop = 0;
-    return true;
-  }
-
-  /// Lays out [batchBuf] in deduplicated multiline [ui.Paragraph] chunks for
-  /// [slot], caching each fitting line as a shared slice and attaching it
-  /// directly to its cell.
-  @internal
-  void prewarmPlainBatch(MzTextStyleSlot slot) {
-    final total = batchBuf.length;
-    if (total < 2 || _capacity == 0 || slot.direction != .ltr) return;
-    _promoteBudget = 0;
-    for (var pos = 0; pos < total;) {
-      final idxOf = <String, int>{};
-      final map = <int>[];
-      final chunk = <(MzRowCell, String, double, EdgeInsets, double, double)>[];
-      final sb = StringBuffer();
-      var n = 0;
-      for (; pos < total; pos++) {
-        final item = batchBuf[pos];
-        var idx = idxOf[item.$2];
-        if (idx == null) {
-          if (n >= 64) break;
-          idx = idxOf[item.$2] = n++;
-          if (idx > 0) sb.write('\n');
-          sb.write(item.$2);
-        }
-        map.add(idx);
-        chunk.add(item);
-      }
-      if (n == 0) break;
-      final ui.Paragraph p;
-      final List<ui.LineMetrics> lines;
-      try {
-        p =
-            (ui.ParagraphBuilder(slot.batchParagraphStyle)
-                  ..pushStyle(slot.textStyle)
-                  ..addText(sb.toString()))
-                .build()
-              ..layout(const ui.ParagraphConstraints(width: .infinity));
-        lines = p.computeLineMetrics();
-      } on Object {
-        continue;
-      }
-      if (lines.length != n) {
-        p.dispose();
-        continue;
-      }
-      final (s, base0) = (_SharedParagraph(p), lines[0].baseline);
-      var stored = 0;
-      for (var i = 0; i < chunk.length; i++) {
-        final (cell, txt, w, pad, ax, ay) = chunk[i];
-        final l = lines[map[i]];
-        if (l.width.ceilToDouble() > w) continue;
-        final k = _Key(txt, slot, .infinity);
-        var e = _entries[k];
-        if (e == null || e.exceeded || !e._serves(w)) {
-          _entries.remove(k)?.release();
-          while (_entries.length >= _capacity) {
-            _evictOldest();
-          }
-          e = _entries[k] = MzCachedParagraph._slice(
-            s,
-            l.width,
-            l.height,
-            l.baseline - base0,
-            this,
-            txt,
-            slot,
-          )..retain();
-          stored++;
-        }
-        cell.laidOut = MzRowCellText(
-          e..retain(),
-          pad.left + (w - e.exactWidth) * (ax + 1) * 0.5,
-          pad,
-          ay,
-          cut: false,
-        );
-      }
-      stored > 0 ? _misses++ : p.dispose();
-    }
-  }
-
   /// Returns a cached single-line ellipsized plain paragraph for [text] using
   /// an already-resolved [slot], skipping style-slot lookup.
   @internal
@@ -701,7 +499,7 @@ final class MzTextCache {
     String text,
     MzTextStyleSlot slot,
     double width,
-  ) => _lookUp(text, slot, width, allowSlice: true);
+  ) => _lookUp(text, slot, width);
 
   /// Returns a cached [MzCachedParagraph] for rich [span] formatted with base
   /// [style], [direction], and [scaler].
@@ -780,17 +578,17 @@ final class MzTextCache {
     return slot;
   }
 
-  MzCachedParagraph _lookUp(
-    Object text,
-    MzTextStyleSlot slot,
-    double width, {
-    bool allowSlice = false,
-  }) {
+  MzCachedParagraph _lookUp(Object text, MzTextStyleSlot slot, double width) {
     final key = _Key(text, slot, width);
     final kept = _entries[key];
     if (kept != null) {
-      if ((allowSlice || kept._shared == null) && kept._serves(width)) {
-        return _touch(key, kept);
+      if (kept._serves(width)) {
+        _hits++;
+        if (_entries.length >= _capacity) {
+          _entries.remove(key);
+          _entries[key] = kept;
+        }
+        return kept;
       }
       _entries.remove(key)!.release();
     }

@@ -628,7 +628,6 @@ class RenderMzTableRow extends RenderBox
     } else {
       _rowText = _text.rowTextStyle(_rowStyle, _rowStates);
       _text.recolor(_cells, _rowText, _rowStates);
-      _hasUnlaid = true;
       if (_restyledCells case final cells?) {
         _childManager?.restyleCells(_askedCells = cells);
       }
@@ -1472,8 +1471,6 @@ class RenderMzTableRow extends RenderBox
   MzRowCellPainter? _painterField;
   MzRowCellPainter get _painter => _painterField ??= MzRowCellPainter(this);
 
-  bool _hasUnlaid = false;
-
   // Lays the row out again, its cells' text included.
   void _markNeedsTextLayout() {
     _laidOut = const [];
@@ -2132,17 +2129,6 @@ class RenderMzTableRow extends RenderBox
     }
 
     var height = _showTexts(window, fixed, fixed ?? least);
-    if (_layouts >= 2 &&
-        fixed != null &&
-        _isPlainColdRow &&
-        window.isNotEmpty &&
-        !window.any((c) => c.carriedIn == _layouts)) {
-      _warmPlainWindow(solution, window);
-    }
-    _hasUnlaid = window.any((c) => c.laidOut == null && c.content != null);
-    if (_hasUnlaid && _layouts == 1 && _isPlainColdRow) {
-      _scope.textCache.coldUnlaidRows++;
-    }
     _textMeasured?.clear();
     if (fixed == null) height = _measureTexts(measured, height);
     _releaseAllBut(window, shown);
@@ -3006,100 +2992,6 @@ class RenderMzTableRow extends RenderBox
     final a = s?.shownSpanOf(id, scroll: bodyPixels);
     final b = s?.spanOf(id, scroll: bodyPixels);
     return a != null && b != null && a.$1 != b.$1;
-  }
-
-  static final _lineBreak = RegExp(r'[\n\r\x85\u2028\u2029]');
-
-  bool get _isPlainColdRow =>
-      _w.role == .data && !rtl && _w.disclosure == null && _w.geometry == null;
-
-  bool _cellVisible(MzColumnSolution sol, MzRowCell cell, double w, double px) {
-    final (bL, bR) = (sol.leadingPinnedWidth, w - sol.trailingPinnedWidth);
-    final left = cell.start != null
-        ? (cell.region == .none ? bL - px + cell.start! : cell.start!)
-        : _cellLeftOf(sol, cell, w, cell.width);
-    final (cL, cR) = cell.region == .none ? (bL, bR) : (0.0, w);
-    return left != null && left + cell.width > cL && left < cR;
-  }
-
-  /// Collects this row's uncached visible plain-text cells into [cache]'s
-  /// shared batch buffer when eligible for table-wide cold-burst batching,
-  /// returning the resolved style slot or `null` when skipped.
-  @internal
-  MzTextStyleSlot? collectColdPlainBatch(
-    MzTextCache cache,
-    MzTextStyleSlot? activeSlot,
-  ) {
-    final sol = _solution;
-    if (!_hasUnlaid ||
-        _layouts != 1 ||
-        !_isPlainColdRow ||
-        sol == null ||
-        sol.hasComplexPinning ||
-        _cells.length < 2) {
-      return null;
-    }
-    _hasUnlaid = false;
-    final slot =
-        activeSlot != null &&
-            identical(activeSlot.style, _rowText) &&
-            activeSlot.direction == _textDirection &&
-            activeSlot.scaler == _scope.textScaler
-        ? activeSlot
-        : cache.plainSlotOf(_rowText, _textDirection, _scope.textScaler);
-    if (activeSlot != null && !identical(slot, activeSlot)) {
-      cache
-        ..prewarmPlainBatch(activeSlot)
-        ..batchBuf.clear();
-    }
-    final (w, px) = (size.width, bodyPixels);
-    for (final cell in _cells) {
-      final (col, s) = (cell.column, cell.content);
-      if (cell.laidOut != null ||
-          cell.minimized ||
-          cell.icon != null ||
-          col.maxLines != 1 ||
-          col.textOverflow != .ellipsis ||
-          col.paint != null ||
-          s is! String ||
-          s.isEmpty ||
-          !identical(cell.textStyle, _rowText) ||
-          !_cellVisible(sol, cell, w, px)) {
-        continue;
-      }
-      final pad = _text.paddingOf(cell);
-      final inner = cell.width - pad.horizontal;
-      if (inner <= 0 || _lineBreak.hasMatch(s)) continue;
-      final (ax, ay) = _text.alignOf(
-        cell.style?.alignment ?? col.textAlignment,
-      );
-      if (cache.lookupPlainHit(s, slot, inner) case final hit?) {
-        cell.laidOut = MzRowCellText(
-          hit..retain(),
-          pad.left + (inner - hit.exactWidth) * (ax + 1) * 0.5,
-          pad,
-          ay,
-          cut: false,
-        );
-      } else {
-        cache.batchBuf.add((cell, s, inner, pad, ax, ay));
-      }
-    }
-    return slot;
-  }
-
-  void _warmPlainWindow(MzColumnSolution sol, List<MzRowCell> window) {
-    final c = _scope.textCache;
-    if (c.capacity == 0) return;
-    final slot = c.plainSlotOf(_rowText, _textDirection, _scope.textScaler);
-    final (w, px) = (sol.viewportWidth, bodyPixels);
-    for (final cell in window) {
-      if (cell.laidOut == null &&
-          _isPlainTextCell(cell) &&
-          _cellVisible(sol, cell, w, px)) {
-        _text.laidOut(cell, slot: slot);
-      }
-    }
   }
 
   static bool _isPlainCell(MzRowCell c) =>

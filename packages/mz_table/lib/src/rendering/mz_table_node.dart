@@ -352,21 +352,13 @@ class MzTableNode
 
   @override
   RenderMzTableNode createRenderObject(BuildContext context) =>
-      RenderMzTableNode(
-        this,
-        Directionality.of(context),
-        MzTextCache.maybeOf(context),
-      );
+      RenderMzTableNode(this, Directionality.of(context));
 
   @override
   void updateRenderObject(
     BuildContext context,
     RenderMzTableNode renderObject,
-  ) => renderObject.update(
-    this,
-    Directionality.of(context),
-    MzTextCache.maybeOf(context),
-  );
+  ) => renderObject.update(this, Directionality.of(context));
 }
 
 /// Row-positioning interface exposed to render objects built by
@@ -412,12 +404,11 @@ class RenderMzTableNode extends RenderSliver
     implements MzTableForeground, MouseTrackerAnnotation {
   /// Creates a [RenderMzTableNode] representing the render object of [_w] in
   /// [_textDirection].
-  RenderMzTableNode(this._w, this._textDirection, [this._textCache])
+  RenderMzTableNode(this._w, this._textDirection)
     : _scrollActions = _w.scrollActions;
 
   MzTableNode _w;
   TextDirection _textDirection;
-  MzTextCache? _textCache;
   Set<SemanticsAction> _scrollActions;
   String? _lastLabel;
   bool? _lastFocused;
@@ -434,12 +425,7 @@ class RenderMzTableNode extends RenderSliver
       add ? l?.addListener(fn) : l?.removeListener(fn);
 
   /// Updates the render object from [next] and [direction].
-  void update(
-    MzTableNode next,
-    TextDirection direction, [
-    MzTextCache? textCache,
-  ]) {
-    _textCache = textCache;
+  void update(MzTableNode next, TextDirection direction) {
     final old = _w;
     final (hCh, pCh, rCh) = (
       next.horizontal != old.horizontal,
@@ -793,24 +779,6 @@ class RenderMzTableNode extends RenderSliver
   void paint(PaintingContext context, Offset offset) {
     final g = geometry;
     if (g == null || !g.visible) return;
-    if (_textCache case final cache? when cache.coldUnlaidRows > 0) {
-      final cold = cache.coldUnlaidRows;
-      cache.coldUnlaidRows = 0;
-      if (cold >= 3 && cache.capacity > 0) {
-        final bodyTop = math.max(_overlap, _edges.top);
-        cache.batchBuf.clear();
-        MzTextStyleSlot? slot;
-        _visitVisibleRows(g.paintExtent, (row, _, bottom) {
-          if (bottom > bodyTop) {
-            slot = row.collectColdPlainBatch(cache, slot) ?? slot;
-          }
-        });
-        if (slot != null && cache.batchBuf.length >= 2) {
-          cache.prewarmPlainBatch(slot!);
-        }
-        cache.batchBuf.clear();
-      }
-    }
     if (_sliver case final sliver?) context.paintChild(sliver, offset);
     if (_w.rowSpanAlignment case final align?) {
       _paintRowSpans(context.canvas, offset, align);
