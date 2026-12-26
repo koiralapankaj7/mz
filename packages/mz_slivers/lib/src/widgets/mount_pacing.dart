@@ -464,6 +464,7 @@ final class MzMountPacer {
   int _pinnedThisLayout = 0;
   bool _isFirstLayout = false;
   bool _inFirstMount = false;
+  bool _isProgrammaticJump = false;
   int _firstLayoutRemaining = 0;
   int _firstLayoutShifted = 0;
 
@@ -479,6 +480,7 @@ final class MzMountPacer {
     _waitingUnbuilt = false;
     _visibleThisLayout = _pinnedThisLayout = 0;
     _isFirstLayout = firstLayout;
+    _isProgrammaticJump = programmaticJump;
     if (firstLayout) {
       _firstLayoutRemaining = settings.firstLayoutFrames ?? 0;
       _inFirstMount = _firstLayoutRemaining > 0;
@@ -488,12 +490,7 @@ final class MzMountPacer {
     }
     final unbudgeted = settings.chunkedMountBudget == null;
     final pacedJump =
-        programmaticJump &&
-        unbudgeted &&
-        (settings.progressiveJumps ||
-            (settings.firstLayoutFrames != null &&
-                settings.mountBudgetIncludesLayout &&
-                !_inFirstMount));
+        programmaticJump && settings.progressiveJumps && unbudgeted;
     if (pacedJump) _pacingJump = true;
     _layout = jumping ? .userJump : (pacedJump ? .pacedJump : .steady);
     _paceVisible =
@@ -509,6 +506,7 @@ final class MzMountPacer {
   /// [filledIn]: no placeholder waits to fill in.
   void endLayout({required bool filledIn}) {
     _layout = .outside;
+    _isProgrammaticJump = false;
     _updatedSinceLayout = false;
     if (_inFirstMount && !_waitingUnbuilt && _firstLayoutRemaining == 0) {
       _inFirstMount = false;
@@ -533,6 +531,7 @@ final class MzMountPacer {
       settings.chunkedMountBudget != null ||
       _layout == .userJump ||
       _layout == .pacedJump ||
+      (_isProgrammaticJump && settings.firstLayoutFrames != null) ||
       (settings.progressiveMounting && _updatedSinceLayout);
 
   /// How a new item at [index] of [render] mounts.

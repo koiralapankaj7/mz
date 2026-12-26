@@ -698,6 +698,7 @@ void main() {
       expect(
         tester.widget<MzSliver>(find.byType(MzSliver)).pacing,
         const MzMountPacing(
+          progressiveJumps: true,
           mountBudgetIncludesLayout: true,
           firstLayoutFrames: MzSliverTable.mountFrames,
         ),

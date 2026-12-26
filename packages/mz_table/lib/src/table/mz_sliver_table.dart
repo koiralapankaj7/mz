@@ -464,7 +464,10 @@ class MzSliverTable extends StatefulWidget {
   /// Enabling this spreads heavy widget-cell rows with declared extents
   /// ([itemExtent] or [itemExtentBuilder]) over [MzSliverTable.mountFrames]
   /// frames to protect frame budgets; unmeasured rows still mount immediately
-  /// to determine their height.
+  /// to determine their height. After a jump to another screen, such as a
+  /// `jumpTo`, the rows there also appear over as many frames as they need
+  /// ([MzMountPacing.progressiveJumps]), unless [MzTablePerformance.pacing] is
+  /// set without it.
   /// {@endtemplate}
   final bool mountOverFrames;
 
@@ -2123,7 +2126,7 @@ class _MzSliverTableState extends State<MzSliverTable>
           chunkedMountBudget: pacing?.chunkedMountBudget,
           mountTimeBudget: pacing?.mountTimeBudget,
           progressiveMounting: pacing?.progressiveMounting ?? false,
-          progressiveJumps: pacing?.progressiveJumps ?? false,
+          progressiveJumps: pacing?.progressiveJumps ?? true,
           mountBudgetIncludesLayout: pacing?.mountBudgetIncludesLayout ?? true,
           placeholderBuilder: pacing?.placeholderBuilder,
           skeleton: pacing?.skeleton,

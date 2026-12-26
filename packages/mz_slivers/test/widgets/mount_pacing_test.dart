@@ -324,6 +324,31 @@ void main() {
       expect(_mounted(tester), _range(0, 17));
     });
 
+    _testWidgets('without progressiveJumps a far jump mounts its rows within '
+        'the frames, however long each one takes', (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _flHost(
+          controller: controller,
+          cacheExtent: 0,
+          pacing: const MzMountPacing(
+            firstLayoutFrames: 3,
+            mountBudgetIncludesLayout: true,
+            mountTimeBudget: Duration(microseconds: 1),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final first in [500, 700]) {
+        controller.jumpTo(first * _flExtent);
+        for (final count in [4, 8, 10]) {
+          await tester.pump();
+          expect(_mounted(tester), _range(first, first + count));
+        }
+      }
+    });
+
     _testWidgets('every row ends up where and as it is without pacing', (
       tester,
     ) async {
