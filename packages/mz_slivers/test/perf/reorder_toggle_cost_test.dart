@@ -147,7 +147,7 @@ void main() {
     await tester.pump();
     expect(itemRows, findsWidgets);
     expect(find.byType(_Cell).evaluate().length, shown);
-    expect(_cellBuilds - before, lessThanOrEqualTo(shown));
+    expect(_cellBuilds - before, shown);
 
     // Give it back: MzItemRow re-attaches reorder state cleanly.
     before = _cellBuilds;
@@ -155,6 +155,6 @@ void main() {
     await tester.pump();
     expect(itemRows, findsWidgets);
     expect(find.byType(_Cell).evaluate().length, shown);
-    expect(_cellBuilds - before, lessThanOrEqualTo(shown));
+    expect(_cellBuilds - before, shown);
   });
 }

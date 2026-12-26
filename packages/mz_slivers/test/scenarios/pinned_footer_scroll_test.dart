@@ -1,6 +1,6 @@
 // A pinned footer moves with the scroll. In a small view it steps aside for a
-// header that pins in its section, and for nothing else: a header that slides
-// out for the next one makes no room.
+// header that pins in its section, with the deeper footers that pin above it,
+// and for nothing else: a header that slides out for the next one makes no room.
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
