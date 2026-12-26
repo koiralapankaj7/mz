@@ -45,6 +45,7 @@ import 'dart:ui' show FramePhase, FrameTiming;
 import 'package:flutter/gestures.dart' show Drag;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:mz_sliver_example/frame_gate_sections.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 
 @JS('mzFrameGate')
@@ -81,8 +82,7 @@ enum GateScene {
 
   /// The [grouped] list at a section near its top (rows 50 to 99): every
   /// frame collapses or expands that section (its 49 rows go or come back:
-  /// a new item count and data version; the list reads the rows it shows,
-  /// told each row's section start). The rows are keyed by item, as
+  /// a new item count and data version). The rows are keyed by item, as
   /// collection_view and mz_table key them: a key, a key lookup
   /// (`findChildIndexCallback`) and a content revision per item, so the
   /// rows below the section move without rebuilding.
@@ -136,6 +136,20 @@ final _version = ValueNotifier<int>(0);
 /// are collapsed (left out of the list).
 var _section = 0;
 var _collapsed = false;
+
+/// The sections of the scenes that have any, made before the frame that shows
+/// them, as an app makes them with its data.
+late GateSections _sections;
+
+GateSections _sectionsOf(int rows, {required bool headersDeclare}) =>
+    GateSections(
+      rows,
+      sectionRows: _sectionRows,
+      kindOf: _groupedKind,
+      itemExtent: _rowExtent,
+      headersDeclare: headersDeclare,
+      closed: _collapsed ? _section : null,
+    );
 
 /// The item (its index in the fully expanded list) at [index].
 int _itemAt(int index) =>
@@ -284,6 +298,7 @@ Future<Map<String, Object?>> _run(
         final editStart = _nowMicros();
         final watch = Stopwatch()..start();
         _collapsed = !_collapsed;
+        _sections = _sectionsOf(rows, headersDeclare: true);
         _version.value++;
         editMs.add(watch.elapsedMicroseconds / 1000);
         editSpans.add((editStart, _nowMicros()));
@@ -427,6 +442,9 @@ Widget _scene(
   final masonry = scene == GateScene.masonry;
   final hasTreeGuides =
       scene == GateScene.treeGuides || scene == GateScene.treeGuidesGlow;
+  if (!flutter && grouped) {
+    _sections = _sectionsOf(rows, headersDeclare: expand);
+  }
   if (flutter && expand) {
     list = ValueListenableBuilder<int>(
       valueListenable: _version,
@@ -454,10 +472,7 @@ Widget _scene(
     list = ValueListenableBuilder<int>(
       valueListenable: _version,
       builder: (context, version, _) => MzSliver(
-        delegate: MzSliverChildBuilderDelegate(
-          childCount: _collapsed ? rows - (_sectionRows - 1) : rows,
-          itemKindBuilder: (i) => _groupedKind(_itemAt(i)),
-          itemExtentBuilder: (_) => _rowExtent,
+        delegate: _sections.delegate(
           dataVersion: version,
           findChildIndexCallback: _indexOfKey,
           revisionBuilder: _itemAt,
@@ -473,14 +488,24 @@ Widget _scene(
       ),
     );
   } else {
-    Widget buildSliver(int? glowActiveIndex) => MzSliver.builder(
-      itemCount: rows,
-      itemExtent: masonry ? null : _rowExtent,
-      itemExtentBuilder: masonry ? _masonryExtent : null,
-      itemKindBuilder: grouped ? _groupedKind : null,
-      treeInfoBuilder: hasTreeGuides ? _treeGuideInfoOf : null,
-      // The scene's rows never change: a rebuild reads only those shown.
-      dataVersion: (scene, rows),
+    Widget row(BuildContext context, int index) => _GateRow(
+      index: index,
+      kind: grouped ? _groupedKind(index) : MzSliverItemKind.item,
+      height: masonry ? _masonryExtent(index) : _rowExtent,
+    );
+    // The scene's rows never change: a rebuild reads only those shown.
+    final version = (scene, rows);
+    Widget buildSliver(int? glowActiveIndex) => MzSliver(
+      delegate: grouped
+          ? _sections.delegate(dataVersion: version, builder: row)
+          : MzSliverChildBuilderDelegate(
+              childCount: rows,
+              itemExtent: masonry ? null : _rowExtent,
+              itemExtentBuilder: masonry ? _masonryExtent : null,
+              treeInfoBuilder: hasTreeGuides ? _treeGuideInfoOf : null,
+              dataVersion: version,
+              builder: row,
+            ),
       layout: grid
           ? const MzGridLayout(gridDelegate: _gridDelegate)
           : masonry
@@ -517,11 +542,6 @@ Widget _scene(
       sectionSpacing: scene == GateScene.sectionSpacing
           ? const MzSectionSpacing.builder(_sectionGapSpacing)
           : null,
-      itemBuilder: (context, index) => _GateRow(
-        index: index,
-        kind: grouped ? _groupedKind(index) : MzSliverItemKind.item,
-        height: masonry ? _masonryExtent(index) : _rowExtent,
-      ),
     );
     list = scene == GateScene.treeGuidesGlow
         ? ValueListenableBuilder<int?>(
