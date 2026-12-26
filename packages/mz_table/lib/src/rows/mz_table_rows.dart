@@ -420,10 +420,11 @@ mixin MzTableRowSlots
           add(1, kind: kindAt(i), extent: extentAt(i));
         }
         if (grouping == null) add(body, extent: itemExtent);
+        final end = lead + body;
         runs?.forEach((start, n, kind, level) {
-          final end = lead + body;
-          final shown = (start + n).clamp(lead, end) - start.clamp(lead, end);
-          final slot = kinds.of(start, (kind, level));
+          final shown = math.min(start + n, end) - math.max<int>(start, lead);
+          if (shown <= 0) return;
+          final slot = kinds.ofRun(kind, level);
           add(shown, kind: slot, extent: slot.pinned ? null : itemExtent);
         });
         add(bottom, kind: kindAt(top + body), extent: bottomExtent);

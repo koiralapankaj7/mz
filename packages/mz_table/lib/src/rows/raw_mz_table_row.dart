@@ -433,18 +433,14 @@ class MzTableRowElement extends RenderObjectElement
   /// table to open its editor ([MzEditCellIntent] with the cell).
   @override
   void editCell(Object column) {
-    final row = renderObject;
-    Actions.maybeInvoke(
-      this,
-      MzEditCellIntent(
-        cell: MzTableVicinity(
-          row: row.index,
-          column: column,
-          rowKey: row.rowKey,
-        ),
-      ),
-    );
+    Actions.maybeInvoke(this, MzEditCellIntent(cell: _placeOf(column)));
   }
+
+  MzTableVicinity _placeOf(Object column) => MzTableVicinity(
+    row: widget.index,
+    column: column,
+    rowKey: widget.rowKey,
+  );
 
   // The widget cells, by column id, in the order the row asked for them.
   Map<Object, Element>? _cells;
@@ -678,11 +674,7 @@ class MzTableRowElement extends RenderObjectElement
         data &&
         cell.textStyle == null &&
         (widget.disclosure == null || widget.disclosure!.column != id);
-    final vicinity = MzTableVicinity(
-      row: widget.index,
-      column: id,
-      rowKey: widget.rowKey,
-    );
+    final vicinity = _placeOf(id);
     final needsContent =
         frame == null ||
         rebuild ||

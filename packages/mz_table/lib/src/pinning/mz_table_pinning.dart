@@ -325,36 +325,45 @@ final class MzRowSlotKinds {
 
   // The kind of the group row [group]: deeper by its pin level and by those of
   // the groups around it, which it pins below.
-  MzSliverItemKind _headerOf(int group, [int? level]) {
-    var at = (level ?? _rows.rowKindAt(group).level) + 1;
+  MzSliverItemKind _headerOf(int group) {
+    var at = _rows.rowKindAt(group).level + 1;
     for (int? g = group; _rowPin != null && g != null && g >= _first;) {
       final pin = _rowPin(g);
       at += _pins(pin) ? pin?.level ?? 0 : _belowPins;
       g = _rows.groupRowOf(g);
     }
-    final pinned = _pins(_rowPin?.call(group));
-    return switch ((at, pinned)) {
-      (1, true) => const .header(level: 1),
-      (2, true) => const .header(level: 2),
-      _ => .header(level: at, pinned: pinned),
-    };
+    return .header(level: at, pinned: _pins(_rowPin?.call(group)));
   }
 
-  /// The kind of the slot of row [index].
-  ///
-  /// The [run] it is in tells its kind and its level, one more than that of
-  /// the group around it and 0 outside every group; without one, the rows are
-  /// asked.
-  MzSliverItemKind of(int index, [(MzTableRowKind, int)? run]) {
+  /// The kind of the slots of a run of rows of one [kind], at a [level] one
+  /// more than that of the group around them and 0 outside every group, where
+  /// no row has a pin of its own.
+  MzSliverItemKind ofRun(MzTableRowKind kind, int level) {
+    final MzTableGrouping(:pinned, :pinFooters) = _grouping!;
+    if (kind.isGroupFooter) {
+      return .footer(level: kind.level + 1, pinned: pinned && pinFooters);
+    }
+    final at = (kind.isGroup ? kind.level : level) + 1;
+    if (at > 2 || (kind.isGroup && !pinned)) {
+      return kind.isGroup ? .header(level: at, pinned: pinned) : .itemAt(at);
+    }
+    if (kind.isGroup) {
+      return at == 1 ? const .header(level: 1) : const .header(level: 2);
+    }
+    return at == 1 ? const .itemAt(1) : const .itemAt(2);
+  }
+
+  /// The kind of the slot of row [index], as the rows tell it.
+  MzSliverItemKind of(int index) {
     final kind = _grouping == null
         ? MzTableRowKind.row
-        : run?.$1 ?? _rows.rowKindAt(index);
-    final own = kind.isGroup ? _headerOf(index, kind.level) : null;
+        : _rows.rowKindAt(index);
+    final own = kind.isGroup ? _headerOf(index) : null;
     if (own != null && _rowPin == null) return own;
     final pin = own == null ? _rowPin?.call(index) : null;
     final pins = pin != null && pin.isPinned;
     if (_grouping == null && !pins) return .item;
-    final grouped = _grouping != null && run == null;
+    final grouped = _grouping != null;
     final group = grouped ? _rows.groupRowOf(index) : null;
     late final header = group != null && group >= _first && group < index
         ? _headerOf(group)
@@ -365,13 +374,6 @@ final class MzRowSlotKinds {
         level: header?.level ?? kind.level + 1,
         pinned: (pin?.isTrailing ?? all) && (header?.pinned ?? true),
       );
-    }
-    if (run != null) {
-      return switch (run.$2) {
-        0 => const .itemAt(1),
-        1 => const .itemAt(2),
-        final l => .itemAt(l + 1),
-      };
     }
     // Only a row that comes after another group closes what that opened: a
     // pinned row above in the same group stays pinned over this one.

@@ -161,11 +161,11 @@ class MzTableRowRuns {
   ///
   /// A group row and a group footer are a run of one row each.
   MzTableRowRuns.build(void Function(MzTableRowRunAdder add) build) {
-    // The runs of the open groups, outermost first.
-    final open = <int>[];
+    // The run of the innermost open group.
+    var open = -1;
     void close(int level) {
-      while (open.isNotEmpty && _kinds[open.last].level >= level) {
-        open.removeLast();
+      while (open >= 0 && _kinds[open].level >= level) {
+        open = _groups[open];
       }
     }
 
@@ -175,17 +175,17 @@ class MzTableRowRuns {
       assert(single ? count == 1 : count >= 0, 'a group row is one row');
       final at = single ? kind.level + (footer ? 1 : 0) : level;
       if (at != null) close(at);
-      final group = open.isEmpty ? null : _starts[open.last];
-      if (!single && _kinds.lastOrNull == kind && _groups.last == group) {
-        _starts.last += count;
+      final (run, end) = (_kinds.length, _starts[_kinds.length] + count);
+      final beside = !single && run > 0 && _groups[run - 1] == open;
+      if (beside && _kinds[run - 1] == kind) {
+        _starts[run] = end;
         return;
       }
-      _groups.add(group);
-      _levels.add(open.isEmpty ? 0 : _kinds[open.last].level + 1);
+      _groups.add(open);
       if (footer) close(kind.level);
-      if (kind.isGroup) open.add(_kinds.length);
+      if (kind.isGroup) open = run;
       _kinds.add(kind);
-      _starts.add(rowCount + count);
+      _starts.add(end);
     });
   }
 
@@ -216,11 +216,10 @@ class MzTableRowRuns {
         if (count > 0) add(count, kind: run!, level: level);
       });
 
-  // Of each run its kind, the group row around it, its level and its first row,
-  // with the row after the last run at the end.
+  // Of each run its kind, the run of the group row around it, or -1, and its
+  // first row, with the row after the last run at the end.
   final _kinds = <MzTableRowKind>[];
-  final _groups = <int?>[];
-  final _levels = <int>[];
+  final _groups = <int>[];
   final _starts = <int>[0];
 
   /// The number of rows.
@@ -232,7 +231,10 @@ class MzTableRowRuns {
   /// The group row of the group the row at [index] is in, or `null` outside
   /// every group: for a group row the group around it, for a group footer the
   /// group it closes.
-  int? groupRowOf(int index) => _groups[_runOf(index)];
+  int? groupRowOf(int index) {
+    final group = _groups[_runOf(index)];
+    return group < 0 ? null : _starts[group];
+  }
 
   /// Calls [visit] with each run in row order: its first row, its rows, their
   /// kind and the level they are at, one more than that of the group around
@@ -241,7 +243,9 @@ class MzTableRowRuns {
     void Function(int start, int count, MzTableRowKind kind, int level) visit,
   ) {
     for (var k = 0; k < _kinds.length; k++) {
-      visit(_starts[k], _starts[k + 1] - _starts[k], _kinds[k], _levels[k]);
+      final group = _groups[k];
+      final level = group < 0 ? 0 : _kinds[group].level + 1;
+      visit(_starts[k], _starts[k + 1] - _starts[k], _kinds[k], level);
     }
   }
 
