@@ -368,8 +368,6 @@ final class MzItemPlaces {
     out[0] += times * (index.declaredBefore(to) - d0);
     for (var k = 0; k < mzEstimateKinds; k++) {
       out[k + 1] -= times * index.measuringBefore(from, k);
-    }
-    for (var k = 0; k < mzEstimateKinds; k++) {
       out[k + 1] += times * index.measuringBefore(to, k);
     }
   }

@@ -1425,10 +1425,14 @@ final class _MasonryFlow {
     }
     // The room each column has to make.
     final room = List<double>.filled(spec.columns, 0);
-    for (var i = lowest; i >= above.first; i--) {
+    // The nearest estimates go one to each column, where most is free first:
+    // a column with none closes up, and what was free there is forgotten.
+    final top = math.max(measured, above.first - 1 - spec.columns);
+    for (var i = lowest; i > top; i--) {
+      if (i < above.first && restartsAt(i + 1)) break;
       final from = _columnOf(i);
       final extent = extents[i] + spec.spacing;
-      if (!above.contains(i)) {
+      if (i < above.first ? !store.estimatedAt(i) : !above.contains(i)) {
         free[from] -= extent;
         continue;
       }
@@ -1437,8 +1441,9 @@ final class _MasonryFlow {
         if (i < floors[c] && free[c] > free[to]) to = c;
       }
       fit.columns[i] = to;
-      final now = changes[i]! + spec.spacing;
-      free[to] -= now;
+      final now = (fit.extents[i] ??= extents[i]) + spec.spacing;
+      fit.start = math.min(fit.start, i);
+      free[to] -= i < above.first ? double.infinity : now;
       room[from] -= extent;
       room[to] += now;
     }
@@ -1460,7 +1465,8 @@ final class _MasonryFlow {
     var left = room;
     for (var i = index; left != 0 && !restartsAt(i);) {
       i--;
-      if (_columnOf(i) != column || !store.estimatedAt(i)) continue;
+      if ((fit.columns[i] ?? _columnOf(i)) != column) continue;
+      if (!store.estimatedAt(i)) continue;
       final extent = fit.extents[i] ?? extents[i];
       final take = math.min(left, math.max<double>(0, extent - 1));
       fit.extents[i] = extent - take;
@@ -1520,9 +1526,7 @@ final class _MasonryFlow {
           (space?[start] ?? 0) -
           (spansAt(start) ? 0 : spec.pad.lead);
       inRun = false;
-      for (var i = start; i < index; i++) {
-        place(i);
-      }
+      placeAll(start, index);
       return start;
     }
     inRun = true;

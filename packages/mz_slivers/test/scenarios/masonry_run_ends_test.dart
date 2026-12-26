@@ -37,6 +37,30 @@ void main() {
     }
   });
 
+  // On the way up one column has all its tiles measured, with room left above
+  // them, while the other column has the last tile that is not measured.
+  testWidgets('nor further where one column is all measured first', (
+    t,
+  ) async {
+    const heights = <double>[
+      77, 169, 49, 26, 287, 136, 64, 95, 362, 64, 146, 413, //
+      116, 63, 416, 95, 73, 127, 187, 121, 80, 39, 63, 350,
+    ];
+    final session = _Session.of(t, [
+      ...heights,
+      for (var i = 0; i < 12; i++) 100,
+    ], perRun: heights.length);
+    await session.show(height: 350);
+    while (session.position.pixels < session.end) {
+      await session.scrollTo(session.end);
+    }
+    while (session.position.pixels > 0) {
+      await session.scrollTo(session.position.pixels - 150);
+      session.expectEndsWithin(2, 'on the way up', 0);
+    }
+    await session.dispose();
+  });
+
   testWidgets('they end within a tile again once laid out anew', (t) async {
     var uneven = 0;
     for (final seed in fuzzSeeds(40)) {
@@ -68,13 +92,20 @@ void main() {
 class _Session {
   _Session(this.tester, this.seed);
 
+  _Session.of(this.tester, List<double> heights, {required int perRun})
+    : seed = 0 {
+    _perRun = perRun;
+    _columns = 2;
+    _heights = [for (final height in heights) ValueNotifier(height)];
+  }
+
   final WidgetTester tester;
   final int seed;
   late final math.Random random = math.Random(seed);
   late final int _tall = 100 + random.nextInt(3) * 150;
-  late final int _perRun = 13 + random.nextInt(60);
-  late final int _columns = 2 + random.nextInt(3);
-  late final List<ValueNotifier<double>> _heights = [
+  late int _perRun = 13 + random.nextInt(60);
+  late int _columns = 2 + random.nextInt(3);
+  late List<ValueNotifier<double>> _heights = [
     for (var i = 100 + random.nextInt(300); i > 0; i--)
       ValueNotifier(_height()),
   ];
@@ -94,7 +125,7 @@ class _Session {
 
   RenderMzSliver get _list => tester.renderObject(find.byType(MzSliver));
 
-  Future<void> show() => tester.pumpWidget(
+  Future<void> show({double height = 600}) => tester.pumpWidget(
     testHost(
       [
         MzSliver.builder(
@@ -110,7 +141,7 @@ class _Session {
         ),
       ],
       controller: _controller,
-      height: 600,
+      height: height,
     ),
   );
 
