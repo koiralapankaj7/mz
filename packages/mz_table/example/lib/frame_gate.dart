@@ -39,6 +39,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent, ViewportOffset;
 import 'package:flutter/scheduler.dart';
 import 'package:mz_table/mz_table.dart';
+import 'package:mz_table_example/frame_gate_groups.dart';
 
 @JS('mzFrameGate')
 external set _frameGate(JSFunction function);
@@ -2043,56 +2044,38 @@ final _filteredColumns = <MzColumnNode>[
 int _identity(int index) => index;
 
 /// [rows] rows in groups of 1,000 (level 0) holding groups of 50 (level 1),
-/// each group row before its rows. Every answer is arithmetic on the
-/// index: no list of entries is built.
+/// each group row before its rows ([gateGroups]).
 MzTableDelegate _groupedDelegate(int rows) {
   const inner = 50;
   const perOuter = 20;
   const innerSpan = inner + 1;
   const outerSpan = 1 + perOuter * innerSpan;
-  final outers = (rows / (inner * perOuter)).ceil();
-  // (outer, inner group or -1, row in the inner group or -1) of a slot.
-  (int, int, int) place(int index) {
-    final outer = index ~/ outerSpan;
-    final at = index % outerSpan;
-    if (at == 0) return (outer, -1, -1);
-    final group = (at - 1) ~/ innerSpan;
-    return (outer, group, (at - 1) % innerSpan - 1);
-  }
-
-  return MzTableBuilderDelegate(
-    rowCount: outers * outerSpan,
-    // A region row is in no group, a store row in its region, a data row
-    // in its store.
-    groupRowOf: (index) => switch (place(index)) {
-      (_, -1, _) => null,
-      (final outer, _, -1) => outer * outerSpan,
-      (final outer, final group, _) =>
-        outer * outerSpan + 1 + group * innerSpan,
-    },
-    rowKindAt: (index) => switch (place(index)) {
-      (_, -1, _) => const MzTableRowKind.group(level: 0),
-      (_, _, -1) => const MzTableRowKind.group(level: 1),
-      _ => MzTableRowKind.row,
-    },
-    groupAt: (index) => switch (place(index)) {
-      (final outer, -1, _) => MzTableGroup(
-        key: 'r$outer',
-        columnId: 0,
-        value: 'Region $outer',
-        depth: 0,
-        count: inner * perOuter,
-        collapsed: false,
-      ),
-      (final outer, final group, -1) => MzTableGroup(
-        key: 'r$outer/$group',
-        columnId: 1,
-        value: 'Store $group',
-        depth: 1,
-        count: inner,
-        collapsed: false,
-      ),
-      _ => null,
+  return gateGroups(
+    outers: (rows / (inner * perOuter)).ceil(),
+    inners: perOuter,
+    rows: inner,
+    groupAt: (index) {
+      final (outer, at) = (index ~/ outerSpan, index % outerSpan);
+      final group = (at - 1) ~/ innerSpan;
+      return switch (at) {
+        0 => MzTableGroup(
+          key: 'r$outer',
+          columnId: 0,
+          value: 'Region $outer',
+          depth: 0,
+          count: inner * perOuter,
+          collapsed: false,
+        ),
+        _ when (at - 1) % innerSpan == 0 => MzTableGroup(
+          key: 'r$outer/$group',
+          columnId: 1,
+          value: 'Store $group',
+          depth: 1,
+          count: inner,
+          collapsed: false,
+        ),
+        _ => null,
+      };
     },
   );
 }
