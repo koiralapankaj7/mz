@@ -21,14 +21,24 @@ const _viewport = 600.0;
 void main() {
   testWidgets('tiles on screen keep their columns as those above them are '
       'measured', (tester) async {
-    final wrong = <String>[];
-    for (final seed in fuzzSeeds(40)) {
-      if (await _scrollUp(tester, seed) case final found?) {
-        wrong.add('seed $seed: $found');
-      }
-    }
-    expect(wrong, isEmpty, reason: '${wrong.length} seeds');
+    await _expectNothingWrong(tester, fuzzSeeds(40));
   });
+
+  testWidgets('also when those above make room again and again', (
+    tester,
+  ) async {
+    await _expectNothingWrong(tester, [26000224, 26200235]);
+  });
+}
+
+Future<void> _expectNothingWrong(WidgetTester tester, List<int> seeds) async {
+  final wrong = <String>[];
+  for (final seed in seeds) {
+    if (await _scrollUp(tester, seed) case final found?) {
+      wrong.add('seed $seed: $found');
+    }
+  }
+  expect(wrong, isEmpty, reason: '${wrong.length} seeds');
 }
 
 /// What went wrong first on the way up from the middle of a masonry, or null.

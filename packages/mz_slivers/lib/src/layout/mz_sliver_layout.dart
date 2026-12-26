@@ -1417,13 +1417,8 @@ final class _MasonryFlow {
           );
     if (above.isEmpty) return fit;
     final lowest = above.last;
-    // Where the tiles below start in each column, relative to where the run's
-    // kept tiles end so an earlier imbalance heals instead of compounding.
+    // Where the tiles below start in each column, and the room it has to make.
     final tops = (copy()..restoreBefore(lowest + 1)).bottoms;
-    final ends = (copy()..restoreBefore(end)).bottoms;
-    for (var c = 0; c < spec.columns; c++) {
-      tops[c] -= ends[c];
-    }
     final room = List<double>.filled(spec.columns, 0);
     for (var i = lowest; i >= above.first; i--) {
       final from = _columnOf(i);
