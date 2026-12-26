@@ -27,7 +27,7 @@ void main() {
   testWidgets('also when those above make room again and again', (
     tester,
   ) async {
-    await _expectNothingWrong(tester, [26000224, 26200235]);
+    await _expectNothingWrong(tester, [26000224, 26000229, 26200235]);
   });
 }
 

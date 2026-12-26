@@ -882,6 +882,10 @@ final class MzItemExtents implements MzItemLayoutSink {
     return _measuredItems;
   }
 
+  /// The last measured item before item [index], or -1: O(measured items).
+  int lastMeasuredBefore(int index) =>
+      _measuredItems.where((i) => i < index).fold(-1, math.max);
+
   /// Starts the measured extents over for [n] items: none measured.
   ///
   /// Costs the items measured, as the array is kept while it holds [n] (and

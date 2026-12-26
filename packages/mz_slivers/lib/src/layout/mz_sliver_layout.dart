@@ -1243,7 +1243,7 @@ final class _MasonryFlow {
     final n = store.length;
     var end = index;
     do {
-      final segment = store.index!.segmentEndAfter(end);
+      final segment = store.index?.segmentEndAfter(end) ?? end + 1;
       end = space == null ? segment : math.min(segment, space!.after(end));
     } while (end < n && !restartsAt(end));
     return math.min(end, n);
@@ -1413,23 +1413,32 @@ final class _MasonryFlow {
           );
     if (above.isEmpty) return fit;
     final lowest = above.last;
-    // Where the tiles below start in each column, and the room it has to make.
-    final tops = (copy()..restoreBefore(lowest + 1)).bottoms;
+    // What is free in each column between the measured tiles above and those
+    // below: a tile goes where most is, so that the columns meet evenly.
+    final free = (copy()..restoreBefore(lowest + 1)).bottoms;
+    final measured = store.lastMeasuredBefore(above.first);
+    if (measured >= 0 && runEnd(measured) > above.first) {
+      final ends = (copy()..restoreBefore(measured + 1)).bottoms;
+      for (var c = 0; c < spec.columns; c++) {
+        free[c] -= ends[c];
+      }
+    }
+    // The room each column has to make.
     final room = List<double>.filled(spec.columns, 0);
     for (var i = lowest; i >= above.first; i--) {
       final from = _columnOf(i);
       final extent = extents[i] + spec.spacing;
       if (!above.contains(i)) {
-        tops[from] -= extent;
+        free[from] -= extent;
         continue;
       }
       var to = from;
       for (var c = 0; c < spec.columns; c++) {
-        if (i < floors[c] && tops[c] > tops[to]) to = c;
+        if (i < floors[c] && free[c] > free[to]) to = c;
       }
       fit.columns[i] = to;
       final now = changes[i]! + spec.spacing;
-      tops[to] -= now;
+      free[to] -= now;
       room[from] -= extent;
       room[to] += now;
     }
