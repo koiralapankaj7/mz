@@ -92,9 +92,10 @@
 - Rows fully hidden behind pinned headers are culled during paint and hit
   testing, avoiding wasted work for covered items while preserving sticky
   transitions.
-- A masonry of a million tiles places only the tiles near the view, as it mounts
-  and as tiles are added, and a jump far away in it places its tiles a run of
-  columns at a time: a third less time per frame.
+- A masonry of a million tiles that measure, or share one height, places only the
+  tiles near the view, as it mounts and as tiles are added, and a jump far away
+  in it places its tiles a run of columns at a time: a third less time per
+  frame.
 - A jump far past the measured rows ends in one frame, whatever the difference
   between the estimate and the rows. It used to stop with "exceeded its maximum
   number of layout cycles", or with an empty view.

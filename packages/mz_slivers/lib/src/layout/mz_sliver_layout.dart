@@ -1205,7 +1205,12 @@ final class _MasonryFlow {
   }) : extents = store.extentStore,
        crossOffsets = store.crossOffsetStore,
        crossExtents = store.crossExtentStore,
-       bottoms = Float64List(spec.columns);
+       bottoms = Float64List(spec.columns),
+       columnOffsets = Float64List.fromList([
+         for (var c = 0; c < spec.columns; c++)
+           spec.pad.start +
+               (spec.mirrored ? spec.columns - 1 - c : c) * spec.stride,
+       ]);
 
   final _MasonrySpec spec;
   final MzItemExtents store;
@@ -1217,6 +1222,9 @@ final class _MasonryFlow {
   Float64List crossOffsets;
   Float64List crossExtents;
   final Float64List bottoms;
+
+  /// Where each column starts.
+  final Float64List columnOffsets;
   double y = 0;
   bool inRun = false;
 
@@ -1226,8 +1234,6 @@ final class _MasonryFlow {
     crossOffsets = store.crossOffsetStore;
     crossExtents = store.crossExtentStore;
   }
-
-  double _runEnd() => _endOf(bottoms.reduce(math.max));
 
   double _endOf(double bottom) => bottom - spec.spacing + spec.pad.trail;
 
@@ -1280,11 +1286,7 @@ final class _MasonryFlow {
     );
   }
 
-  double get end => inRun ? _runEnd() : y;
-
-  double _columnOffset(int column) =>
-      spec.pad.start +
-      (spec.mirrored ? spec.columns - 1 - column : column) * spec.stride;
+  double get end => inRun ? _endOf(bottoms.reduce(math.max)) : y;
 
   int _columnOf(int index) {
     if (spec.stride <= 0) return 0;
@@ -1300,7 +1302,7 @@ final class _MasonryFlow {
       store.breaksAt(index);
 
   void _closeRun() {
-    if (inRun) y = _runEnd();
+    y = end;
     inRun = false;
   }
 
@@ -1362,16 +1364,13 @@ final class _MasonryFlow {
   // [previous].
   void _join(int index, double previous, {required bool stay}) {
     var column = stay ? _columnOf(index) : 0;
-    var highest = bottoms[0];
-    for (var c = 1; c < spec.columns; c++) {
-      final b = bottoms[c];
-      if (!stay && b < bottoms[column]) column = c;
-      if (b > highest) highest = b;
+    for (var c = 1; !stay && c < bottoms.length; c++) {
+      if (bottoms[c] < bottoms[column]) column = c;
     }
     final top = bottoms[column];
-    if (top < previous) store.noteOffsetSlack(highest - top);
+    if (top < previous) noteSlackAt(top);
     offsets[index] = top;
-    crossOffsets[index] = _columnOffset(column);
+    crossOffsets[index] = columnOffsets[column];
     crossExtents[index] = spec.colWidth;
     bottoms[column] = top + extents[index] + spec.spacing;
   }
@@ -1394,10 +1393,7 @@ final class _MasonryFlow {
     while (start > changed.first && !restartsAt(start)) {
       start--;
     }
-    var end = first;
-    while (end <= last && !spansAt(end) && (end == first || !restartsAt(end))) {
-      end++;
-    }
+    final end = spansAt(first) ? first : math.min(runEnd(first), last + 1);
     // The first kept tile of each column of the run.
     final floors = List.filled(spec.columns, end);
     for (var i = end - 1; i >= first; i--) {
@@ -1467,7 +1463,7 @@ final class _MasonryFlow {
 
   void apply(_MasonryFit fit) {
     fit.extents.forEach((i, extent) => extents[i] = extent);
-    fit.columns.forEach((i, c) => crossOffsets[i] = _columnOffset(c));
+    fit.columns.forEach((i, c) => crossOffsets[i] = columnOffsets[c]);
   }
 
   _MasonryFlow copy() => _MasonryFlow(
