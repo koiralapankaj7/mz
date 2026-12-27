@@ -1920,7 +1920,10 @@ class _Run {
   /// The table's controller: the app's, or the table's own.
   MzTableController get tableController {
     if (cfg.appController) return controller;
-    final state = tester.state(find.byType(MzSliverTable));
+    final state = tester.state(
+      // Also where it is scrolled out of the view.
+      find.byType(MzSliverTable, skipOffstage: false),
+    );
     return (state as dynamic).controller as MzTableController;
   }
 
@@ -2320,7 +2323,8 @@ class _Run {
           for (final id in a.order)
             if (a.shown(id) && !a.minimized.contains(id)) id,
         ];
-        if (shown.isEmpty) return;
+        // The header leaves the view with a table that is scrolled past.
+        if (shown.isEmpty || headerRow().evaluate().isEmpty) return;
         final id = shown[at(shown.length)];
         final header = tester.renderObject<RenderMzTableRow>(headerRow());
         final local = header.debugCellRects[id];
