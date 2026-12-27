@@ -219,7 +219,7 @@ Future<Map<String, Object?>> _run(
   // row counts in one page to compare their mounts; [rows] is the last).
   final sizes = mountRows.isEmpty ? List.filled(mounts, rows) : mountRows;
   for (var m = 0; m < sizes.length; m++) {
-    if (m > 0) await host.present(const SizedBox.shrink());
+    if (m > 0) await host.present(_nothing);
     final start = _nowMicros();
     // The edited section: its header and then its rows.
     _section = scene == GateScene.expandTop
@@ -330,7 +330,7 @@ Future<Map<String, Object?>> _run(
     await binding.endOfFrame;
   }
   binding.removeTimingsCallback(collect);
-  await host.present(const SizedBox.shrink());
+  await host.present(_nothing);
   controller.dispose();
   _version.value = 0;
   _collapsed = false;
@@ -836,8 +836,12 @@ class _Host extends StatefulWidget {
   State<_Host> createState() => _HostState();
 }
 
+/// What the host shows without a scene. It is drawn, as the runner lets a frame
+/// begin once the last one is on the screen.
+const Widget _nothing = ColoredBox(color: Color(0xFFFFFFFF));
+
 class _HostState extends State<_Host> {
-  Widget _child = const SizedBox.shrink();
+  Widget _child = _nothing;
 
   Future<void> present(Widget child) async {
     setState(() => _child = child);
