@@ -193,6 +193,22 @@ void main() {
     expect(_screen.intersect(onScreen), onScreen);
   });
 
+  testWidgets('A fit that needs less than the smallest zoom flies there from '
+      'closer by', (tester) async {
+    await pumpChart(tester, () => _chart(org(3, 20), controller));
+    controller.setTransform(zoomScale: 1);
+    controller.fitToScreen().ignore();
+    await tester.pumpAndSettle();
+
+    expect(controller.zoomScale, lessThan(controller.minScale));
+    final content = controller.contentBounds;
+    final onScreen = Rect.fromPoints(
+      controller.worldToViewport(content.topLeft),
+      controller.worldToViewport(content.bottomRight),
+    );
+    expect(_screen.intersect(onScreen), onScreen);
+  });
+
   testWidgets('A toggle that the app refuses has no effect on the next one', (
     tester,
   ) async {

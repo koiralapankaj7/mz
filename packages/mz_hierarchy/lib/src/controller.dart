@@ -975,7 +975,8 @@ class MzHierarchyController extends ChangeNotifier {
     }
     if (zoomScale != null && zoomScale.isFinite && zoomScale > 0) {
       final clamped = zoomScale.clamp(_effectiveMinScale, _maxScale);
-      if (clamped >= _minScale) _fitScaleFloor = null;
+      // A camera on its way to a fit has yet to reach the floor.
+      if (clamped >= _minScale && !_isTimedAnim) _fitScaleFloor = null;
       _zoomScale = clamped;
     }
   }

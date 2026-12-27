@@ -12,6 +12,8 @@
 * When zoomed out, a tap finds everybody in view, and so does a screen reader, not
   only the first 200 people. Right clicks, pinches and drags no longer open
   somebody.
+* `fitToScreen` shows all of a chart that needs less than `minScale`, also when it
+  flies there from closer by. It stopped at `minScale`.
 * Listeners hear once of the end of every camera movement. A wheel pan followed
   by a wheel zoom, and an animation cut short by a zoom at the limit, never ended.
 * **Breaking:** the package needs Dart 3.13 and Flutter 3.47, as `mz_slivers`
