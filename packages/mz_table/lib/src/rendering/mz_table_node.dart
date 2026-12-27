@@ -997,8 +997,12 @@ class RenderMzTableNode extends RenderSliver
     return constraints.axis == .vertical ? at.dx : at.dy;
   }
 
+  // The boxes over the sliver stay where they are in the viewport as it
+  // scrolls.
   @override
-  double childScrollOffset(RenderObject child) => 0;
+  double childScrollOffset(RenderObject child) => child is RenderBox
+      ? constraints.scrollOffset + childMainAxisPosition(child)
+      : 0;
 
   @override
   bool hitTestChildren(

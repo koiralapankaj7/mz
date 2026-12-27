@@ -9,7 +9,7 @@ import '../support/table_harness.dart';
 
 String _text(int row) => '$row';
 
-double _s1Pixels(WidgetTester tester) => tester
+ScrollPosition _s1Position(WidgetTester tester) => tester
     .state<ScrollableState>(
       find
           .descendant(
@@ -18,8 +18,9 @@ double _s1Pixels(WidgetTester tester) => tester
           )
           .first,
     )
-    .position
-    .pixels;
+    .position;
+
+double _s1Pixels(WidgetTester tester) => _s1Position(tester).pixels;
 
 void main() {
   group('mz_table_tab_stop_test', () {
@@ -118,6 +119,45 @@ void main() {
       });
     }
   });
+
+  for (final shift in [false, true]) {
+    for (final focusOnEntry in [false, true]) {
+      testWidgets('${shift ? 'Shift+' : ''}Tab into a table that is scrolled '
+          'keeps its scroll (focusOnEntry: $focusOnEntry)', (tester) async {
+        final (before, after) = (FocusNode(), FocusNode());
+        addTearDown(before.dispose);
+        addTearDown(after.dispose);
+        await pumpApp(
+          tester,
+          Column(
+            children: [
+              Focus(focusNode: before, child: const SizedBox(height: 10)),
+              SizedBox(
+                height: 300,
+                child: MzTable.builder(
+                  rowCount: 200,
+                  columns: keyColumns(['a', 'b']),
+                  navigation: MzTableNavigation.cells(
+                    focusOnEntry: focusOnEntry,
+                  ),
+                ),
+              ),
+              Focus(focusNode: after, child: const SizedBox(height: 10)),
+            ],
+          ),
+        );
+        _s1Position(tester).jumpTo(500);
+        (shift ? after : before).requestFocus();
+        await tester.pump();
+        if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await key(tester, LogicalKeyboardKey.tab);
+        if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+        expect(before.hasFocus || after.hasFocus, isFalse);
+        expect(_s1Pixels(tester), 500);
+      });
+    }
+  }
 
   group('regressions & coverage', () {
     testWidgets('MzTableTraversalPolicy.of finds scope and oneStop clears '

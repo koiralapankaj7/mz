@@ -418,6 +418,28 @@ void main() {
     });
   }
 
+  testWidgets('a table in a cell keeps its scroll as an edit in it ends', (
+    tester,
+  ) async {
+    open(tester);
+    await page.show(_Place.cell);
+    final table = find.byWidgetPredicate(
+      (w) => w is MzTable && w.controller == page.inner,
+    );
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(of: table, matching: find.byType(Scrollable)).first,
+        )
+        .position;
+    await page.press(page.inner, 3, 'a');
+    await page.send(const SingleActivator(LogicalKeyboardKey.f2));
+    position.jumpTo(40);
+    await tester.pump();
+    await page.press(page.inner, 4, 'b');
+    expect(page.inner.draft.cell, isNull);
+    expect(position.pixels, 40);
+  });
+
   testWidgets(
     'the actions an app gives a table are not those of a table in it',
     (tester) async {

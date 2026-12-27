@@ -399,6 +399,8 @@
   in.
 - The keys of a table inside a detail or a cell act on that table, no longer on
   the one around it, and only one of the two has an open editor.
+- Shift+Tab into a scrolled table no longer scrolls it, nor does the end of an
+  edit in a table inside a cell scroll that table.
 
 **Touch**
 
