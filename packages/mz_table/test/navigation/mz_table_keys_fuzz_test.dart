@@ -521,8 +521,10 @@ Future<void> _run(WidgetTester tester, int seed, {int steps = 40}) async {
       continue;
     }
 
-    if (name.startsWith('page') && (before?.active ?? false)) {
-      // The rows it scrolls come to rest.
+    // The rows a page key scrolls come to rest, also those of the key before,
+    // which the reveal of a cell waits for.
+    while (scrolls.rows.hasClients &&
+        scrolls.rows.position.isScrollingNotifier.value) {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pump();
     }
