@@ -207,7 +207,10 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
   @override
   void onFailed(EventManager<void> manager, BaseError error) {
     isStored = false;
-    if (walk.batchPlaces[this] case final place?) walk.places[this] = place;
+    // A listener that heard of the failure before can have added it again.
+    if (hasEnded) {
+      if (walk.batchPlaces[this] case final place?) walk.places[this] = place;
+    }
     wasToldLate = false;
   }
 }
