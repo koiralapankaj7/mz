@@ -206,12 +206,17 @@ void main() {
         );
         await t.pump();
         expect(t.takeException(), isNull, reason: where);
-        expect(_missing(list), isEmpty, reason: where);
         expect(
           list.debugFullLayouts - estimates,
           lessThanOrEqualTo(1),
           reason: where,
         );
+        // Last rows lower than their estimates end the list above a view at its
+        // end. Where no correction may move the view, the physics take it back.
+        if (!corrected && list.itemChildren.containsKey(extents.length - 1)) {
+          await t.pumpAndSettle();
+        }
+        expect(_missing(list), isEmpty, reason: where);
       }
       expect(list.debugMostCorrections, lessThanOrEqualTo(2), reason: '$seed');
       await t.pumpWidget(const SizedBox());
