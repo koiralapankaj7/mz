@@ -653,7 +653,8 @@ void _checkInvariants(
     expect(rendered[id], isNotNull, reason: 'pinned footer $id missing $when');
   }
 
-  // Whatever pins leaves some of the viewport for rows.
+  // Whatever pins leaves some of the viewport for rows, if there are any.
+  if (entries.every((entry) => entry.kind != TestRowKind.item)) return;
   final pinnedEnd = chain.keys.fold<double>(
     0,
     (end, id) => math.max(end, rendered[id]?.bottom ?? 0),
