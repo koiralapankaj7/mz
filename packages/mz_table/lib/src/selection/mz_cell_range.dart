@@ -471,7 +471,7 @@ class MzCellRangeController extends ChangeNotifier {
         at = whole?.$1 ?? MzCellRange.cell(row ?? -1, range.anchorColumn);
         holds = row == null ? held : whole?.$2 ?? _rowsOf(at, table);
         final (end, on) = (held.focus, cursor.value);
-        if ((whole == null || range.anchorRow < 0) &&
+        if ((whole == null || range.anchorRow < 0 && at.anchorRow >= 0) &&
             row != null &&
             on != null &&
             !on.active &&

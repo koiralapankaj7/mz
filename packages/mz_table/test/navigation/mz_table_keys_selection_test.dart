@@ -233,6 +233,26 @@ void main() {
     await expectAlone('b3');
   });
 
+  testWidgets('new data leaves the cursor on the header after the selected row '
+      'went', (tester) async {
+    b = SelectionBench(tester, rows: ['g0', 1, 2]);
+    await b.pump();
+    await b.tap(1, 'a');
+    b.rows = ['g0'];
+    await b.refresh();
+    await b.key(_right, shift: true);
+    await b.key(_escape);
+    expect(b.range.ranges, const [MzCellRange.cell(-1, 'a')]);
+    await b.key(LogicalKeyboardKey.arrowUp);
+    expect(b.controller.cursor.value?.isHeader, isTrue);
+    for (final row in [4, 5]) {
+      b.rows = [...b.rows, row];
+      await b.refresh();
+      expect(tester.takeException(), isNull);
+      expect(b.controller.cursor.value?.isHeader, isTrue);
+    }
+  });
+
   testWidgets('leaving the detail of a row takes the cell the cursor goes to', (
     tester,
   ) async {
