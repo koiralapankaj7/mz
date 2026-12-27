@@ -189,7 +189,13 @@ class _Session {
           _change(before.keys);
       }
       final scrolled = position.pixels - at;
-      await t.pumpWidget(_host());
+      if (after == .box && kind == .jump) {
+        // Built anew, a masonry takes new estimates of its rows, also of the
+        // same ones: an extent that changes as the box is laid out.
+        await t.pump();
+      } else {
+        await t.pumpWidget(_host());
+      }
       final reason =
           'seed $seed: $this, step $step: ${kind.name}, $at -> '
           '${position.pixels} of ${position.maxScrollExtent}';
