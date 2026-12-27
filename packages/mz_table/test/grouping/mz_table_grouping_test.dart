@@ -1052,42 +1052,43 @@ void main() {
       expect((focusedKey(), focusedColumn()), ('r2', 'amount'));
     });
 
-    testWidgets('a group row focus leaves the range; copy still copies it', (
-      tester,
-    ) async {
-      String? clipboard;
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'Clipboard.setData') {
-            clipboard = (call.arguments as Map)['text'] as String?;
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    testWidgets(
+      'a group row focus leaves the range; copy ignores it while off data rows',
+      (tester) async {
+        String? clipboard;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           SystemChannels.platform,
-          null,
-        ),
-      );
-      await pumpGrouped(
-        tester,
-        table(
-          selection: const MzTableSelection.cells(),
-          clipboard: const MzTableClipboard(),
-        ),
-      );
-      await tapAmount(tester, 1);
-      await key(tester, LogicalKeyboardKey.arrowDown, shift: true);
-      final held = controller.range.ranges;
-      expect(held, isNotEmpty);
-      await key(tester, LogicalKeyboardKey.arrowDown);
-      expect(focusedKey(), 'West');
-      expect(controller.range.ranges, held);
-      await key(tester, LogicalKeyboardKey.keyC, control: true);
-      expect(clipboard!.split('\n'), hasLength(2));
-    });
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              clipboard = (call.arguments as Map)['text'] as String?;
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+        await pumpGrouped(
+          tester,
+          table(
+            selection: const MzTableSelection.cells(),
+            clipboard: const MzTableClipboard(),
+          ),
+        );
+        await tapAmount(tester, 1);
+        await key(tester, LogicalKeyboardKey.arrowDown, shift: true);
+        final held = controller.range.ranges;
+        expect(held, isNotEmpty);
+        await key(tester, LogicalKeyboardKey.arrowDown);
+        expect(focusedKey(), 'West');
+        expect(controller.range.ranges, held);
+        await key(tester, LogicalKeyboardKey.keyC, control: true);
+        expect(clipboard, isNull);
+      },
+    );
 
     // The legacy test/legacy/core/mz_sliver_table_text_scale_test.dart.
     testWidgets('group rows grow with the text size as data rows do', (

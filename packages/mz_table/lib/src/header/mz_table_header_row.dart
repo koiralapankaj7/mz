@@ -470,9 +470,10 @@ mixin MzHeaderGestures {
         final selection = table.selection;
         if ((selection?.cellSelection?.columns ?? false) &&
             column.can(.select)) {
-          delegate.keys.currentState!
-            ..rangeInput.tapHeader(column.id, add: add, extend: shift)
-            ..widget.focusNode.requestFocus();
+          final keys = delegate.keys.currentState!;
+          keys.rangeInput.tapHeader(column.id, add: add, extend: shift);
+          if (keys.cursorOffCell) keys.widget.controller.cursor.clear();
+          keys.widget.focusNode.requestFocus();
         } else if (table.columnResizing != null && table.navigation == null) {
           delegate.selectResizeColumn(column.id);
           delegate.keys.currentState?.widget.focusNode.requestFocus();

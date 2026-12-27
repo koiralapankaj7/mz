@@ -3,7 +3,6 @@
 library;
 
 import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_width.dart';
@@ -99,9 +98,9 @@ class MzColumnType {
   /// [parseNumber] with [decimalSeparator] and [groupSeparator].
   ///
   /// When [editable] is `true`, builds an [MzCellTextEditor] configured with a
-  /// signed decimal keyboard and optional [editorStyle]; when [parse] is
-  /// `null`, attaches a [FilteringTextInputFormatter] permitting numeric
-  /// characters and separators.
+  /// signed decimal keyboard and optional [editorStyle]. Input is not silently
+  /// stripped; invalid numeric text is rejected on commit by [parse] (or
+  /// [parseNumber]).
   ///
   /// The [decimals] argument must be `null` or in `0..20`. The
   /// [decimalSeparator] must be a single character, [groupSeparator] must be
@@ -128,19 +127,6 @@ class MzColumnType {
       'decimalSeparator must be one character and groupSeparator at most '
       'one, and they must differ',
     );
-    final allowed = parse != null
-        ? null
-        : FilteringTextInputFormatter.allow(
-            RegExp(
-              [
-                // U+2212 too: kept, not stripped from pasted text. And the
-                // text of a value that is no number, as long as it is edited.
-                '[0-9+eE\u2212-]|NaN|Infinity',
-                RegExp.escape(decimalSeparator),
-                if (groupSeparator.isNotEmpty) RegExp.escape(groupSeparator),
-              ].join('|'),
-            ),
-          );
     String localized(String text) =>
         decimalSeparator == '.' ? text : text.replaceAll('.', decimalSeparator);
     String show(Object? v) => switch (v) {
@@ -205,7 +191,6 @@ class MzColumnType {
                 decimal: true,
                 signed: true,
               ),
-              inputFormatters: [?allowed],
             ),
     );
   }

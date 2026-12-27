@@ -226,14 +226,18 @@ void main() {
       expect((await b.paste('v')).keys.toSet(), b.shown);
     });
 
-    testWidgets('stays as the keys reach a group row', (tester) async {
+    testWidgets('ignores commands when the keys reach a group row', (
+      tester,
+    ) async {
       final b = SelectionBench(tester, rows: [0, 'g', 1])
         ..ticked = const MzSelectedRows({1});
       await b.pump(selection: b.both);
       await b.tap(0, 'b');
       await b.key(LogicalKeyboardKey.arrowDown);
       expect(b.controller.cursor.value?.row, 1);
-      expect(await b.delete(), {'b0'});
+      expect(b.shown, {'b0'});
+      expect(await b.delete(), isEmpty);
+      expect(await b.copy(), isNull);
     });
 
     testWidgets('is the focused row in row focus', (tester) async {

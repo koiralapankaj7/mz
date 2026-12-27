@@ -158,9 +158,8 @@ void main() {
     });
 
     group('the number editor', () {
-      testWidgets('starts from every digit, keeps digits only, commits a num', (
-        tester,
-      ) async {
+      testWidgets('starts from every digit, rejects non-numeric text, commits '
+          'a num', (tester) async {
         await pumpTable(
           tester,
           table(
@@ -177,7 +176,12 @@ void main() {
         final field = tester.widget<EditableText>(editorField);
         expect(field.keyboardType.decimal, isTrue);
         await typeInEditor(tester, '12x.5');
-        expect(editorText(tester), '12.5');
+        expect(editorText(tester), '12x.5');
+        await submitEditor(tester);
+        expect(editorField, findsOneWidget);
+        expect(controller.draft.error, isNotNull);
+        expect(app.ends.where((e) => !e.cancelled), isEmpty);
+        await typeInEditor(tester, '12.5');
         await submitEditor(tester);
         expect(app.ends.single.value, 12.5);
         expect(app.ends.single.oldValue, 2.125);

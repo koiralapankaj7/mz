@@ -167,6 +167,16 @@ class _Run {
     final cells = selected.map(name).toSet();
     expect(bench.shown, cells, reason: step);
     if (cells.isEmpty) return;
+    final offCell =
+        (bench.controller.cursor.value?.isHeader ?? false) ||
+        (cursor != null && bench.locked.contains(cursor!.$1));
+    if (offCell) {
+      expect(await bench.delete(), isEmpty, reason: step);
+      expect(await bench.cut(), isEmpty, reason: step);
+      expect(await bench.copy(), isNull, reason: step);
+      expect(await bench.paste('x'), isEmpty, reason: step);
+      return;
+    }
     expect(await bench.delete(), cells, reason: step);
     expect(await bench.cut(), cells, reason: step);
     expect(

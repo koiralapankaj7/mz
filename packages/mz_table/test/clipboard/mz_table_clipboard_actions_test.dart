@@ -122,6 +122,11 @@ void main() {
         await h.pump(
           tester,
           columns: [
+            MzColumn.rowNumber(
+              id: 'b',
+              width: const MzColumnWidth.fixed(100),
+              pin: MzColumnPin.none,
+            ),
             MzColumn(
               id: 'a',
               width: const MzColumnWidth.fixed(100),
@@ -129,11 +134,6 @@ void main() {
                 text: 'rich',
                 children: [TextSpan(text: '$row')],
               ),
-            ),
-            MzColumn.rowNumber(
-              id: 'b',
-              width: const MzColumnWidth.fixed(100),
-              pin: MzColumnPin.none,
             ),
           ],
         );
@@ -658,7 +658,7 @@ void main() {
       expect(controller.range.ranges, [const MzCellRange(1, 'b', 1, 'b')]);
       clipboard.text = null;
       await press(tester, LogicalKeyboardKey.keyC, control: true);
-      expect(clipboard.text, 'b1');
+      expect(clipboard.text, isNull);
     }, variant: linux);
 
     testWidgets('without range selection the keys select one cell', (

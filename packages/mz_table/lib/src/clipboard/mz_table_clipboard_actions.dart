@@ -18,8 +18,8 @@ import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
 
 /// A copied line: the columns it was read from (id and kind) and its values,
-/// [_textOnly] where the text has none behind it and [_hole] where the cell
-/// was not selected.
+/// [_Mark.text] where the text has none behind it and [_Mark.hole] where the
+/// cell was not selected.
 typedef _CopiedLine = (List<(Object, MzCellEditorKind?)>, List<Object?>);
 
 typedef _CopiedGrid = ({List<List<String>> texts, List<_CopiedLine> lines});
@@ -27,9 +27,6 @@ typedef _CopiedGrid = ({List<List<String>> texts, List<_CopiedLine> lines});
 /// The cells of a selection by what they are of, to find them again after a
 /// wait: the rows of each block and the ids of its columns.
 typedef _HeldCells = List<(List<MzScreenPointer>, Set<Object>)>;
-
-const _Mark _textOnly = _Mark.text;
-const _Mark _hole = _Mark.hole;
 
 enum _Mark { text, hole }
 
@@ -82,21 +79,41 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
 
   // ---- The selection ------------------------------------------------------
 
-  /// The cells a command acts on: those of the ranges when there are any, even
-  /// if they show nothing; else those of the ticked rows; else the focused
+  /// Whether the cursor rests off a selectable data cell (header, non-data row,
+  /// or unselectable column in cell focus).
+  bool get cursorOffCell => _off(false);
+
+  bool _off(bool box) {
+    if (widget.controller.cursor.value?.isHeader ?? false) return true;
+    if (cursorAt() case (final r, final c)) {
+      final col = widget.leaves[c];
+      return !widget.delegate.rowKindAt(r).isRow ||
+          (_cellFocus &&
+              !MzSelectionResolution.takesColumn(col) &&
+              (!box || col.id != widget.selection?.checkboxColumn?.id));
+    }
+    return false;
+  }
+
+  MzSelectionResolution get _empty => resolveRanges(const []);
+
+  /// The cells a command acts on: none when the cursor rests on the header or a
+  /// non-data row; else those of the ranges (none when the cursor rests on an
+  /// unselectable column in cell focus); else those of the ticked rows (none on
+  /// an unselectable column other than the checkbox column); else the focused
   /// cell, in row focus its row.
   MzSelectionResolution resolveSelection() {
-    final ranges = widget.controller.range.ranges;
-    if (ranges.isNotEmpty) return resolveRanges(ranges);
-    if (widget.selection?.selected case final ticked? when !ticked.isEmpty) {
-      return resolveRanges(const [], ticked: ticked);
-    }
-    return _focusedCell;
+    final r = widget.controller.range.ranges;
+    if (r.isNotEmpty) return cursorOffCell ? _empty : resolveRanges(r);
+    final t = widget.selection?.selected;
+    return t != null && !t.isEmpty
+        ? (_off(true) ? _empty : resolveRanges(const [], ticked: t))
+        : _focusedCell;
   }
 
   MzSelectionResolution get _focusedCell => switch (cursorAt()) {
     (final row, final column) => _opened(row, widget.leaves[column].id),
-    null => resolveRanges(const []),
+    null => _empty,
   };
 
   /// The cells of [ranges], or of the [ticked] rows instead, in [rows] instead
@@ -121,15 +138,12 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
 
   // The cell of [row] in [column] by itself; its row without a column or where
   // no cell takes the focus.
-  MzSelectionResolution _opened(int row, Object? column) {
-    final leaves = widget.leaves;
-    return resolveRanges([
-      if (column != null && _cellFocus)
-        MzCellRange.cell(row, column)
-      else if (leaves.isNotEmpty)
-        MzCellRange(row, leaves.first.id, row, leaves.last.id),
-    ]);
-  }
+  MzSelectionResolution _opened(int row, Object? column) => resolveRanges([
+    if (column != null && _cellFocus)
+      MzCellRange.cell(row, column)
+    else if (widget.leaves.isNotEmpty)
+      MzCellRange(row, widget.leaves.first.id, row, widget.leaves.last.id),
+  ]);
 
   /// What the context menu acts on, opened on [row] (cell [column]): the
   /// selection when it holds that cell, else the cell, or its row where the
@@ -139,8 +153,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     final selected = resolveSelection();
     if (selected.contains(row, column)) return selected;
     for (final id in {column, null}) {
-      final opened = _opened(row, id);
-      if (!opened.isEmpty) return opened;
+      if (_opened(row, id) case final o when !o.isEmpty) return o;
     }
     return selected;
   }
@@ -162,7 +175,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
       texts.add([
         for (final c in columns) leaves[c].title ?? '${leaves[c].id}',
       ]);
-      lines.add((sources, List.filled(columns.length, _textOnly)));
+      lines.add((sources, List.filled(columns.length, _Mark.text)));
     }
     for (final (rows, places) in taken) {
       final held = places.toSet();
@@ -172,7 +185,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
             if (held.contains(c))
               _copiedCell(leaves[c], r)
             else
-              ('', held.contains(_startOf(r, c)) ? _textOnly : _hole),
+              ('', held.contains(_startOf(r, c)) ? _Mark.text : _Mark.hole),
         ];
         texts.add([for (final (text, _) in line) text]);
         lines.add((sources, [for (final (_, value) in line) value]));
@@ -196,18 +209,15 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     }
     final columns = {for (final block in cells.blocks) ...block.columns}.length;
     if (rows * columns <= held * 10 + 1000) return false;
-    if (cursorAt() case (final row, final column)) {
-      widget.onTip?.call(
-        MzCellTip(
-          MzScreenPointer.at(
-            widget.delegate,
-            row,
-            column: widget.leaves[column].id,
-            by: .keys,
-          ),
-          message: MzTableLocalizations.of(context).severalSelections,
-        ),
+    if (cursorAt() case (final row, final col)) {
+      final at = MzScreenPointer.at(
+        widget.delegate,
+        row,
+        column: widget.leaves[col].id,
+        by: .keys,
       );
+      final msg = MzTableLocalizations.of(context).severalSelections;
+      widget.onTip?.call(MzCellTip(at, message: msg));
     }
     return true;
   }
@@ -256,10 +266,9 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   (List<_CopiedLine>, bool)? _copiedLines(String text) {
     String unix(String text) => text.replaceAll('\r\n', '\n');
     final copy = _lastCopy;
-    if (copy == null || unix(copy.text) != unix(text)) {
-      return _lastCopy = null;
-    }
-    return (copy.lines, identical(copy.table.target, widget.controller));
+    return copy == null || unix(copy.text) != unix(text)
+        ? _lastCopy = null
+        : (copy.lines, identical(copy.table.target, widget.controller));
   }
 
   /// Whether a copy (or a cut) has a clipboard and cells to act on.
@@ -288,11 +297,8 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     MzSelectionResolution? cells,
   }) async {
     final copied = cells ?? resolveSelection();
-    if (copied.isEmpty) return false;
-    final grid = _gridOf(
-      copied,
-      headers: headers || (widget.clipboard?.copyHeaders ?? false),
-    );
+    final all = headers || (widget.clipboard?.copyHeaders ?? false);
+    final grid = copied.isEmpty ? null : _gridOf(copied, headers: all);
     return grid != null && await _setClipboard(grid);
   }
 
@@ -304,25 +310,24 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   @protected
   Future<void> cutCells() async {
     final cells = resolveSelection();
-    if (widget.clipboard == null || cells.isEmpty) return;
-    final grid = _gridOf(cells, headers: false);
+    final grid = widget.clipboard == null || cells.isEmpty
+        ? null
+        : _gridOf(cells, headers: false);
     if (grid == null) return;
     final held = _hold(cells);
     // Refused, the cells keep their values.
-    if (!await _setClipboard(grid) || !mounted) return;
-    _report(_find(held), grid.texts);
+    if (await _setClipboard(grid) && mounted) _report(_find(held), grid.texts);
   }
 
   // Reports [taken] cut with its [grid], or cleared where no cut is asked for.
   void _report(List<MzTakenCells> taken, [List<List<String>>? grid]) {
-    final clipboard = widget.clipboard;
     final cells = mzCellsOf(taken, widget.leaves);
     final ranges = mzRangesOf(taken, widget.leaves);
     if (ranges.isEmpty) return;
-    if ((grid, clipboard?.onCut) case (final grid?, final onCut?)) {
-      onCut(MzCellCut(ranges, grid, cells: cells));
+    if ((grid, widget.clipboard?.onCut) case (final g?, final onCut?)) {
+      onCut(MzCellCut(ranges, g, cells: cells));
     } else {
-      clipboard?.onClear?.call(MzCellClear(ranges, cells: cells));
+      widget.clipboard?.onClear?.call(MzCellClear(ranges, cells: cells));
     }
   }
 
@@ -402,7 +407,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
         copied != null &&
         line < copied.$1.length &&
         index < copied.$1[line].$2.length &&
-        identical(copied.$1[line].$2[index], _hole);
+        identical(copied.$1[line].$2[index], _Mark.hole);
     final parsed = [
       for (final (i, line) in mzParseTsv(text).indexed)
         [

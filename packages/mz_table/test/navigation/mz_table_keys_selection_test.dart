@@ -422,4 +422,84 @@ void main() {
     expect(cursor(), 'c1');
     expect(b.shown, {'c1'});
   });
+
+  group('commands ignore stale selection when cursor is off data cells '
+      '(N-379)', () {
+    Future<void> expectNoCommand() async {
+      expect(await b.delete(), isEmpty);
+      expect(await b.cut(), isEmpty);
+      expect(await b.copy(), isNull);
+      expect(await b.paste('x'), isEmpty);
+    }
+
+    testWidgets('unselectable editable column after Tab from editor', (
+      tester,
+    ) async {
+      b = SelectionBench(tester)..locked = {'b'};
+      await b.pump(editing: const MzTableEditing());
+      await b.tap(1, 'a');
+      await b.key(_edit);
+      await b.key(_tab);
+      await b.key(_escape);
+      expect(cursor(), 'b1');
+      await expectNoCommand();
+    });
+
+    testWidgets('group row in cell focus and row focus', (tester) async {
+      b = SelectionBench(tester, rows: [0, 1, 'g0', 2, 3]);
+      await b.pump();
+      await b.tap(1, 'a');
+      await b.key(_down);
+      expect(cursor(), 'ag0');
+      await expectNoCommand();
+
+      b = SelectionBench(tester, rows: [0, 1, 'g0', 2, 3]);
+      await b.pump(rowFocus: true, selection: b.rowsAlone);
+      await b.tap(1, 'a');
+      await b.key(_down);
+      expect(b.controller.cursor.value?.rowKey, 'g0');
+      await expectNoCommand();
+    });
+
+    testWidgets('header row after ArrowUp from first row', (tester) async {
+      b = SelectionBench(tester);
+      await b.pump();
+      await b.tap(0, 'a');
+      await b.key(LogicalKeyboardKey.arrowUp);
+      expect(b.controller.cursor.value?.isHeader, isTrue);
+      await expectNoCommand();
+    });
+
+    testWidgets('checkbox column in cell focus, also with ticked rows', (
+      tester,
+    ) async {
+      b = SelectionBench(tester)..ticked = const MzSelectedRows({2});
+      await b.pump(selection: b.both);
+      await b.tap(1, 'a');
+      await b.key(LogicalKeyboardKey.arrowLeft);
+      expect(b.controller.cursor.value?.column, 'select');
+      await expectNoCommand();
+    });
+
+    testWidgets('row focus with checkbox column still acts on data row', (
+      tester,
+    ) async {
+      b = SelectionBench(tester);
+      await b.pump(rowFocus: true, selection: b.rowsAlone);
+      await b.tap(1, 'a');
+      expect(await b.delete(), {'a1', 'b1', 'c1'});
+    });
+
+    testWidgets('column header click after checkbox clears off-cell cursor', (
+      tester,
+    ) async {
+      b = SelectionBench(tester);
+      await b.pump(selection: b.both);
+      await b.tap(1, 'select');
+      expect(b.controller.cursor.value?.column, 'select');
+      await b.tapHeader('b');
+      expect(await b.copy(), 'b0\nb1\nb2\nb3\nb4\nb5');
+      expect(await b.delete(), {'b0', 'b1', 'b2', 'b3', 'b4', 'b5'});
+    });
+  });
 }
