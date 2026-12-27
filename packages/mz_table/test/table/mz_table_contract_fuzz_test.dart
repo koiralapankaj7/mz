@@ -3538,6 +3538,9 @@ void _groupedAndColumns() {
               expect(now, r, reason: '$log: an edit of a gone row');
             }
             await sendKey(tester, LogicalKeyboardKey.escape);
+            // An edit whose cell is gone waits for it, which the next round
+            // may bring back.
+            controller.endEdit();
           case _Open.overflowTip:
             await tester.pump(const Duration(milliseconds: 300));
             await tester.pump();
