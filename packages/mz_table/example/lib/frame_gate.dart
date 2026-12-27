@@ -536,7 +536,9 @@ Future<Map<String, Object?>> _run(
           TableScene.jumpUnpacedTwin:
         if (frame % 16 < 8) {
           drag ??= position.drag(DragStartDetails(), () {});
-          var delta = direction * position.maxScrollExtent / 200;
+          // From the middle the end is no whole number of steps away, so the
+          // drags back rest at other rows than those on the way there.
+          var delta = direction * position.maxScrollExtent / 203;
           final to = position.pixels + delta;
           if (to < 0 || to > position.maxScrollExtent) {
             direction = -direction;
