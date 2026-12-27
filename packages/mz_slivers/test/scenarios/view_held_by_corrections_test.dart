@@ -192,6 +192,10 @@ class _Run {
     return {for (final row in tops.keys.toList()..sort()) row: tops[row]!};
   }
 
+  /// Checks that the rows of [before] that are still on screen moved up [by].
+  ///
+  /// With [firstOnly] that is the first one, below which the list can have
+  /// become shorter: at its end the view ends with it, and the row moves down.
   void check(
     Map<int, double> before,
     double by,
@@ -199,11 +203,16 @@ class _Run {
     bool firstOnly = false,
   }) {
     final after = tops();
+    final position = controller.position;
+    final isAtEnd = firstOnly && position.pixels == position.maxScrollExtent;
     for (final row in firstOnly ? before.keys.take(1) : before.keys) {
       if (after[row] case final top?) {
+        final held = before[row]! - by;
         expect(
           top,
-          moreOrLessEquals(before[row]! - by, epsilon: 0.01),
+          isAtEnd
+              ? greaterThanOrEqualTo(held - 0.01)
+              : moreOrLessEquals(held, epsilon: 0.01),
           reason: '$reason, row $row',
         );
       }
