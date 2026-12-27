@@ -358,6 +358,10 @@ const _texts = {
   "password='a'\"'\"'b\nSECRET'\nuser=bob": 'password=$_mask\nuser=bob',
   "run 'password: 'SECRET'' as bob\nuser: bob":
       "run 'password: $_mask\nuser: bob",
+  // The quote that ends a string can begin the one of a name in it.
+  "session: ' token: '''\nSECRET'''\nuser: bob": 'session: $_mask\nuser: bob',
+  "session: ' token: \"a'\"\"\nSECRET\"\nuser: bob":
+      'session: $_mask\nuser: bob',
   // What only looks like the start of a heredoc or a stack trace.
   'secrets:\n  - cat <<EOF\n    a\n    EOF\n  - SECRET\nuser: bob':
       'secrets:\n  $_mask\nuser: bob',

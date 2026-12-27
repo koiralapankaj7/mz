@@ -437,12 +437,14 @@ final class _SecretMasker {
   // is behind it can be long.
   final _lasts = <(int, RegExp, RegExp?), ({int last, bool isOver})>{};
 
-  // The end of the last container, of the last strings without anything between
-  // them and of the last here-document that is a value itself. What begins in
-  // one ends with it or before.
+  // The end of the last container and of the last here-document that is a value
+  // itself. What begins in one ends with it or before.
   int _containerStop = 0;
-  int _stringsStop = 0;
   int _documentStop = 0;
+
+  // The end of the strings without anything between them, for each one that was
+  // read. The quote that ends one can begin another for a name in it.
+  final _stringsStops = <int, int>{};
 
   // The last command or string of a shell script. What begins in one that never
   // ends has no end either.
@@ -807,6 +809,7 @@ final class _SecretMasker {
     final first = opening < text.length ? text.codeUnitAt(opening) : 0;
     var stop = start;
     var isBlock = false;
+    var isJoined = false;
     var quote = keyQuote;
     var rest = end;
     RegExp? after = keyQuote != null
@@ -823,7 +826,8 @@ final class _SecretMasker {
           : _endOfString(opening, level);
       if (keyQuote == null && level == 0) {
         final behind = _behindStrings(stop);
-        if (behind > stop) quote = null;
+        isJoined = behind > stop;
+        if (isJoined) quote = null;
         stop = behind;
       }
     } else if (isShell && text.startsWith(_input, start)) {
@@ -868,6 +872,12 @@ final class _SecretMasker {
       }
     }
     if (isSure && isOver) {
+      // Joined strings can also be the ends of other ones, whose name is in the
+      // first of these: `session: ' token: '''`.
+      if (isJoined) {
+        _valueStop = _valueWords = last;
+        return _goOn(from);
+      }
       _startPair(last);
       return _goOn(last);
     }
@@ -1029,12 +1039,20 @@ final class _SecretMasker {
   /// them. They are one text: a quote of YAML is written twice in a string,
   /// and a shell joins them.
   int _behindStrings(int index) {
-    if (index < _stringsStop) return _stringsStop;
+    final openings = <int>[];
     var stop = index;
     while (stop < text.length && _isQuote(text.codeUnitAt(stop))) {
+      if (_stringsStops[stop] case final known?) {
+        stop = known;
+        break;
+      }
+      openings.add(stop);
       final next = _endOfString(stop, 0);
       if (next == text.length && text[next - 1] != text[stop]) break;
-      _stringsStop = stop = next;
+      stop = next;
+    }
+    for (final opening in openings) {
+      _stringsStops[opening] = stop;
     }
     return stop;
   }
