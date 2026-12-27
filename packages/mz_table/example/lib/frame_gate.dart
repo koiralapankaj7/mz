@@ -574,7 +574,7 @@ Future<Map<String, Object?>> _run(
   final sizes = mountRows.isEmpty ? List.filled(mounts, rows) : mountRows;
   for (var m = 0; m < sizes.length; m++) {
     if (m > 0) await host.present(const SizedBox.shrink());
-    _work(busy);
+    await _work(busy);
     final start = _nowMicros();
     await host.present(
       _scene(scene, look, sizes[m], vertical, horizontal, controller),
@@ -606,7 +606,7 @@ Future<Map<String, Object?>> _run(
   }
   // Start in the middle, far from both ends: a far jump, whose frames
   // are judged each on its own too.
-  _work(busy);
+  await _work(busy);
   final jumpStart = _nowMicros();
   position.jumpTo(position.maxScrollExtent / 2);
   if (_navigates(scene)) {
@@ -733,8 +733,12 @@ Future<Map<String, Object?>> _run(
 
 /// Keeps the processor busy for [time]. Between cheap frames it rests and
 /// slows down, so the next dear frame takes longer than after dear ones. A
-/// scene and its Flutter twin start a mount and a jump alike after this.
-void _work(Duration time) {
+/// scene and its Flutter twin start a mount and a jump alike after this. The
+/// last frame is drawn first: a frame lasts until its drawing ends, and would
+/// count this work as its own.
+Future<void> _work(Duration time) async {
+  if (time == Duration.zero) return;
+  await Future<void>.delayed(const Duration(milliseconds: 20));
   final watch = Stopwatch()..start();
   while (watch.elapsed < time) {}
 }
