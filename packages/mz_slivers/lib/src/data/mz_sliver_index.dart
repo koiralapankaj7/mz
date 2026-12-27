@@ -56,6 +56,7 @@ class MzSliverIndex {
       _runStart = t.runStart,
       _runExtent = t.runExtent,
       _sums = _ExtentSums(c._writer._rows, t),
+      _undeclared = c._undeclared,
       _measuring = _MeasuringItems.none,
       pinnedIndicesSorted = c.pinnedIndicesSorted,
       headerIndices = pins.at,
@@ -85,6 +86,7 @@ class MzSliverIndex {
       _runStart = of._runStart,
       _runExtent = of._runExtent,
       _sums = of._sums,
+      _undeclared = of._undeclared,
       pinnedIndicesSorted = of.pinnedIndicesSorted,
       headerIndices = of.headerIndices,
       headerBoundaries = of.headerBoundaries,
@@ -155,6 +157,9 @@ class MzSliverIndex {
 
   final _ExtentSums _sums;
 
+  // The items that declare no extent, by estimate kind.
+  final List<_Stretches> _undeclared;
+
   // The items that measure although their run declares an extent.
   final _MeasuringItems _measuring;
 
@@ -171,7 +176,7 @@ class MzSliverIndex {
     final kinds = [for (final i in at) estimateKindAt(i)];
     return MzSliverIndex._measuring(
       this,
-      _MeasuringItems.ones(at, kinds, [for (final i in at) runExtentAt(i)]),
+      _MeasuringItems(at, kinds, [for (final i in at) runExtentAt(i)]),
     );
   }
 
@@ -282,13 +287,12 @@ class MzSliverIndex {
   /// How many of the items before [index] declare no extent and are of estimate
   /// [kind] ([estimateKindAt]), in O(log segments).
   int measuringBefore(int index, int kind) =>
-      _sums.measuring.before(index, kind) + _measuring.before(index, kind);
+      _undeclared[kind].before(index) + _measuring.byKind[kind].before(index);
 
   /// The extent of the items before [index]: the declared ones, and
   /// [estimates] by kind of the others.
   double extentBefore(int index, List<double> estimates) {
     var sum = declaredBefore(index);
-    if (_sums.measuring.starts.isEmpty && _measuring.starts.isEmpty) return sum;
     for (var kind = 0; kind < mzEstimateKinds; kind++) {
       final count = measuringBefore(index, kind);
       if (count != 0) sum += count * estimates[kind];
@@ -356,9 +360,14 @@ class MzSliverIndex {
   ///
   /// O(log segments).
   int firstUndeclaredUnpinned([int start = 0]) {
-    final a = _sums.measuring.firstUnpinned(start);
-    final b = _measuring.firstUnpinned(start);
-    return a < 0 || (b >= 0 && b < a) ? b : a;
+    var first = -1;
+    for (final kind in const [mzEstimateItem, mzEstimateLoose]) {
+      for (final items in [_undeclared[kind], _measuring.byKind[kind]]) {
+        final item = items.firstFrom(start);
+        if (item >= 0 && (first < 0 || item < first)) first = item;
+      }
+    }
+    return first;
   }
 
   /// Sorted list of pinned (header + footer) item indices.
@@ -866,77 +875,84 @@ int _estimateKind(int flags, int sectionDepth) => switch (flags) {
   _ => sectionDepth == -1 ? mzEstimateItem : mzEstimateLoose,
 };
 
-// Stretches of items that measure, each of one estimate kind, and how many
-// of each kind lie before them.
-final class _MeasuringItems {
-  _MeasuringItems(this.starts, this._kinds, this._counts, [this._declared]);
+int _estimateKindOf(MzSliverItemKind kind) => kind.isItem
+    ? mzEstimateItem
+    : !kind.pinned
+    ? mzEstimateLoose
+    : kind.isHeader
+    ? mzEstimateHeader
+    : mzEstimateFooter;
 
-  // Single items [at], ascending, of [kinds], whose runs declare [extents].
-  factory _MeasuringItems.ones(
-    List<int> at,
-    List<int> kinds,
-    List<double> extents,
-  ) {
-    final sums = Float64List(at.length + 1);
-    final counts = Int32List((at.length + 1) * mzEstimateKinds);
-    for (var k = 0; k < at.length; k++) {
-      sums[k + 1] = sums[k] + extents[k];
-      _addTo(counts, k, kinds[k], 1);
-    }
-    return _MeasuringItems(at, kinds, counts, sums);
-  }
-
-  static final none = _MeasuringItems.ones(const [], const [], const []);
-
-  final List<int> starts;
-  final List<int> _kinds;
-
-  // Per stretch and after the last, [mzEstimateKinds] numbers: the items of
-  // each kind before it.
-  final Int32List _counts;
-
-  // Per stretch and after the last, what the runs of the items before it
-  // declare.
-  final Float64List? _declared;
+// Stretches of items of one estimate kind that measure, and how many of them
+// lie before each stretch.
+final class _Stretches {
+  final _starts = <int>[];
+  final _counts = <int>[0];
 
   // The stretch last found.
   int _cursor = 0;
 
-  // Writes the counts after stretch [k], [count] items of [kind].
-  static void _addTo(Int32List counts, int k, int kind, int count) {
-    final at = k * mzEstimateKinds;
-    for (var j = 0; j < mzEstimateKinds; j++) {
-      counts[at + mzEstimateKinds + j] =
-          counts[at + j] + (j == kind ? count : 0);
+  void add(int from, int to) {
+    _counts.add(_counts[_starts.length] + to - from);
+    _starts.add(from);
+  }
+
+  // The number of items before [index].
+  int before(int index) {
+    final k = _cursor = _placeFrom(_starts, index, _cursor);
+    if (k == 0) return 0;
+    final past = _counts[k - 1];
+    return past + math.min(_counts[k] - past, index - _starts[k - 1]);
+  }
+
+  // The first item from [index], or -1.
+  int firstFrom(int index) {
+    if (before(index + 1) > before(index)) return index;
+    final k = _placeFrom(_starts, index, _cursor);
+    return k < _starts.length ? _starts[k] : -1;
+  }
+
+  static List<_Stretches> byKind() =>
+      List.generate(mzEstimateKinds, (_) => _Stretches());
+}
+
+// The first place in [starts] of [index] or later, looked for at [near] first.
+int _placeFrom(List<int> starts, int index, int near) =>
+    (near == 0 || starts[near - 1] < index) &&
+        (near == starts.length || starts[near] >= index)
+    ? near
+    : mzLowerBound(starts, index);
+
+// Single items that measure although their run declares an extent: [starts],
+// ascending.
+final class _MeasuringItems {
+  _MeasuringItems(this.starts, List<int> kinds, List<double> extents)
+    : _declared = Float64List(starts.length + 1) {
+    for (var k = 0; k < starts.length; k++) {
+      _declared[k + 1] = _declared[k] + extents[k];
+      byKind[kinds[k]].add(starts[k], starts[k] + 1);
     }
   }
 
-  // The first stretch that starts at [index] or later.
-  int _from(int index) {
-    final k = _cursor;
-    if ((k == 0 || starts[k - 1] < index) &&
-        (k == starts.length || starts[k] >= index)) {
-      return k;
-    }
-    return _cursor = mzLowerBound(starts, index);
-  }
+  static final none = _MeasuringItems(const [], const [], const []);
+
+  final List<int> starts;
+  final List<_Stretches> byKind = _Stretches.byKind();
+
+  // Per item and after the last, what the runs of those before it declare.
+  final Float64List _declared;
+
+  // The place last found.
+  int _cursor = 0;
+
+  int _from(int index) => _cursor = _placeFrom(starts, index, _cursor);
 
   bool holds(int index) {
     final k = _from(index);
     return k < starts.length && starts[k] == index;
   }
 
-  // The number of items of [kind] before [index].
-  int before(int index, int kind) {
-    final k = _from(index);
-    if (k == 0) return 0;
-    final count = _counts[k * mzEstimateKinds + kind];
-    if (_kinds[k - 1] != kind) return count;
-    final past = _counts[(k - 1) * mzEstimateKinds + kind];
-    return past + math.min(count - past, index - starts[k - 1]);
-  }
-
-  double declaredBefore(int index) => _declared?[_from(index)] ?? 0;
+  double declaredBefore(int index) => _declared[_from(index)];
 
   // The first item after [index], up to [end], that measures when [index]
   // does not, or the other way round.
@@ -946,26 +962,9 @@ final class _MeasuringItems {
     if (k < starts.length && starts[k] == index) return index + 1;
     return k < starts.length ? math.min(end, starts[k]) : end;
   }
-
-  // The first item from [start] of a kind that does not pin, or -1.
-  int firstUnpinned(int start) {
-    int unpinned(int k) =>
-        _counts[k * mzEstimateKinds + mzEstimateItem] +
-        _counts[k * mzEstimateKinds + mzEstimateLoose];
-    final past = before(start, mzEstimateItem) + before(start, mzEstimateLoose);
-    if (past == unpinned(starts.length)) return -1;
-    var lo = 0;
-    var hi = starts.length - 1;
-    while (lo < hi) {
-      final mid = (lo + hi) >>> 1;
-      unpinned(mid + 1) > past ? hi = mid : lo = mid + 1;
-    }
-    return math.max(start, starts[lo]);
-  }
 }
 
-// What the declared extents before a run sum to, and the items that declare
-// none, as an index is first asked.
+// What the declared extents before a run sum to, as an index is first asked.
 final class _ExtentSums {
   _ExtentSums(this._itemCount, this._t);
 
@@ -985,31 +984,6 @@ final class _ExtentSums {
       sum += (_endOf(starts, r) - starts[r]) * extents[r];
     }
     return sums;
-  }();
-
-  late final _MeasuringItems measuring = () {
-    final t = _t;
-    final starts = <int>[];
-    final kinds = <int>[];
-    final ends = <int>[];
-    var s = 0;
-    for (var r = 0; r < t.runStart.length; r++) {
-      if (!t.runExtent[r].isNaN) continue;
-      final end = _endOf(t.runStart, r);
-      for (var i = t.runStart[r]; i < end; i = ends.last) {
-        while (_endOf(t.segStart, s) <= i) {
-          s++;
-        }
-        starts.add(i);
-        kinds.add(_estimateKind(t.segFlags[s], t.segSectionDepth[s]));
-        ends.add(math.min(end, _endOf(t.segStart, s)));
-      }
-    }
-    final counts = Int32List((starts.length + 1) * mzEstimateKinds);
-    for (var k = 0; k < starts.length; k++) {
-      _MeasuringItems._addTo(counts, k, kinds[k], ends[k] - starts[k]);
-    }
-    return _MeasuringItems(starts, kinds, counts);
   }();
 }
 
@@ -1038,6 +1012,20 @@ final class _IndexCompiler {
   // The kind of the plain items last placed: more of them join their segment.
   MzSliverItemKind? _runKind;
 
+  // The items that declare no extent, by estimate kind, but for the stretch the
+  // last item is in, which is from [_stretchFrom] on.
+  final List<_Stretches> _undeclared = _Stretches.byKind();
+  _Stretches? _stretch;
+  int _stretchFrom = 0;
+
+  // The items from the next one on are of [next], or declare an extent.
+  void _toStretch(_Stretches? next) {
+    if (identical(next, _stretch)) return;
+    _stretch?.add(_stretchFrom, _writer._rows);
+    _stretch = next;
+    _stretchFrom = _writer._rows;
+  }
+
   void _closeTo(int level) {
     while (_open != null && _open!.level >= level) {
       _open = _open!.around;
@@ -1050,8 +1038,12 @@ final class _IndexCompiler {
   /// A header or footer is one item.
   void place(int i, int count, MzSliverItemKind kind, double extent) {
     if (count == 0) return;
-    _writer.extents(count, extent);
-    if (identical(kind, _runKind)) {
+    _writer.extents(extent);
+    final joins = identical(kind, _runKind);
+    if (!joins || extent.isNaN != (_stretch != null)) {
+      _toStretch(extent.isNaN ? _undeclared[_estimateKindOf(kind)] : null);
+    }
+    if (joins) {
       _writer._rows += count;
       return;
     }
@@ -1145,13 +1137,15 @@ final class _IndexCompiler {
       sectionIdx,
       level,
     );
-    final (pin, at) = kind.pinned ? (i, depth) : (parentIdx, pinDepth);
-    _open = _OpenSection(top, level, i, pin, at);
+    final open = _open = kind.pinned
+        ? _OpenSection(top, level, i, i, depth)
+        : _OpenSection(top, level, i, parentIdx, pinDepth);
     _sectionIndices.add(i);
-    _sectionDepths.add(_open!.depth);
+    _sectionDepths.add(open.depth);
   }
 
   MzSliverIndex finish() {
+    _toStretch(null);
     final t = _writer.finish();
     final sections = _startsAt(_sectionIndices, _sectionDepths);
     if (!_loose) return MzSliverIndex._(this, t, sections, sections);
@@ -1213,7 +1207,6 @@ final class _TableWriter {
   Int32List _runStart = Int32List(16);
   Float64List _runExtent = Float64List(16);
   int _runs = 0;
-  int _extentRows = 0;
 
   /// Appends [count] rows of one pin [flag], pin [depth], pin [parent],
   /// [section] and [sectionDepth].
@@ -1237,7 +1230,7 @@ final class _TableWriter {
         return;
       }
     }
-    if (_segs == _segStart.length) _resizeSegments(_segs * 2);
+    if (_segs == _segStart.length) _resizeSegments(_segs * 4);
     final k = _segs++;
     _segStart[k] = _rows;
     _segFlags[k] = flag;
@@ -1249,21 +1242,16 @@ final class _TableWriter {
     _lastIsItems = items;
   }
 
-  /// Appends [count] rows of declared [extent] (NaN to measure), joining
-  /// the run before when it has the same extent.
-  void extents(int count, double extent) {
-    if (count == 0) return;
+  /// The rows to come declare [extent] (NaN to measure), joining the run before
+  /// when it has the same extent.
+  void extents(double extent) {
     if (_runs > 0) {
       final last = _runExtent[_runs - 1];
-      if (last == extent || (last.isNaN && extent.isNaN)) {
-        _extentRows += count;
-        return;
-      }
+      if (last == extent || (last.isNaN && extent.isNaN)) return;
     }
-    if (_runs == _runStart.length) _resizeRuns(_runs * 2);
-    _runStart[_runs] = _extentRows;
+    if (_runs == _runStart.length) _resizeRuns(_runs * 4);
+    _runStart[_runs] = _rows;
     _runExtent[_runs++] = extent;
-    _extentRows += count;
   }
 
   void _resizeRuns(int size) {

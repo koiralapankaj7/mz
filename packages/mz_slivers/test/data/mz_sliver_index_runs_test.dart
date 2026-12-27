@@ -77,6 +77,10 @@ void main() {
       );
       expect(some.debugTables(), undeclared.debugTables(), reason: '$seed');
       const estimates = [31.0, 37.0, 41.0, 43.0];
+      final measuring = [
+        for (final (i, _) in items.indexed)
+          if (undeclared.declaredAt(i).isNaN) i,
+      ];
       for (var i = 0; i <= items.length; i++) {
         final reason = 'seed $seed, item $i';
         expect(
@@ -85,17 +89,27 @@ void main() {
           reason: reason,
         );
         for (var kind = 0; kind < mzEstimateKinds; kind++) {
+          final before = measuring.where(
+            (m) => m < i && undeclared.estimateKindAt(m) == kind,
+          );
+          for (final index in [some, undeclared]) {
+            expect(
+              index.measuringBefore(i, kind),
+              before.length,
+              reason: reason,
+            );
+          }
+        }
+        final next = measuring.where(
+          (m) => m >= i && undeclared.flagsAt(m) == 0,
+        );
+        for (final index in [some, undeclared]) {
           expect(
-            some.measuringBefore(i, kind),
-            undeclared.measuringBefore(i, kind),
+            index.firstUndeclaredUnpinned(i),
+            next.firstOrNull ?? -1,
             reason: reason,
           );
         }
-        expect(
-          some.firstUndeclaredUnpinned(i),
-          undeclared.firstUndeclaredUnpinned(i),
-          reason: reason,
-        );
         if (i == items.length) continue;
         // Where the next stretch starts may be told earlier, never later.
         expect(
