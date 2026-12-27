@@ -87,7 +87,9 @@ class _Rows extends MzTableDelegate {
     BuildContext context,
     int index,
     MzTableRowKind kind,
-  ) => SizedBox(height: run.built(index));
+  ) => LayoutBuilder(
+    builder: (_, _) => SizedBox(height: run.laidOut(index)),
+  );
 }
 
 class _Run {
@@ -196,10 +198,11 @@ class _Run {
       (_declares(row) || !row.kind.isRow ? row.extent : _rowHeight) +
       (_opens(row) ? _detailHeight : 0);
 
-  /// Notes the build of the row at [index], and returns its extent.
-  double built(int index) => _seen[rows[index].id] = _real(rows[index]);
+  /// Notes the layout of the row at [index], and returns its extent.
+  double laidOut(int index) => _seen[rows[index].id] = _real(rows[index]);
 
-  // The extent each row had when it was last built, by id.
+  // The extent each row had when it was last laid out, by id. One that is built
+  // again as it leaves the cache area keeps the extent it was measured at.
   final _seen = <int, double>{};
 
   Future<void> run() async {
@@ -276,7 +279,8 @@ class _Run {
     ),
     style: MzTableStyle(
       row: (i) {
-        built(i);
+        // A row asks for its style as it is built, and in its layout.
+        if (RenderObject.debugActiveLayout is RenderBox) laidOut(i);
         return null;
       },
     ),
