@@ -610,10 +610,12 @@ void _check(
     final max = scrolls.body.hasClients
         ? scrolls.body.position.maxScrollExtent
         : 0.0;
+    // With pinned columns alone there is no column to scroll to.
     expect(
-      forward
-          ? scroll > scrollBefore || scrollBefore >= max - 0.5
-          : scroll < scrollBefore || scrollBefore <= 0.5,
+      result.bodyIds.isEmpty ||
+          (forward
+              ? scroll > scrollBefore || scrollBefore >= max - 0.5
+              : scroll < scrollBefore || scrollBefore <= 0.5),
       isTrue,
       reason: '$name scrolled $scrollBefore to $scroll (max $max); ${state()}',
     );
@@ -686,6 +688,14 @@ void _check(
 
   final width = result.widthById[id]!;
   final scroll = _Scrolls.of(scrolls.body);
+  // Tab from the last cell to edit ends the edit where it is: in row focus the
+  // row takes the focus back, and the columns stay as they are.
+  if (fuzz.rowMode &&
+      name.endsWith('tab') &&
+      editBefore?.rowKey == at.rowKey &&
+      scroll == scrollBefore) {
+    return;
+  }
   var covered = 0;
   for (var x = 0.5; x < result.viewportWidth; x += 1) {
     if (result.shownColumnAt(
