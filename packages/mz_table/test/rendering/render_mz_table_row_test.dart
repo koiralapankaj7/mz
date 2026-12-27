@@ -646,6 +646,18 @@ void firstFrameTests() {
   }
 }
 
+class _NotingPainter extends CustomPainter {
+  const _NotingPainter(this.onPaint);
+
+  final VoidCallback onPaint;
+
+  @override
+  void paint(Canvas canvas, Size size) => onPaint();
+
+  @override
+  bool shouldRepaint(_NotingPainter oldDelegate) => false;
+}
+
 void main() {
   group('core', () {
     testWidgets('a row lays out the columns of its window only', (
@@ -931,6 +943,54 @@ void main() {
     });
   });
   group('cacheRows', () {
+    for (final direction in TextDirection.values) {
+      testWidgets(
+        'the first column that comes near the view leaves the cells that show '
+        'as they are ($direction)',
+        semanticsEnabled: false,
+        (tester) async {
+          final painted = <Object>[];
+          final horizontal = ScrollController();
+          addTearDown(horizontal.dispose);
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Directionality(
+                textDirection: direction,
+                child: MzTable.builder(
+                  rowCount: 20,
+                  itemExtent: 30,
+                  columns: [
+                    for (var c = 0; c < 20; c++)
+                      MzColumn(
+                        id: c,
+                        width: const MzColumnWidth.fixed(100),
+                        cellStyle: const MzCellStyle(
+                          alignment: AlignmentDirectional.centerStart,
+                        ),
+                        cellBuilder: (_, _) => CustomPaint(
+                          painter: _NotingPainter(() => painted.add(c)),
+                          child: Text('w$c'),
+                        ),
+                      ),
+                  ],
+                  horizontalDetails: ScrollableDetails.horizontal(
+                    controller: horizontal,
+                  ),
+                ),
+              ),
+            ),
+          );
+          expect(painted.toSet(), {0, 1, 2, 3, 4, 5, 6, 7});
+          expect(find.text('w10', skipOffstage: false), findsNothing);
+          painted.clear();
+          horizontal.jumpTo(50);
+          await tester.pump();
+          expect(find.text('w10', skipOffstage: false), findsWidgets);
+          expect(painted.toSet(), {8}, reason: 'the column that came on');
+        },
+      );
+    }
+
     testWidgets('a widget column entering sideways builds in every built '
         'row, the cache rows too', (tester) async {
       final (vertical, horizontal) = await _pump(tester);

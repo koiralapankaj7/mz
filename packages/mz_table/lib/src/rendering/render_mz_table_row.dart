@@ -1538,10 +1538,9 @@ class RenderMzTableRow extends RenderBox
     if (cache.preMountMemo case final _PreMemo m
         when identical(m.$1, sol) &&
             identical(m.$2, ids) &&
-            m.$3 == _textDirection &&
-            identical(m.$4, tStyle)) {
-      if (m.$6 != null) _pre = (sol, key, ids, m.$5, m.$6!);
-      return m.$6;
+            identical(m.$3, tStyle)) {
+      if (m.$5 != null) _pre = (sol, key, ids, m.$4, m.$5!);
+      return m.$5;
     }
     final slots = _scope.plan.windowSlotsOf(sol, ids);
     List<MzTableRowCell>? out;
@@ -1557,12 +1556,10 @@ class RenderMzTableRow extends RenderBox
         end: null,
         minimized: false,
         textStyle: null,
-        alignment: (col.cellStyle ?? tStyle)?.alignment?.resolve(
-          _textDirection,
-        ),
+        alignment: (col.cellStyle ?? tStyle)?.alignment,
       ));
     }
-    cache.preMountMemo = (sol, ids, _textDirection, tStyle, slots, out);
+    cache.preMountMemo = (sol, ids, tStyle, slots, out);
     if (out != null) _pre = (sol, key, ids, slots, out);
     return out;
   }
@@ -3628,7 +3625,6 @@ typedef _PreMount = (
 typedef _PreMemo = (
   MzColumnSolution,
   List<Object>,
-  TextDirection,
   MzCellStyle?,
   List<MzWindowSlot>,
   List<MzTableRowCell>?,
