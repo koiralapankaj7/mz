@@ -94,7 +94,11 @@ class _Run {
     await bench.key(_any(_arrows), shift: true);
     final to = cursor;
     if (from == null || to == null) return;
-    final start = open?.$2 == from ? open!.$1 : from;
+    // From any cell of the range it goes on at the end that moves.
+    final start = switch (open) {
+      (final start, final end) when _block(start, end).contains(from) => start,
+      _ => from,
+    };
     open = (start, to);
     selected = _block(start, to);
   }
