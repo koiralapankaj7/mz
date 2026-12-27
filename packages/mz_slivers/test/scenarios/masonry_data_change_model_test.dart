@@ -9,6 +9,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
+import 'package:mz_slivers/src/layout/item_extents.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 
 import '../support/fuzz_seeds.dart';
@@ -244,25 +245,67 @@ class _Run {
   }
 
   // A tile that was never laid out counts at the estimate it was placed by.
-  // Of tiles all known, or in one column, the extent is exact; else the tiles
-  // below the last measurement stay as they were until they are read, and the
-  // column that ends last may be another then.
+  // Of tiles all known, or in one column, the model tells where each goes. Else
+  // those laid out keep their columns as others above them are measured, so the
+  // columns end further apart, by less than two tiles, and the tiles below the
+  // last measurement stay as they were until they are read: another column may
+  // end last then.
   void _checkExtent() {
     final items = tester
         .renderObject<RenderMzSliver>(
           find.byType(MzSliver, skipOffstage: false),
         )
         .items;
+    double heightOf(int i) =>
+        items.estimatedAt(i) ? items.extentAt(i) : tiles[i].height;
     final actual = items.totalExtent;
-    final expected = _flow(
-      (i) => items.estimatedAt(i) ? items.extentAt(i) : tiles[i].height,
-    );
-    final exact = extents == _Extents.declared || columns == 1;
+    if (extents == _Extents.declared || columns == 1) {
+      expect(
+        actual,
+        closeTo(_flow(heightOf), 1e-6),
+        reason: '$_reason: the scroll extent',
+      );
+      return;
+    }
+    final end = _placed(items, heightOf);
     expect(
       actual,
-      closeTo(expected, exact ? 1e-6 : _tallest),
+      closeTo(end, 2 * _tallest),
       reason: '$_reason: the scroll extent',
     );
+    expect(
+      items.totalExtent,
+      closeTo(end, 1e-6),
+      reason: '$_reason: the scroll extent of the tiles read',
+    );
+  }
+
+  /// The extent of the tiles in the columns they have, each starting where the
+  /// one before it ends.
+  double _placed(MzItemExtents items, double Function(int i) heightOf) {
+    var top = 0.0;
+    var ends = <double, double>{};
+    void close() {
+      if (ends.isEmpty) return;
+      top = ends.values.reduce(math.max) - spacing;
+      ends = {};
+    }
+
+    for (final (i, tile) in tiles.indexed) {
+      final height = heightOf(i);
+      if (tile.header) {
+        close();
+        expect(items.offsetAt(i), closeTo(top, 1e-6), reason: '$_reason: $i');
+        top += height;
+        continue;
+      }
+      final column = items.crossOffsetOf(i);
+      final start = ends[column] ?? top;
+      expect(items.offsetAt(i), closeTo(start, 1e-6), reason: '$_reason: $i');
+      ends[column] = start + height + spacing;
+    }
+    close();
+    return top;
   }
 
   /// The extent of the tiles, each in the column that ends first.
