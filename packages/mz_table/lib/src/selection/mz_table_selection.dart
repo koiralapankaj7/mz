@@ -1250,7 +1250,7 @@ mixin MzCellRangePress {
     _pressAt = null;
     _pressRow = null;
     _fillDrag = null;
-    stopPressScroll();
+    stopPressScroll(cancelAnimation: false);
     _fillPreview.dispose();
   }
 
@@ -1271,10 +1271,10 @@ mixin MzCellRangePress {
   }
 
   /// Stops any active edge auto-scrolling started during a press drag.
-  void stopPressScroll() {
+  void stopPressScroll({bool cancelAnimation = true}) {
     if (_pressScrollers case (final a, final b)) {
-      a.stopAutoScroll();
-      b.stopAutoScroll();
+      a.stopAutoScroll(cancelAnimation: cancelAnimation);
+      b.stopAutoScroll(cancelAnimation: cancelAnimation);
     }
   }
 
@@ -1296,9 +1296,9 @@ mixin MzCellRangePress {
     if (_pressDisposed) return;
     if (details != null) _fillCancelled = false;
     final quiet = silent || (_pressRow != null && !_pressRow!.mounted);
+    stopPressScroll(cancelAnimation: !quiet);
     _pressAt = null;
     _pressRow = null;
-    stopPressScroll();
     final fill = _fillDrag;
     _fillDrag = null;
     _syncFillPreview(silent: quiet);

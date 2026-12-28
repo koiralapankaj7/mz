@@ -314,6 +314,12 @@ class MzColumnPlan {
   @internal
   late final bool hasMinimized = allLeaves.any((c) => c.minimized);
 
+  /// Whether any column is minimized by [MzColumn.minimized] or by an active
+  /// resize [preview].
+  @internal
+  bool get hasAnyMinimized =>
+      hasMinimized || (preview?.value?.minimized.isNotEmpty ?? false);
+
   /// Whether any visible leaf column mounts widget cells via
   /// [MzColumn.cellBuilder].
   @internal
@@ -532,7 +538,7 @@ class MzColumnPlan {
       _slotSol = solution;
       _slotCache.clear();
     }
-    final hasMin = hasMinimized;
+    final hasMin = hasAnyMinimized;
     final built = <MzWindowSlot>[];
     for (final id in ids) {
       final c = columnById(id);

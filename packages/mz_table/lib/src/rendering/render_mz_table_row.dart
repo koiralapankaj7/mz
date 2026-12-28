@@ -426,6 +426,10 @@ class RenderMzTableRow extends RenderBox
 
   /// Resolves [MzTreeItemInfo] for data row [rowIndex].
   MzTreeItemInfo? treeInfoAt(int rowIndex) {
+    assert(
+      debugDisposed != true,
+      'treeInfoAt called on a disposed RenderMzTableRow',
+    );
     if (_scope.table?.delegate case final d?) {
       return rowIndex >= 0 && rowIndex < d.rowCount
           ? d.treeAt(rowIndex)?.toTreeItemInfo()
@@ -604,6 +608,10 @@ class RenderMzTableRow extends RenderBox
     if (attached) bind(add: false);
     _scope = s;
     if (attached) bind(add: true);
+    if (s.treeGuides == null && o.treeGuides != null) {
+      inGlowingBranch = false;
+      _painterField?.clearGuides();
+    }
     var f = planCh ? (_fText | _fH) : 0;
     if (hCh || s.columnCacheExtent != o.columnCacheExtent) f |= _fLay;
     if (!identical(s.textCache, o.textCache) ||
@@ -2712,7 +2720,7 @@ class RenderMzTableRow extends RenderBox
   };
 
   bool _isMinimized(MzColumnSolution solution, Object id) =>
-      (_scope.plan.hasMinimized && _scope.plan.isMinimized(id)) ||
+      (_scope.plan.hasAnyMinimized && _scope.plan.isMinimized(id)) ||
       solution.budgetMinimizedIds.contains(id);
 
   @override

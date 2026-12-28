@@ -55,6 +55,14 @@ const _allowed = <String, Map<String, Allowed>>{
           "out after it (OverlayPortal's deferred layout, FA-18)",
     ),
   },
+  'lib/src/scrolling/mz_edge_auto_scroller.dart': {
+    'schedulerPhase': (
+      1,
+      'skips ScrollPosition.jumpTo during persistentCallbacks so stopping an '
+          'auto-scroll never dispatches ScrollEndNotification during build or '
+          'layout',
+    ),
+  },
   'lib/src/scrolling/mz_table_scrollbars.dart': {
     'runLayoutCallback': (
       1,

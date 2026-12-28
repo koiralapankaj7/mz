@@ -76,14 +76,19 @@ class MzEdgeAutoScroller {
     unawaited(_scroll());
   }
 
-  /// Stops any auto scroll in progress and cancels any in-flight step
-  /// animation on the scrolled position.
-  void stopAutoScroll() {
+  /// Stops any auto scroll in progress and, when [cancelAnimation] is `true`,
+  /// cancels any in-flight step animation on the scrolled position.
+  void stopAutoScroll({bool cancelAnimation = true}) {
     _epoch++;
     _scrolling = false;
     final at = _animating;
     _animating = null;
-    if (at != null && identical(position(), at) && at.hasPixels) {
+    if (cancelAnimation &&
+        at != null &&
+        identical(position(), at) &&
+        at.hasPixels &&
+        (at.context.notificationContext?.mounted ?? false) &&
+        WidgetsBinding.instance.schedulerPhase != .persistentCallbacks) {
       at.jumpTo(at.pixels);
     }
   }

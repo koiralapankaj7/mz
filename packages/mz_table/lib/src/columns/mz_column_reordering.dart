@@ -636,13 +636,13 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
   /// `columnReordering` is removed or the dragged column disappears mid-drag);
   /// its [MzDragReport] tells the app once the frame is over.
   void cancelMove() {
-    _dropMove();
+    _dropMove(cancelAnimation: false);
     columnPreview.value = null;
   }
 
   // Forgets the drag: what its pointer still does moves no column.
-  void _dropMove() {
-    _moveScroller.stopAutoScroll();
+  void _dropMove({required bool cancelAnimation}) {
+    _moveScroller.stopAutoScroll(cancelAnimation: cancelAnimation);
     final drag = _moveDrag;
     _moving = _heldMove = null;
     _moveDrag = null;
@@ -653,7 +653,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
 
   @override
   void dispose() {
-    _dropMove();
+    _dropMove(cancelAnimation: false);
     _slideCurve?.dispose();
     _slide?.dispose();
     super.dispose();

@@ -662,7 +662,7 @@ mixin MzCellTipWait {
     if (table.tooltips == null &&
         !plan.headerTips &&
         table.pinning?.budget == null &&
-        !plan.hasMinimized) {
+        !plan.hasAnyMinimized) {
       return;
     }
     if (index < -1 || index >= table.delegate.rowCount) {

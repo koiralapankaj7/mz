@@ -846,7 +846,8 @@ class _MzSliverTableState extends State<MzSliverTable>
   bool _isSuppressingGuideGlowTick() => _suppressingGuideGlowTick;
 
   void _onConditionalGuideGlowSeen() {
-    if (!mounted || !_guideVisible || _hasCondGuideGlow) return;
+    if (!mounted || !_guideVisible || savingReducedMotion) return;
+    if (_hasCondGuideGlow) return;
     _hasCondGuideGlow = true;
     final ctrl = _guideGlow;
     if (ctrl != null && !_guideGlowRepeating) {
@@ -958,7 +959,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (rescan) {
       _hasCondGuideGlow = _scanConditionalGuideGlow(hl);
     }
-    if (!_guideVisible) {
+    if (!_guideVisible || savingReducedMotion) {
       ctrl.stop();
       _guideGlowRepeating = false;
       return;
@@ -1499,8 +1500,8 @@ class _MzSliverTableState extends State<MzSliverTable>
       _setDelegateListening(old, add: false);
       _setDelegateListening(delegate, add: true);
       if (mzTableRowsChanged(old, delegate)) generation++;
-      textCache.treeGuides?.invalidate();
     }
+    textCache.treeGuides?.invalidate();
     textCache.capacity = widget.performance.textCacheSize;
     if (delegate.rowCount == 0 && _rowCount > 0) textCache.clear();
     if (oldWidget.columnResizing != null && widget.columnResizing == null) {
@@ -1528,10 +1529,6 @@ class _MzSliverTableState extends State<MzSliverTable>
           mzDebugCheckRowKeys(delegate, _followsData(widget)),
       'a table whose features follow data has row keys',
     );
-    if (widget.tree != oldWidget.tree ||
-        widget.itemExtentBuilder != oldWidget.itemExtentBuilder) {
-      textCache.treeGuides?.invalidate();
-    }
     final guides = _resolvedTreeGuides(theme);
     if (_guideHover case final gh?) {
       if (gh.index case final hi? when hi >= delegate.rowCount) {

@@ -170,7 +170,8 @@ const _gates = <String, (List<String>, int)>{
   // MzPinEdgePainter (PERF-7), column-menu close guard.
   // +9: P0/P1 audit: dispose overwritten/cleared shaders in MzPinEdgePainter,
   // zero-alloc columnAt pin lookup, memoized stuckWidths.
-  'columns + pinning': (['columns', 'pinning'], 7984),
+  // +3: Blocker #4: MzColumnPlan.hasAnyMinimized for live chain drag previews.
+  'columns + pinning': (['columns', 'pinning'], 7987),
   // +1: header horizontal reveal & commitOpenEdit on header taps; +6: Dart 3.13
   // formatter line wrapping after MzTableTokens rename.
   // +16: elevated rounded MzHeaderDragFeedback styling.
@@ -299,7 +300,9 @@ const _gates = <String, (List<String>, int)>{
   // +4: QA audit 2026-12-22: close column menu when columnMenu disables.
   // +12: P0/P1 audit: clear _pinEdges shaders on hide/detach/dispose, cancel
   // in-flight scroll activity in MzEdgeAutoScroller.stopAutoScroll.
-  'context_menu + scrolling': (['context_menu', 'scrolling'], 3286),
+  // +5: Blocker #2: MzEdgeAutoScroller.stopAutoScroll cancelAnimation and
+  // notificationContext/schedulerPhase guards.
+  'context_menu + scrolling': (['context_menu', 'scrolling'], 3291),
   // +42: MzTableState WidgetStatesConstraint operators (&, |, ~) for
   // Flutter 3.41/3.47 cross-SDK compatibility.
   // +12: MzTableSlots.filterInputBuilder slot.

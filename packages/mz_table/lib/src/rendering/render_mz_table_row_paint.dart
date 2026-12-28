@@ -143,10 +143,7 @@ final class MzRowCellPainter {
       return _restingShader;
     }
     _disposeRestingShader();
-    _restingGradient = gradient;
-    _restingRect = rect;
-    _restingMirrored = mirrored;
-    return _restingShader =
+    final shader =
         (mirrored && gradient is LinearGradient
                 ? LinearGradient(
                     begin: gradient.end,
@@ -158,6 +155,10 @@ final class MzRowCellPainter {
                   )
                 : gradient)
             .createShader(rect);
+    _restingGradient = gradient;
+    _restingRect = rect;
+    _restingMirrored = mirrored;
+    return _restingShader = shader;
   }
 
   Shader? _branchShaderFor(Gradient? gradient, Rect rect) {
@@ -169,9 +170,10 @@ final class MzRowCellPainter {
       return _branchShader;
     }
     _disposeBranchShader();
+    final shader = gradient.createShader(rect);
     _branchGradient = gradient;
     _branchRect = rect;
-    return _branchShader = gradient.createShader(rect);
+    return _branchShader = shader;
   }
 
   /// The minimized columns' strips (R17.1): one plain fill
@@ -787,24 +789,55 @@ final class MzRowCellPainter {
         ? 0.0
         : hl.curve.transform(row.scope.treeGuideGlow?.value ?? 0);
     final hover = row.scope.treeGuideHover;
-    final hasDelegate = row.scope.table != null;
-    final itemCount = row.scope.table?.delegate.rowCount ?? (row.index + 1);
-    final cache = row.scope.textCache.treeGuides ??= MzTableGuideCache();
-    final painter = cache.prepare(
-      hasDelegate: hasDelegate,
-      guides: guides,
-      rowIndex: row.index,
-      itemCount: itemCount,
-      treeInfoAt: row.treeInfoAt,
-      hoveredIndex: hover?.index,
-      hoveredLevel: hover?.level,
-      hoveredSpan: hover?.span,
-      activeSpan: row.scope.activeGuideSpan,
-      glowProgress: progress,
-      indent: indent,
-      anchorX: guides.anchorX ?? row.texts.toggleSize * 0.5,
-      textDirection: row.textDirection,
-    )..moveTo(row.index, info);
+    final table = row.scope.table;
+    final itemCount = table?.delegate.rowCount ?? (row.index + 1);
+    final anchorX = guides.anchorX ?? row.texts.toggleSize * 0.5;
+    final cache = table != null
+        ? (row.scope.textCache.treeGuides ??= MzTableGuideCache())
+        : null;
+    final MzTreeGuideRowPainter painter;
+    MzTreeGuideRowPainter? oneShot;
+    if (cache != null) {
+      MzTreeItemInfo? delegateTreeInfoAt(int rowIndex) {
+        final d = table!.delegate;
+        return rowIndex >= 0 && rowIndex < d.rowCount
+            ? d.treeAt(rowIndex)?.toTreeItemInfo()
+            : null;
+      }
+
+      painter = cache.prepare(
+        guides: guides,
+        rowIndex: row.index,
+        itemCount: itemCount,
+        treeInfoAt: delegateTreeInfoAt,
+        hoveredIndex: hover?.index,
+        hoveredLevel: hover?.level,
+        hoveredSpan: hover?.span,
+        activeSpan: row.scope.activeGuideSpan,
+        glowProgress: progress,
+        indent: indent,
+        anchorX: anchorX,
+        textDirection: row.textDirection,
+      )..moveTo(row.index, info);
+    } else {
+      oneShot = painter = MzTreeGuideRowPainter()
+        ..start(
+          guides,
+          first: row.index,
+          last: row.index,
+          itemCount: itemCount,
+          treeInfoAt: row.treeInfoAt,
+          hoveredIndex: hover?.index,
+          hoveredLevel: hover?.level,
+          hoveredSpan: hover?.span,
+          activeSpan: row.scope.activeGuideSpan,
+          glowProgress: progress,
+          indent: indent,
+          anchorX: anchorX,
+          textDirection: row.textDirection,
+        )
+        ..moveTo(row.index, info);
+    }
     if (painter.alwaysGlows) row.scope.onConditionalGuideGlow?.call();
     row.inGlowingBranch = painter.isGlowing;
     final place = isCustom ? rect : Offset.zero & rect.size;
@@ -876,6 +909,7 @@ final class MzRowCellPainter {
       );
     } finally {
       glowShader?.dispose();
+      oneShot?.dispose();
       canvas.restore();
     }
   }
@@ -883,7 +917,7 @@ final class MzRowCellPainter {
   (Rect, double) _branchOf(
     MzTreeGuideRowPainter painter,
     Rect place,
-    MzTableGuideCache cache,
+    MzTableGuideCache? cache,
   ) {
     final span = painter.followsActiveBranch
         ? painter.activeSpan
@@ -895,26 +929,21 @@ final class MzRowCellPainter {
     final (first, last) = span;
     final ext = row.scope.table?.itemExtentBuilder;
     final h = place.height;
+    double sum(int from, int to) => cache != null
+        ? cache.extentSum(
+            ext: ext,
+            span: span,
+            from: from,
+            to: to,
+            fallback: h,
+          )
+        : (to <= from ? 0 : (to - from) * h);
     return (
       .fromLTRB(
         place.left,
-        place.top -
-            cache.extentSum(
-              ext: ext,
-              span: span,
-              from: first,
-              to: row.index,
-              fallback: h,
-            ),
+        place.top - sum(first, row.index),
         place.right,
-        place.bottom +
-            cache.extentSum(
-              ext: ext,
-              span: span,
-              from: row.index + 1,
-              to: last + 1,
-              fallback: h,
-            ),
+        place.bottom + sum(row.index + 1, last + 1),
       ),
       target == null || last <= first
           ? 0.5
@@ -1579,7 +1608,6 @@ final class MzTableGuideCache {
   /// [rowIndex], recomputing branch bitmasks only when inputs change or
   /// [rowIndex] falls outside the cached window.
   MzTreeGuideRowPainter prepare({
-    required bool hasDelegate,
     required MzTreeGuides guides,
     required int rowIndex,
     required int itemCount,
@@ -1594,7 +1622,6 @@ final class MzTableGuideCache {
     required TextDirection textDirection,
   }) {
     final valid =
-        hasDelegate &&
         _preparedVersion == _version &&
         _guides == guides &&
         _itemCount == itemCount &&
@@ -1611,9 +1638,10 @@ final class MzTableGuideCache {
     if (valid) return _painter;
 
     final count = math.max(itemCount, rowIndex + 1);
-    final (first, last) = !hasDelegate
-        ? (rowIndex, rowIndex)
-        : (math.max(0, rowIndex - 48), math.min(count - 1, rowIndex + 80));
+    final (first, last) = (
+      math.max(0, rowIndex - 48),
+      math.min(count - 1, rowIndex + 80),
+    );
     _preparedVersion = _version;
     _guides = guides;
     _itemCount = itemCount;

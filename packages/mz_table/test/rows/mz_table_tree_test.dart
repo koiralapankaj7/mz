@@ -2800,7 +2800,480 @@ void main() {
         expect(restShader1!.debugDisposed, isTrue);
       },
     );
+
+    testWidgets(
+      'MzTableGuideCache never retains or invokes a disposed RenderMzTableRow '
+      'when scrolling past row 0 inside the cached window',
+      (tester) async {
+        final vScroll = ScrollController();
+        addTearDown(vScroll.dispose);
+        final paintedByRow = <int, (MzTreeItemInfo?, MzTreeItemInfo?)>{};
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 200,
+                child: MzTable.builder(
+                  rowCount: 100,
+                  rowKey: (i) => i,
+                  itemExtent: 40,
+                  verticalDetails: ScrollableDetails.vertical(
+                    controller: vScroll,
+                  ),
+                  treeAt: (i) => MzTreeNode(
+                    depth: i == 0 ? 0 : (i.isEven ? 1 : 2),
+                    hasChildren: i == 0,
+                    expanded: i == 0,
+                    connectsToNext: i < 99,
+                    ancestorLines: i == 0 ? const [] : const [true],
+                  ),
+                  tree: MzTableTree(
+                    guides: MzTreeGuides.custom(
+                      style: MzTreeGuideStyle.thread,
+                      painter: (canvas, rect, details) {
+                        paintedByRow[details.index] = (
+                          details.previousInfo,
+                          details.nextInfo,
+                        );
+                      },
+                    ),
+                  ),
+                  columns: [
+                    MzColumn(
+                      id: 'name',
+                      width: const MzColumnWidth.fixed(240),
+                      text: (i) => 'row $i',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final row0 = renderRow(tester, dataRow(0));
+        final guideCache = row0.textCache.treeGuides!;
+        expect(guideCache.debugStartCount, 1);
+
+        // Scroll to row 25 (1000px): row 0 unmounts & disposes while row 25
+        // stays inside the initial [0..80] cached guide window.
+        vScroll.jumpTo(1000);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(row0.debugDisposed, isTrue);
+        // Row 25 hit the cached window and still read accurate previous/next
+        // tree info via the table delegate without touching disposed row 0.
+        expect(guideCache.debugStartCount, 1);
+        final (prev25, next25) = paintedByRow[25]!;
+        expect(prev25?.depth, 1); // row 24 is even -> depth 1
+        expect(next25?.depth, 1); // row 26 is even -> depth 1
+      },
+    );
+
+    testWidgets(
+      'didUpdateWidget unconditionally invalidates MzTableGuideCache when '
+      'reusing the same delegate and tear-off itemExtentBuilder across '
+      'setState',
+      (tester) async {
+        final delegate = _MutableTreeDelegate([
+          const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          const MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            ancestorLines: [true],
+          ),
+          const MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            ancestorLines: [true],
+          ),
+          const MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            ancestorLines: [true],
+          ),
+          const MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            isLastSibling: true,
+            ancestorLines: [true],
+          ),
+        ]);
+        final extents = _MutableExtents([40, 40, 40, 40, 40]);
+        final branchRects = <int, Rect?>{};
+        final activeBranchFlags = <int, bool>{};
+        final tree = MzTableTree(
+          guides: MzTreeGuides.custom(
+            activeIndex: 0,
+            highlight: const MzTreeGuideHighlight(
+              duration: Duration(milliseconds: 200),
+            ),
+            painter: (canvas, rect, details) {
+              branchRects[details.index] = details.branchRect;
+              activeBranchFlags[details.index] = details.isBranchActive;
+            },
+          ),
+        );
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return SizedBox(
+                    width: 300,
+                    height: 400,
+                    child: MzTable(
+                      delegate: delegate,
+                      itemExtentBuilder: extents.extentOf,
+                      tree: tree,
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) => 'row $i',
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        final row1 = renderRow(tester, dataRow(1));
+        final guideCache = row1.textCache.treeGuides!;
+        expect(guideCache.debugStartCount, 1);
+        expect(activeBranchFlags[3], isTrue);
+        // Active branch spans rows 0..4 (5 × 40 = 200px).
+        expect(branchRects[2]!.height, closeTo(200.0, 0.5));
+
+        // Mutate tree topology & extents in place while reusing the exact
+        // same delegate, tree, and tear-off itemExtentBuilder.
+        delegate.nodes[2] = const MzTreeNode(
+          depth: 1,
+          hasChildren: false,
+          expanded: false,
+          isLastSibling: true,
+          ancestorLines: [true],
+        );
+        delegate.nodes[3] = const MzTreeNode(
+          depth: 0,
+          hasChildren: false,
+          expanded: false,
+        );
+        delegate.nodes[4] = const MzTreeNode(
+          depth: 0,
+          hasChildren: false,
+          expanded: false,
+        );
+        extents.values[1] = 80;
+
+        branchRects.clear();
+        activeBranchFlags.clear();
+        rebuild(() {});
+        await tester.pump();
+
+        expect(guideCache.debugStartCount, greaterThan(1));
+        // Row 3 is now depth 0 (outside the active branch), and active branch
+        // rows 0..2 now sum to 40 + 80 + 40 = 160px.
+        expect(activeBranchFlags[3], isNot(isTrue));
+        expect(branchRects[2]!.height, closeTo(160.0, 0.5));
+      },
+    );
+
+    testWidgets(
+      'clearing treeGuides releases cached resting and branch shaders in '
+      '_updateScope while rows remain mounted',
+      (tester) async {
+        const activeGrad = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xff2563eb), Color(0xff38bdf8)],
+        );
+        const restGrad = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xff94a3b8), Color(0xff64748b)],
+        );
+        var showGuides = true;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return SizedBox(
+                    width: 300,
+                    height: 300,
+                    child: MzTable.builder(
+                      rowCount: 4,
+                      rowKey: (i) => i,
+                      itemExtent: 40,
+                      treeAt: (i) => i == 0
+                          ? const MzTreeNode(
+                              depth: 0,
+                              hasChildren: true,
+                              expanded: true,
+                            )
+                          : const MzTreeNode(
+                              depth: 1,
+                              hasChildren: false,
+                              expanded: false,
+                              ancestorLines: [true],
+                            ),
+                      tree: showGuides
+                          ? const MzTableTree(
+                              guides: MzTreeGuides.solid(
+                                gradient: restGrad,
+                                activeIndex: 1,
+                                activeGradient: activeGrad,
+                              ),
+                            )
+                          : const MzTableTree(),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) => 'row $i',
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        final row1 = renderRow(tester, dataRow(1));
+        final restShader = row1.debugCachedRestingGuideShader!;
+        final branchShader = row1.debugCachedBranchGuideShader!;
+        expect(restShader.debugDisposed, isFalse);
+        expect(branchShader.debugDisposed, isFalse);
+
+        // Turn treeGuides null while keeping row1 mounted.
+        rebuild(() => showGuides = false);
+        await tester.pump();
+        expect(row1.debugDisposed, isFalse);
+        expect(row1.debugCachedRestingGuideShader, isNull);
+        expect(row1.debugCachedBranchGuideShader, isNull);
+        expect(restShader.debugDisposed, isTrue);
+        expect(branchShader.debugDisposed, isTrue);
+      },
+    );
+
+    testWidgets(
+      'failing Gradient.createShader does not poison cached shader keys on '
+      'subsequent paints',
+      (tester) async {
+        final flakyRest = _FlakyOnceGradient(
+          const [Color(0xff94a3b8), Color(0xff64748b)],
+        );
+        final flakyBranch = _FlakyOnceGradient(
+          const [Color(0xff2563eb), Color(0xff38bdf8)],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 200,
+                child: MzTable.builder(
+                  rowCount: 2,
+                  rowKey: (i) => i,
+                  itemExtent: 40,
+                  treeAt: (i) => i == 0
+                      ? const MzTreeNode(
+                          depth: 0,
+                          hasChildren: true,
+                          expanded: true,
+                        )
+                      : const MzTreeNode(
+                          depth: 1,
+                          hasChildren: false,
+                          expanded: false,
+                          isLastSibling: true,
+                          ancestorLines: [true],
+                        ),
+                  tree: MzTableTree(
+                    guides: MzTreeGuides.solid(
+                      gradient: flakyRest,
+                      activeIndex: 1,
+                      activeGradient: flakyBranch,
+                    ),
+                  ),
+                  columns: [
+                    MzColumn(
+                      id: 'name',
+                      width: const MzColumnWidth.fixed(240),
+                      text: (i) => 'row $i',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // First paint throws on flakyRest.createShader.
+        expect(tester.takeException(), isA<StateError>());
+        final row1 = renderRow(tester, dataRow(1));
+        expect(row1.debugCachedRestingGuideShader, isNull);
+
+        // Second paint succeeds for flakyRest, throws on flakyBranch.
+        row1.markNeedsPaint();
+        await tester.pump();
+        expect(tester.takeException(), isA<StateError>());
+        expect(row1.debugCachedRestingGuideShader, isNotNull);
+        expect(row1.debugCachedBranchGuideShader, isNull);
+
+        // Third paint retries flakyBranch (not poisoned) and succeeds.
+        row1.markNeedsPaint();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(row1.debugCachedRestingGuideShader, isNotNull);
+        expect(row1.debugCachedBranchGuideShader, isNotNull);
+      },
+    );
+
+    testWidgets(
+      'MediaQuery disableAnimations pauses repeating tree guide glow and '
+      'resumes when animations are re-enabled',
+      (tester) async {
+        var disableAnimations = true;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(disableAnimations: disableAnimations),
+                    child: SizedBox(
+                      width: 300,
+                      height: 200,
+                      child: MzTable.builder(
+                        rowCount: 3,
+                        rowKey: (i) => i,
+                        itemExtent: 40,
+                        treeAt: (i) => i == 0
+                            ? const MzTreeNode(
+                                depth: 0,
+                                hasChildren: true,
+                                expanded: true,
+                              )
+                            : const MzTreeNode(
+                                depth: 1,
+                                hasChildren: false,
+                                expanded: false,
+                                ancestorLines: [true],
+                              ),
+                        tree: const MzTableTree(
+                          guides: MzTreeGuides.solid(
+                            activeIndex: 1,
+                            highlight: MzTreeGuideHighlight(
+                              glowColor: Color(0xff38bdf8),
+                              duration: Duration(milliseconds: 300),
+                              repeat: true,
+                            ),
+                          ),
+                        ),
+                        columns: [
+                          MzColumn(
+                            id: 'name',
+                            width: const MzColumnWidth.fixed(240),
+                            text: (i) => 'row $i',
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        // With disableAnimations: true, repeating glow stays stopped so
+        // pumpAndSettle completes immediately with 0 pending frames.
+        await tester.pumpAndSettle();
+        final row1 = renderRow(tester, dataRow(1));
+        expect(row1.treeGuideGlow, isNotNull);
+        expect(row1.treeGuideGlow!.value, 0.0);
+
+        // Re-enabling animations resumes the repeating glow.
+        rebuild(() => disableAnimations = false);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(row1.treeGuideGlow!.value, greaterThan(0.0));
+
+        // Disabling animations again stops the repeating ticker.
+        rebuild(() => disableAnimations = true);
+        await tester.pumpAndSettle();
+      },
+    );
   });
+}
+
+class _MutableTreeDelegate extends MzTableDelegate {
+  _MutableTreeDelegate(this.nodes);
+
+  final List<MzTreeNode> nodes;
+
+  @override
+  int get rowCount => nodes.length;
+
+  @override
+  Object? rowKey(int index) => index;
+
+  @override
+  MzTreeNode? treeAt(int index) => nodes[index];
+}
+
+class _MutableExtents {
+  _MutableExtents(this.values);
+
+  final List<double> values;
+
+  double? extentOf(int index) => values[index];
+}
+
+class _FlakyOnceGradient extends LinearGradient {
+  _FlakyOnceGradient(List<Color> colors)
+    : _threw = [false],
+      super(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: colors,
+      );
+
+  final List<bool> _threw;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    if (!_threw[0]) {
+      _threw[0] = true;
+      throw StateError('transient shader creation failure');
+    }
+    return super.createShader(rect, textDirection: textDirection);
+  }
 }
 
 class _RecordingCanvas implements Canvas {

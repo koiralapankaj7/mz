@@ -2753,5 +2753,94 @@ void _run6() {
         expect(ends.single.cancelled, isFalse);
       },
     );
+
+    testWidgets(
+      'live MzResizeBehavior.chain drag preview minimizing a column when no '
+      'column started minimized marks both windowSlotsOf and row cells '
+      'minimized',
+      (tester) async {
+        await pumpTable(
+          tester,
+          MzTable.builder(
+            rowCount: 3,
+            itemExtent: 40,
+            columnHiding: MzColumnHiding(onChanged: (_) {}),
+            columnResizing: MzColumnResizing(
+              behavior: MzResizeBehavior.chain,
+              onResize: (_) {},
+            ),
+            // Row 2 merges columns b+c so dataRow(2) exercises the non-fast
+            // _isMinimized path while dataRow(0) exercises windowSlotsOf.
+            mergedCells: MzMergedCells(
+              columnSpan: (row, col) => row == 2 && col.id == 'b' ? 2 : 1,
+            ),
+            columns: [
+              MzColumn(
+                id: 'a',
+                title: 'A',
+                actions: const {...MzColumnAction.defaults, .minimize},
+                width: const MzColumnWidth.resizable(140, minExtent: 80),
+                text: (i) => 'a$i',
+              ),
+              MzColumn(
+                id: 'b',
+                title: 'B',
+                width: const MzColumnWidth.resizable(140, minExtent: 80),
+                text: (i) => 'b$i',
+              ),
+              MzColumn(
+                id: 'c',
+                title: 'C',
+                width: const MzColumnWidth.resizable(140, minExtent: 80),
+                text: (i) => 'c$i',
+              ),
+            ],
+          ),
+          size: const Size(420, 220),
+        );
+
+        final row0 = renderRow(tester, dataRow(0));
+        final row2 = renderRow(tester, dataRow(2));
+        expect(row0.plan.hasMinimized, isFalse);
+        expect(row0.hasMinimized, isFalse);
+        expect(row0.isMinimizedAt('a'), isFalse);
+        expect(row2.isMinimizedAt('a'), isFalse);
+
+        // Drag column 'a' trailing handle left past minExtent (80) down to
+        // minimized strip width (44), keeping pointer held for live preview.
+        final aRect = cellRect(tester, headerRow(), 'a')!;
+        final drag = await tester.startGesture(
+          Offset(aRect.right - 2, aRect.center.dy),
+          kind: PointerDeviceKind.mouse,
+        );
+        await drag.moveBy(const Offset(-110, 0));
+        await tester.pump();
+
+        expect(row0.plan.hasMinimized, isFalse);
+        expect(row0.plan.isMinimized('a'), isTrue);
+        final sol = row0.solution!;
+        final slots = row0.plan.windowSlotsOf(sol, const ['a', 'b', 'c']);
+        expect(
+          slots.firstWhere((s) => s.column.id == 'a').minimized,
+          isTrue,
+          reason: 'windowSlotsOf must reflect live chain preview minimization',
+        );
+        expect(
+          row0.hasMinimized,
+          isTrue,
+          reason: 'fast-path data row must mark hasMinimized during preview',
+        );
+        expect(row0.isMinimizedAt('a'), isTrue);
+        expect(
+          row2.hasMinimized,
+          isTrue,
+          reason: 'merged-cell data row must mark hasMinimized during preview',
+        );
+        expect(row2.isMinimizedAt('a'), isTrue);
+
+        await drag.up();
+        await tester.pumpAndSettle();
+      },
+    );
   });
 }

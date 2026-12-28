@@ -6,6 +6,7 @@
 // cases (test/legacy/scrolling/mz_table_edge_scroll_test.dart).
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
@@ -675,6 +676,241 @@ void main() {
         expect(tester.binding.transientCallbackCount, 0);
         await tester.pump(const Duration(milliseconds: 200));
         expect(controller.offset, midOffset);
+      },
+    );
+
+    testWidgets(
+      'unmounting table under MzTableHorizontalScroll or standalone while '
+      'column-drag edge auto-scroll is in flight throws zero exceptions',
+      (tester) async {
+        // 1. Under MzTableHorizontalScroll (previously crashed in both debug
+        // and release with Null check operator used on a null value).
+        final columns = testColumns(more: 20);
+        final plan = MzColumnPlan(columns);
+        await pumpApp(
+          tester,
+          MzTableHorizontalScroll(
+            plans: [plan],
+            child: MzTable.builder(
+              rowCount: 20,
+              columns: columns,
+              columnReordering: MzColumnReordering(onReorder: (_) {}),
+            ),
+          ),
+        );
+        final g1 = await tester.startGesture(
+          const Offset(150, 15),
+          kind: PointerDeviceKind.mouse,
+        );
+        await g1.moveTo(const Offset(400, 15));
+        await tester.pump();
+        await g1.moveTo(const Offset(790, 15));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 5));
+        expect(tester.binding.transientCallbackCount, greaterThan(0));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+        await g1.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // 2. Standalone MzTable (previously asserted "Looking up a deactivated
+        // widget's ancestor is unsafe").
+        final h = ScrollController();
+        addTearDown(h.dispose);
+        await pumpApp(
+          tester,
+          MzTable.builder(
+            rowCount: 20,
+            columns: testColumns(more: 20),
+            horizontalDetails: ScrollableDetails.horizontal(controller: h),
+            columnReordering: MzColumnReordering(onReorder: (_) {}),
+          ),
+        );
+        final g2 = await tester.startGesture(
+          const Offset(150, 15),
+          kind: PointerDeviceKind.mouse,
+        );
+        await g2.moveTo(const Offset(400, 15));
+        await tester.pump();
+        await g2.moveTo(const Offset(790, 15));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 5));
+        expect(tester.binding.transientCallbackCount, greaterThan(0));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+        await g2.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'cancelling column drag via didUpdateWidget (removing columnReordering '
+      'or hiding dragged column) while edge auto-scroll is in flight never '
+      'dispatches ScrollEndNotification during build',
+      (tester) async {
+        final phasesDuringEnd = <SchedulerPhase>[];
+        var enableReorder = true;
+        var hideName = false;
+        late StateSetter rebuild;
+
+        List<MzColumnNode> buildCols() => [
+          for (final c in testColumns(more: 20).whereType<MzColumn>())
+            if (c.id == 'name' && hideName) c.copyWith(hidden: true) else c,
+        ];
+
+        final h = ScrollController();
+        addTearDown(h.dispose);
+        await pumpApp(
+          tester,
+          NotificationListener<ScrollEndNotification>(
+            onNotification: (_) {
+              phasesDuringEnd.add(SchedulerBinding.instance.schedulerPhase);
+              return false;
+            },
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return MzTable.builder(
+                  rowCount: 20,
+                  columns: buildCols(),
+                  horizontalDetails: ScrollableDetails.horizontal(
+                    controller: h,
+                  ),
+                  columnReordering: enableReorder
+                      ? MzColumnReordering(onReorder: (_) {})
+                      : null,
+                );
+              },
+            ),
+          ),
+        );
+
+        // 1. Remove columnReordering while edge auto-scroll is in flight.
+        final g1 = await tester.startGesture(
+          const Offset(150, 15),
+          kind: PointerDeviceKind.mouse,
+        );
+        await g1.moveTo(const Offset(400, 15));
+        await tester.pump();
+        await g1.moveTo(const Offset(790, 15));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 5));
+        phasesDuringEnd.clear();
+
+        rebuild(() => enableReorder = false);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(
+          phasesDuringEnd,
+          isNot(contains(SchedulerPhase.persistentCallbacks)),
+          reason:
+              'didUpdateWidget -> cancelMove must not dispatch '
+              'ScrollEndNotification during build/layout',
+        );
+        await g1.up();
+        await tester.pumpAndSettle();
+
+        // 2. Hide dragged column while edge auto-scroll is in flight.
+        h.jumpTo(0);
+        rebuild(() => enableReorder = true);
+        await tester.pumpAndSettle();
+
+        final g2 = await tester.startGesture(
+          const Offset(150, 15),
+          kind: PointerDeviceKind.mouse,
+        );
+        await g2.moveTo(const Offset(400, 15));
+        await tester.pump();
+        await g2.moveTo(const Offset(790, 15));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 5));
+        phasesDuringEnd.clear();
+
+        rebuild(() => hideName = true);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(
+          phasesDuringEnd,
+          isNot(contains(SchedulerPhase.persistentCallbacks)),
+          reason:
+              'hiding the dragged column in didUpdateWidget must not dispatch '
+              'ScrollEndNotification during build/layout',
+        );
+        await g2.up();
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'releasing cell-range or fill-handle press drag stops in-flight edge '
+      'auto-scroll animation immediately',
+      (tester) async {
+        await pump(tester);
+        // 1. Cell-range drag held at bottom edge, then released mid-step.
+        final rangeDrag = await tester.startGesture(
+          cellAt(1, 1),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        await rangeDrag.moveTo(const Offset(150, 220));
+        await tester.pump();
+        await rangeDrag.moveTo(const Offset(150, 396));
+        await tester.pump();
+        // Advance 8ms into a 20ms auto-scroll step so animateTo is in flight.
+        await tester.pump(const Duration(milliseconds: 8));
+        expect(vertical.position.activity, isA<DrivenScrollActivity>());
+        final rangeMidOffset = down();
+        expect(rangeMidOffset, greaterThan(0));
+
+        await rangeDrag.up();
+        expect(
+          vertical.position.activity,
+          isA<IdleScrollActivity>(),
+          reason:
+              'rowPressDragEnd must stop in-flight press auto-scroll before '
+              'clearing _pressRow',
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(down(), rangeMidOffset);
+
+        // 2. Fill-handle drag held at bottom edge, then released mid-step.
+        vertical.jumpTo(0);
+        await tester.pump();
+        final click = await tester.startGesture(
+          cellAt(1, 1),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        await click.up();
+        await tester.pump();
+        final fillDrag = await tester.startGesture(
+          const Offset(199, 119),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        await fillDrag.moveTo(const Offset(150, 220));
+        await tester.pump();
+        await fillDrag.moveTo(const Offset(150, 396));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 8));
+        expect(vertical.position.activity, isA<DrivenScrollActivity>());
+        final fillMidOffset = down();
+        expect(fillMidOffset, greaterThan(0));
+
+        await fillDrag.up();
+        expect(
+          vertical.position.activity,
+          isA<IdleScrollActivity>(),
+          reason:
+              'releasing a fill-handle drag must cancel in-flight auto-scroll '
+              'immediately',
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(down(), fillMidOffset);
       },
     );
   });
