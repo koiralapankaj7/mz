@@ -780,8 +780,8 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    for (final c in _slots.nonNulls) {
-      c.attach(owner);
+    for (var i = 0; i < _slots.length; i++) {
+      _slots[i]?.attach(owner);
     }
     _offset?.addListener(markNeedsPaint);
     _validForMouseTracker = true;
@@ -792,8 +792,8 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
     _validForMouseTracker = false;
     _offset?.removeListener(markNeedsPaint);
     super.detach();
-    for (final c in _slots.nonNulls) {
-      c.detach();
+    for (var i = 0; i < _slots.length; i++) {
+      _slots[i]?.detach();
     }
   }
 
@@ -801,8 +801,11 @@ class RenderMzRowShape extends RenderBox implements MouseTrackerAnnotation {
   void redepthChildren() => visitChildren(redepthChild);
 
   @override
-  void visitChildren(RenderObjectVisitor visitor) =>
-      _slots.nonNulls.forEach(visitor);
+  void visitChildren(RenderObjectVisitor visitor) {
+    for (var i = 0; i < _slots.length; i++) {
+      if (_slots[i] case final c?) visitor(c);
+    }
+  }
 
   @override
   void dispose() {

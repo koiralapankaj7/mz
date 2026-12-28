@@ -364,20 +364,15 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   /// current editing/marks saving state, theme period, and reduced motion.
   void syncCellSaving({bool useRange = true}) {
     if (_savingDisabled) {
-      _savingController?.dispose();
-      _savingController = null;
+      // Kept until State.dispose(): mounted or reparented rows may still hold
+      // this controller from the previous MzTableScope before updating.
+      _savingController?.stop();
       return;
     }
     final period = _resolvedSavingPeriod();
     final hasActive = _hasEditingSaving || _scanMarksSaving(useRange: useRange);
     if (!hasActive || _disableAnimations || !isSliverVisible) {
-      if (_savingController case final ctrl?) {
-        ctrl.stop();
-        if (!hasActive && widget.cellMarks == null) {
-          ctrl.dispose();
-          _savingController = null;
-        }
-      }
+      _savingController?.stop();
       return;
     }
     _startSaving(period);

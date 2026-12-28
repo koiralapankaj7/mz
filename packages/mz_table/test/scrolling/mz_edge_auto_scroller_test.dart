@@ -636,5 +636,46 @@ void main() {
         expect(swapped.scrolling, isFalse);
       },
     );
+
+    testWidgets(
+      'stopAutoScroll cancels an in-flight step animation immediately so '
+      'scroll offset freezes mid-step with zero trailing frames',
+      (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SizedBox(
+              height: 100,
+              child: ListView.builder(
+                controller: controller,
+                itemExtent: 40,
+                itemCount: 40,
+                itemBuilder: (_, i) => Text('Item $i'),
+              ),
+            ),
+          ),
+        );
+        // velocityScalar: 5 -> 200ms step for 20px.
+        final scroller = MzEdgeAutoScroller(
+          position: () => controller.hasClients ? controller.position : null,
+          viewport: () => const Rect.fromLTWH(0, 0, 200, 100),
+          velocityScalar: 5,
+        )..startAutoScrollIfNecessary(const Rect.fromLTWH(0, 95, 200, 20));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        final midOffset = controller.offset;
+        expect(midOffset, greaterThan(0));
+        expect(midOffset, lessThan(20));
+
+        // Stopping mid-step must cancel the in-flight DrivenScrollActivity
+        // immediately rather than letting it finish the remaining 150ms.
+        scroller.stopAutoScroll();
+        expect(scroller.scrolling, isFalse);
+        expect(tester.binding.transientCallbackCount, 0);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(controller.offset, midOffset);
+      },
+    );
   });
 }

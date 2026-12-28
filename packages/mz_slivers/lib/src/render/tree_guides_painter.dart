@@ -36,6 +36,7 @@ final class MzSliverTreeGuidesController {
   final _BranchLight _activeLight = _BranchLight();
   final _BranchLight _hoverLight = _BranchLight();
   final _BranchLight _alwaysLight = _BranchLight();
+  final _BranchLight _pinnedLight = _BranchLight();
 
   AnimationController? _glowController;
   _GuideTapGestureRecognizer? _tapRecognizer;
@@ -65,6 +66,12 @@ final class MzSliverTreeGuidesController {
   Shader? _restingShader;
 
   @visibleForTesting
+  Shader? get debugCachedActiveShader => _activeLight.line;
+
+  @visibleForTesting
+  Shader? get debugCachedHoverShader => _hoverLight.line;
+
+  @visibleForTesting
   bool get debugIsGlowAnimating => _glowController?.isAnimating ?? false;
 
   @visibleForTesting
@@ -86,6 +93,19 @@ final class MzSliverTreeGuidesController {
     }
     if (!next.needsPointerHitTesting) {
       _clearHoverDeferred(old.onGuideHover);
+    }
+    if (next.painter != null && old.painter == null) {
+      _rows?.dispose();
+      _rows = null;
+      _restingShader = null;
+    }
+    if (old.activeGradient != next.activeGradient ||
+        old.highlight?.gradient != next.highlight?.gradient) {
+      _activeLight.clearLine();
+    }
+    if (old.hoverGradient != next.hoverGradient ||
+        old.highlight?.gradient != next.highlight?.gradient) {
+      _hoverLight.clearLine();
     }
     final activeChanged =
         (old.activeIndex != next.activeIndex ||
@@ -141,6 +161,8 @@ final class MzSliverTreeGuidesController {
     _disposeTapRecognizer();
     _rows?.dispose();
     _rows = null;
+    _restingShader = null;
+    _clearLights();
     _cellHoverTarget = null;
     _clearHoverDeferred(_guides.onGuideHover);
   }
@@ -156,6 +178,7 @@ final class MzSliverTreeGuidesController {
     _isRepeating = false;
     _pausedOffscreen = true;
     _glowController?.stop();
+    _clearLights();
   }
 
   void onDataChanged(int newItemCount) {
@@ -201,6 +224,8 @@ final class MzSliverTreeGuidesController {
     _disposeTapRecognizer();
     _rows?.dispose();
     _rows = null;
+    _restingShader = null;
+    _clearLights();
     _cellHoverTarget = null;
     _hoveredIndex = null;
     _hoveredLevel = null;
@@ -623,6 +648,9 @@ final class MzSliverTreeGuidesController {
       -1;
 
   // Makes the shaders of a branch in [bounds], in the active or hover colors.
+  // Static branch line shaders are cached on [light] across frames when
+  // (gradient, bounds) are unchanged; animated glow shaders are rebuilt per
+  // frame and disposed after paint.
   void _shine(
     _BranchLight light,
     Rect bounds, {
@@ -630,27 +658,37 @@ final class MzSliverTreeGuidesController {
     required bool glows,
     double anchorRatio = 0.5,
   }) {
+    light.clearGlow();
+    final hl = glows ? _guides.highlight : null;
+    final activeGrad =
+        (isActive ? _guides.activeGradient : _guides.hoverGradient) ??
+        hl?.gradient;
+    light.lineShaderFor(activeGrad, bounds);
+    if (hl == null ||
+        (hl.glowWidth != null && hl.glowWidth! <= 0) ||
+        (hl.glowGradient == null &&
+            ((hl.blurRadius <= 0 && hl.glowWidth == null) ||
+                hl.duration <= Duration.zero))) {
+      return;
+    }
     final axis = _sliver.paintAxisDirection;
     final color = isActive ? _guides.activeColor : _guides.hoverColor;
-    final shaders = MzTreeGuides.buildBranchShaders(
+    light.glow = MzTreeGuides.buildBranchShaders(
       branchBounds: bounds,
-      highlight: glows ? _guides.highlight : null,
+      highlight: hl.gradient == null ? hl : hl.copyWith(gradient: null),
       glowProgress: _glowProgress,
       anchorRatio: anchorRatio,
       axis: _sliver.constraints.axis,
       isReversed: axisDirectionIsReversed(axis),
       baseColor: color ?? _guides.restingColor,
-      activeGradient: isActive ? _guides.activeGradient : _guides.hoverGradient,
-    );
-    light
-      ..line = shaders.activeShader
-      ..glow = shaders.glowShader;
+    ).glowShader;
   }
 
   void _clearLights() {
     _activeLight.clear();
     _hoverLight.clear();
     _alwaysLight.clear();
+    _pinnedLight.clear();
   }
 
   /// Paints guides for a single item (used for pinned headers/footers inside
@@ -666,7 +704,7 @@ final class MzSliverTreeGuidesController {
         ? _viewportRect(offset)
         : itemRect;
     final isActive = rows.isInActiveBranch || rows.alwaysGlows;
-    final light = isActive ? _activeLight : _hoverLight;
+    final light = _pinnedLight;
     final hl = _guides.highlight;
 
     _inPaint = true;
@@ -702,7 +740,7 @@ final class MzSliverTreeGuidesController {
       }
     } finally {
       _inPaint = false;
-      _clearLights();
+      _pinnedLight.clear();
     }
   }
 
@@ -763,7 +801,9 @@ final class MzSliverTreeGuidesController {
       }
     } finally {
       _inPaint = false;
-      _clearLights();
+      _activeLight.clearGlow();
+      _hoverLight.clearGlow();
+      _alwaysLight.clear();
     }
   }
 
@@ -781,7 +821,11 @@ final class MzSliverTreeGuidesController {
           glows: hl?.traceOnActive ?? false,
           anchorRatio: _activeLight.anchorRatio,
         );
+      } else {
+        _activeLight.clearLine();
       }
+    } else {
+      _activeLight.clear();
     }
     if (rows.hoveredSpan case final span?) {
       _locate(_hoverLight, span, _hoveredIndex!, offset);
@@ -793,7 +837,11 @@ final class MzSliverTreeGuidesController {
           glows: hl?.traceOnHover ?? false,
           anchorRatio: _hoverLight.anchorRatio,
         );
+      } else {
+        _hoverLight.clearLine();
       }
+    } else {
+      _hoverLight.clear();
     }
   }
 
@@ -913,12 +961,37 @@ final class _BranchLight {
   Rect? bounds;
   double anchorRatio = 0.5;
   Shader? line;
+  Gradient? _lineGradient;
+  Rect? _lineBounds;
   Shader? glow;
 
-  void clear() {
+  Shader? lineShaderFor(Gradient? gradient, Rect rect) {
+    if (gradient == null || rect.isEmpty) {
+      clearLine();
+      return null;
+    }
+    if (_lineGradient == gradient && _lineBounds == rect) return line;
+    clearLine();
+    _lineGradient = gradient;
+    _lineBounds = rect;
+    return line = gradient.createShader(rect);
+  }
+
+  void clearLine() {
     line?.dispose();
+    line = null;
+    _lineGradient = null;
+    _lineBounds = null;
+  }
+
+  void clearGlow() {
     glow?.dispose();
-    line = glow = null;
+    glow = null;
+  }
+
+  void clear() {
+    clearLine();
+    clearGlow();
     bounds = null;
     anchorRatio = 0.5;
   }

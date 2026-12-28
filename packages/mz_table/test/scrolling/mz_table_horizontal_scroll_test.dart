@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -1660,6 +1661,105 @@ void main() {
           expect(scroll.offset, 220, reason: 'scrollbar=$next');
           expect(childMounts, 1, reason: 'child not remounted for $next');
         }
+      },
+    );
+
+    testWidgets(
+      'horizontal viewport disposes cached pin-edge shaders on gutterLines '
+      'toggle, strip hide, detach, and dispose',
+      (tester) async {
+        final scroll = _controller();
+        final scrollKey = GlobalKey();
+        var showBar = true;
+        var gutterLines = true;
+        var wrapped = false;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                final w = Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    key: scrollKey,
+                    width: 400,
+                    child: MzTableTheme(
+                      data: MzTableThemeData(
+                        dataRowHeight: 40,
+                        border: const MzTableBorder(pinned: _line),
+                        pinTheme: const MzTablePinThemeData(shadow: _shadow),
+                        scrollbars: MzTableScrollbars(
+                          gutterLines: gutterLines,
+                        ),
+                      ),
+                      child: MzTableHorizontalScroll(
+                        plans: [_plan],
+                        controller: scroll,
+                        scrollbar: showBar,
+                        child: MzTableRow(plan: _plan, height: 40),
+                      ),
+                    ),
+                  ),
+                );
+                return wrapped
+                    ? ColoredBox(color: const Color(0x00000000), child: w)
+                    : w;
+              },
+            ),
+          ),
+        );
+
+        List<ui.Shader> captureShaders() {
+          final seen = <ui.Shader>[];
+          expect(
+            _scroll,
+            paints..everything((method, args) {
+              if (method == #drawRect &&
+                  (args[0] as Rect).top >= 40 &&
+                  args[1] is Paint) {
+                final s = (args[1] as Paint).shader;
+                if (s != null) seen.add(s);
+              }
+              return true;
+            }),
+          );
+          return seen;
+        }
+
+        final first = captureShaders();
+        expect(first, isNotEmpty);
+        expect(first.every((s) => !s.debugDisposed), isTrue);
+
+        // Disabling gutterLines disposes cached pin-edge shaders.
+        rebuild(() => gutterLines = false);
+        await tester.pump();
+        expect(first.every((s) => s.debugDisposed), isTrue);
+
+        // Re-enable, capture shaders, then hide scrollbar strip -> disposes.
+        rebuild(() => gutterLines = true);
+        await tester.pump();
+        final second = captureShaders();
+        expect(second, isNotEmpty);
+        rebuild(() => showBar = false);
+        await tester.pump();
+        expect(second.every((s) => s.debugDisposed), isTrue);
+
+        // Re-enable, capture shaders, then reparent (detach) -> disposes old.
+        rebuild(() => showBar = true);
+        await tester.pump();
+        final third = captureShaders();
+        expect(third, isNotEmpty);
+        rebuild(() => wrapped = true);
+        await tester.pump();
+        expect(third.every((s) => s.debugDisposed), isTrue);
+
+        // Capture again, then unmount (dispose) -> disposes all remaining.
+        final fourth = captureShaders();
+        expect(fourth, isNotEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(fourth.every((s) => s.debugDisposed), isTrue);
       },
     );
   });

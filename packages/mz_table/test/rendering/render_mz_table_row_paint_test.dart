@@ -1,6 +1,7 @@
 // Consolidated tests for rendering/render_mz_table_row_paint_test.dart.
 
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -1883,6 +1884,63 @@ void main() {
         expect(bodyHovered, isNot(unselectedBody));
         expect(shot.at(40, 140), bodyHovered);
         expect(shot.at(260, 140), bodyHovered);
+      },
+    );
+
+    testWidgets(
+      'row decoration gradient (_paintFill) and cell gradient (_paintGradient) '
+      'dispose one-shot shaders immediately after painting',
+      (tester) async {
+        const rowGrad = LinearGradient(
+          colors: [Color(0xff112233), Color(0xff445566)],
+        );
+        const cellGrad = LinearGradient(
+          colors: [Color(0xffaa0000), Color(0xff00aa00)],
+        );
+        await pumpApp(
+          tester,
+          SizedBox(
+            width: 300,
+            height: 120,
+            child: MzTable.builder(
+              rowCount: 1,
+              rowKey: (i) => i,
+              itemExtent: 40,
+              style: MzTableStyle(
+                row: (_) => const MzRowStyle(
+                  decoration: WidgetStatePropertyAll(
+                    MzRowDecoration(gradient: rowGrad),
+                  ),
+                ),
+              ),
+              columns: [
+                MzColumn(
+                  id: 'a',
+                  width: const MzColumnWidth.fixed(150),
+                  text: (i) => 'a$i',
+                  cellStyle: const MzCellStyle(gradient: cellGrad),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        final row = rowsOf(tester, role: MzTableRowRole.data).single;
+        final shaders = <ui.Shader>[];
+        expect(
+          row,
+          paints..everything((method, args) {
+            if ((method == #drawRect || method == #drawRRect) &&
+                args[1] is Paint) {
+              if ((args[1] as Paint).shader case final s?) shaders.add(s);
+            }
+            return true;
+          }),
+        );
+        expect(shaders, hasLength(greaterThanOrEqualTo(2)));
+        for (final s in shaders) {
+          expect(s.debugDisposed, isTrue);
+        }
       },
     );
   });

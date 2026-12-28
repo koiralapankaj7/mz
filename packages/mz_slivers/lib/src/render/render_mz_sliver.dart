@@ -2041,21 +2041,35 @@ class RenderMzSliver extends RenderMzSliverBase
 
   // ---- Framework traversal --------------------------------------------
 
-  // Every child: the mounted ones, then the parked and the kept-alive
-  // ones, which stay attached as `RenderSliverMultiBoxAdaptor`'s
-  // keep-alive bucket does.
-  Iterable<RenderBox> get _children => mountedChildren
-      .followedBy(_parked)
-      .followedBy(_keptAlive)
-      .followedBy([?_proxyPortal]);
+  // Visits every child in order: mounted, parked, kept-alive, and offstage
+  // drag-proxy portal, with zero intermediate iterables or list allocations.
+  void _forEachChild(void Function(RenderBox child) visit) {
+    for (var i = 0; i < mountedChildren.length; i++) {
+      visit(mountedChildren[i]);
+    }
+    for (var i = 0; i < _parked.length; i++) {
+      visit(_parked[i]);
+    }
+    for (var i = 0; i < _keptAlive.length; i++) {
+      visit(_keptAlive[i]);
+    }
+    if (_proxyPortal case final portal?) visit(portal);
+  }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _treeGuides?.attach();
-    for (final child in _children) {
-      child.attach(owner);
+    for (var i = 0; i < mountedChildren.length; i++) {
+      mountedChildren[i].attach(owner);
     }
+    for (var i = 0; i < _parked.length; i++) {
+      _parked[i].attach(owner);
+    }
+    for (var i = 0; i < _keptAlive.length; i++) {
+      _keptAlive[i].attach(owner);
+    }
+    _proxyPortal?.attach(owner);
     if (owner.semanticsOwner != null) markNeedsSemanticsUpdate();
   }
 
@@ -2078,9 +2092,16 @@ class RenderMzSliver extends RenderMzSliverBase
     // viewport (e.g. via GlobalKey) does not leave stale parent pointers.
     if (owner?.semanticsOwner != null) clearSemantics();
     super.detach();
-    for (final child in _children) {
-      child.detach();
+    for (var i = 0; i < mountedChildren.length; i++) {
+      mountedChildren[i].detach();
     }
+    for (var i = 0; i < _parked.length; i++) {
+      _parked[i].detach();
+    }
+    for (var i = 0; i < _keptAlive.length; i++) {
+      _keptAlive[i].detach();
+    }
+    _proxyPortal?.detach();
     // A drag bound to this renderer ends with it.
     onRendererDetached?.call();
   }
@@ -2134,7 +2155,7 @@ class RenderMzSliver extends RenderMzSliverBase
     onRendererDetached = onLayoutChanged = null;
     _parkedSinceLayout.clear();
     items.clear();
-    _children.forEach(dropChild);
+    _forEachChild(dropChild);
     mountedChildren.clear();
     _parked.clear();
     _keptAlive.clear();
@@ -2147,10 +2168,21 @@ class RenderMzSliver extends RenderMzSliverBase
   }
 
   @override
-  void redepthChildren() => _children.forEach(redepthChild);
+  void redepthChildren() {
+    for (var i = 0; i < mountedChildren.length; i++) {
+      redepthChild(mountedChildren[i]);
+    }
+    for (var i = 0; i < _parked.length; i++) {
+      redepthChild(_parked[i]);
+    }
+    for (var i = 0; i < _keptAlive.length; i++) {
+      redepthChild(_keptAlive[i]);
+    }
+    if (_proxyPortal case final portal?) redepthChild(portal);
+  }
 
   @override
-  void visitChildren(RenderObjectVisitor visitor) => _children.forEach(visitor);
+  void visitChildren(RenderObjectVisitor visitor) => _forEachChild(visitor);
 
   // Stable partition of [builds]: items intersecting the visible range
   // first, then the rest of the cache zone, each in original order.
@@ -2346,9 +2378,13 @@ class RenderMzSliver extends RenderMzSliverBase
       return true;
     }
 
+    var allMine = true;
+    _forEachChild((c) {
+      if (!identical(c.parent, this)) allMine = false;
+    });
     final listed = mountedChildren.followedBy(_keptAlive);
     return itemChildren.length == mountedChildren.length + _keptAlive.length &&
-        !_children.any((c) => !identical(c.parent, this)) &&
+        allMine &&
         !listed.any(
           (c) => _itemOf(c) < 0 || !identical(itemChildren[_itemOf(c)], c),
         ) &&

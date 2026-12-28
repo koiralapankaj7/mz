@@ -1255,4 +1255,72 @@ void _goneMidGesture() {
       expect(events.whereType<MzColumnReorderEnd>().single.from, isNot(-1));
     },
   );
+
+  testWidgets(
+    'ghost-mode column drag on widget cells retains and releases OpacityLayer '
+    'without leaking engine layer handles',
+    (tester) async {
+      var mode = MzDragSourceMode.ghost;
+      late StateSetter rebuild;
+      await pumpApp(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return MzTable.builder(
+              rowCount: 4,
+              rowKey: (i) => i,
+              itemExtent: 40,
+              columns: [
+                MzColumn(
+                  id: 'a',
+                  title: 'A',
+                  width: const MzColumnWidth.fixed(100),
+                  cellBuilder: (_, cell) => Text('A${cell.row}'),
+                ),
+                MzColumn(
+                  id: 'b',
+                  title: 'B',
+                  width: const MzColumnWidth.fixed(100),
+                  cellBuilder: (_, cell) => Text('B${cell.row}'),
+                ),
+                MzColumn(
+                  id: 'c',
+                  title: 'C',
+                  width: const MzColumnWidth.fixed(100),
+                  cellBuilder: (_, cell) => Text('C${cell.row}'),
+                ),
+              ],
+              columnReordering: MzColumnReordering(
+                sourceMode: mode,
+                onReorder: (_) {},
+              ),
+            );
+          },
+        ),
+        size: const Size(360, 240),
+      );
+
+      final gesture = await tester.startGesture(
+        cellRect(tester, headerRow(), 'a')!.center,
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      // Move several frames while ghost OpacityLayer is pushed and reused.
+      for (var step = 0; step < 4; step++) {
+        await gesture.moveBy(const Offset(35, 0));
+        await tester.pump();
+      }
+      // Switch to hidden (releases OpacityLayer) and back to ghost.
+      rebuild(() => mode = MzDragSourceMode.hidden);
+      await tester.pump();
+      rebuild(() => mode = MzDragSourceMode.ghost);
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -95,15 +95,44 @@ final class ExportGrid {
   /// spreadsheet formula injection. A cell whose [ExportCell.value] is a [num]
   /// keeps its leading minus sign.
   String toCsv({bool bom = false, bool escapeFormulas = true}) {
-    String quote(String cell) =>
-        cell.contains(_csvSpecial) ? '"${cell.replaceAll('"', '""')}"' : cell;
-    final grid = _texts(escapeFormulas);
-    final text = grid.map((row) => row.map(quote).join(',')).join('\r\n');
+    final out = StringBuffer();
+    if (bom) out.write(byteOrderMark);
+    var hasRows = false;
+    var lastWasSingleEmpty = false;
+    void writeRow(int length, String Function(int c) cellText) {
+      if (hasRows) out.write('\r\n');
+      hasRows = true;
+      lastWasSingleEmpty = false;
+      for (var c = 0; c < length; c++) {
+        if (c > 0) out.write(',');
+        final cell = cellText(c);
+        if (length == 1 && cell.isEmpty) lastWasSingleEmpty = true;
+        if (cell.contains(_csvSpecial)) {
+          out
+            ..write('"')
+            ..write(cell.replaceAll('"', '""'))
+            ..write('"');
+        } else {
+          out.write(cell);
+        }
+      }
+    }
+
+    if (header case final titles?) {
+      writeRow(
+        titles.length,
+        (c) => _escapeFormulaText(titles[c], escapeFormulas: escapeFormulas),
+      );
+    }
+    for (final row in rows) {
+      writeRow(
+        row.length,
+        (c) => _cellText(row[c], escapeFormulas: escapeFormulas),
+      );
+    }
     // A last row of one empty cell would vanish without its line break.
-    final blankEnd =
-        grid.isNotEmpty && grid.last.length == 1 && grid.last[0] == '';
-    final body = blankEnd ? '$text\r\n' : text;
-    return bom ? '$byteOrderMark$body' : body;
+    if (lastWasSingleEmpty) out.write('\r\n');
+    return out.toString();
   }
 
   /// Encodes this grid as tab-separated text suitable for pasting into
@@ -112,21 +141,43 @@ final class ExportGrid {
   /// When [escapeFormulas] is `true` (the default), cells starting with
   /// formula characters are escaped as in [toCsv].
   String toTsv({bool escapeFormulas = true}) {
-    final rows = _texts(escapeFormulas);
-    final text = [
-      for (final row in rows)
-        [
-          for (final cell in row)
-            if (cell.contains(_tsvSpecial))
-              '"${cell.replaceAll('"', '""')}"'
-            else
-              cell,
-        ].join('\t'),
-    ].join('\n');
+    final out = StringBuffer();
+    var hasRows = false;
+    var lastWasSingleEmpty = false;
+    void writeRow(int length, String Function(int c) cellText) {
+      if (hasRows) out.write('\n');
+      hasRows = true;
+      lastWasSingleEmpty = false;
+      for (var c = 0; c < length; c++) {
+        if (c > 0) out.write('\t');
+        final cell = cellText(c);
+        if (length == 1 && cell.isEmpty) lastWasSingleEmpty = true;
+        if (cell.contains(_tsvSpecial)) {
+          out
+            ..write('"')
+            ..write(cell.replaceAll('"', '""'))
+            ..write('"');
+        } else {
+          out.write(cell);
+        }
+      }
+    }
+
+    if (header case final titles?) {
+      writeRow(
+        titles.length,
+        (c) => _escapeFormulaText(titles[c], escapeFormulas: escapeFormulas),
+      );
+    }
+    for (final row in rows) {
+      writeRow(
+        row.length,
+        (c) => _cellText(row[c], escapeFormulas: escapeFormulas),
+      );
+    }
     // A last row of one empty cell would vanish without its line break.
-    final blankEnd =
-        rows.isNotEmpty && rows.last.length == 1 && rows.last[0] == '';
-    return blankEnd ? '$text\n' : text;
+    if (lastWasSingleEmpty) out.write('\n');
+    return out.toString();
   }
 
   /// Encodes this grid as a standalone HTML `<table>` element.
@@ -140,22 +191,27 @@ final class ExportGrid {
         .replaceAll('\r\n', '<br>')
         .replaceAll('\n', '<br>')
         .replaceAll('\r', '<br>');
-    final texts = _texts(escapeFormulas);
     final out = StringBuffer('<table>\n');
-    var body = texts;
-    if (header != null) {
+    if (header case final titles?) {
       out.write('<thead><tr>');
-      for (final title in texts.first) {
-        out.write('<th>${escape(title)}</th>');
+      for (final title in titles) {
+        out
+          ..write('<th>')
+          ..write(
+            escape(_escapeFormulaText(title, escapeFormulas: escapeFormulas)),
+          )
+          ..write('</th>');
       }
       out.write('</tr></thead>\n');
-      body = texts.sublist(1);
     }
     out.write('<tbody>\n');
-    for (final row in body) {
+    for (final row in rows) {
       out.write('<tr>');
       for (final cell in row) {
-        out.write('<td>${escape(cell)}</td>');
+        out
+          ..write('<td>')
+          ..write(escape(_cellText(cell, escapeFormulas: escapeFormulas)))
+          ..write('</td>');
       }
       out.write('</tr>\n');
     }
@@ -297,19 +353,21 @@ final class ExportGrid {
   // Encodes the worksheet into [sheet] a few rows at a time.
   SlicedWork _xlsxWork(_ZipFile sheet) {
     final buffer = _xlsxSheetPrefix();
+    final columns = <String>[];
     var written = 0;
     if (header case final titles?) {
       written = _writeXlsxRow(
         buffer,
         written,
         [for (final title in titles) ExportCell(title)],
+        columns,
         bold: true,
       );
     }
     var next = 0;
     return SlicedWork((expired) {
       while (next < rows.length) {
-        written = _writeXlsxRow(buffer, written, rows[next++]);
+        written = _writeXlsxRow(buffer, written, rows[next++], columns);
         if (next % 32 != 0) continue;
         sheet.write(buffer.toString());
         buffer.clear();
@@ -362,13 +420,17 @@ final class ExportGrid {
   int _writeXlsxRow(
     StringBuffer sheet,
     int rowIndex,
-    List<ExportCell> cells, {
+    List<ExportCell> cells,
+    List<String> columns, {
     bool bold = false,
   }) {
+    while (columns.length < cells.length) {
+      columns.add(_xlsxColumn(columns.length));
+    }
     final r = rowIndex + 1;
     sheet.write('<row r="$r">');
     for (var c = 0; c < cells.length; c++) {
-      final ref = '${_xlsxColumn(c)}$r';
+      final ref = '${columns[c]}$r';
       final style = bold ? ' s="1"' : '';
       switch (cells[c]) {
         case ExportCell(value: final num n) when n.isFinite:
@@ -439,20 +501,15 @@ final class ExportGrid {
     ]);
   }
 
-  // The header and rows as text, formulas escaped with escapeFormulas.
-  List<List<String>> _texts(bool escapeFormulas) {
-    String text(ExportCell cell) =>
-        escapeFormulas &&
-            cell.value is! num &&
-            _formulaStart.hasMatch(cell.text)
-        ? "'${cell.text}"
-        : cell.text;
-    return [
-      if (header case final titles?)
-        [for (final title in titles) text(ExportCell(title))],
-      for (final row in rows) [for (final cell in row) text(cell)],
-    ];
-  }
+  static String _escapeFormulaText(
+    String text, {
+    required bool escapeFormulas,
+  }) => escapeFormulas && _formulaStart.hasMatch(text) ? "'$text" : text;
+
+  static String _cellText(ExportCell cell, {required bool escapeFormulas}) =>
+      escapeFormulas && cell.value is! num && _formulaStart.hasMatch(cell.text)
+      ? "'${cell.text}"
+      : cell.text;
 
   static final _csvSpecial = RegExp('[,"\n\r]');
   static final _tsvSpecial = RegExp('[\t"\n\r]');
@@ -527,18 +584,31 @@ final class ExportGrid {
 // Spreadsheet column letters for a zero-based index: A … Z, AA ….
 String _xlsxColumn(int index) {
   var n = index + 1;
-  final letters = <int>[];
+  if (n <= 26) return String.fromCharCode(64 + n);
+  final reversed = <int>[];
   while (n > 0) {
     final rem = (n - 1) % 26;
-    letters.insert(0, 65 + rem);
+    reversed.add(65 + rem);
     n = (n - 1) ~/ 26;
   }
-  return String.fromCharCodes(letters);
+  return String.fromCharCodes(reversed.reversed);
+}
+
+bool _xmlNeedsEscape(String text) {
+  final len = text.length;
+  for (var i = 0; i < len; i++) {
+    final u = text.codeUnitAt(i);
+    if (u == 0x26 || u == 0x3C || u == 0x3E || u == 0x22) return true;
+    if (u < 0x20 && u != 0x09 && u != 0x0A && u != 0x0D) return true;
+    if (u >= 0xD800 && (u <= 0xDFFF || u == 0xFFFE || u == 0xFFFF)) return true;
+  }
+  return false;
 }
 
 // XML text escaping, dropping characters XML 1.0 does not allow
 // (control chars except TAB/LF/CR, unpaired surrogates, and U+FFFE/U+FFFF).
 String _xmlEscape(String text) {
+  if (!_xmlNeedsEscape(text)) return text;
   final out = StringBuffer();
   for (final rune in text.runes) {
     switch (rune) {
@@ -561,13 +631,16 @@ String _xmlEscape(String text) {
   return out.toString();
 }
 
+final _sheetControlChars = RegExp(r'[\x00-\x1F\x7F]');
+final _sheetInvalidChars = RegExp(r'[\[\]:*?/\\]');
+
 // A valid worksheet name: at most 31 UTF-16 code units, none of []:*?/\ or
 // control characters, no leading/trailing single quotes, and never split
 // mid-surrogate pair.
 String _sheetName(String name) {
   var clean = name
-      .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '')
-      .replaceAll(RegExp(r'[\[\]:*?/\\]'), ' ')
+      .replaceAll(_sheetControlChars, '')
+      .replaceAll(_sheetInvalidChars, ' ')
       .trim();
   while (clean.startsWith("'")) {
     clean = clean.substring(1).trimLeft();

@@ -129,6 +129,7 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
   bool get _isUndoable => true;
 
   bool _hasCaptured = false;
+  bool _everRecorded = false;
 
   void _capture(EventManager<T> manager, {required bool isAgain}) {
     if (!isAgain || !_hasCaptured) captureState(manager);
@@ -317,11 +318,21 @@ class UndoRedoManager<T> with Controller {
   int _waitingMoves = 0;
 
   bool _containsInUndo(UndoableEvent<T> event) {
-    for (final HistoryEntry(event: done) in _history.undoEntries) {
-      if (identical(done, event)) return true;
-      if (done is _UndoableBatch<T> && done.events.contains(event)) return true;
+    if (!event._everRecorded) return false;
+    return _history.anyUndo((entry) {
+      final done = entry.event;
+      return identical(done, event) ||
+          (done is _UndoableBatch<T> && done.events.contains(event));
+    });
+  }
+
+  static void _markRecorded<T>(UndoableEvent<T> event) {
+    event._everRecorded = true;
+    if (event is _UndoableBatch<T>) {
+      for (final child in event.events) {
+        child._everRecorded = true;
+      }
     }
-    return false;
   }
 
   /// Whether actions exist that can be undone.
@@ -358,11 +369,13 @@ class UndoRedoManager<T> with Controller {
   /// Records a completed action, merging when supported by its predecessor.
   void record(UndoableEvent<T> event) {
     event._hasCaptured = false;
+    _markRecorded(event);
     _history.record(
       HistoryEntry<T>(event: event, timestamp: DateTime.timestamp()),
       merge: (previous, next) {
         if (!previous.event.canMergeWith(next.event)) return null;
         if (previous.event.mergeWith(next.event) case final merged?) {
+          _markRecorded(merged);
           return HistoryEntry<T>(
             event: merged,
             timestamp: DateTime.timestamp(),

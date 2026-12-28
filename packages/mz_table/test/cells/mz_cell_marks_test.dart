@@ -772,6 +772,91 @@ void main() {
       expect(tester.binding.hasScheduledFrame, isFalse);
     },
   );
+
+  testWidgets(
+    'disabling savingStyle or clearing editing.saving stops _savingController '
+    'without premature dispose so captured/reparented rows never throw',
+    (tester) async {
+      final tableKey = GlobalKey();
+      var style = MzCellSavingStyle.line;
+      var saving = const <Object, Set<Object>>{
+        0: {'b'},
+      };
+      var wrapped = false;
+      late StateSetter rebuild;
+
+      await pumpApp(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            final table = MzTableTheme(
+              data: MzTableThemeData(
+                cellTheme: MzTableCellThemeData(savingStyle: style),
+              ),
+              child: MzTable.builder(
+                key: tableKey,
+                rowCount: 2,
+                rowKey: (i) => i,
+                columns: [
+                  MzColumn(
+                    id: 'b',
+                    width: const MzColumnWidth.fixed(100),
+                    text: (i) => 'b$i',
+                  ),
+                ],
+                editing: MzTableEditing(saving: saving),
+              ),
+            );
+            return wrapped ? SizedBox(child: table) : table;
+          },
+        ),
+      );
+
+      await tester.pump(const Duration(milliseconds: 50));
+      final capturedSaving = _row(tester, 0).scope.saving;
+      expect(capturedSaving, isNotNull);
+      expect(tester.binding.hasScheduledFrame, isTrue);
+
+      // Clear editing.saving with cellMarks == null while reparenting -> must
+      // NOT dispose _savingController mid-lifecycle.
+      void noop() {}
+      rebuild(() {
+        saving = const {};
+        wrapped = true;
+      });
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      capturedSaving!
+        ..addListener(noop)
+        ..removeListener(noop);
+
+      // Re-activate saving, then switch savingStyle to none while reparenting.
+      rebuild(
+        () => saving = const {
+          0: {'b'},
+        },
+      );
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isTrue);
+
+      rebuild(() {
+        style = MzCellSavingStyle.none;
+        wrapped = false;
+      });
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      expect(_row(tester, 0).scope.saving, isNull);
+      // Still not disposed until table unmounts.
+      capturedSaving
+        ..addListener(noop)
+        ..removeListener(noop);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }
 
 class _EmptyMarks extends MzCellMarks {

@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:meta/meta.dart';
 import 'package:mz_core/src/scheduling/event_turn.dart';
 
 /// A bounded undo/redo history store whose entries move between stacks only
@@ -115,6 +116,16 @@ class UndoHistoryStore<E> {
 
   /// Snapshot of undo entries, oldest first.
   List<E> get undoEntries => _undo.toList();
+
+  /// Returns whether any entry in the undo stack satisfies [test] without
+  /// allocating a snapshot copy.
+  @internal
+  bool anyUndo(bool Function(E entry) test) {
+    for (final entry in _undo) {
+      if (test(entry)) return true;
+    }
+    return false;
+  }
 
   /// Snapshot of redo entries, oldest first.
   List<E> get redoEntries => _redo.toList();

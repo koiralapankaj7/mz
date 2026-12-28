@@ -7,6 +7,7 @@
 // column).
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
@@ -260,4 +261,55 @@ void main() {
     await mouse.moveTo(const Offset(299, 119));
     await tester.pump();
   });
+
+  testWidgets(
+    'painted-text row short-circuits widget hitTestChildren while preserving '
+    'fill-handle and custom-row annotations',
+    (tester) async {
+      final controller = MzTableController();
+      addTearDown(controller.dispose);
+      await pumpApp(
+        tester,
+        SizedBox(
+          width: 300,
+          height: 120,
+          child: MzTable.builder(
+            rowCount: 2,
+            rowKey: (i) => i,
+            controller: controller,
+            navigation: const MzTableNavigation.cells(),
+            editing: MzTableEditing(onFill: (_) {}),
+            columns: [
+              MzColumn(
+                id: 'a',
+                pin: MzColumnPin.leading,
+                width: const MzColumnWidth.fixed(100),
+                text: (i) => 'a$i',
+              ),
+              MzColumn(
+                id: 'b',
+                width: const MzColumnWidth.fixed(100),
+                text: (i) => 'b$i',
+              ),
+            ],
+          ),
+        ),
+      );
+      controller.range.setRange(const MzCellRange(0, 'a', 0, 'a'));
+      controller.cursor.focusCell(0, 'a');
+      await tester.pump();
+
+      final row = renderRow(tester, dataRow(0));
+      expect(row.firstChild, isNull);
+      final cell = row.cellRectOf('a')!;
+      final result = BoxHitTestResult();
+      expect(row.hitTestChildren(result, position: cell.bottomRight), isFalse);
+      // Fill handle cursor annotation was still added before the fast exit.
+      expect(result.path, hasLength(1));
+
+      final plainResult = BoxHitTestResult();
+      expect(row.hitTestChildren(plainResult, position: cell.center), isFalse);
+      expect(plainResult.path, isEmpty);
+    },
+  );
 }

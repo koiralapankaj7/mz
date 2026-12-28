@@ -347,6 +347,19 @@
 
 **Rows, groups and pins**
 
+- Shared `_guideGlow` and `_savingController` animation controllers are now
+  stopped during lifecycle updates and disposed only in `State.dispose()`,
+  preventing use-after-dispose errors when mounted rows detach listeners.
+- Fixed CanvasKit GPU `ui.Shader` leaks in `MzPinEdgePainter`,
+  `_RenderMzHorizontalViewport`, and row fill/gradient painting, retained the
+  ghost column-drag `OpacityLayer` via a `LayerHandle`, hoisted table-level
+  tree-guide branch bitmasks and cached static branch shaders, prevented
+  `MzTextCache` multi-width boxed single-line eviction thrashing, memoized
+  grouped `sectionDecoration`/`sectionSpacing` builders, short-circuited
+  `hitTestCells` on painted-text rows, and eliminated per-frame `Paint`/list
+  allocations in checkbox painting, `MzColumnPlan.hasMinimized`,
+  `MzColumnSolution.stuckWidths`/`columnAt`, `RenderMzRowShape`, and
+  `MzEdgeAutoScroller.stopAutoScroll()`.
 - Pinned rows of a group stopped pinning at a nested group that does not pin
   (`MzRowPin.none`, or `MzTableGrouping(pinned: false)`).
 - A row of automatic height kept its height when a text changed in a

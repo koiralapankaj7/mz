@@ -310,9 +310,16 @@ class Node<T> with ChangeListenable, Iterable<T> {
     ensureActive();
     if (_byKey.containsKey(key)) return false;
 
+    final index = _items.length;
     _items.add(item);
     _byKey[key] = item;
-    _version++;
+    if (_positions != null && _positionsVersion == _version) {
+      _positions![key] = index;
+      _version++;
+      _positionsVersion = _version;
+    } else {
+      _version++;
+    }
     _invalidateFlattenedLength();
 
     if (notify) notifyChanged();
@@ -351,18 +358,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// not found.
   T? remove(T item, {bool notify = true}) {
     ensureActive();
-    final key = keyOf(item);
-    final existing = _byKey.remove(key);
-    if (existing == null && !_listsNull(key)) return null;
-
-    _items.removeAt(
-      _items.indexWhere((candidate) => keyOf(candidate) == key),
-    );
-    _version++;
-    _invalidateFlattenedLength();
-
-    if (notify) notifyChanged();
-    return existing;
+    return removeByKey(keyOf(item), notify: notify);
   }
 
   /// Removes the item identified by [key] and returns it, or `null` if not
@@ -372,8 +368,18 @@ class Node<T> with ChangeListenable, Iterable<T> {
     final item = _byKey.remove(key);
     if (item == null && !_listsNull(key)) return null;
 
-    _items.removeAt(_items.indexWhere((item) => keyOf(item) == key));
+    final positionsValid = _positions != null && _positionsVersion == _version;
+    final index = positionsValid
+        ? (_positions![key] ??
+              _items.indexWhere((candidate) => keyOf(candidate) == key))
+        : _items.indexWhere((candidate) => keyOf(candidate) == key);
+    final isLast = index == _items.length - 1;
+    _items.removeAt(index);
     _version++;
+    if (positionsValid && isLast) {
+      _positions!.remove(key);
+      _positionsVersion = _version;
+    }
     _invalidateFlattenedLength();
 
     if (notify) notifyChanged();
@@ -446,8 +452,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
       return false;
     }
 
-    // Key exists - find index for list update
-    final index = _items.indexWhere((e) => keyOf(e) == oldKey);
+    // Key exists - find index via cached position map
+    final index = indexOfKey(oldKey);
     if (index == -1) return false;
 
     final newKey = keyOf(item);
@@ -457,7 +463,14 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _byKey.remove(oldKey);
     _items[index] = item;
     _byKey[newKey] = item;
+    final positionsValid = _positions != null && _positionsVersion == _version;
     _version++;
+    if (positionsValid) {
+      _positions!
+        ..remove(oldKey)
+        ..[newKey] = index;
+      _positionsVersion = _version;
+    }
 
     if (notify) notifyChanged();
     return true;
@@ -623,15 +636,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
   /// Returns index of item by key, or -1 if not found.
   ///
-  /// Uses [keyOf] to match items, providing O(n) lookup by key comparison
-  /// rather than relying on item equality.
-  int indexOf(T item) {
-    final key = keyOf(item);
-    for (var i = 0; i < _items.length; i++) {
-      if (keyOf(_items[i]) == key) return i;
-    }
-    return -1;
-  }
+  /// Uses [keyOf] to match items, providing O(1) amortized lookup via
+  /// [indexOfKey] rather than relying on item equality.
+  int indexOf(T item) => indexOfKey(keyOf(item));
 
   /// Returns the position of the item with [key] among this node's own
   /// items (as [at] counts), or -1 when this node holds no item with that
@@ -912,9 +919,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
   int get childIndex {
     final p = _parent;
     if (p == null) return -1;
-    // Use indexed access since we're iterating anyway
-    final childKeys = p._children.keys.toList();
-    return childKeys.indexOf(id);
+    var index = 0;
+    for (final key in p._children.keys) {
+      if (key == id) return index;
+      index++;
+    }
+    return -1;
   }
 
   /// Returns child at [index], or `null` if out of bounds.
@@ -1631,7 +1641,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     ];
     // Notify from root down.
     if (notify && changed.isNotEmpty) {
-      for (final ancestor in parents.toList().reversed) {
+      for (final ancestor in changed.reversed) {
         ancestor.notifyChanged();
       }
     }

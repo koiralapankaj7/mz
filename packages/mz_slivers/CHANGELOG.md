@@ -143,6 +143,10 @@
 
 **Rows that moved, were missing or overlapped**
 
+- `MzSliverTreeGuidesController` now caches static branch shaders across scroll
+  frames and clears/disposes cached shaders cleanly on `detach()` and
+  `dispose()`; `RenderMzSliver` traverses child buckets with direct loops
+  without per-frame iterator allocations.
 - Items on screen moved when extents above them changed, and when rows were
   replaced in the same frame as a scroll past them.
 - Measured rows inserted next to the top of the view moved those after them by

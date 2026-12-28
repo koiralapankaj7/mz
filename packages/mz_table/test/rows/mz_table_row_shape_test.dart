@@ -702,4 +702,71 @@ void main() {
       expect(fills, isEmpty);
     },
   );
+
+  testWidgets(
+    'RenderMzRowShape visits row, swipe strip, and detail slots directly '
+    'across attach, detach, and redepthChildren',
+    (tester) async {
+      final tableKey = GlobalKey();
+      var wrapped = false;
+      late StateSetter rebuild;
+      await pumpApp(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            final table = SizedBox(
+              key: tableKey,
+              width: 320,
+              height: 240,
+              child: MzTable.builder(
+                rowCount: 2,
+                rowKey: (i) => i,
+                itemExtent: 40,
+                rowDetails: MzRowDetails(
+                  expanded: const {0},
+                  builder: (_, row) => SizedBox(
+                    height: 30,
+                    child: Text('Detail $row'),
+                  ),
+                ),
+                rowSwiping: MzRowSwiping(
+                  end: [MzSwipeAction(label: 'Del', onPressed: (_) {})],
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'a',
+                    width: const MzColumnWidth.fixed(80),
+                    text: (i) => 'very long overflowing cell text value $i',
+                  ),
+                ],
+              ),
+            );
+            return wrapped
+                ? ColoredBox(color: const Color(0x00000000), child: table)
+                : table;
+          },
+        ),
+      );
+
+      final row0 = renderRow(tester, dataRow(0));
+      final shape0 = tester.allRenderObjects
+          .whereType<RenderMzRowShape>()
+          .firstWhere((s) => identical(s.row, row0));
+      final children = <RenderObject>[];
+      shape0.visitChildren(children.add);
+      expect(children.length, greaterThanOrEqualTo(2));
+      shape0.redepthChildren();
+
+      // Also verify single-lookup RenderMzTableRow.isCutAt & cellRiseAtX.
+      expect(row0.isCutAt('a'), isTrue);
+      expect(row0.isCutAt('missing'), isFalse);
+      expect(row0.cellRiseAtX(20), 0);
+
+      // Reparent via GlobalKey exercises direct-loop detach + attach.
+      rebuild(() => wrapped = true);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

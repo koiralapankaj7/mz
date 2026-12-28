@@ -788,6 +788,9 @@ class MzRowSelectionInput {
     int index,
   ) => rows.rowKindAt(index).isRow && enabledAt(rows, style, index);
 
+  final Paint _checkboxFill = Paint();
+  final Paint _checkboxStroke = Paint()..style = PaintingStyle.stroke;
+
   /// Paints the selection checkbox for [row] inside [rect] on [canvas].
   void paintCheckbox(
     MzSliverTable table,
@@ -799,9 +802,12 @@ class MzRowSelectionInput {
     final rows = table.delegate;
     // A group row's box shows its group's selection (MzTableGroup.selected).
     final group = table.grouping != null && rows.rowKindAt(row).isGroup;
-    mzCheckboxStyle(table.selection?.checkboxColumn?.style, theme).paint(
+    mzPaintCheckbox(
       canvas,
       rect,
+      mzCheckboxStyle(table.selection?.checkboxColumn?.style, theme),
+      _checkboxFill,
+      _checkboxStroke,
       value: group
           ? rows.groupAt(row)?.selected
           : isSelectedAt(table.selection, rows, table.style, row),

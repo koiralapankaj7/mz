@@ -1837,11 +1837,8 @@ class EventManager<T> {
     return _streams.listen(
       stream,
       onData: (event) {
-        unawaited(
-          Future.value(
-            addEventToQueue(event, onDone: onDone, onError: onError),
-          ),
-        );
+        final result = addEventToQueue(event, onDone: onDone, onError: onError);
+        if (result is Future<Object?>) unawaited(result);
       },
       onError: onStreamError,
       onDone: onStreamDone,

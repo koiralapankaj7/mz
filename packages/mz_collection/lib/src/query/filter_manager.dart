@@ -2586,6 +2586,8 @@ class FilterCriteria {
     };
   }
 
+  static final _queryParamKeyPattern = RegExp(r'^filter\[(.+)\]$');
+
   /// Creates a filter criterion from query parameters.
   ///
   /// Parses the `filter[id]` format used by [toQueryParams], decoding
@@ -2594,7 +2596,7 @@ class FilterCriteria {
   static List<FilterCriteria> fromQueryParams(Map<String, String> params) {
     final criteria = <FilterCriteria>[];
     for (final entry in params.entries) {
-      final match = RegExp(r'^filter\[(.+)\]$').firstMatch(entry.key);
+      final match = _queryParamKeyPattern.firstMatch(entry.key);
       if (match != null) {
         final id = match.group(1)!;
         final values = entry.value.split(',').map(_decodeParamValue).toSet();

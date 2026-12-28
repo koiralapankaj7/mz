@@ -322,4 +322,51 @@ void main() {
       expect(alt2Again, same(alt2));
     },
   );
+
+  test(
+    'columnAt resolves overlapping trailing pin over leading pin without list '
+    'spread and stuckWidths memoizes by scroll offset',
+    () {
+      // Overlapping pins: leading=120 + trailing=120 in a 200px viewport so
+      // x in [80, 120) is covered by both; trailing wins (reverse paint order).
+      final overlap = MzColumnPlan(const [
+        MzColumn(
+          id: 'lead',
+          width: MzColumnWidth.fixed(120),
+          pin: MzColumnPin.leading,
+        ),
+        MzColumn(
+          id: 'trail',
+          width: MzColumnWidth.fixed(120),
+          pin: MzColumnPin.trailing,
+        ),
+      ]).solve(200);
+      expect(overlap.columnAt(10), 'lead');
+      expect(overlap.columnAt(100), 'trail');
+      expect(overlap.columnAt(180), 'trail');
+      expect(overlap.stuckWidths(0), (0.0, 0.0));
+
+      // Scrolled-past columns: stuckWidths memoizes identical scroll queries
+      // and updates immediately when scroll changes.
+      final sticky = MzColumnPlan(const [
+        MzColumn(
+          id: 'spL',
+          width: MzColumnWidth.fixed(80),
+          pin: MzColumnPin.leadingWhenScrolledPast,
+        ),
+        MzColumn(id: 'b0', width: MzColumnWidth.fixed(200)),
+        MzColumn(id: 'b1', width: MzColumnWidth.fixed(200)),
+        MzColumn(
+          id: 'spT',
+          width: MzColumnWidth.fixed(70),
+          pin: MzColumnPin.trailingWhenScrolledPast,
+        ),
+      ]).solve(260);
+      expect(sticky.stuckWidths(0), (0.0, 70.0));
+      expect(sticky.stuckWidths(0), (0.0, 70.0));
+      expect(sticky.stuckWidths(120), (80.0, 70.0));
+      expect(sticky.stuckWidths(120), (80.0, 70.0));
+      expect(sticky.stuckWidths(290), (80.0, 0.0));
+    },
+  );
 }

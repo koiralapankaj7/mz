@@ -3385,16 +3385,6 @@ class CollectionController<T> with ChangeListenable {
     Map<String, T> changed,
     List<String> gone,
   ) {
-    final keys = snapshot.keys.toList(growable: false);
-    // New items join as the last ones, in the order of the snapshot.
-    final stays = longestIncreasing([
-      for (final (i, key) in keys.indexed)
-        _source.rankOfKey(key) ?? _source.nextRank + i,
-    ]);
-    final misplaced = {
-      for (final (i, key) in keys.indexed)
-        if (!stays[i]) key,
-    };
     void apply() {
       if (gone.isEmpty && changed.length == 1) {
         _upsert(changed.keys.first, changed.values.first);
@@ -3402,6 +3392,42 @@ class CollectionController<T> with ChangeListenable {
         _remove(gone.first);
       } else {
         _applyDiff(changed, gone.toSet());
+      }
+    }
+
+    // Fast path: when surviving keys already appear in strictly ascending
+    // source rank order (with new items after all existing ones), nothing
+    // moved and we skip the LIS allocations entirely.
+    var ordered = true;
+    int? previousRank;
+    var index = 0;
+    final nextRank = _source.nextRank;
+    for (final key in snapshot.keys) {
+      final rank = _source.rankOfKey(key) ?? nextRank + index;
+      if (previousRank != null && rank <= previousRank) {
+        ordered = false;
+        break;
+      }
+      previousRank = rank;
+      index++;
+    }
+    if (ordered) {
+      apply();
+      return true;
+    }
+
+    final keys = snapshot.keys.toList(growable: false);
+    // New items join as the last ones, in the order of the snapshot.
+    final stays = longestIncreasing([
+      for (final (i, key) in keys.indexed)
+        _source.rankOfKey(key) ?? nextRank + i,
+    ]);
+    final misplaced = <String>{};
+    var singleMisplacedIndex = -1;
+    for (var i = 0; i < keys.length; i++) {
+      if (!stays[i]) {
+        misplaced.add(keys[i]);
+        singleMisplacedIndex = i;
       }
     }
 
@@ -3417,8 +3443,7 @@ class CollectionController<T> with ChangeListenable {
       apply();
       // One row shifts only the rows it passes: no need to read them all.
       if (misplaced.length == 1) {
-        final key = misplaced.single;
-        return move(sourceIndexOf(key), keys.indexOf(key));
+        return move(sourceIndexOf(misplaced.single), singleMisplacedIndex);
       }
       final next = [for (final key in keys) _source[key] as T];
       if (!_patchOrder(next, misplaced)) _commitItems(next, .moved);

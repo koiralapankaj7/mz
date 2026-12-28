@@ -1619,6 +1619,116 @@ void main() {
       );
       expect(sliver.debugNeedsPaint, isTrue);
     });
+
+    testWidgets(
+      'static active/hover branch shaders are cached across repaints and '
+      'resting/branch shaders clear cleanly on change and detach',
+      (tester) async {
+        const restGrad = LinearGradient(colors: [_restColor, _activeColor]);
+        const activeGradA = LinearGradient(colors: [_activeColor, _glowColor]);
+        const activeGradB = LinearGradient(colors: [_hoverColor, _glowColor]);
+        const hoverGrad = LinearGradient(colors: [_hoverColor, _activeColor]);
+        final key = GlobalKey();
+        var activeIdx = 2 as int?;
+        Gradient? activeGrad = activeGradA;
+        var wrapped = false;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 600)),
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  final list = SizedBox(
+                    key: key,
+                    width: 400,
+                    height: 600,
+                    child: CustomScrollView(
+                      slivers: [
+                        MzSliver.builder(
+                          itemCount: nodes.length,
+                          itemExtent: 40,
+                          treeInfoBuilder: (i) => nodes[i].$2,
+                          treeGuides: MzTreeGuides.rail(
+                            indent: 24,
+                            gradient: restGrad,
+                            activeIndex: activeIdx,
+                            activeGradient: activeGrad,
+                            hoverGradient: hoverGrad,
+                          ),
+                          itemBuilder: (_, i) => SizedBox(
+                            height: 40,
+                            child: Text(nodes[i].$1),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                  return wrapped
+                      ? ColoredBox(color: _restColor, child: list)
+                      : list;
+                },
+              ),
+            ),
+          ),
+        );
+
+        final sliver = _rawSliverRender(tester);
+        final ctrl = sliver.treeGuidesController!;
+        final activeShader1 = ctrl.debugCachedActiveShader;
+        expect(activeShader1, isNotNull);
+        expect(activeShader1!.debugDisposed, isFalse);
+
+        // Repaint without changing bounds or gradient -> reuses exact shader.
+        sliver.markNeedsPaint();
+        await tester.pump();
+        expect(identical(ctrl.debugCachedActiveShader, activeShader1), isTrue);
+
+        // Hover branch -> caches static hover shader across repaints.
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(12, 100));
+        await tester.pump();
+        final hoverShader1 = ctrl.debugCachedHoverShader;
+        expect(hoverShader1, isNotNull);
+        sliver.markNeedsPaint();
+        await tester.pump();
+        expect(identical(ctrl.debugCachedHoverShader, hoverShader1), isTrue);
+
+        // Changing activeGradient disposes the old cached shader.
+        rebuild(() => activeGrad = activeGradB);
+        await tester.pump();
+        expect(activeShader1.debugDisposed, isTrue);
+        final activeShader2 = ctrl.debugCachedActiveShader;
+        expect(activeShader2, isNotNull);
+        expect(identical(activeShader2, activeShader1), isFalse);
+
+        // Clearing activeIndex disposes the cached active shader.
+        rebuild(() => activeIdx = null);
+        await tester.pump();
+        expect(activeShader2!.debugDisposed, isTrue);
+        expect(ctrl.debugCachedActiveShader, isNull);
+
+        // Direct detach clears resting & hover shaders without leaving a
+        // dangling disposed shader reference; reparenting re-attaches cleanly.
+        final restBeforeDetach = ctrl.debugCachedRestingShader;
+        expect(restBeforeDetach, isNotNull);
+        ctrl.detach();
+        expect(ctrl.debugCachedRestingShader, isNull);
+        expect(ctrl.debugCachedHoverShader, isNull);
+        expect(restBeforeDetach!.debugDisposed, isTrue);
+        expect(hoverShader1!.debugDisposed, isTrue);
+        ctrl.attach();
+
+        // Reparent via GlobalKey and unmount cleanly.
+        rebuild(() => wrapped = true);
+        await tester.pump();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 }
 

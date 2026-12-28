@@ -94,6 +94,10 @@ final class CollectionPager<T> {
   final Map<String, CollectionPaginationAdapter<T>> _edgeAdapters = {};
   final Map<String, CollectionPaginationAdapter<T>> _nodeAdapters = {};
 
+  /// Number of currently retained per-node adapters (for testing).
+  @visibleForTesting
+  int get debugNodeAdapterCount => _nodeAdapters.length;
+
   // Edges and nodes reset by a refresh whose first page has not replaced
   // their items yet (it is in flight or failed): their next load starts
   // from the first page and must replace what they hold.
@@ -112,11 +116,15 @@ final class CollectionPager<T> {
 
   /// Starts all paging again and gives up what loads.
   void reset() {
-    for (final adapter in _edgeAdapters.values.followedBy(
-      _nodeAdapters.values,
-    )) {
+    for (final adapter in _edgeAdapters.values) {
       adapter.reset();
     }
+    final nodeAdapters = _nodeAdapters.values.toList(growable: false);
+    _nodeAdapters.clear();
+    for (final adapter in nodeAdapters) {
+      adapter.dispose();
+    }
+    _wholeSectionIds.clear();
     _pagination.resetAll();
     _staleIds.clear();
   }
@@ -280,7 +288,9 @@ final class CollectionPager<T> {
               !_items.containsKey(nodeId)) {
             // The node left the collection while its page was loading:
             // drop the page and its hints, and start its paging again.
-            _nodeAdapters[stateId]?.reset();
+            _staleIds.remove(stateId);
+            _wholeSectionIds.remove(stateId);
+            _nodeAdapters.remove(stateId)?.dispose();
             _pagination.reset(stateId);
             return;
           }
@@ -301,7 +311,7 @@ final class CollectionPager<T> {
             if (replace) {
               _staleIds.remove(stateId);
               final below = _items.isTree ? dropped : _items.nodesBelow(nodeId);
-              _replacing([...?below?.map(_stateIdOf)]);
+              _replacing([...?below?.map(_stateIdOf)], except: stateId);
             }
             if (!_items.isTree &&
                 (replace || initial && _items.keysBelow(nodeId).isEmpty)) {
@@ -368,8 +378,9 @@ final class CollectionPager<T> {
   // is stale any more, and their paging starts again, since pages they
   // loaded meanwhile (after the refresh began) are gone. Only a first page
   // in flight is kept: it lands after the replacement.
-  void _replacing(Iterable<String> ids) {
+  void _replacing(Iterable<String> ids, {String? except}) {
     for (final id in [...ids]) {
+      if (id == except) continue;
       _staleIds.remove(id);
       _wholeSectionIds.remove(id);
       final adapter = _nodeAdapters[id];
@@ -377,7 +388,8 @@ final class CollectionPager<T> {
       if (_pagination.isLoading(id) && _pagination.getToken(id).isEmpty) {
         continue;
       }
-      adapter.reset();
+      _nodeAdapters.remove(id);
+      adapter.dispose();
       _pagination.reset(id);
     }
   }
@@ -424,6 +436,7 @@ final class CollectionPager<T> {
       }
       adapters.clear();
     }
+    _wholeSectionIds.clear();
     _staleIds.clear();
     _loader = null;
   }

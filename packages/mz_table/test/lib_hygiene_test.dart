@@ -407,6 +407,12 @@ const _stored = <String, String>{
       "the one key search's cache (rule 6): the pointer it searched for, the "
       'table it searched and the row it found, checked against the widget '
       'on every read',
+  'lib/src/table/mz_sliver_table.dart _MzSliverTableState._sectionDecorationMemo':
+      'memoized MzSectionDecoration.builder keyed on (grouping.decoration, '
+      'textDirection) so unrelated table rebuilds keep identity on MzSliver',
+  'lib/src/table/mz_sliver_table.dart _MzSliverTableState._sectionSpacingMemo':
+      'memoized MzSectionSpacing.builder keyed on grouping.spacing so '
+      'unrelated table rebuilds avoid spurious full sliver relayouts',
   'lib/src/table/mz_table_controller.dart MzTableController._filterDrafts':
       "the controller's filter drafts by column id (the app's controller "
       'holds its value)',

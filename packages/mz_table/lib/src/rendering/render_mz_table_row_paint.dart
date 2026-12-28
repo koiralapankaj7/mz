@@ -5,7 +5,7 @@ import 'package:flutter/rendering.dart'
     show ClipRectLayer, LayerHandle, RenderSliver;
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart'
-    show MzTreeGuideRowPainter, MzTreeGuides;
+    show MzTreeGuideRowPainter, MzTreeGuides, MzTreeItemInfo;
 import 'package:mz_table/src/cells/mz_cell_style.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
@@ -40,7 +40,6 @@ final class MzRowCellPainter {
   late final Paint _stroke = Paint()..style = .stroke;
   late final Paint _ghostLayer = Paint()..color = const Color(0x59FFFFFF);
   late final Path _notePath = Path();
-  MzTreeGuideRowPainter? _guides;
   List<LayerHandle<ClipRectLayer>>? _stripClips;
   List<MzColumn>? _passLeaves;
   Map<Object, int>? _passIndex;
@@ -90,8 +89,14 @@ final class MzRowCellPainter {
   /// place, for tests.
   Shader? get debugCachedRestingShader => _restingShader;
   Rect? get debugCachedRestingRect => _restingRect;
+  Shader? get debugCachedBranchShader => _branchShader;
   Shader? _restingShader;
+  Gradient? _restingGradient;
   Rect? _restingRect;
+  bool _restingMirrored = false;
+  Shader? _branchShader;
+  Gradient? _branchGradient;
+  Rect? _branchRect;
 
   /// Whether any minimized-strip clip layers are currently retained.
   bool get hasStripClips => _stripClips != null;
@@ -99,12 +104,74 @@ final class MzRowCellPainter {
   /// Releases retained minimized-strip clip layers and cached guide shaders.
   void clearStripClips() {
     _trimStripClips(0);
-    _disposeGuides();
+    clearGuides();
   }
 
-  void _disposeGuides() {
-    _guides?.dispose();
-    _guides = null;
+  /// Releases cached tree-guide resting and static-branch shaders.
+  void clearGuides() {
+    _disposeRestingShader();
+    _disposeBranchShader();
+  }
+
+  void _disposeRestingShader() {
+    _restingShader?.dispose();
+    _restingShader = null;
+    _restingGradient = null;
+    _restingRect = null;
+    _restingMirrored = false;
+  }
+
+  void _disposeBranchShader() {
+    _branchShader?.dispose();
+    _branchShader = null;
+    _branchGradient = null;
+    _branchRect = null;
+  }
+
+  Shader? _restingShaderFor(
+    Gradient? gradient,
+    Rect rect, {
+    required bool mirrored,
+  }) {
+    if (gradient == null || rect.isEmpty) {
+      _disposeRestingShader();
+      return null;
+    }
+    if (_restingGradient == gradient &&
+        _restingRect == rect &&
+        _restingMirrored == mirrored) {
+      return _restingShader;
+    }
+    _disposeRestingShader();
+    _restingGradient = gradient;
+    _restingRect = rect;
+    _restingMirrored = mirrored;
+    return _restingShader =
+        (mirrored && gradient is LinearGradient
+                ? LinearGradient(
+                    begin: gradient.end,
+                    end: gradient.begin,
+                    colors: gradient.colors,
+                    stops: gradient.stops,
+                    tileMode: gradient.tileMode,
+                    transform: gradient.transform,
+                  )
+                : gradient)
+            .createShader(rect);
+  }
+
+  Shader? _branchShaderFor(Gradient? gradient, Rect rect) {
+    if (gradient == null || rect.isEmpty) {
+      _disposeBranchShader();
+      return null;
+    }
+    if (_branchGradient == gradient && _branchRect == rect) {
+      return _branchShader;
+    }
+    _disposeBranchShader();
+    _branchGradient = gradient;
+    _branchRect = rect;
+    return _branchShader = gradient.createShader(rect);
   }
 
   /// The minimized columns' strips (R17.1): one plain fill
@@ -255,17 +322,22 @@ final class MzRowCellPainter {
     BorderRadius? radius,
   ]) {
     if (dec.gradient == null && dec.color == null) return;
+    final shader = dec.gradient?.createShader(
+      rect,
+      textDirection: row.textDirection,
+    );
     final p = _fill
       ..blendMode = dec.blendMode ?? .srcOver
       ..color = dec.color ?? const Color(0xff000000)
-      ..shader = dec.gradient?.createShader(
-        rect,
-        textDirection: row.textDirection,
-      );
-    _drawRect(canvas(), rect, p, radius);
-    p
-      ..shader = null
-      ..blendMode = .srcOver;
+      ..shader = shader;
+    try {
+      _drawRect(canvas(), rect, p, radius);
+    } finally {
+      p
+        ..shader = null
+        ..blendMode = .srcOver;
+      shader?.dispose();
+    }
   }
 
   void _paintDecorationIn(MzCanvasOf canvas, Rect rect, MzRowDecoration dec) {
@@ -458,11 +530,16 @@ final class MzRowCellPainter {
 
   void _paintGradient(MzCanvasOf canvas, Rect rect, MzCellStyle style) {
     if (style.gradient case final g?) {
+      final shader = g.createShader(rect, textDirection: row.textDirection);
       final p = _fill
         ..color = const Color(0xff000000)
-        ..shader = g.createShader(rect, textDirection: row.textDirection);
-      _drawRect(canvas(), rect, p, style.borderRadius);
-      p.shader = null;
+        ..shader = shader;
+      try {
+        _drawRect(canvas(), rect, p, style.borderRadius);
+      } finally {
+        p.shader = null;
+        shader.dispose();
+      }
     }
   }
 
@@ -685,7 +762,7 @@ final class MzRowCellPainter {
     final guides = row.treeGuides;
     if (guides == null || row.role != .data || !row.disclosesIn(cell)) {
       row.inGlowingBranch = false;
-      return _disposeGuides();
+      return clearGuides();
     }
     final isCustom = guides.painter != null;
     final info = row.treeInfoAt(row.index);
@@ -695,7 +772,7 @@ final class MzRowCellPainter {
             info.depth <= 0 &&
             !info.connectsToNext)) {
       row.inGlowingBranch = false;
-      return;
+      return clearGuides();
     }
     final pad = row.texts.paddingOf(cell);
     final gutter = Rect.fromLTRB(
@@ -710,28 +787,28 @@ final class MzRowCellPainter {
         ? 0.0
         : hl.curve.transform(row.scope.treeGuideGlow?.value ?? 0);
     final hover = row.scope.treeGuideHover;
+    final hasDelegate = row.scope.table != null;
     final itemCount = row.scope.table?.delegate.rowCount ?? (row.index + 1);
-    final painter = (_guides ??= MzTreeGuideRowPainter())
-      ..start(
-        guides,
-        first: row.index,
-        last: row.index,
-        itemCount: itemCount,
-        treeInfoAt: row.treeInfoAt,
-        hoveredIndex: hover?.index,
-        hoveredLevel: hover?.level,
-        hoveredSpan: hover?.span,
-        activeSpan: row.scope.activeGuideSpan,
-        glowProgress: progress,
-        indent: indent,
-        anchorX: guides.anchorX ?? row.texts.toggleSize * 0.5,
-        textDirection: row.textDirection,
-      )
-      ..moveTo(row.index, info);
+    final cache = row.scope.textCache.treeGuides ??= MzTableGuideCache();
+    final painter = cache.prepare(
+      hasDelegate: hasDelegate,
+      guides: guides,
+      rowIndex: row.index,
+      itemCount: itemCount,
+      treeInfoAt: row.treeInfoAt,
+      hoveredIndex: hover?.index,
+      hoveredLevel: hover?.level,
+      hoveredSpan: hover?.span,
+      activeSpan: row.scope.activeGuideSpan,
+      glowProgress: progress,
+      indent: indent,
+      anchorX: guides.anchorX ?? row.texts.toggleSize * 0.5,
+      textDirection: row.textDirection,
+    )..moveTo(row.index, info);
     if (painter.alwaysGlows) row.scope.onConditionalGuideGlow?.call();
     row.inGlowingBranch = painter.isGlowing;
     final place = isCustom ? rect : Offset.zero & rect.size;
-    final (branch, anchorRatio) = _branchOf(painter, place);
+    final (branch, anchorRatio) = _branchOf(painter, place, cache);
     canvas.save();
     if (!isCustom) canvas.translate(rect.left, rect.top);
     if (isCustom || guides.startIndent + info.depth * indent > gutter.width) {
@@ -741,51 +818,73 @@ final class MzRowCellPainter {
     Shader? glowShader;
     Shader? restingShader;
     try {
-      final band = _continuousGradientBand(place, itemCount);
+      final band = isCustom || guides.gradient != null
+          ? _continuousGradientBand(place, itemCount)
+          : null;
       if (!isCustom) {
-        _restingRect = band.rect;
-        restingShader = _restingShader = painter.restingShaderFor(
-          band.rect,
-          mirrored: band.mirrored,
-        );
+        if (band != null) {
+          restingShader = _restingShaderFor(
+            guides.gradient,
+            band.rect,
+            mirrored: band.mirrored,
+          );
+        } else {
+          _disposeRestingShader();
+        }
         if (painter.isInActiveBranch ||
             painter.isInHoveredBranch ||
             painter.alwaysGlows) {
           final active = painter.hasActiveGuide || painter.alwaysGlows;
-          (:activeShader, :glowShader) = MzTreeGuides.buildBranchShaders(
-            branchBounds: branch,
-            highlight: hl,
-            glowProgress: progress,
-            anchorRatio: anchorRatio,
-            axis: .vertical,
-            baseColor:
-                (active ? guides.activeColor : guides.hoverColor) ??
-                guides.restingColor,
-            activeGradient: active
-                ? guides.activeGradient
-                : guides.hoverGradient,
-          );
+          final activeGrad =
+              (active ? guides.activeGradient : guides.hoverGradient) ??
+              hl?.gradient;
+          activeShader = _branchShaderFor(activeGrad, branch);
+          final wantsGlow =
+              hl != null &&
+              (hl.glowWidth == null || hl.glowWidth! > 0) &&
+              (hl.glowGradient != null ||
+                  (painter.isGlowing &&
+                      (hl.blurRadius > 0 || hl.glowWidth != null)));
+          if (wantsGlow) {
+            glowShader = MzTreeGuides.buildBranchShaders(
+              branchBounds: branch,
+              highlight: hl.gradient == null ? hl : hl.copyWith(gradient: null),
+              glowProgress: progress,
+              anchorRatio: anchorRatio,
+              axis: .vertical,
+              baseColor:
+                  (active ? guides.activeColor : guides.hoverColor) ??
+                  guides.restingColor,
+            ).glowShader;
+          }
+        } else {
+          _disposeBranchShader();
         }
+      } else {
+        clearGuides();
       }
       painter.paint(
         canvas,
         place,
         gutterRect: gutter.shift(place.topLeft - rect.topLeft),
         branchRect: branch,
-        gradientRect: band.rect,
+        gradientRect: band?.rect ?? place,
         glowAnchorRatio: anchorRatio,
         restingShader: restingShader,
         activeShader: activeShader,
         glowShader: glowShader,
       );
     } finally {
-      activeShader?.dispose();
       glowShader?.dispose();
       canvas.restore();
     }
   }
 
-  (Rect, double) _branchOf(MzTreeGuideRowPainter painter, Rect place) {
+  (Rect, double) _branchOf(
+    MzTreeGuideRowPainter painter,
+    Rect place,
+    MzTableGuideCache cache,
+  ) {
     final span = painter.followsActiveBranch
         ? painter.activeSpan
         : (painter.isInHoveredBranch ? painter.hoveredSpan : null);
@@ -796,21 +895,26 @@ final class MzRowCellPainter {
     final (first, last) = span;
     final ext = row.scope.table?.itemExtentBuilder;
     final h = place.height;
-    double sum(int a, int b) {
-      if (ext == null) return (b - a) * h;
-      var s = 0.0;
-      for (var i = a; i < b; i++) {
-        s += ext(i) ?? h;
-      }
-      return s;
-    }
-
     return (
       .fromLTRB(
         place.left,
-        place.top - sum(first, row.index),
+        place.top -
+            cache.extentSum(
+              ext: ext,
+              span: span,
+              from: first,
+              to: row.index,
+              fallback: h,
+            ),
         place.right,
-        place.bottom + sum(row.index + 1, last + 1),
+        place.bottom +
+            cache.extentSum(
+              ext: ext,
+              span: span,
+              from: row.index + 1,
+              to: last + 1,
+              fallback: h,
+            ),
       ),
       target == null || last <= first
           ? 0.5
@@ -1429,3 +1533,163 @@ final class MzRowCellPainter {
 /// The canvas a row painter draws on, asked for only when it draws, so a
 /// row that draws nothing records no picture (`PaintingContext.canvas`).
 typedef MzCanvasOf = Canvas Function();
+
+/// Table-scoped cache for paint-only tree guides shared across all mounted
+/// rows via [MzTextCache.treeGuides].
+///
+/// Hoists one [MzTreeGuideRowPainter] plus cached visible-window branch
+/// bitmasks and variable-height extent prefix sums so painting N visible rows
+/// computes branch bits once per window/frame instead of per visible row.
+@internal
+final class MzTableGuideCache {
+  final MzTreeGuideRowPainter _painter = MzTreeGuideRowPainter();
+  int _version = 0;
+  int _startCount = 0;
+
+  /// Number of `MzTreeGuideRowPainter.start` calls performed by this cache,
+  /// exposed for regression tests.
+  @visibleForTesting
+  int get debugStartCount => _startCount;
+
+  int _preparedVersion = -1;
+  MzTreeGuides? _guides;
+  int _itemCount = -1;
+  int _first = 0;
+  int _last = -1;
+  int? _hoverIndex;
+  int? _hoverLevel;
+  (int, int)? _hoverSpan;
+  (int, int)? _activeSpan;
+  double _progress = double.nan;
+  double _indent = double.nan;
+  double _anchorX = double.nan;
+  TextDirection? _textDirection;
+
+  int _extentVersion = -1;
+  Object? _extentBuilder;
+  (int, int)? _extentSpan;
+  double _extentFallback = double.nan;
+  Float64List? _extentPrefix;
+
+  /// Invalidates cached branch bitmasks and extent prefix sums when tree
+  /// topology or row heights may have changed.
+  void invalidate() => _version++;
+
+  /// Prepares and returns the shared [MzTreeGuideRowPainter] covering
+  /// [rowIndex], recomputing branch bitmasks only when inputs change or
+  /// [rowIndex] falls outside the cached window.
+  MzTreeGuideRowPainter prepare({
+    required bool hasDelegate,
+    required MzTreeGuides guides,
+    required int rowIndex,
+    required int itemCount,
+    required MzTreeItemInfo? Function(int index) treeInfoAt,
+    required int? hoveredIndex,
+    required int? hoveredLevel,
+    required (int, int)? hoveredSpan,
+    required (int, int)? activeSpan,
+    required double glowProgress,
+    required double indent,
+    required double anchorX,
+    required TextDirection textDirection,
+  }) {
+    final valid =
+        hasDelegate &&
+        _preparedVersion == _version &&
+        _guides == guides &&
+        _itemCount == itemCount &&
+        rowIndex >= _first &&
+        rowIndex <= _last &&
+        _hoverIndex == hoveredIndex &&
+        _hoverLevel == hoveredLevel &&
+        _hoverSpan == hoveredSpan &&
+        _activeSpan == activeSpan &&
+        _progress == glowProgress &&
+        _indent == indent &&
+        _anchorX == anchorX &&
+        _textDirection == textDirection;
+    if (valid) return _painter;
+
+    final count = math.max(itemCount, rowIndex + 1);
+    final (first, last) = !hasDelegate
+        ? (rowIndex, rowIndex)
+        : (math.max(0, rowIndex - 48), math.min(count - 1, rowIndex + 80));
+    _preparedVersion = _version;
+    _guides = guides;
+    _itemCount = itemCount;
+    _first = first;
+    _last = last;
+    _hoverIndex = hoveredIndex;
+    _hoverLevel = hoveredLevel;
+    _hoverSpan = hoveredSpan;
+    _activeSpan = activeSpan;
+    _progress = glowProgress;
+    _indent = indent;
+    _anchorX = anchorX;
+    _textDirection = textDirection;
+    _startCount++;
+    return _painter..start(
+      guides,
+      first: first,
+      last: last,
+      itemCount: count,
+      treeInfoAt: treeInfoAt,
+      hoveredIndex: hoveredIndex,
+      hoveredLevel: hoveredLevel,
+      hoveredSpan: hoveredSpan,
+      activeSpan: activeSpan,
+      glowProgress: glowProgress,
+      indent: indent,
+      anchorX: anchorX,
+      textDirection: textDirection,
+    );
+  }
+
+  /// Returns the sum of row extents for `[from, to)` inside [span] in O(1)
+  /// amortized time when [ext] is provided.
+  double extentSum({
+    required double? Function(int index)? ext,
+    required (int, int) span,
+    required int from,
+    required int to,
+    required double fallback,
+  }) {
+    if (to <= from) return 0;
+    if (ext == null) return (to - from) * fallback;
+    final (first, last) = span;
+    final len = last - first + 1;
+    if (from < first || to > last + 1 || len <= 0) {
+      var s = 0.0;
+      for (var i = from; i < to; i++) {
+        s += ext(i) ?? fallback;
+      }
+      return s;
+    }
+    if (_extentPrefix == null ||
+        _extentVersion != _version ||
+        !identical(_extentBuilder, ext) ||
+        _extentSpan != span ||
+        _extentFallback != fallback) {
+      final p = _extentPrefix = Float64List(len + 1);
+      var acc = 0.0;
+      for (var i = 0; i < len; i++) {
+        acc += ext(first + i) ?? fallback;
+        p[i + 1] = acc;
+      }
+      _extentVersion = _version;
+      _extentBuilder = ext;
+      _extentSpan = span;
+      _extentFallback = fallback;
+    }
+    return _extentPrefix![to - first] - _extentPrefix![from - first];
+  }
+
+  /// Releases retained painter resources and cached references.
+  void dispose() {
+    _painter.dispose();
+    _guides = null;
+    _extentBuilder = null;
+    _extentPrefix = null;
+    _preparedVersion = -1;
+  }
+}

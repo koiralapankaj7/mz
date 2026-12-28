@@ -280,6 +280,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Order, groups and trees**
 
+- `LinkManager` now indexes `LinkDirection.incoming` links consistently with
+  `NodeLink.canTraverseFrom` (and uses an O(V + E) `Queue` with parent-map
+  path reconstruction in BFS traversal).
+- `CollectionProjection` incremental patches now look up section/tree runs via
+  O(1) run indices (`_nodeRuns`/`_treeRuns`), `StructurePatcher` caches
+  per-parent child order when sorting joined sections, `HighlightRules` falls
+  back to lazy rebuild on large update batches or pure move pairs, and
+  `CollectionPager` disposes idle child adapters on reset, replacement, or
+  removed nodes.
+- `Node` uses `_positions` for O(1) index/remove/replace lookups, avoids copying
+  child keys in `childIndex`, and notifies only ancestors whose collapse state
+  changed in `expandToThis`; `SortManager.sortSliced` starts from 16-element
+  insertion runs, `bindStream(diff: true)` skips rank/LIS allocations when order
+  is unchanged, `CellSearch` uses native `String.indexOf` when case folding is
+  off, and `ExportGrid` streams CSV/TSV/HTML and precomputes XLSX column labels.
 - `CollectionController.bindStream` with `diff: true` follows the order of each
   snapshot, also when only the order changed.
 - `CollectionController.restoreState` holds what it restores of open and closed

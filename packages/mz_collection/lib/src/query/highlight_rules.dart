@@ -672,6 +672,9 @@ class HighlightRules<T, S> with ChangeListenable {
     }
   }
 
+  // Maximum incremental stat updates before falling back to a lazy rebuild.
+  static const _maxIncrementalChanges = 32;
+
   // Advances cached statistics using collection's changes since _serial;
   // returns whether any statistics changed.
   bool _apply(CollectionController<T> collection) {
@@ -682,6 +685,24 @@ class HighlightRules<T, S> with ChangeListenable {
     if (changes == null) {
       _stats.clear();
       return true;
+    }
+    if (changes.length > _maxIncrementalChanges) {
+      var dataChanges = 0;
+      for (final change in changes) {
+        if (change
+            case CollectionItemRemoved() ||
+                CollectionItemInserted() ||
+                CollectionItemUpdated() ||
+                CollectionRebuilt(
+                  cause: != CollectionRebuildCause.sort &&
+                      != CollectionRebuildCause.expansion,
+                )) {
+          if (++dataChanges > _maxIncrementalChanges) {
+            _stats.clear();
+            return true;
+          }
+        }
+      }
     }
     var moved = false;
     void move(Object? before, Object? after) {
@@ -699,9 +720,8 @@ class HighlightRules<T, S> with ChangeListenable {
       }
     }
 
-    Object? lastRemoved;
-    for (final change in changes) {
-      switch (change) {
+    for (var i = 0; i < changes.length; i++) {
+      switch (changes[i]) {
         case CollectionRebuilt(
           cause: CollectionRebuildCause.sort ||
               CollectionRebuildCause.expansion,
@@ -709,20 +729,21 @@ class HighlightRules<T, S> with ChangeListenable {
         case CollectionSectionMoved():
         case CollectionExpansionChanged():
         case CollectionPagingChanged():
-          lastRemoved = null;
+          break;
         // A move takes an item from its place and inserts it again.
         case CollectionItemRemoved(entry: (final Object? item,)):
-          lastRemoved = item;
+          if (item != null && i + 1 < changes.length) {
+            if (changes[i + 1] case CollectionItemInserted(
+              entry: (final Object? next,),
+            ) when identical(item, next)) {
+              _stats.clear();
+              return true;
+            }
+          }
           move(item, _noItem);
         case CollectionItemInserted(entry: (final Object? item,)):
-          if (item != null && identical(lastRemoved, item)) {
-            _stats.clear();
-            return true;
-          }
-          lastRemoved = null;
           move(_noItem, item);
         case CollectionItemUpdated(replacement: (final before, final after)):
-          lastRemoved = null;
           if (identical(before, after)) {
             _stats.clear();
             return true;

@@ -100,6 +100,8 @@
 /// {@endtemplate}
 library;
 
+import 'dart:collection' show Queue;
+
 import 'package:meta/meta.dart';
 
 import 'node.dart';
@@ -419,17 +421,7 @@ class LinkManager with ChangeListenable {
     }
 
     _links[link.id] = link;
-
-    // Update indices
-    (_outgoing[link.sourceId] ??= {}).add(link.id);
-    (_incoming[link.targetId] ??= {}).add(link.id);
-    (_byType[link.type] ??= {}).add(link.id);
-
-    // For bidirectional, index both directions
-    if (link.direction == LinkDirection.bidirectional) {
-      (_outgoing[link.targetId] ??= {}).add(link.id);
-      (_incoming[link.sourceId] ??= {}).add(link.id);
-    }
+    _indexLink(link);
 
     notifyChanged();
   }
@@ -446,17 +438,26 @@ class LinkManager with ChangeListenable {
       }
 
       _links[link.id] = link;
-
-      (_outgoing[link.sourceId] ??= {}).add(link.id);
-      (_incoming[link.targetId] ??= {}).add(link.id);
-      (_byType[link.type] ??= {}).add(link.id);
-
-      if (link.direction == LinkDirection.bidirectional) {
-        (_outgoing[link.targetId] ??= {}).add(link.id);
-        (_incoming[link.sourceId] ??= {}).add(link.id);
-      }
+      _indexLink(link);
     }
     if (added) notifyChanged();
+  }
+
+  void _indexLink(NodeLink link) {
+    (_byType[link.type] ??= {}).add(link.id);
+    switch (link.direction) {
+      case LinkDirection.outgoing:
+        (_outgoing[link.sourceId] ??= {}).add(link.id);
+        (_incoming[link.targetId] ??= {}).add(link.id);
+      case LinkDirection.incoming:
+        (_outgoing[link.targetId] ??= {}).add(link.id);
+        (_incoming[link.sourceId] ??= {}).add(link.id);
+      case LinkDirection.bidirectional:
+        (_outgoing[link.sourceId] ??= {}).add(link.id);
+        (_incoming[link.targetId] ??= {}).add(link.id);
+        (_outgoing[link.targetId] ??= {}).add(link.id);
+        (_incoming[link.sourceId] ??= {}).add(link.id);
+    }
   }
 
   /// Removes a link by ID.
@@ -476,20 +477,33 @@ class LinkManager with ChangeListenable {
     // All callers verify link exists before calling this internal method
     final link = _links[linkId]!;
 
-    _outgoing[link.sourceId]?.remove(linkId);
-    _incoming[link.targetId]?.remove(linkId);
     _byType[link.type]?.remove(linkId);
-
-    if (link.direction == LinkDirection.bidirectional) {
-      _outgoing[link.targetId]?.remove(linkId);
-      _incoming[link.sourceId]?.remove(linkId);
+    switch (link.direction) {
+      case LinkDirection.outgoing:
+        _outgoing[link.sourceId]?.remove(linkId);
+        _incoming[link.targetId]?.remove(linkId);
+      case LinkDirection.incoming:
+        _outgoing[link.targetId]?.remove(linkId);
+        _incoming[link.sourceId]?.remove(linkId);
+      case LinkDirection.bidirectional:
+        _outgoing[link.sourceId]?.remove(linkId);
+        _incoming[link.targetId]?.remove(linkId);
+        _outgoing[link.targetId]?.remove(linkId);
+        _incoming[link.sourceId]?.remove(linkId);
     }
 
-    // Clean up empty sets (a bidirectional link is indexed under both nodes
-    // in both maps).
-    for (final nodeId in [link.sourceId, link.targetId]) {
-      if (_outgoing[nodeId]?.isEmpty ?? false) _outgoing.remove(nodeId);
-      if (_incoming[nodeId]?.isEmpty ?? false) _incoming.remove(nodeId);
+    // Clean up empty sets.
+    if (_outgoing[link.sourceId]?.isEmpty ?? false) {
+      _outgoing.remove(link.sourceId);
+    }
+    if (_incoming[link.sourceId]?.isEmpty ?? false) {
+      _incoming.remove(link.sourceId);
+    }
+    if (_outgoing[link.targetId]?.isEmpty ?? false) {
+      _outgoing.remove(link.targetId);
+    }
+    if (_incoming[link.targetId]?.isEmpty ?? false) {
+      _incoming.remove(link.targetId);
     }
     if (_byType[link.type]?.isEmpty ?? false) {
       _byType.remove(link.type);
@@ -598,13 +612,10 @@ class LinkManager with ChangeListenable {
   /// final managers = links.getLinkedNodeIds('employee', type: 'reports_to');
   /// ```
   List<String> getLinkedNodeIds(String nodeId, {String? type}) {
-    final nodeLinks = getAllLinks(nodeId, type: type);
-
-    return nodeLinks
-        .where((l) => l.canTraverseFrom(nodeId))
-        .map((l) => l.otherNode(nodeId))
-        .whereType<String>()
-        .toList();
+    return getOutgoingLinks(
+      nodeId,
+      type: type,
+    ).map((l) => l.otherNode(nodeId)).whereType<String>().toList();
   }
 
   /// Returns all links of [type].
@@ -667,20 +678,17 @@ class LinkManager with ChangeListenable {
     bool includeStart = false,
     int? maxDepth,
   }) {
-    final visited = <String>{};
-    final queue = <(String, int)>[(startNodeId, 0)];
+    if (maxDepth != null && maxDepth < 0) return <String>{};
+    final visited = <String>{startNodeId};
+    final queue = Queue<(String, int)>()..add((startNodeId, 0));
 
     while (queue.isNotEmpty) {
-      final (nodeId, depth) = queue.removeAt(0);
-
-      if (visited.contains(nodeId)) continue;
-      if (maxDepth != null && depth > maxDepth) continue;
-
-      visited.add(nodeId);
+      final (nodeId, depth) = queue.removeFirst();
+      if (maxDepth != null && depth >= maxDepth) continue;
 
       final linkedIds = getLinkedNodeIds(nodeId, type: type);
       for (final linkedId in linkedIds) {
-        if (!visited.contains(linkedId)) {
+        if (visited.add(linkedId)) {
           queue.add((linkedId, depth + 1));
         }
       }
@@ -707,27 +715,26 @@ class LinkManager with ChangeListenable {
   }) {
     if (startNodeId == endNodeId) return [startNodeId];
 
-    final visited = <String>{};
-    final queue = <List<String>>[
-      [startNodeId],
-    ];
+    final parent = <String, String?>{startNodeId: null};
+    final queue = Queue<String>()..add(startNodeId);
 
     while (queue.isNotEmpty) {
-      final path = queue.removeAt(0);
-      final current = path.last;
-
-      if (visited.contains(current)) continue;
-      visited.add(current);
+      final current = queue.removeFirst();
 
       final linkedIds = getLinkedNodeIds(current, type: type);
       for (final linkedId in linkedIds) {
-        final newPath = [...path, linkedId];
+        if (parent.containsKey(linkedId)) continue;
+        parent[linkedId] = current;
 
-        if (linkedId == endNodeId) return newPath;
-
-        if (!visited.contains(linkedId)) {
-          queue.add(newPath);
+        if (linkedId == endNodeId) {
+          final path = <String>[];
+          for (String? node = endNodeId; node != null; node = parent[node]) {
+            path.add(node);
+          }
+          return path.reversed.toList();
         }
+
+        queue.add(linkedId);
       }
     }
 

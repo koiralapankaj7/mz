@@ -56,6 +56,7 @@ class MzEdgeAutoScroller {
   bool get scrolling => _scrolling;
   bool _scrolling = false;
   int _epoch = 0;
+  ScrollPosition? _animating;
 
   static Offset _deltaToScrollOrigin(ScrollPosition position) =>
       switch (position.axisDirection) {
@@ -75,10 +76,16 @@ class MzEdgeAutoScroller {
     unawaited(_scroll());
   }
 
-  /// Stops any auto scroll in progress.
+  /// Stops any auto scroll in progress and cancels any in-flight step
+  /// animation on the scrolled position.
   void stopAutoScroll() {
     _epoch++;
     _scrolling = false;
+    final at = _animating;
+    _animating = null;
+    if (at != null && identical(position(), at) && at.hasPixels) {
+      at.jumpTo(at.pixels);
+    }
   }
 
   Future<void> _scroll() async {
@@ -120,13 +127,18 @@ class MzEdgeAutoScroller {
       _scrolling = false;
       return;
     }
-    await at.animateTo(
-      newOffset,
-      duration: Duration(
-        milliseconds: math.max(1, (1000 / velocityScalar).round()),
-      ),
-      curve: Curves.linear,
-    );
+    _animating = at;
+    try {
+      await at.animateTo(
+        newOffset,
+        duration: Duration(
+          milliseconds: math.max(1, (1000 / velocityScalar).round()),
+        ),
+        curve: Curves.linear,
+      );
+    } finally {
+      if (epoch == _epoch) _animating = null;
+    }
     if (epoch != _epoch) return;
     if (!_scrolling || !identical(position(), at) || !at.hasPixels) {
       _scrolling = false;

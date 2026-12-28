@@ -111,6 +111,7 @@ final class MzRowHits {
   bool hitTestCells(BoxHitTestResult result, Offset position) {
     if (onFillHandle(position)) result.add(HitTestEntry(_mzFillHandleCursor));
     if (row.role == .custom) result.add(HitTestEntry(_rowHover));
+    if (row.firstChild == null) return false;
     final underStuck = _underStuck(position);
     for (var pass = 0; pass < 5; pass++) {
       for (final cell in row.windowCells.reversed) {

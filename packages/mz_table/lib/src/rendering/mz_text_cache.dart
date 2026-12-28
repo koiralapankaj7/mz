@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/pinning/mz_pin_shadow.dart';
 import 'package:mz_table/src/rendering/mz_row_cell.dart' show MzRowCell;
+import 'package:mz_table/src/rendering/render_mz_table_row_paint.dart'
+    show MzTableGuideCache;
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
 final RegExp _beforeMinus = RegExp(
@@ -135,14 +137,15 @@ final class MzCachedParagraph {
 
 @immutable
 final class _Key {
-  _Key(this.text, this.slot, this.width)
-    : hashCode = slot.boxed
-          ? text.hashCode ^ (slot.hashCode * 31)
-          : (text.hashCode ^ (slot.hashCode * 31)) ^ (width.hashCode * 0x1f1f);
+  _Key(this.text, this.slot, this.width, {this.widthKey = true})
+    : hashCode = widthKey
+          ? (text.hashCode ^ (slot.hashCode * 31)) ^ (width.hashCode * 0x1f1f)
+          : text.hashCode ^ (slot.hashCode * 31);
 
   final Object text;
   final MzTextStyleSlot slot;
   final double width;
+  final bool widthKey;
 
   @override
   final int hashCode;
@@ -151,8 +154,9 @@ final class _Key {
   bool operator ==(Object other) =>
       other is _Key &&
       other.hashCode == hashCode &&
+      other.widthKey == widthKey &&
       other.text == text &&
-      (slot.boxed || other.width == width) &&
+      (!widthKey || other.width == width) &&
       (identical(other.slot, slot) || other.slot == slot);
 }
 
@@ -413,6 +417,10 @@ final class MzTextCache {
   @internal
   final List<List<MzRowCell>> pinBuckets = [for (var i = 0; i < 6; i++) []];
 
+  /// Shared tree-guide painter and branch-bit cache for all rows of this table.
+  @internal
+  MzTableGuideCache? treeGuides;
+
   /// The number of paragraphs currently stored in this cache.
   int get length => _entries.length;
 
@@ -442,6 +450,8 @@ final class MzTextCache {
     _entries.clear();
     _slots.clear();
     pinEdges.clear();
+    treeGuides?.dispose();
+    treeGuides = null;
     for (final b in pinBuckets) {
       b.clear();
     }
@@ -579,26 +589,37 @@ final class MzTextCache {
   }
 
   MzCachedParagraph _lookUp(Object text, MzTextStyleSlot slot, double width) {
-    final key = _Key(text, slot, width);
-    final kept = _entries[key];
-    if (kept != null) {
-      if (kept._serves(width)) {
-        _hits++;
-        if (_entries.length >= _capacity) {
-          _entries.remove(key);
-          _entries[key] = kept;
-        }
-        return kept;
+    MzCachedParagraph hit(_Key key, MzCachedParagraph kept) {
+      _hits++;
+      if (_entries.length >= _capacity) {
+        _entries.remove(key);
+        _entries[key] = kept;
       }
-      _entries.remove(key)!.release();
+      return kept;
+    }
+
+    _Key? fitKey;
+    if (slot.boxed) {
+      fitKey = _Key(text, slot, width, widthKey: false);
+      if (_entries[fitKey] case final kept? when kept._serves(width)) {
+        return hit(fitKey, kept);
+      }
+    }
+    final sizedKey = _Key(text, slot, width);
+    if (_entries[sizedKey] case final kept?) {
+      return hit(sizedKey, kept);
     }
     _misses++;
-    final entry = MzCachedParagraph._(_layout(key), key);
+    final entry = MzCachedParagraph._(_layout(sizedKey), sizedKey);
     if (_capacity == 0) return entry;
+    final storeKey = fitKey != null && !entry.exceeded && entry.width <= width
+        ? fitKey
+        : sizedKey;
+    _entries.remove(storeKey)?.release();
     while (_entries.length >= _capacity) {
       _evictOldest();
     }
-    return _entries[key] = entry..retain();
+    return _entries[storeKey] = entry..retain();
   }
 
   static ui.Paragraph _layout(_Key key) {

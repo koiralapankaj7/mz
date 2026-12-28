@@ -798,15 +798,20 @@ class MzColumnSolution {
     if (x < leadingPinnedWidth || x >= trailingScrollAreaStart) {
       // In reverse paint order, as the rows hit test: where pins wider
       // than the table overlap, the trailing ones paint over the leading.
-      for (final id in [...trailingIds, ...leadingIds]) {
-        final span = spanOf(
-          id,
-          leadingScrollAreaScroll: leadingScrollAreaScroll,
-          trailingScrollAreaScroll: trailingScrollAreaScroll,
-        );
-        if (span != null && x >= span.$1 && x < span.$2) return id;
+      Object? hitIn(List<Object> ids) {
+        for (var i = 0; i < ids.length; i++) {
+          final id = ids[i];
+          final span = spanOf(
+            id,
+            leadingScrollAreaScroll: leadingScrollAreaScroll,
+            trailingScrollAreaScroll: trailingScrollAreaScroll,
+          );
+          if (span != null && x >= span.$1 && x < span.$2) return id;
+        }
+        return null;
       }
-      return null;
+
+      return hitIn(trailingIds) ?? hitIn(leadingIds);
     }
     return _find(x - leadingPinnedWidth + scroll);
   }
@@ -1065,6 +1070,10 @@ class MzColumnSolution {
   /// currently stuck at each pinned edge at body [scroll].
   @internal
   (double, double) stuckWidths(double scroll) {
+    if (_scrolledPastIds.isEmpty) return (0.0, 0.0);
+    if (_windowMemo.stuck case (final s, final l, final t) when s == scroll) {
+      return (l, t);
+    }
     var (lead, trail) = (0.0, 0.0);
     for (final id in _scrolledPastIds) {
       final (shown, own) = (
@@ -1075,6 +1084,7 @@ class MzColumnSolution {
       final w = widthById[id] ?? 0;
       pinById[id] == .leadingWhenScrolledPast ? lead += w : trail += w;
     }
+    _windowMemo.stuck = (scroll, lead, trail);
     return (lead, trail);
   }
 
@@ -1101,4 +1111,5 @@ final class _MzWindowMemo {
   int bodyFirst = -1;
   int bodyEnd = -1;
   List<Object>? ids;
+  (double, double, double)? stuck;
 }

@@ -158,6 +158,10 @@
 
 ### Fixed
 
+- `UndoRedoManager` no longer copies the entire undo stack on every
+  `UndoableEvent` run, `ListMZX.replaceAll` runs in O(N + M) via `HashMap`, and
+  `EventManager.addEventStream` avoids wrapping synchronous event results in
+  extra `Future.value` allocations.
 - An `OptimisticEvent` that was canceled as its batch failed: trying the batch again
   wrote its values over what later events had stored.
 - An operation that stayed failed, with nothing left to dismiss or to try again, when

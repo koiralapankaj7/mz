@@ -407,6 +407,11 @@ class RenderMzTableRow extends RenderBox
   Rect? get debugCachedRestingGuideRect =>
       _painterField?.debugCachedRestingRect;
 
+  /// Cached static branch tree-guide shader for testing shader reuse.
+  @visibleForTesting
+  Shader? get debugCachedBranchGuideShader =>
+      _painterField?.debugCachedBranchShader;
+
   /// Whether this row participated in the glowing branch on its last paint.
   bool inGlowingBranch = false;
 
@@ -1395,6 +1400,7 @@ class RenderMzTableRow extends RenderBox
     _guideTapLevel = null;
     _guideTapPointer = null;
     _mouseOver = false;
+    _painterField?.clearGuides();
     _semanticsField?.clear();
     super.detach();
   }
@@ -1404,6 +1410,8 @@ class RenderMzTableRow extends RenderBox
       h.layer = null;
     }
     _clipLayers = null;
+    _ghostOpacityLayer?.layer = null;
+    _ghostOpacityLayer = null;
     _painterField?.clearStripClips();
   }
 
@@ -2831,6 +2839,7 @@ class RenderMzTableRow extends RenderBox
   void paint(PaintingContext context, Offset offset) {
     final solution = _solution;
     if (solution == null || size.isEmpty) return _releasePaintState();
+    _usedGhostOpacity = false;
     _paintedBody = bodyPixels;
     _paintedLeading = leadingPixels;
     _paintedTrailing = trailingPixels;
@@ -2934,6 +2943,10 @@ class RenderMzTableRow extends RenderBox
     if (_hasMinimized || (_painterField?.hasStripClips ?? false)) {
       _painter.paintStrips(context, offset, solution);
     }
+    if (!_usedGhostOpacity && _ghostOpacityLayer != null) {
+      _ghostOpacityLayer!.layer = null;
+      _ghostOpacityLayer = null;
+    }
   }
 
   /// The visible clip rect of [reg] at the current horizontal offset
@@ -2988,6 +3001,8 @@ class RenderMzTableRow extends RenderBox
   List<LayerHandle<ClipRectLayer>>? _clipLayers;
   LayerHandle<ClipRectLayer> _clipLayer(int index) => (_clipLayers ??=
       List.generate(5, (_) => LayerHandle<ClipRectLayer>()))[index];
+  LayerHandle<OpacityLayer>? _ghostOpacityLayer;
+  bool _usedGhostOpacity = false;
 
   /// Returns whether scrolled-past column [id] is stuck at the edge of the pins
   /// (the body scrolled past its own place), not at its own place.
@@ -3138,9 +3153,18 @@ class RenderMzTableRow extends RenderBox
         if (dragged && mode == .hidden) continue;
         final at =
             rect!.topLeft + (child.parentData! as MzCellParentData).offset;
-        dragged && mode == .ghost
-            ? ctx.pushOpacity(.zero, 90, (c, o) => c.paintChild(child, o + at))
-            : ctx.paintChild(child, at);
+        if (dragged && mode == .ghost) {
+          _usedGhostOpacity = true;
+          final h = _ghostOpacityLayer ??= LayerHandle<OpacityLayer>();
+          h.layer = ctx.pushOpacity(
+            .zero,
+            90,
+            (c, o) => c.paintChild(child, o + at),
+            oldLayer: h.layer,
+          );
+        } else {
+          ctx.paintChild(child, at);
+        }
         if (treeGuides?.paintOrder == .aboveItems && disclosesIn(cell)) {
           _painter.paintTreeGuides(ctx.canvas, off, rect, cell);
           if (cell.toggle case final t?) {
@@ -3246,7 +3270,10 @@ class RenderMzTableRow extends RenderBox
   /// (non-zero for a grown leaf header under `MzBandLayout.spanned`), or 0.
   double cellRiseAtX(double x) => _maxRise == 0
       ? 0
-      : (columnAtX(x) == null ? 0 : _cellById(columnAtX(x)!)?.rise ?? 0);
+      : switch (columnAtX(x)) {
+          final id? => _cellById(id)?.rise ?? 0,
+          null => 0,
+        };
 
   /// The row-local rect of column [id]'s cell where the current offsets
   /// show it, clipped to its region (the part that shows: a tooltip's
@@ -3273,8 +3300,10 @@ class RenderMzTableRow extends RenderBox
   }
 
   /// Returns whether column [id]'s laid-out text is cut off.
-  bool isCutAt(Object id) =>
-      _cellById(id) != null && (_text.laidOut(_cellById(id)!)?.cut ?? false);
+  bool isCutAt(Object id) => switch (_cellById(id)) {
+    final cell? => _text.laidOut(cell)?.cut ?? false,
+    null => false,
+  };
 
   /// Returns whether column [id]'s cell is currently shown as a minimized
   /// strip.

@@ -482,7 +482,7 @@ final class StructurePatcher<T> {
     // In display order, so each index also counts the rows that come before it
     // in other sections.
     if (joined.length > 1 && !rebuilt) {
-      joined.sort((a, b) => compareDisplayOrder(a.$1, b.$1));
+      sortByDisplayOrder(joined, (entry) => entry.$1);
     }
     final insertions = <CollectionChange>[
       if (!rebuilt)

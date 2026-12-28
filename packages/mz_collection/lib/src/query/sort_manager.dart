@@ -1976,8 +1976,10 @@ class SortManager<T> with ChangeListenable {
     for (var i = 0; i < n; i++) {
       order[i] = i;
     }
+    _insertionSortRuns(order, values, n, _insertionRunWidth);
+    if (!await keepGoing()) return null;
     var buffer = Int32List(n);
-    for (var width = 1; width < n; width *= 2) {
+    for (var width = _insertionRunWidth; width < n; width *= 2) {
       _mergePass(order, buffer, values, width);
       final swap = order;
       order = buffer;

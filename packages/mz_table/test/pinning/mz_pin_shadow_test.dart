@@ -555,4 +555,77 @@ void _run1() {
       ..clear();
     recorder.endRecording().dispose();
   });
+
+  test('MzPinEdgePainter disposes overwritten and cleared shaders', () {
+    final plan = MzColumnPlan(const [
+      MzColumn(
+        id: 'l',
+        width: MzColumnWidth.fixed(60),
+        pin: MzColumnPin.leading,
+      ),
+      MzColumn(id: 'b', width: MzColumnWidth.fixed(400)),
+      MzColumn(
+        id: 't',
+        width: MzColumnWidth.fixed(60),
+        pin: MzColumnPin.trailing,
+      ),
+    ]);
+    final sol = plan.solve(240);
+    final painter = MzPinEdgePainter();
+    final captured = <ui.Shader>[];
+    final canvas = _ShaderCapturingCanvas(captured);
+
+    // Paint at scroll=4 (partial intensity) -> creates leading + trailing.
+    painter.paint(
+      () => canvas,
+      const Rect.fromLTWH(0, 0, 240, 40),
+      sol,
+      shadow: const MzPinShadow(color: _red, width: 8),
+      line: null,
+      rtl: false,
+      body: 4,
+      leading: 0,
+      trailing: 0,
+    );
+    expect(captured, hasLength(2));
+    final firstLead = captured[0];
+    final firstTrail = captured[1];
+    expect(firstLead.debugDisposed, isFalse);
+    expect(firstTrail.debugDisposed, isFalse);
+
+    // Paint at scroll=8 -> overwrites leading slot (intensity changed);
+    // previous leading shader must be disposed immediately.
+    painter.paint(
+      () => canvas,
+      const Rect.fromLTWH(0, 0, 240, 40),
+      sol,
+      shadow: const MzPinShadow(color: _red, width: 8),
+      line: null,
+      rtl: false,
+      body: 8,
+      leading: 0,
+      trailing: 0,
+    );
+    expect(firstLead.debugDisposed, isTrue);
+    final secondLead = captured[2];
+    expect(secondLead.debugDisposed, isFalse);
+
+    // clear() disposes all remaining cached shaders.
+    painter.clear();
+    expect(secondLead.debugDisposed, isTrue);
+    expect(firstTrail.debugDisposed, isTrue);
+  });
+}
+
+class _ShaderCapturingCanvas implements Canvas {
+  _ShaderCapturingCanvas(this.shaders);
+  final List<ui.Shader> shaders;
+
+  @override
+  void drawRect(Rect rect, Paint paint) {
+    if (paint.shader case final s?) shaders.add(s);
+  }
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
 }

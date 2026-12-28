@@ -1018,18 +1018,19 @@ final class _Matcher {
   // Finds the first index of _needle in text starting at from, folding ASCII
   // uppercase code units in place when fold is true.
   int _indexIn(String text, int from, {required bool fold}) {
+    if (!fold) return text.indexOf(_needle, from);
     final needle = _needle;
     final length = needle.length;
     final last = text.length - length;
     final first = needle.codeUnitAt(0);
     for (var i = from; i <= last; i++) {
       var unit = text.codeUnitAt(i);
-      if (fold && unit >= 0x41 && unit <= 0x5a) unit |= 0x20;
+      if (unit >= 0x41 && unit <= 0x5a) unit |= 0x20;
       if (unit != first) continue;
       var j = 1;
       for (; j < length; j++) {
         unit = text.codeUnitAt(i + j);
-        if (fold && unit >= 0x41 && unit <= 0x5a) unit |= 0x20;
+        if (unit >= 0x41 && unit <= 0x5a) unit |= 0x20;
         if (unit != needle.codeUnitAt(j)) break;
       }
       if (j == length) return i;

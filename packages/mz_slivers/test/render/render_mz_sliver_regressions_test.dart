@@ -5874,6 +5874,77 @@ void _edgeCasesTests() {
         expect(disposeCount, greaterThanOrEqualTo(1));
       },
     );
+
+    testWidgets(
+      'direct child traversal visits mounted, kept-alive, and proxy portal '
+      'children across redepth, detach, and attach',
+      (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        final listKey = GlobalKey();
+        var wrapped = false;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                final view = SizedBox(
+                  key: listKey,
+                  width: 300,
+                  height: 200,
+                  child: CustomScrollView(
+                    controller: controller,
+                    slivers: [
+                      MzSliver.builder(
+                        itemCount: 40,
+                        itemExtent: 40,
+                        reorder: MzReorderConfig(onReorder: (_) {}),
+                        itemBuilder: (_, i) => i == 0
+                            ? _KeepAliveCell(
+                                key: const ValueKey('ka-0'),
+                                onInit: () {},
+                              )
+                            : SizedBox(
+                                key: ValueKey('row-$i'),
+                                height: 40,
+                                child: Text('row-$i'),
+                              ),
+                      ),
+                    ],
+                  ),
+                );
+                return wrapped
+                    ? ColoredBox(color: const Color(0x00000000), child: view)
+                    : view;
+              },
+            ),
+          ),
+        );
+
+        // Scroll far enough so row 0 moves into _keptAlive while _proxyPortal
+        // is also adopted for reorder.
+        controller.jumpTo(1200);
+        await tester.pump();
+
+        final render = tester.renderObject<RenderMzSliver>(
+          find.byType(MzSliver),
+        );
+        final visited = <RenderObject>[];
+        render.visitChildren(visited.add);
+        // Must include mounted children + kept-alive row 0 + offstage proxy portal.
+        expect(visited.length, greaterThan(render.mountedChildren.length));
+        expect(visited.every((c) => identical(c.parent, render)), isTrue);
+
+        // Exercise redepthChildren, detach, and re-attach via GlobalKey reparent.
+        render.redepthChildren();
+        rebuild(() => wrapped = true);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 }
 

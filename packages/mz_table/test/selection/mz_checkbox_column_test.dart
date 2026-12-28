@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/selection/mz_checkbox_column.dart'
-    show MzSelectAllCheckboxScope;
+    show MzSelectAllCheckboxScope, mzPaintCheckbox;
 
 import '../support/action_cost_budgets.dart' show ActionKeys;
 import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
@@ -1239,5 +1239,72 @@ void main() {
         expect(_s1Header(tester), isTrue);
       },
     );
+
+    test(
+      'mzPaintCheckbox reuses caller-owned scratch Paints without leaking '
+      'stroke cap, join, or width across checked/unchecked/indeterminate states',
+      () {
+        final fill = Paint();
+        final stroke = Paint()..style = PaintingStyle.stroke;
+        const style = MzCheckboxStyle(
+          borderWidth: 2,
+          activeColor: _s3Blue,
+          checkColor: _s3Red,
+          borderColor: Color(0xff334455),
+        );
+        const rect = Rect.fromLTWH(0, 0, 40, 40);
+        final strokes = <(StrokeCap, StrokeJoin, double, Color)>[];
+        final canvas = _PaintCaptureCanvas(strokes);
+
+        // Checked -> sets round cap/join and 2.8 strokeWidth.
+        mzPaintCheckbox(canvas, rect, style, fill, stroke, value: true);
+        // Unchecked -> must reset cap/join/width back to butt/miter/2.0.
+        mzPaintCheckbox(canvas, rect, style, fill, stroke, value: false);
+        // Indeterminate -> sets round cap/join and 2.8 strokeWidth again.
+        mzPaintCheckbox(canvas, rect, style, fill, stroke, value: null);
+
+        expect(strokes, hasLength(4));
+        for (final idx in [0, 1, 3]) {
+          expect(strokes[idx].$1, StrokeCap.round);
+          expect(strokes[idx].$2, StrokeJoin.round);
+          expect(strokes[idx].$3, closeTo(2.8, 1e-4));
+          expect(strokes[idx].$4.toARGB32(), _s3Red.toARGB32());
+        }
+        expect(strokes[2].$1, StrokeCap.butt);
+        expect(strokes[2].$2, StrokeJoin.miter);
+        expect(strokes[2].$3, closeTo(2.0, 1e-4));
+        expect(strokes[2].$4.toARGB32(), 0xff334455);
+      },
+    );
   });
+}
+
+class _PaintCaptureCanvas implements Canvas {
+  _PaintCaptureCanvas(this.strokes);
+  final List<(StrokeCap, StrokeJoin, double, Color)> strokes;
+
+  @override
+  void drawRRect(RRect rrect, Paint paint) {
+    if (paint.style == PaintingStyle.stroke) {
+      strokes.add((
+        paint.strokeCap,
+        paint.strokeJoin,
+        paint.strokeWidth,
+        paint.color,
+      ));
+    }
+  }
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    strokes.add((
+      paint.strokeCap,
+      paint.strokeJoin,
+      paint.strokeWidth,
+      paint.color,
+    ));
+  }
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
 }

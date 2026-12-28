@@ -312,7 +312,7 @@ class MzColumnPlan {
   /// Whether any leaf column in [allLeaves] has [MzColumn.minimized] set to
   /// `true`.
   @internal
-  bool get hasMinimized => allLeaves.any((c) => c.minimized);
+  late final bool hasMinimized = allLeaves.any((c) => c.minimized);
 
   /// Whether any visible leaf column mounts widget cells via
   /// [MzColumn.cellBuilder].

@@ -1942,6 +1942,22 @@ void _run7() {
       await tester.pump();
     },
   );
+
+  test('MzColumnPlan.hasMinimized caches leaf minimized state cleanly', () {
+    final none = MzColumnPlan(const [
+      MzColumn(id: 'a', width: MzColumnWidth.fixed(100)),
+      MzColumn(id: 'b', width: MzColumnWidth.fixed(100)),
+    ]);
+    expect(none.hasMinimized, isFalse);
+    expect(none.hasMinimized, isFalse);
+
+    final some = MzColumnPlan(const [
+      MzColumn(id: 'a', width: MzColumnWidth.fixed(100)),
+      MzColumn(id: 'b', width: MzColumnWidth.fixed(100), minimized: true),
+    ]);
+    expect(some.hasMinimized, isTrue);
+    expect(some.hasMinimized, isTrue);
+  });
 }
 
 final class _BumpDelegate extends MzTableDelegate {

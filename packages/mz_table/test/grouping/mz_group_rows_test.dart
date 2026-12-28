@@ -1,5 +1,10 @@
+// ignore_for_file: invalid_use_of_internal_member, tests sliver layout count
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSliver;
+import 'package:mz_slivers/src/render/render_mz_sliver.dart'
+    show RenderMzSliver;
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
@@ -611,6 +616,107 @@ void main() {
         );
         final inner = groupRowRender(tester, 'EmptyInner');
         expect(inner.lines, (top: null, bottom: groupSide));
+      },
+    );
+
+    testWidgets(
+      'memoized grouping decoration and spacing builders avoid spurious full '
+      'sliver relayouts on unrelated table rebuilds and update when changed',
+      (tester) async {
+        MzGroupDecoration? decA(MzTableGroup g) =>
+            MzGroupDecoration.card(color: _blue);
+        MzGroupDecoration? decB(MzTableGroup g) =>
+            MzGroupDecoration.card(color: _red);
+        MzSectionSpacing? spA(MzTableGroup g) =>
+            const MzSectionSpacing(before: 4, after: 8);
+        MzSectionSpacing? spB(MzTableGroup g) =>
+            const MzSectionSpacing(before: 12, after: 16);
+
+        var dec = decA;
+        var sp = spA;
+        var dir = TextDirection.ltr;
+        var tick = 0;
+        late StateSetter rebuild;
+        final delegate = GroupedRows(_entries, keyOf: (e) => e);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return Directionality(
+                  textDirection: dir,
+                  child: SizedBox(
+                    width: 400,
+                    height: 300,
+                    child: MzTable(
+                      delegate: delegate,
+                      columns: _columns,
+                      semanticsId: 't$tick',
+                      grouping: MzTableGrouping(
+                        pinned: false,
+                        decoration: dec,
+                        spacing: sp,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+
+        final sliver = tester.renderObject<RenderMzSliver>(
+          find.byType(MzSliver),
+        );
+        final decObj1 = sliver.sectionDecoration;
+        final spObj1 = sliver.sectionSpacing;
+        final westTopBefore = tester
+            .getTopLeft(
+              find.byWidgetPredicate(
+                (w) =>
+                    w is RawMzTableRow &&
+                    w.role == MzTableRowRole.group &&
+                    w.index == 3,
+              ),
+            )
+            .dy;
+        expect(decObj1, isNotNull);
+        expect(spObj1, isNotNull);
+
+        // Unrelated table rebuild with identical decoration/spacing callbacks
+        // must keep identical builder instances and avoid marking sliver dirty.
+        rebuild(() => tick++);
+        await tester.pump();
+        expect(sliver.sectionDecoration, same(decObj1));
+        expect(sliver.sectionSpacing, same(spObj1));
+        expect(sliver.debugNeedsLayout, isFalse);
+
+        // Changing TextDirection refreshes sectionDecoration (not spacing).
+        rebuild(() => dir = TextDirection.rtl);
+        await tester.pump();
+        expect(sliver.sectionDecoration, isNot(same(decObj1)));
+        expect(sliver.sectionSpacing, same(spObj1));
+
+        // Swapping decoration and spacing callbacks refreshes both and shifts
+        // section layout positions to the new spacing.
+        rebuild(() {
+          dec = decB;
+          sp = spB;
+        });
+        await tester.pump();
+        expect(sliver.sectionSpacing, isNot(same(spObj1)));
+        final westTopAfter = tester
+            .getTopLeft(
+              find.byWidgetPredicate(
+                (w) =>
+                    w is RawMzTableRow &&
+                    w.role == MzTableRowRole.group &&
+                    w.index == 3,
+              ),
+            )
+            .dy;
+        expect(westTopAfter, greaterThan(westTopBefore));
       },
     );
   });

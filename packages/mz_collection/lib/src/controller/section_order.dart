@@ -422,10 +422,48 @@ final class SectionOrder<T> {
 
 /// Orders sections as their items are displayed: depth first, a
 /// section's children before its own items.
-int compareDisplayOrder<T>(Node<T> a, Node<T> b) {
-  final pathA = _childPath(a);
-  final pathB = _childPath(b);
-  for (var i = 0; i < pathA.length && i < pathB.length; i++) {
+int compareDisplayOrder<T>(Node<T> a, Node<T> b) =>
+    _compareDisplayPaths(_childPath(a), _childPath(b));
+
+/// Sorts [entries] in place by the display order of their nodes
+/// ([compareDisplayOrder]), indexing each parent's children at most once.
+void sortByDisplayOrder<T, E>(
+  List<E> entries,
+  Node<T> Function(E entry) nodeOf,
+) {
+  if (entries.length < 2) return;
+  final childIndices = Map<Node<T>, Map<Node<T>, int>>.identity();
+  Map<Node<T>, int> indicesOf(Node<T> parent) => childIndices[parent] ??= () {
+    final map = Map<Node<T>, int>.identity();
+    var index = 0;
+    for (final child in parent.children) {
+      map[child] = index++;
+    }
+    return map;
+  }();
+  final paths = Map<Node<T>, List<int>>.identity();
+  List<int> pathOf(Node<T> node) {
+    if (paths[node] case final cached?) return cached;
+    final reversed = <int>[];
+    for (var level = node; level.hasParent; level = level.parent!) {
+      final parent = level.parent!;
+      reversed.add(indicesOf(parent)[level] ?? parent.childCount);
+    }
+    return paths[node] = reversed.length <= 1
+        ? reversed
+        : reversed.reversed.toList(growable: false);
+  }
+
+  final keyed = [for (final entry in entries) (pathOf(nodeOf(entry)), entry)]
+    ..sort((a, b) => _compareDisplayPaths(a.$1, b.$1));
+  for (var i = 0; i < keyed.length; i++) {
+    entries[i] = keyed[i].$2;
+  }
+}
+
+int _compareDisplayPaths(List<int> pathA, List<int> pathB) {
+  final len = pathA.length < pathB.length ? pathA.length : pathB.length;
+  for (var i = 0; i < len; i++) {
     if (pathA[i] != pathB[i]) return pathA[i] - pathB[i];
   }
   return pathB.length - pathA.length;

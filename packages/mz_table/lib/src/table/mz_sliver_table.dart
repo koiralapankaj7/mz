@@ -27,6 +27,7 @@ import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/filtering/mz_filter_row.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/footer/mz_table_footer.dart';
+import 'package:mz_table/src/grouping/mz_group_decoration.dart';
 import 'package:mz_table/src/grouping/mz_group_rows.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/header/mz_table_header.dart';
@@ -920,10 +921,21 @@ class _MzSliverTableState extends State<MzSliverTable>
     _guideGlowSeen = (hover: hover, active: active, look: look);
 
     if (hl == null || hl.duration <= Duration.zero) {
+      // Kept until the table goes: mounted or reparented rows may still hold a
+      // reference from the previous MzTableScope before updating.
       _hasCondGuideGlow = false;
       _guideGlowRepeating = false;
-      _guideGlow?.dispose();
-      _guideGlow = null;
+      if (_guideGlow case final ctrl?) {
+        ctrl.stop();
+        if (ctrl.value != 0) {
+          _suppressingGuideGlowTick = true;
+          try {
+            ctrl.reset();
+          } finally {
+            _suppressingGuideGlowTick = false;
+          }
+        }
+      }
       return;
     }
 
@@ -1487,6 +1499,7 @@ class _MzSliverTableState extends State<MzSliverTable>
       _setDelegateListening(old, add: false);
       _setDelegateListening(delegate, add: true);
       if (mzTableRowsChanged(old, delegate)) generation++;
+      textCache.treeGuides?.invalidate();
     }
     textCache.capacity = widget.performance.textCacheSize;
     if (delegate.rowCount == 0 && _rowCount > 0) textCache.clear();
@@ -1515,6 +1528,10 @@ class _MzSliverTableState extends State<MzSliverTable>
           mzDebugCheckRowKeys(delegate, _followsData(widget)),
       'a table whose features follow data has row keys',
     );
+    if (widget.tree != oldWidget.tree ||
+        widget.itemExtentBuilder != oldWidget.itemExtentBuilder) {
+      textCache.treeGuides?.invalidate();
+    }
     final guides = _resolvedTreeGuides(theme);
     if (_guideHover case final gh?) {
       if (gh.index case final hi? when hi >= delegate.rowCount) {
@@ -1756,6 +1773,8 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   void dispose() {
     _rowOf = null;
+    _sectionDecorationMemo = null;
+    _sectionSpacingMemo = null;
     _setDelegateListening(widget.delegate, add: false);
     PaintingBinding.instance.systemFonts.removeListener(_clearText);
     _escape.stop();
@@ -1811,6 +1830,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     generation++;
     _rowOf = null;
     if (widget.delegate.rowCount == 0 && _rowCount > 0) textCache.clear();
+    textCache.treeGuides?.invalidate();
     resolveColumnPlan();
     _inDraftBuild(
       _controller?.existingDraft,
@@ -2089,6 +2109,38 @@ class _MzSliverTableState extends State<MzSliverTable>
     itemExtentBuilder: widget.itemExtentBuilder,
   );
 
+  (MzGroupDecorationBuilder, TextDirection, MzSectionDecoration)?
+  _sectionDecorationMemo;
+  (MzGroupSpacingBuilder, MzSectionSpacing)? _sectionSpacingMemo;
+
+  MzSectionDecoration? _sectionDecorationFor(TextDirection textDirection) {
+    final d = widget.grouping?.decoration;
+    if (d == null) return _sectionDecorationMemo = null;
+    if (_sectionDecorationMemo case (final prev, final dir, final built)
+        when prev == d && dir == textDirection) {
+      return built;
+    }
+    final built = MzSectionDecoration.builder(
+      (s) => groupSectionOf(s, d, textDirection),
+    );
+    _sectionDecorationMemo = (d, textDirection, built);
+    return built;
+  }
+
+  MzSectionSpacing? _sectionSpacingFor() {
+    final sp = widget.grouping?.spacing;
+    if (sp == null) return _sectionSpacingMemo = null;
+    if (_sectionSpacingMemo case (final prev, final built) when prev == sp) {
+      return built;
+    }
+    final built = MzSectionSpacing.builder((s) {
+      final g = groupOfSlot(s.headerIndex);
+      return g == null ? null : sp(g);
+    });
+    _sectionSpacingMemo = (sp, built);
+    return built;
+  }
+
   @override
   Widget build(BuildContext context) {
     final delegate = widget.delegate;
@@ -2103,19 +2155,8 @@ class _MzSliverTableState extends State<MzSliverTable>
       ),
       reorder: rowReorderConfig,
       pinning: widget.grouping?.pinning ?? const MzSliverPinning(),
-      sectionDecoration: switch (widget.grouping?.decoration) {
-        final d? => MzSectionDecoration.builder(
-          (s) => groupSectionOf(s, d, textDirection),
-        ),
-        null => null,
-      },
-      sectionSpacing: switch (widget.grouping?.spacing) {
-        final sp? => MzSectionSpacing.builder((s) {
-          final g = groupOfSlot(s.headerIndex);
-          return g == null ? null : sp(g);
-        }),
-        null => null,
-      },
+      sectionDecoration: _sectionDecorationFor(textDirection),
+      sectionSpacing: _sectionSpacingFor(),
       // One Tab stop where the table is one (MzTableTabStop).
       focus: widget.navigation != null || showsFilterRow
           ? _oneTabStop
@@ -2288,6 +2329,10 @@ class _MzSliverTableState extends State<MzSliverTable>
       treeGuides?.activeIndex,
       treeGuides?.activeLevel,
     );
+    final hasGuideGlow =
+        _guideGlow != null &&
+        treeGuides?.highlight != null &&
+        treeGuides!.highlight!.duration > Duration.zero;
     syncCellSaving();
     final Widget scopedTable = MzTableTheme(
       data: scopedTheme,
@@ -2296,12 +2341,12 @@ class _MzSliverTableState extends State<MzSliverTable>
         child: MzTableScope(
           treeGuides: treeGuides,
           treeGuideHover: _guideHover,
-          treeGuideGlow: _guideGlow,
+          treeGuideGlow: hasGuideGlow ? _guideGlow : null,
           activeGuideSpan: activeGuideSpan,
-          onConditionalGuideGlow: _guideGlow != null
+          onConditionalGuideGlow: hasGuideGlow
               ? _onConditionalGuideGlowSeen
               : null,
-          isSuppressingGuideGlowTick: _guideGlow != null
+          isSuppressingGuideGlowTick: hasGuideGlow
               ? _isSuppressingGuideGlowTick
               : null,
           cursorMarks: hasMarks

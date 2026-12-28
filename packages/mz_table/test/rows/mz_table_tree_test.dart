@@ -2582,6 +2582,224 @@ void main() {
         expect(row270.treeGuideGlow!.value, greaterThan(0.0));
       },
     );
+
+    testWidgets(
+      'disabling tree guide highlight stops and keeps _guideGlow alive until '
+      'dispose so captured/reparented rows never hit use-after-dispose',
+      (tester) async {
+        final tableKey = GlobalKey();
+        MzTreeGuideHighlight? hl = const MzTreeGuideHighlight(
+          glowColor: Color(0xff38bdf8),
+          duration: Duration(milliseconds: 300),
+          repeat: true,
+        );
+        var wrapped = false;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  final table = SizedBox(
+                    key: tableKey,
+                    width: 300,
+                    height: 200,
+                    child: MzTable.builder(
+                      rowCount: 4,
+                      rowKey: (i) => i,
+                      itemExtent: 40,
+                      treeAt: (i) => i == 0
+                          ? const MzTreeNode(
+                              depth: 0,
+                              hasChildren: true,
+                              expanded: true,
+                            )
+                          : const MzTreeNode(
+                              depth: 1,
+                              hasChildren: false,
+                              expanded: false,
+                              ancestorLines: [true],
+                            ),
+                      tree: MzTableTree(
+                        guides: MzTreeGuides.solid(
+                          activeIndex: 1,
+                          highlight: hl,
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) => 'row $i',
+                        ),
+                      ],
+                    ),
+                  );
+                  return wrapped
+                      ? ColoredBox(color: const Color(0x00000000), child: table)
+                      : table;
+                },
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 50));
+        final row1 = renderRow(tester, dataRow(1));
+        final capturedGlow = row1.treeGuideGlow!;
+        expect(capturedGlow, isNotNull);
+
+        // Disable highlight AND reparent in the same frame -> must not throw
+        // use-after-dispose when rows detach/reattach or update listeners.
+        void noop() {}
+        rebuild(() {
+          hl = null;
+          wrapped = true;
+        });
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(renderRow(tester, dataRow(1)).treeGuideGlow, isNull);
+        // Old captured AnimationController stays alive (stopped) until table
+        // State.dispose(), so late listener add/remove never throws.
+        capturedGlow
+          ..addListener(noop)
+          ..removeListener(noop);
+        expect(capturedGlow.value, 0.0);
+
+        // Zero duration also keeps controller alive and stopped.
+        rebuild(
+          () => hl = const MzTreeGuideHighlight(
+            glowColor: Color(0xff38bdf8),
+            duration: Duration.zero,
+          ),
+        );
+        await tester.pump();
+        expect(renderRow(tester, dataRow(1)).treeGuideGlow, isNull);
+
+        // Re-enabling highlight reuses the controller and animates again.
+        rebuild(
+          () => hl = const MzTreeGuideHighlight(
+            glowColor: Color(0xff38bdf8),
+            duration: Duration(milliseconds: 300),
+            repeat: true,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(
+          renderRow(tester, dataRow(1)).treeGuideGlow,
+          same(capturedGlow),
+        );
+        expect(capturedGlow.value, greaterThan(0.0));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'table tree guides hoist branch-bit start once per window and cache '
+      'static branch shaders across repaints, clearing cleanly on detach',
+      (tester) async {
+        const activeGrad = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xff2563eb), Color(0xff38bdf8)],
+        );
+        const restGrad = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xff94a3b8), Color(0xff64748b)],
+        );
+        int? activeIndex = 5;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return SizedBox(
+                    width: 300,
+                    height: 600,
+                    child: MzTable.builder(
+                      rowCount: 20,
+                      rowKey: (i) => i,
+                      itemExtentBuilder: (i) => i.isEven ? 36.0 : 44.0,
+                      treeAt: (i) => i == 0
+                          ? const MzTreeNode(
+                              depth: 0,
+                              hasChildren: true,
+                              expanded: true,
+                            )
+                          : MzTreeNode(
+                              depth: 1,
+                              hasChildren: false,
+                              expanded: false,
+                              isLastSibling: i == 19,
+                              ancestorLines: const [true],
+                            ),
+                      tree: MzTableTree(
+                        guides: MzTreeGuides.solid(
+                          gradient: restGrad,
+                          activeIndex: activeIndex,
+                          activeGradient: activeGrad,
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) => 'row $i',
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        final row1 = renderRow(tester, dataRow(1));
+        final guideCache = row1.textCache.treeGuides!;
+        // All ~15 visible rows shared a single MzTreeGuideRowPainter.start().
+        expect(guideCache.debugStartCount, 1);
+
+        final branchShader1 = row1.debugCachedBranchGuideShader;
+        final restShader1 = row1.debugCachedRestingGuideShader;
+        expect(branchShader1, isNotNull);
+        expect(restShader1, isNotNull);
+        expect(branchShader1!.debugDisposed, isFalse);
+
+        // Repainting visible rows reuses both cached shaders and performs 0
+        // extra start() / computeBranchBits() calls.
+        row1.markNeedsPaint();
+        renderRow(tester, dataRow(2)).markNeedsPaint();
+        await tester.pump();
+        expect(guideCache.debugStartCount, 1);
+        expect(
+          identical(row1.debugCachedBranchGuideShader, branchShader1),
+          isTrue,
+        );
+        expect(
+          identical(row1.debugCachedRestingGuideShader, restShader1),
+          isTrue,
+        );
+
+        // Clearing activeIndex disposes the cached branch shader on the row.
+        rebuild(() => activeIndex = null);
+        await tester.pump();
+        expect(row1.debugCachedBranchGuideShader, isNull);
+        expect(branchShader1.debugDisposed, isTrue);
+
+        // Unmounting disposes the resting shader and clears the table cache.
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(restShader1!.debugDisposed, isTrue);
+      },
+    );
   });
 }
 

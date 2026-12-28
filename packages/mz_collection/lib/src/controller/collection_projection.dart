@@ -395,9 +395,10 @@ class CollectionProjection<T> with ChangeListenable {
   int _lastRun = 0;
   List<ProjectionChange> _changes = const [ProjectionReset()];
 
-  // The sections and branches with a visible header, by identity: ids
-  // can repeat (a tree branch keyed `'root'`).
-  final _nodes = Set<Node<T>>.identity();
+  // The sections and branches with a visible header/row, mapped by identity to
+  // their run index in [_ranges] (ids can repeat, e.g. a tree branch keyed
+  // `'root'`).
+  final _nodeRuns = Map<Node<T>, int>.identity();
   final _keyIndices = <String, int>{};
   final _sectionKeyIndices = <Node<T>, Map<String, int>>{};
 
@@ -429,7 +430,7 @@ class CollectionProjection<T> with ChangeListenable {
   void _release() {
     _ranges.clear();
     _treeRuns = null;
-    _nodes.clear();
+    _nodeRuns.clear();
     _tallies.clear();
     _totalCounts.clear();
     _headerStarts = null;
@@ -1248,7 +1249,7 @@ class CollectionProjection<T> with ChangeListenable {
     _checkLookupRevision(revision);
     if (node == null) return -1;
     // A collapsed or hidden section/branch shows none of its own items.
-    if (node.hasParent && (node.isCollapsed || !_nodes.contains(node))) {
+    if (node.hasParent && (node.isCollapsed || !_nodeRuns.containsKey(node))) {
       return -1;
     }
     // By the section's local index by key, else found in the section's
@@ -1410,15 +1411,8 @@ class CollectionProjection<T> with ChangeListenable {
     return _splice(first, first, runs);
   }
 
-  // Run index of [node]'s header, or -1 when it is not visible.
-  int _headerRange(Node<T> node) {
-    if (!_nodes.contains(node)) return -1;
-    // O(runs), not items.
-    for (var i = 0; i < _ranges.length; i++) {
-      if (identical(_ranges[i].expandable, node)) return i;
-    }
-    return -1;
-  }
+  // Run index of [node]'s header or branch row, or -1 when it is not visible.
+  int _headerRange(Node<T> node) => _nodeRuns[node] ?? -1;
 
   // Replaces runs [first]..[end] with [runs] and shifts later positions;
   // returns the position edits.
@@ -1434,16 +1428,25 @@ class CollectionProjection<T> with ChangeListenable {
       inserted += run.count;
     }
     final delta = inserted - removed;
-    for (var i = end; i < _ranges.length; i++) {
-      _ranges[i].start += delta;
-    }
+    final runDelta = runs.length - (end - first);
     for (var i = first; i < end; i++) {
-      if (_ranges[i].expandable case final node?) _nodes.remove(node);
+      if (_ranges[i].expandable case final node?) _nodeRuns.remove(node);
+    }
+    if (delta != 0 || runDelta != 0) {
+      for (var i = end; i < _ranges.length; i++) {
+        final range = _ranges[i];
+        range.start += delta;
+        if (runDelta != 0) {
+          if (range.expandable case final node?) {
+            _nodeRuns[node] = i + runDelta;
+          }
+        }
+      }
     }
     _ranges.replaceRange(first, end, runs);
     _treeRuns = null;
-    for (final run in runs) {
-      if (run.expandable case final node?) _nodes.add(node);
+    for (var i = 0; i < runs.length; i++) {
+      if (runs[i].expandable case final node?) _nodeRuns[node] = first + i;
     }
     _count = _length + delta;
     _version++;
@@ -1470,17 +1473,43 @@ class CollectionProjection<T> with ChangeListenable {
   // [node]'s items are hidden; -1 when the run cannot be patched (also
   // when [node] shows no items of its own: its load-more row is not one).
   int _itemRun(Node<T> node) {
-    if (node.hasParent && (!_nodes.contains(node) || node.isCollapsed)) {
-      return -2;
-    }
-    for (var i = 0; i < _ranges.length; i++) {
-      final range = _ranges[i];
-      if (!range.header &&
-          !range.more &&
-          range.branch == null &&
-          identical(range.node, node)) {
-        return i;
+    if (node.hasParent) {
+      final header = _nodeRuns[node];
+      if (header == null || node.isCollapsed) return -2;
+      final next = header + 1;
+      if (next < _ranges.length) {
+        final range = _ranges[next];
+        if (!range.header &&
+            !range.more &&
+            range.branch == null &&
+            identical(range.node, node)) {
+          return next;
+        }
       }
+      if (!node.hasChildren) return -1;
+    } else if (!node.hasChildren) {
+      if (_ranges.isNotEmpty) {
+        final range = _ranges[0];
+        if (!range.header &&
+            !range.more &&
+            range.branch == null &&
+            identical(range.node, node)) {
+          return 0;
+        }
+      }
+      return -1;
+    }
+    final own = (_treeRuns ??= _indexTreeRuns())[node];
+    if (own == null) return -1;
+    if (controller.structureIsGroupedTree) {
+      var first = -1;
+      for (final i in own) {
+        if (_ranges[i].branch == null && (first < 0 || i < first)) first = i;
+      }
+      return first;
+    }
+    for (final i in own) {
+      if (_ranges[i].branch == null) return i;
     }
     return -1;
   }
@@ -1781,14 +1810,8 @@ class CollectionProjection<T> with ChangeListenable {
   // or a run appearing or disappearing).
   List<ProjectionChange>? _treeItemEdit(Node<T>? node, int index, int delta) {
     if (node == null) return null;
-    final runs = [
-      for (var i = 0; i < _ranges.length; i++)
-        if (!_ranges[i].header &&
-            !_ranges[i].more &&
-            identical(_ranges[i].node, node))
-          i,
-    ];
-    if (runs.isEmpty) {
+    final runs = (_treeRuns ??= _indexTreeRuns())[node];
+    if (runs == null) {
       // Hidden under a collapsed branch, unless the node was empty before.
       return delta > 0 && node.length == 1 ? null : const [];
     }
@@ -1872,18 +1895,19 @@ class CollectionProjection<T> with ChangeListenable {
   ) {
     final ranges = _ranges;
     var first = -1;
-    var shown = false;
-    for (var i = 0; i < ranges.length; i++) {
-      final range = ranges[i];
-      if (range.header || range.more || !identical(range.node, node)) continue;
-      shown = true;
-      if (identical(range.branch, branch)) {
-        first = i;
-        break;
-      }
+    if (_nodeRuns[branch] case final i?
+        when !ranges[i].header &&
+            !ranges[i].more &&
+            identical(ranges[i].node, node) &&
+            identical(ranges[i].branch, branch)) {
+      first = i;
     }
     // Hidden under a collapsed branch: no row moves.
-    if (first < 0) return shown ? null : const [];
+    if (first < 0) {
+      return (_treeRuns ??= _indexTreeRuns()).containsKey(node)
+          ? null
+          : const [];
+    }
     final depth = ranges[first].depth;
     if (ranges[first].offset != from) return null;
     var end = first + 1;
@@ -1970,6 +1994,10 @@ class CollectionProjection<T> with ChangeListenable {
     }
     ranges.insertAll(at, block);
     _treeRuns = null;
+    final dirty = first < at ? first : at;
+    for (var i = dirty; i < ranges.length; i++) {
+      if (ranges[i].expandable case final n?) _nodeRuns[n] = i;
+    }
     if (rowTo == rowFrom) return const [];
     if (count > _maxMovedRows) {
       return [ProjectionRemove(rowFrom, count), ProjectionInsert(rowTo, count)];
@@ -2212,7 +2240,7 @@ class CollectionProjection<T> with ChangeListenable {
     _handledSerial = controller.changeSerial;
     _ranges.clear();
     _treeRuns = null;
-    _nodes.clear();
+    _nodeRuns.clear();
     if (!keepTallies) _tallies.clear();
     _totalCounts.clear();
     _resetKeyIndices();
@@ -2220,8 +2248,8 @@ class CollectionProjection<T> with ChangeListenable {
     _append(_ranges, RowWalk(controller, controller.root), 0);
     _count = _ranges.isEmpty ? 0 : _ranges.last.start + _ranges.last.count;
     _lastRun = 0;
-    for (final range in _ranges) {
-      if (range.expandable case final node?) _nodes.add(node);
+    for (var i = 0; i < _ranges.length; i++) {
+      if (_ranges[i].expandable case final node?) _nodeRuns[node] = i;
     }
     _readShape();
     _changes = const [ProjectionReset()];

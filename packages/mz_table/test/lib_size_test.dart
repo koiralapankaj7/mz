@@ -68,7 +68,9 @@ const _gates = <String, (List<String>, int)>{
   // (TIN-12), dropPendingFilterDrafts (TIN-18), fontsChange fit-width
   // invalidation (OLD-h), keyboard column resizing without navigation (OLD-u).
   // -9: the keys' resize column is an id, no place among the columns.
-  'table': (['table'], 3122),
+  // +29: P0/P1 audit: safe _guideGlow stop/reset until dispose, memoized
+  // MzSectionDecoration/MzSectionSpacing builders, treeGuides cache invalidation.
+  'table': (['table'], 3151),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -166,7 +168,9 @@ const _gates = <String, (List<String>, int)>{
   // (TIN-2/3), iterative _sharePinnedFlex (TEN-2), initialScrollOffset fit
   // anchor & fontsChange invalidation (TEN-8/OLD-h), table-scoped
   // MzPinEdgePainter (PERF-7), column-menu close guard.
-  'columns + pinning': (['columns', 'pinning'], 7975),
+  // +9: P0/P1 audit: dispose overwritten/cleared shaders in MzPinEdgePainter,
+  // zero-alloc columnAt pin lookup, memoized stuckWidths.
+  'columns + pinning': (['columns', 'pinning'], 7984),
   // +1: header horizontal reveal & commitOpenEdit on header taps; +6: Dart 3.13
   // formatter line wrapping after MzTableTokens rename.
   // +16: elevated rounded MzHeaderDragFeedback styling.
@@ -227,7 +231,8 @@ const _gates = <String, (List<String>, int)>{
   // reconciliation (TIN-7/12), multi-range/2D-grid/lazy-100k/targetRows
   // clipboard (TIN-8/9/10/11/14), O(1) sampled selectAllState & Shift-click
   // anchor fallback (TIN-16/17).
-  'selection + clipboard': (['selection', 'clipboard'], 2877),
+  // +18: P1 audit: reusable scratch Paint objects via mzPaintCheckbox.
+  'selection + clipboard': (['selection', 'clipboard'], 2895),
   // +165: non-text editor validation error frame & outside-tap/focus-loss
   // commits, row-mode Enter+Tab commit, date sideways nav, disabled-fill guard;
   // +36: detachable _MzTextInputClient proxy & non-GlobalKey _requestKeyboard.
@@ -292,7 +297,9 @@ const _gates = <String, (List<String>, int)>{
   // MzTableScrollbars & MzScrollbarStyle.
   // +33: MzTableSemantics propagation & targets for column/context menus.
   // +4: QA audit 2026-12-22: close column menu when columnMenu disables.
-  'context_menu + scrolling': (['context_menu', 'scrolling'], 3274),
+  // +12: P0/P1 audit: clear _pinEdges shaders on hide/detach/dispose, cancel
+  // in-flight scroll activity in MzEdgeAutoScroller.stopAutoScroll.
+  'context_menu + scrolling': (['context_menu', 'scrolling'], 3286),
   // +42: MzTableState WidgetStatesConstraint operators (&, |, ~) for
   // Flutter 3.41/3.47 cross-SDK compatibility.
   // +12: MzTableSlots.filterInputBuilder slot.

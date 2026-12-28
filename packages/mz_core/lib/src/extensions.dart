@@ -107,15 +107,22 @@ extension ListMZX<T> on List<T> {
   /// its first occurrence is replaced; otherwise the item is appended.
   ///
   /// Snapshots [items] once before modifying this list, so aliased and lazy
-  /// inputs are safe. Runs in O(n * m) comparisons in the worst case.
+  /// inputs are safe. Runs in O(n + m) time for hashable elements.
   void replaceAll(Iterable<T> items) {
     final input = items.toList(growable: false);
+    if (input.isEmpty) return;
+    final firstIndex = HashMap<T, int>();
+    for (var i = 0; i < length; i++) {
+      firstIndex.putIfAbsent(this[i], () => i);
+    }
     for (final value in input) {
-      final index = indexOf(value);
-      if (index != -1) {
+      final index = firstIndex[value];
+      if (index != null) {
         this[index] = value;
       } else {
+        final newIndex = length;
         add(value);
+        firstIndex[value] = newIndex;
       }
     }
   }

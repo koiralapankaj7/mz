@@ -401,7 +401,7 @@ class _RenderMzHorizontalViewport extends RenderProxyBox {
           _strip?.scrollbars?.gutterDecoration) {
         _disposeGutterPainter();
       }
-      if (!hasStrip) _pinEdges = null;
+      if (!hasStrip) _disposePinEdges();
       _strip = strip;
       relayout = true;
     }
@@ -425,6 +425,11 @@ class _RenderMzHorizontalViewport extends RenderProxyBox {
   Decoration? _gutterDecoration;
   BoxPainter? _gutterPainter;
 
+  void _disposePinEdges() {
+    _pinEdges?.clear();
+    _pinEdges = null;
+  }
+
   void _disposeGutterPainter() {
     _gutterPainter?.dispose();
     _gutterPainter = null;
@@ -433,7 +438,7 @@ class _RenderMzHorizontalViewport extends RenderProxyBox {
 
   @override
   void dispose() {
-    _pinEdges = null;
+    _disposePinEdges();
     _disposeGutterPainter();
     super.dispose();
   }
@@ -448,6 +453,7 @@ class _RenderMzHorizontalViewport extends RenderProxyBox {
   @override
   void detach() {
     if (_strip != null) _offset.removeListener(markNeedsPaint);
+    _disposePinEdges();
     _disposeGutterPainter();
     super.detach();
   }
@@ -488,7 +494,7 @@ class _RenderMzHorizontalViewport extends RenderProxyBox {
     final solution = _solution;
     final stripH = math.min(_stripExtent, size.height);
     if (theme == null || stripH <= 0 || solution == null) {
-      _pinEdges = null;
+      _disposePinEdges();
       _disposeGutterPainter();
       return;
     }
@@ -529,7 +535,7 @@ class _RenderMzHorizontalViewport extends RenderProxyBox {
         trailing: 0,
       );
     } else {
-      _pinEdges = null;
+      _disposePinEdges();
     }
   }
 

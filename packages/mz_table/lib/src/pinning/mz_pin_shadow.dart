@@ -276,7 +276,16 @@ final class MzPinEdgePainter {
   final Paint _stroke = Paint()..style = .stroke;
 
   /// Releases cached gradient shaders.
-  void clear() => _gradients.fillRange(0, _gradients.length, null);
+  void clear() {
+    for (var i = 0; i < _gradients.length; i++) {
+      if (_gradients[i] case (_, _, _, _, final paint)) {
+        final shader = paint.shader;
+        paint.shader = null;
+        shader?.dispose();
+        _gradients[i] = null;
+      }
+    }
+  }
 
   static double _intensity(
     MzPinShadow shadow,
@@ -361,7 +370,12 @@ final class MzPinEdgePainter {
               f == fadeRight) {
         fill = kept;
       } else {
-        fill = (_gradients[slot]?.$5 ?? Paint())
+        final prev = _gradients[slot]?.$5;
+        final oldShader = prev?.shader;
+        if (prev != null) prev.shader = null;
+        _gradients[slot] = null;
+        oldShader?.dispose();
+        fill = (prev ?? Paint())
           ..shader = ui.Gradient.linear(
             Offset(fadeRight ? area.left : area.right, 0),
             Offset(fadeRight ? area.right : area.left, 0),

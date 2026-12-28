@@ -371,13 +371,16 @@ class MzCheckboxPainter extends CustomPainter {
   /// focused.
   final Color? focusColor;
 
+  final Paint _fill = Paint();
+  final Paint _stroke = Paint()..style = PaintingStyle.stroke;
+
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     if (focusColor case final color?) {
-      canvas.drawCircle(rect.center, style.size * 0.9, Paint()..color = color);
+      canvas.drawCircle(rect.center, style.size * 0.9, _fill..color = color);
     }
-    style.paint(canvas, rect, value: value);
+    mzPaintCheckbox(canvas, rect, style, _fill, _stroke, value: value);
   }
 
   @override
@@ -514,47 +517,8 @@ class MzCheckboxStyle with Diagnosticable {
   /// Draws a checked mark when [value] is `true`, an unchecked outline when
   /// `false`, and an indeterminate horizontal dash when `null`. Any `null`
   /// colors fall back to [MzTableColors.neutral].
-  void paint(Canvas canvas, Rect rect, {required bool? value}) {
-    final box = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: rect.center, width: size, height: size),
-      Radius.circular(radius),
-    );
-    if (value == false) {
-      canvas.drawRRect(
-        box.deflate(borderWidth / 2),
-        // Made per paint, as Flutter's checkbox painter makes its paints
-        // (no state shared between tables).
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = borderWidth
-          ..color = borderColor ?? MzTableColors.neutral.outline,
-      );
-      return;
-    }
-    canvas.drawRRect(
-      box,
-      Paint()..color = activeColor ?? MzTableColors.neutral.primary,
-    );
-    final mark = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = borderWidth * 1.4
-      ..color = checkColor ?? MzTableColors.neutral.onPrimary;
-    final (r, s) = (box.outerRect, box.outerRect.width);
-    if (value == null) {
-      canvas.drawLine(
-        Offset(r.left + s * 0.25, r.center.dy),
-        Offset(r.right - s * 0.25, r.center.dy),
-        mark,
-      );
-    } else {
-      final b = Offset(r.left + s * 0.42, r.top + s * 0.72);
-      canvas
-        ..drawLine(Offset(r.left + s * 0.22, r.top + s * 0.52), b, mark)
-        ..drawLine(b, Offset(r.left + s * 0.78, r.top + s * 0.3), mark);
-    }
-  }
+  void paint(Canvas canvas, Rect rect, {required bool? value}) =>
+      mzPaintCheckbox(canvas, rect, this, Paint(), Paint(), value: value);
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
@@ -588,4 +552,57 @@ class MzCheckboxStyle with Diagnosticable {
     checkColor,
     borderColor,
   );
+}
+
+/// Paints a tri-state checkbox centered inside [rect] on [canvas] using
+/// caller-owned reusable [fill] and [stroke] paints to avoid per-row
+/// allocations during paint.
+@internal
+void mzPaintCheckbox(
+  Canvas canvas,
+  Rect rect,
+  MzCheckboxStyle style,
+  Paint fill,
+  Paint stroke, {
+  required bool? value,
+}) {
+  final box = RRect.fromRectAndRadius(
+    Rect.fromCenter(center: rect.center, width: style.size, height: style.size),
+    Radius.circular(style.radius),
+  );
+  if (value == false) {
+    canvas.drawRRect(
+      box.deflate(style.borderWidth / 2),
+      stroke
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.butt
+        ..strokeJoin = StrokeJoin.miter
+        ..strokeWidth = style.borderWidth
+        ..color = style.borderColor ?? MzTableColors.neutral.outline,
+    );
+    return;
+  }
+  canvas.drawRRect(
+    box,
+    fill..color = style.activeColor ?? MzTableColors.neutral.primary,
+  );
+  final mark = stroke
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..strokeWidth = style.borderWidth * 1.4
+    ..color = style.checkColor ?? MzTableColors.neutral.onPrimary;
+  final (r, s) = (box.outerRect, box.outerRect.width);
+  if (value == null) {
+    canvas.drawLine(
+      Offset(r.left + s * 0.25, r.center.dy),
+      Offset(r.right - s * 0.25, r.center.dy),
+      mark,
+    );
+  } else {
+    final b = Offset(r.left + s * 0.42, r.top + s * 0.72);
+    canvas
+      ..drawLine(Offset(r.left + s * 0.22, r.top + s * 0.52), b, mark)
+      ..drawLine(b, Offset(r.left + s * 0.78, r.top + s * 0.3), mark);
+  }
 }
