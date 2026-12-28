@@ -236,10 +236,8 @@ class CollectionEdits<T> with ChangeListenable {
   // Epoch incremented by accept so in-flight undo/redo cannot drift baseline.
   int _acceptEpoch = 0;
 
-  // Monotonic step order for original user steps and revert waves.
-  int _stepOrder = 0;
-  int _revertOrder = 0;
-  int _activeRevertGroup = 0;
+  // Whether the undo stack may contain an idle step worth evicting first when
+  // full.
   bool _maybeIdle = false;
 
   // Monotonic counter bumped on any edit-state change, paired with
@@ -442,9 +440,7 @@ class CollectionEdits<T> with ChangeListenable {
   bool setFields(Iterable<FieldChange<T>> changes) {
     ensureActive();
     final last = _transaction?.lastOrNull;
-    final step = last is _FieldsEdit<T>
-        ? last
-        : _FieldsEdit<T>(order: ++_stepOrder);
+    final step = last is _FieldsEdit<T> ? last : _FieldsEdit<T>();
     // The last change of a field is the one that counts.
     final byField = {
       for (final change in changes) (change.key, change.field.id): change,
@@ -469,7 +465,12 @@ class CollectionEdits<T> with ChangeListenable {
       if (_applying) {
         _editedByCallbacks.addAll([for (final change in written) change.key]);
       } else {
-        written.forEach(step.add);
+        for (final change in written) {
+          step.add(change);
+          if (step.fields[(change.key, change.field.id)]?.isIdle ?? false) {
+            _maybeIdle = true;
+          }
+        }
         if (!identical(step, last)) _transaction!.add(step);
       }
       _settleTold();
@@ -641,17 +642,9 @@ class CollectionEdits<T> with ChangeListenable {
     if (_disposed || refused.isEmpty) return;
     final state = isOpen ? _TurnState.givenUp : _TurnState.refused;
     _tell(() {
-      final deferred = <_PendingRestore<T>>[];
       for (final change in refused) {
-        _settle(
-          change,
-          state,
-          isFinal: isFinal,
-          isTimedOut: isOpen,
-          deferred: deferred,
-        );
+        _settle(change, state, isFinal: isFinal, isTimedOut: isOpen);
       }
-      _flushDeferred(deferred);
       _trackShown(refused);
       return true;
     });
@@ -763,7 +756,6 @@ class CollectionEdits<T> with ChangeListenable {
     _TurnState state, {
     bool isFinal = false,
     bool isTimedOut = false,
-    List<_PendingRestore<T>>? deferred,
   }) {
     if (change is! _StepChange<T>) return false;
     final turn = change.turn;
@@ -785,25 +777,6 @@ class CollectionEdits<T> with ChangeListenable {
     }
     final back = <_Turn<T>>[];
     if (state == _TurnState.stored) {
-      if (turn.reverts case final reverted? when !(isLate && isAfter)) {
-        ofField._revertedTurns.remove(turn);
-        _dropEdits(cell, reverted);
-        turn.reverts = null;
-      }
-      if (ofField._revertedTurns.isNotEmpty) {
-        for (final prev in ofField._revertedTurns.toList()) {
-          if (prev._origin._isStored ||
-              (prev._number < turn._number &&
-                  prev._origin._open == 0 &&
-                  !prev._isOut)) {
-            ofField._revertedTurns.remove(prev);
-            if (prev.reverts case final reverted?) {
-              _dropEdits(cell, reverted);
-              prev.reverts = null;
-            }
-          }
-        }
-      }
       ofField.passTo(turn);
       if (isLate && isAfter) ofField.late = turn;
     } else {
@@ -820,34 +793,9 @@ class CollectionEdits<T> with ChangeListenable {
     _invalidateCache();
     // The steps of a row that is gone are out of reach.
     if (!isThere) return true;
-    if (back.isNotEmpty) _takeBack(cell, back, deferred: deferred);
-    if (ofField._revertedTurns.isNotEmpty) {
-      for (final prev in ofField._revertedTurns.toList()) {
-        if (prev._isOut) {
-          ofField._revertedTurns.remove(prev);
-          if (!back.contains(prev) && prev.reverts != null) {
-            _restoreEdits(
-              cell,
-              prev.reverts!,
-              redo: false,
-              revertGroup: prev.revertGroup,
-              deferred: deferred,
-            );
-          }
-        } else if (prev._origin._open == 0 && !prev.isAfterStored) {
-          ofField._revertedTurns.remove(prev);
-          if (prev.reverts case final reverted?) {
-            _dropEdits(cell, reverted);
-            prev.reverts = null;
-          }
-        }
-      }
-    }
+    if (back.isNotEmpty) _takeBack(cell, back);
     if (ofField.turns.isEmpty) {
-      if (ofField.late case final late?) {
-        if (deferred != null && deferred.isNotEmpty) _flushDeferred(deferred);
-        _doAgain(cell, late);
-      }
+      if (ofField.late case final late?) _doAgain(cell, late);
       ofField.late = null;
     }
     return true;
@@ -855,6 +803,7 @@ class CollectionEdits<T> with ChangeListenable {
 
   // Looks which edits count, once [turn] can be stored or can not be any more.
   void _sort((String, Object) cell, _Turn<T> turn) {
+    if (turn._isOut) _maybeIdle = true;
     void check(_FieldEdit<T> edit) {
       if (edit.isOut && edit.step._side == _HistorySide.undo) _maybeIdle = true;
       edit.step.sort(cell, edit);
@@ -871,11 +820,7 @@ class CollectionEdits<T> with ChangeListenable {
 
   // Moves the steps of [turns], which were refused or given up, back to where
   // they were, the last one first.
-  void _takeBack(
-    (String, Object) cell,
-    List<_Turn<T>> turns, {
-    List<_PendingRestore<T>>? deferred,
-  }) {
+  void _takeBack((String, Object) cell, List<_Turn<T>> turns) {
     final moves = <_Turn<T>>[];
     for (final turn in turns) {
       // An undo and the redo after it leave the step where it was.
@@ -883,85 +828,17 @@ class CollectionEdits<T> with ChangeListenable {
       isBoth ? moves.removeLast() : moves.add(turn);
     }
     for (final turn in moves) {
-      if (turn.reverts case final reverted?) {
-        _restoreEdits(
-          cell,
-          reverted,
-          redo: false,
-          revertGroup: turn.revertGroup,
-          deferred: deferred,
-        );
-      }
       if (turn.kind == _TurnKind.edit) continue;
       final isRedo = turn.kind == _TurnKind.redo;
-      if (isRedo && deferred != null && deferred.isNotEmpty) {
-        final edit = turn.edits.single;
-        final idx = deferred.indexWhere(
-          (e) => e.cell == cell && identical(e.edit, edit),
-        );
-        if (idx >= 0) {
-          final later = <_FieldEdit<T>>[];
-          for (var i = deferred.length - 1; i >= idx; i--) {
-            if (deferred[i].cell == cell) {
-              final entry = deferred.removeAt(i);
-              if (i > idx) later.add(entry.edit);
-            }
-          }
-          for (final other in later) {
-            if (identical(other.step.fields[cell], other) &&
-                !_isInHistory(cell, other, redo: true)) {
-              _put(cell, other, redo: true);
-            }
-          }
+      for (final edit in turn.edits) {
+        // One that can never be made is no part of its step any more.
+        final isLeft = identical(edit.step.fields[cell], edit);
+        if (isLeft && !_isInHistory(cell, edit, redo: isRedo)) {
+          if (isRedo) _undoOn(cell, edit);
+          _put(cell, edit, redo: isRedo);
         }
       }
-      _restoreEdits(
-        cell,
-        turn.edits,
-        redo: isRedo,
-        revertGroup: isRedo ? 0 : turn.revertGroup,
-        deferred: !isRedo && turn.revertGroup != 0 ? deferred : null,
-      );
     }
-  }
-
-  void _restoreEdits(
-    (String, Object) cell,
-    List<_FieldEdit<T>> edits, {
-    required bool redo,
-    required int revertGroup,
-    List<_PendingRestore<T>>? deferred,
-  }) {
-    if (!redo && revertGroup != 0 && deferred != null) {
-      for (final edit in edits) {
-        deferred.add((cell: cell, edit: edit, revertGroup: revertGroup));
-      }
-      return;
-    }
-    for (final edit in edits) {
-      final isLeft = identical(edit.step.fields[cell], edit);
-      if (isLeft && !_isInHistory(cell, edit, redo: redo)) {
-        if (redo) _undoOn(cell, edit);
-        _put(cell, edit, redo: redo, revertGroup: revertGroup);
-      }
-    }
-  }
-
-  void _flushDeferred(List<_PendingRestore<T>> deferred) {
-    if (deferred.isEmpty) return;
-    deferred.sort((a, b) {
-      final byGroup = a.revertGroup.compareTo(b.revertGroup);
-      return byGroup != 0
-          ? byGroup
-          : a.edit.step.whole.order.compareTo(b.edit.step.whole.order);
-    });
-    for (final (:cell, :edit, :revertGroup) in deferred) {
-      final isLeft = identical(edit.step.fields[cell], edit);
-      if (isLeft && !_isInHistory(cell, edit, redo: false)) {
-        _put(cell, edit, redo: false, revertGroup: revertGroup);
-      }
-    }
-    deferred.clear();
   }
 
   bool _isInHistory(
@@ -985,17 +862,16 @@ class CollectionEdits<T> with ChangeListenable {
   // [turn] was stored after it was taken back. The edits of the field before
   // where it leads are done, and those after that are undone.
   void _doAgain((String, Object) cell, _Turn<T> turn) {
-    if (turn.kind == _TurnKind.revert || turn.reverts != null) {
-      final reverted = turn.reverts ?? turn.edits;
+    if (turn.kind == _TurnKind.revert) {
       final after = _editsOf(
         cell,
         redo: false,
-      ).takeWhile((it) => !reverted.contains(it)).toList();
-      if (after.isNotEmpty) after.last.leave(turn.shows, isUndo: false);
-      final toDrop = [...turn.edits, ...?turn.reverts];
-      turn.isOf?._revertedTurns.remove(turn);
-      turn.reverts = null;
-      return _dropEdits(cell, toDrop);
+      ).takeWhile((it) => !turn.edits.contains(it)).toList();
+      if (after.isNotEmpty) {
+        after.last.leave(turn.shows, isUndo: false);
+        _maybeIdle = true;
+      }
+      return _drop(cell, turn);
     }
     final edit = turn.edits.single;
     final isUndone = turn.kind == _TurnKind.undo;
@@ -1055,11 +931,8 @@ class CollectionEdits<T> with ChangeListenable {
   }
 
   // The edits of [turn] are no steps any more.
-  void _drop((String, Object) cell, _Turn<T> turn) =>
-      _dropEdits(cell, turn.edits);
-
-  void _dropEdits((String, Object) cell, Iterable<_FieldEdit<T>> edits) {
-    for (final edit in edits) {
+  void _drop((String, Object) cell, _Turn<T> turn) {
+    for (final edit in turn.edits) {
       if (identical(edit.step.fields[cell], edit)) {
         if (edit.step._side == _HistorySide.undo) _maybeIdle = true;
         edit.step.remove(cell);
@@ -1080,16 +953,10 @@ class CollectionEdits<T> with ChangeListenable {
     (String, Object) cell,
     _FieldEdit<T> edit, {
     required bool redo,
-    int revertGroup = 0,
   }) {
     final whole = edit.step.whole;
     if (edit.step._side == _HistorySide.undo) _maybeIdle = true;
     edit.step.remove(cell);
-    if (!redo && revertGroup != 0) {
-      _putReverted(cell, edit, whole, revertGroup);
-      _invalidateCache();
-      return;
-    }
     var own = _history
         .side(redo: redo)
         .where((step) => step is! _FieldsEdit<T> || step.fields.isNotEmpty)
@@ -1103,139 +970,9 @@ class CollectionEdits<T> with ChangeListenable {
       if (!redo) _makeRoom();
       _history.put(own, redo: redo);
     }
+    if (!redo && edit.isIdle) _maybeIdle = true;
     own.put(cell, edit);
     _invalidateCache();
-  }
-
-  // Places [edit] from a refused revert back onto the undo stack in its
-  // original step order among steps of the same [revertGroup], rejoining
-  // sibling cells of [whole].
-  void _putReverted(
-    (String, Object) cell,
-    _FieldEdit<T> edit,
-    _FieldsEdit<T> whole,
-    int revertGroup,
-  ) {
-    final undo = _history.undo;
-    var ceiling = undo.length - 1;
-    // Never place an older restored edit of [cell] above a newer edit of the
-    // same [cell] already in the undo stack (e.g. a pre-revert edit restored
-    // after a newer edit on that cell was made).
-    if ((_history.maxUndoOrder[cell] ?? 0) > whole.order) {
-      if (_history.byCell[cell] case final cellSteps?) {
-        var hasNewer = false;
-        for (final step in cellSteps) {
-          if (step._side == _HistorySide.undo && step.order > whole.order) {
-            hasNewer = true;
-            break;
-          }
-        }
-        if (hasNewer) {
-          for (var i = 0; i <= ceiling; i++) {
-            final hasNewerAtI = _fieldsEditsIn(
-              undo[i],
-            ).any((s) => s.fields.containsKey(cell) && s.order > whole.order);
-            if (hasNewerAtI) {
-              ceiling = i - 1;
-              break;
-            }
-          }
-        }
-      }
-    }
-    var topIndex = ceiling;
-    while (topIndex >= 0 &&
-        undo[topIndex] is _FieldsEdit<T> &&
-        (undo[topIndex] as _FieldsEdit<T>).fields.isEmpty) {
-      topIndex--;
-    }
-    final atEnd = ceiling == undo.length - 1;
-    // Fast path: merge into top or append after top (O(1)).
-    if (topIndex < 0) {
-      if (_history.isFull && !atEnd && _findIdleUndo() < 0) return;
-      if (_sinceAccept >= 0) _sinceAccept++;
-      _makeRoom();
-      final own = _FieldsEdit<T>(partOf: whole, revertGroup: revertGroup)
-        ..put(cell, edit);
-      atEnd ? _history.put(own, redo: false) : _history.insertUndo(0, own);
-      return;
-    }
-    final top = undo[topIndex];
-    if (top is! _FieldsEdit<T> || top.revertGroup != revertGroup) {
-      if (_sinceAccept >= 0) _sinceAccept++;
-      var pos = topIndex + 1;
-      final removed = _makeRoom();
-      if (removed >= 0 && removed < pos) pos--;
-      final own = _FieldsEdit<T>(partOf: whole, revertGroup: revertGroup)
-        ..put(cell, edit);
-      pos == undo.length
-          ? _history.put(own, redo: false)
-          : _history.insertUndo(pos, own);
-      return;
-    }
-    if (identical(top.whole, whole) && !top.fields.containsKey(cell)) {
-      top.put(cell, edit);
-      return;
-    }
-    if (top.order < whole.order) {
-      if (_sinceAccept >= 0) _sinceAccept++;
-      var pos = topIndex + 1;
-      final removed = _makeRoom();
-      if (removed >= 0 && removed < pos) pos--;
-      final own = _FieldsEdit<T>(partOf: whole, revertGroup: revertGroup)
-        ..put(cell, edit);
-      pos == undo.length
-          ? _history.put(own, redo: false)
-          : _history.insertUndo(pos, own);
-      return;
-    }
-    // Out-of-order arrival within [revertGroup]: locate range of this group.
-    var start = topIndex;
-    while (start > 0 &&
-        undo[start - 1] is _FieldsEdit<T> &&
-        (undo[start - 1] as _FieldsEdit<T>).revertGroup == revertGroup) {
-      start--;
-    }
-    // Binary search for first step in [start..topIndex] with
-    // order >= whole.order.
-    var lo = start;
-    var hi = topIndex + 1;
-    while (lo < hi) {
-      final mid = (lo + hi) >> 1;
-      final step = undo[mid] as _FieldsEdit<T>;
-      if (step.order < whole.order) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    // Check for an existing step with identical [whole] at this order.
-    for (var i = lo; i <= topIndex; i++) {
-      final step = undo[i] as _FieldsEdit<T>;
-      if (step.order > whole.order) break;
-      if (identical(step.whole, whole) && !step.fields.containsKey(cell)) {
-        step.put(cell, edit);
-        return;
-      }
-    }
-    // Advance past equal-order steps (e.g. multiple synthetic lost steps).
-    var pos = lo;
-    while (pos <= topIndex &&
-        (undo[pos] as _FieldsEdit<T>).order <= whole.order) {
-      pos++;
-    }
-    // If history is full with newer steps of this same revert group, don't
-    // evict a newer step for an older one unless an idle step can make room.
-    if (_history.isFull && pos == 0 && start == 0) {
-      final idle = _findIdleUndo();
-      if (idle < 0) return;
-    }
-    if (_sinceAccept >= 0) _sinceAccept++;
-    final removed = _makeRoom();
-    if (removed >= 0 && removed < pos) pos--;
-    final own = _FieldsEdit<T>(partOf: whole, revertGroup: revertGroup)
-      ..put(cell, edit);
-    _history.insertUndo(pos, own);
   }
 
   int _findIdleUndo() {
@@ -1246,17 +983,15 @@ class CollectionEdits<T> with ChangeListenable {
   }
 
   // When the history is full, a step that leads nowhere makes room for the next
-  // one, else the oldest one. Returns the removed index, or -1 if not full.
-  int _makeRoom() {
-    if (!_history.isFull) return -1;
+  // one, else the oldest one.
+  void _makeRoom() {
+    if (!_history.isFull) return;
     final accepted = _history.undoCount - _sinceAccept;
     final idle = _findIdleUndo();
     final isIdle = idle >= 0;
-    final removed = isIdle ? idle : 0;
-    _history.removeAt(removed);
+    _history.removeAt(isIdle ? idle : 0);
     if (isIdle && idle >= accepted) _sinceAccept--;
     _invalidateCache();
-    return removed;
   }
 
   // The row keyed [key] is keyed [newKey] from now on, also in the steps made
@@ -1299,6 +1034,7 @@ class CollectionEdits<T> with ChangeListenable {
       from: _sinceAccept < 0 ? after : before,
     );
 
+    if (isKnown) _maybeIdle = true;
     _rekeyTracking(key, newKey, row, isAccepted: accepted != null);
     _invalidateCache();
   }
@@ -1350,13 +1086,10 @@ class CollectionEdits<T> with ChangeListenable {
       final turns = {
         ...ofField.turns,
         ...ofField._timedOut,
-        ...ofField._revertedTurns,
         ofField.last,
         ?ofField.late,
       };
-      for (final edit in turns.expand(
-        (turn) => [...turn.edits, ...?turn.reverts],
-      )) {
+      for (final edit in turns.expand((turn) => turn.edits)) {
         // One that a newer one pushed out of the history can come back, or that
         // was reverted.
         if (edit.step.remove((key, field)) case final edit?) {
@@ -1644,6 +1377,7 @@ class CollectionEdits<T> with ChangeListenable {
     }
     _invalidateCache();
     if (_disposed) return;
+    if (moved && forward) _maybeIdle = true;
     if (moved && _acceptEpoch == epoch) _sinceAccept += forward ? 1 : -1;
     _settleTold();
   }
@@ -1659,6 +1393,7 @@ class CollectionEdits<T> with ChangeListenable {
       _Group(edits.sublist(done), isDone: false),
       forward: forward,
     );
+    _maybeIdle = true;
     if (accepted) return;
     if (forward ? _sinceAccept >= 0 : _sinceAccept <= 0) {
       _sinceAccept += forward ? 1 : -1;
@@ -1737,7 +1472,6 @@ class CollectionEdits<T> with ChangeListenable {
             [edit],
             shows: to,
             kind: forward ? _TurnKind.redo : _TurnKind.undo,
-            revertGroup: forward ? 0 : _activeRevertGroup,
           );
           changes.add(_StepChange(key, edit.field, turn));
         }
@@ -1817,8 +1551,13 @@ class CollectionEdits<T> with ChangeListenable {
   /// history. [controller] notifies once.
   ///
   /// When a field cannot be put back, as [forget] is told, the edits of it
-  /// since the accepted state are steps again. The edits of rows that are not
-  /// in [controller] now are forgotten.
+  /// since the accepted state are steps again (each field's own edits keep
+  /// their order; across fields or rows, restored steps follow refusal arrival
+  /// order, merging consecutive cells from the same multi-cell step). A field
+  /// that already holds its accepted value needs no revert write, so refusing
+  /// an unsettled edit back to that value does not restore earlier steps
+  /// cleared by [revert]. The edits of rows that are not in [controller] now
+  /// are forgotten.
   Future<void> revert() {
     ensureActive();
     return _run(() {
@@ -1837,15 +1576,10 @@ class CollectionEdits<T> with ChangeListenable {
   }
 
   void _restoreAccepted() {
-    _activeRevertGroup = ++_revertOrder;
-    try {
-      if (_onlyFieldsChanged) {
-        _writeAcceptedFields();
-      } else {
-        _undoToAccepted();
-      }
-    } finally {
-      _activeRevertGroup = 0;
+    if (_onlyFieldsChanged) {
+      _writeAcceptedFields();
+    } else {
+      _undoToAccepted();
     }
     if (_disposed) return;
     // What is refused of it can be undone, so the turns stay.
@@ -1884,18 +1618,16 @@ class CollectionEdits<T> with ChangeListenable {
     }
     final changes = <_StepChange<T>>[];
     final ofLost = _FieldsEdit<T>();
-    final seen = <(String, Object)>{};
     for (final MapEntry(:key, value: fields) in _originals.entries) {
       final row = _find(key);
       if (row == null || !(only?.contains(key) ?? true)) continue;
       for (final FieldChange(:field, :value)
           in fields.values.toList().reversed) {
         final cell = (key, field.id);
-        seen.add(cell);
         final ofField = _unsettled[key]?[field.id];
         final accepted = ofField?.accepted.now ?? _Value(value);
-        if (_sameValue(field.read(row.item), accepted.value)) {
-          _attachRevertToOpen(cell, ofField, accepted, since[cell], ofLost);
+        if (_sameValue(field.read(row.item), accepted.value) &&
+            (ofField?.turns.isEmpty ?? true)) {
           continue;
         }
         final edits = [...?since[cell]];
@@ -1910,63 +1642,11 @@ class CollectionEdits<T> with ChangeListenable {
           edits,
           shows: accepted,
           kind: _TurnKind.revert,
-          revertGroup: _activeRevertGroup,
         );
         changes.add(_StepChange(key, field, turn));
       }
     }
-    // Cells already showing the accepted value via an unsettled turn (e.g.
-    // edited or redone back to the old value while still saving) were removed
-    // from [_originals]; attach their earlier steps so a refusal restores them.
-    for (final MapEntry(:key, value: fields) in _unsettled.entries) {
-      final row = _find(key);
-      if (row == null || !(only?.contains(key) ?? true)) continue;
-      for (final ofField in fields.values) {
-        final cell = (key, ofField.field.id);
-        if (seen.contains(cell) || ofField.turns.isEmpty) continue;
-        final accepted = ofField.accepted.now;
-        if (_sameValue(ofField.field.read(row.item), accepted.value)) {
-          _attachRevertToOpen(cell, ofField, accepted, since[cell], ofLost);
-        }
-      }
-    }
     if (changes.isNotEmpty) _write(changes);
-  }
-
-  void _attachRevertToOpen(
-    (String, Object) cell,
-    _Unsettled<T>? ofField,
-    _Value<T> accepted,
-    List<_FieldEdit<T>>? since,
-    _FieldsEdit<T> ofLost,
-  ) {
-    if (ofField == null || ofField.turns.isEmpty) return;
-    final active = ofField.turns.last;
-    if ((active.kind != _TurnKind.edit && active.kind != _TurnKind.redo) ||
-        active.reverts != null) {
-      return;
-    }
-    final earlier = <_FieldEdit<T>>[
-      if (since != null)
-        for (final e in since)
-          if (!active.edits.contains(e)) e,
-    ];
-    final from =
-        earlier.firstOrNull?.before ??
-        (active.kind == _TurnKind.edit
-            ? active.over
-            : active.edits.firstOrNull?.before);
-    if (from != null && !_sameValue(from.now.value, accepted.value)) {
-      final lost = _FieldEdit.lost(accepted, from, ofField.field, step: ofLost);
-      earlier.insert(0, lost);
-      ofLost.put(cell, lost);
-    }
-    if (earlier.isNotEmpty) {
-      active
-        ..reverts = earlier
-        ..revertGroup = _activeRevertGroup;
-      ofField._revertedTurns.add(active);
-    }
   }
 
   void _undoToAccepted() {
@@ -2063,6 +1743,7 @@ class CollectionEdits<T> with ChangeListenable {
     _disposed = true;
     controller.removeKeyListener(_onKeyChanged);
     _history.dispose();
+    _maybeIdle = false;
     _transaction = null;
     _told.clear();
     _unsettled.clear();
@@ -2102,20 +1783,10 @@ final class _CustomEdit<T> extends _Edit<T> {
 
 /// Edits of fields that are done and undone at once.
 final class _FieldsEdit<T> extends _Edit<T> {
-  _FieldsEdit({_FieldsEdit<T>? partOf, int order = 0, this.revertGroup = 0})
-    : _partOf = partOf,
-      order = partOf?.order ?? order;
-
-  /// Creation sequence number of the original user step (`0` for synthetic
-  /// pre-history edits).
-  final int order;
-
-  /// Revert wave that restored this step, or `0` for normal steps.
-  final int revertGroup;
+  _FieldsEdit({_FieldsEdit<T>? partOf}) : _partOf = partOf;
 
   _HistorySide _side = _HistorySide.none;
   Map<(String, Object), Set<_FieldsEdit<T>>>? _index;
-  Map<(String, Object), int>? _maxUndoOrder;
 
   final Map<(String, Object), _FieldEdit<T>> fields = {};
 
@@ -2136,17 +1807,12 @@ final class _FieldsEdit<T> extends _Edit<T> {
   void attach(
     _HistorySide side,
     Map<(String, Object), Set<_FieldsEdit<T>>> index,
-    Map<(String, Object), int> maxUndoOrder,
   ) {
     _side = side;
-    _maxUndoOrder = maxUndoOrder;
-    final alreadyIndexed = identical(_index, index);
-    if (!alreadyIndexed) _index = index;
+    if (identical(_index, index)) return;
+    _index = index;
     for (final cell in fields.keys) {
-      if (!alreadyIndexed) (index[cell] ??= {}).add(this);
-      if (side == _HistorySide.undo && order > (maxUndoOrder[cell] ?? 0)) {
-        maxUndoOrder[cell] = order;
-      }
+      (index[cell] ??= {}).add(this);
     }
   }
 
@@ -2161,16 +1827,12 @@ final class _FieldsEdit<T> extends _Edit<T> {
       }
     }
     _index = null;
-    _maxUndoOrder = null;
     _side = _HistorySide.none;
   }
 
   void put((String, Object) cell, _FieldEdit<T> edit) {
     fields[cell] = edit..step = this;
     if (_index case final index?) (index[cell] ??= {}).add(this);
-    if (_side == _HistorySide.undo && _maxUndoOrder != null) {
-      if (order > (_maxUndoOrder![cell] ?? 0)) _maxUndoOrder![cell] = order;
-    }
     sort(cell, edit);
   }
 
@@ -2322,12 +1984,6 @@ final class _StepChange<T> extends FieldChange<T> {
   }
 }
 
-typedef _PendingRestore<T> = ({
-  (String, Object) cell,
-  _FieldEdit<T> edit,
-  int revertGroup,
-});
-
 enum _HistorySide { none, undo, redo }
 
 enum _TurnKind { edit, undo, redo, revert }
@@ -2345,13 +2001,9 @@ final class _Turn<T> {
 
   /// Undoes [edits] at once, the oldest one first, or redoes the only one. The
   /// field [shows] a value again that was there before.
-  _Turn.again(
-    this.edits, {
-    required this.shows,
-    required this.kind,
-    this.revertGroup = 0,
-  }) : over = shows,
-       _first = shows._by?._origin {
+  _Turn.again(this.edits, {required this.shows, required this.kind})
+    : over = shows,
+      _first = shows._by?._origin {
     _origin._open++;
     if (_first case final first? when !first.isBack) {
       if (first._also case final also?) {
@@ -2362,13 +2014,6 @@ final class _Turn<T> {
 
   final _TurnKind kind;
   final List<_FieldEdit<T>> edits;
-
-  /// Earlier edits to restore if an open edit/redo turn showing the accepted
-  /// value during a [CollectionEdits.revert] fails.
-  List<_FieldEdit<T>>? reverts;
-
-  /// Revert wave associated with this turn's restored edits, or `0` for none.
-  int revertGroup = 0;
 
   /// What the field shows by it.
   late final _Value<T> shows;
@@ -2538,9 +2183,6 @@ final class _Unsettled<T> {
   // Turns that timed out and have neither been stored nor definitively refused.
   final _timedOut = <_Turn<T>>{};
 
-  // Open edit/redo turns that carried pre-revert steps for a revert.
-  final _revertedTurns = <_Turn<T>>{};
-
   /// Whether at least one timed-out turn may still have been stored on the
   /// server.
   bool get hasTimedOut => _timedOut.isNotEmpty;
@@ -2581,21 +2223,13 @@ final class _Unsettled<T> {
           CollectionEdits._sameValue(_from.now.value, accepted.now.value));
 
   /// Whether nothing that is still to come concerns the field.
-  bool get isDone =>
-      turns.isEmpty &&
-      !last.isTakenBack &&
-      !hasTimedOut &&
-      _revertedTurns.isEmpty;
+  bool get isDone => turns.isEmpty && !last.isTakenBack && !hasTimedOut;
 
   /// What the field shows is accepted, whatever comes of the [turns].
   void accept(_Value<T> shown) {
     accepted = shown.now;
     _accepted = _count;
     _timedOut.clear();
-    for (final turn in _revertedTurns) {
-      turn.reverts = null;
-    }
-    _revertedTurns.clear();
     hasChanged =
         turns.isNotEmpty &&
         !CollectionEdits._sameValue(_from.now.value, accepted.now.value);
@@ -2767,7 +2401,6 @@ class _UndoHistory<T> {
   final _undo = <_Edit<T>>[];
   final _redo = <_Edit<T>>[];
   final Map<(String, Object), Set<_FieldsEdit<T>>> byCell = {};
-  final Map<(String, Object), int> maxUndoOrder = {};
   bool _disposed = false;
 
   int get undoCount => _undo.length;
@@ -2793,12 +2426,10 @@ class _UndoHistory<T> {
   }
 
   void _attach(_Edit<T> entry, _HistorySide side) {
-    if (entry is _FieldsEdit<T>) {
-      return entry.attach(side, byCell, maxUndoOrder);
-    }
+    if (entry is _FieldsEdit<T>) return entry.attach(side, byCell);
     if (entry is _Group<T>) {
       for (final step in CollectionEdits._fieldsEditsIn(entry)) {
-        step.attach(side, byCell, maxUndoOrder);
+        step.attach(side, byCell);
       }
     }
   }
@@ -2816,12 +2447,6 @@ class _UndoHistory<T> {
   void put(_Edit<T> entry, {required bool redo}) {
     (redo ? _redo : _undo).add(entry);
     _attach(entry, redo ? _HistorySide.redo : _HistorySide.undo);
-  }
-
-  /// Inserts [entry] into the undo stack at [index].
-  void insertUndo(int index, _Edit<T> entry) {
-    _undo.insert(index, entry);
-    _attach(entry, _HistorySide.undo);
   }
 
   /// Removes the last step to undo.
@@ -2874,7 +2499,6 @@ class _UndoHistory<T> {
       ..forEach(_detach)
       ..clear();
     byCell.clear();
-    maxUndoOrder.clear();
   }
 
   void dispose() {

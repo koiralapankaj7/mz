@@ -264,6 +264,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When what a `revert` of `CollectionEdits` wrote is refused, the edits it took
   back are steps again. An undo and a redo that are both refused leave a step of
   several fields whole.
+- Indexed `CollectionEdits`'s undo history by cell and gated idle-step eviction
+  scans so refused `revert()` / `forget()` scales in O(N) (under 15 ms at 3,000
+  steps, down from ~1,188 ms) while keeping simple undo semantics: each field's
+  own edits stay ordered, cross-field/cross-row refused reverts restore in
+  refusal arrival order (merging consecutive cells from the same multi-cell
+  step), and a field already holding its accepted value during `revert()` sends
+  no revert write (refusing an unsettled edit back to that accepted value does
+  not restore earlier steps cleared by `revert()`).
+- Preserved the unwrap chain of timed-out saves in `CollectionEdits` so a
+  timed-out save stored late no longer causes `undo()` to skip the intermediate
+  value.
 
 ### Fixed
 

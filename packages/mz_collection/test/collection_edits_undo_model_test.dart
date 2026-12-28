@@ -56,12 +56,6 @@ class _Write {
 
   /// Whether it was done when a revert found nothing to put back in its cell.
   bool isAccepted = false;
-
-  /// Earlier edits to restore if an open edit/redo write showing accepted
-  /// during a revert fails.
-  List<_Write>? reverts;
-  int revertGroup = 0;
-  int restoredGroup = 0;
   final carrying = <_Write>[];
   final carriers = <_Write>[];
 
@@ -93,11 +87,7 @@ class _Write {
   /// The accepted value of its cell when it was made.
   late final _Shown accepted;
 
-  _Write get origin => shows.by ?? this;
-
   bool get isOpen => fate.index < _Fate.unsent.index && !isBack;
-
-  bool get hasOpen => [this, ...again, ...carriers].any((it) => it.isOpen);
 
   /// Whether the value was refused, and no save of it can be stored.
   bool get isOut {
@@ -129,7 +119,6 @@ class _Cell {
 
   /// The changes since the cell was as accepted, which was [accepted].
   final _since = <_Write>{};
-  final _revertedWrites = <_Write>[];
   _Shown accepted = _Shown(0);
 
   // One that was stored after it was taken back.
@@ -180,7 +169,6 @@ class _Cell {
     done.clear();
     undone.clear();
     _since.clear();
-    _revertedWrites.clear();
     _late = null;
   }
 
@@ -201,25 +189,6 @@ class _Cell {
     write
       ..fate = _Fate.stored
       ..isBack = false;
-    if (write.reverts case final reverted?
-        when !(wasBack && write.number > _storedNumber)) {
-      _revertedWrites.remove(write);
-      done.removeWhere(reverted.contains);
-      undone.removeWhere(reverted.contains);
-      write.reverts = null;
-    }
-    for (final prev in _revertedWrites.toList()) {
-      final origin = prev.origin;
-      if (origin.isStored ||
-          (prev.number < write.number && !origin.hasOpen && !origin.isOut)) {
-        _revertedWrites.remove(prev);
-        if (prev.reverts case final reverted?) {
-          done.removeWhere(reverted.contains);
-          undone.removeWhere(reverted.contains);
-          prev.reverts = null;
-        }
-      }
-    }
     if (!wasBack) {
       for (final target in write.carrying) {
         target.storedByCarry = true;
@@ -269,42 +238,14 @@ class _Cell {
         back.add(write);
       }
     }
-    for (final write in back) {
-      if (write.reverts case final reverted?) {
-        _moveEdits(reverted, isDone: true, revertGroup: write.revertGroup);
-      }
-      if (write.kind == _Kind.edit) continue;
+    for (final write in back.where((it) => it.kind != _Kind.edit)) {
       // Those that were made on a redo lie on it on the other side, too.
       if (write.kind == _Kind.redo && done.contains(write.edits.single)) {
         while (done.last != write.edits.single) {
           _put(done.last, isDone: false);
         }
       }
-      _moveEdits(
-        write.edits,
-        isDone: write.kind != _Kind.redo,
-        revertGroup: write.kind == _Kind.revert ? write.revertGroup : 0,
-      );
-    }
-    for (final prev in _revertedWrites.toList()) {
-      final origin = prev.origin;
-      if (origin.isOut) {
-        _revertedWrites.remove(prev);
-        if (!back.contains(prev) && prev.reverts != null) {
-          _moveEdits(
-            prev.reverts!,
-            isDone: true,
-            revertGroup: prev.revertGroup,
-          );
-        }
-      } else if (!origin.hasOpen && prev.number <= _storedNumber) {
-        _revertedWrites.remove(prev);
-        if (prev.reverts case final reverted?) {
-          done.removeWhere(reverted.contains);
-          undone.removeWhere(reverted.contains);
-          prev.reverts = null;
-        }
-      }
+      _move(write, isDone: write.kind != _Kind.redo);
     }
     _settle();
   }
@@ -318,48 +259,29 @@ class _Cell {
     }
   }
 
-  // Puts [edits] next to the ones that are done or undone.
-  void _moveEdits(
-    List<_Write> edits, {
-    required bool isDone,
-    int revertGroup = 0,
-  }) {
-    for (final edit in edits) {
-      if (!(isDone ? done : undone).contains(edit)) {
-        _put(edit, isDone: isDone, revertGroup: revertGroup);
-      }
+  // Puts the edits of [write] next to the ones that are done or undone.
+  void _move(_Write write, {required bool isDone}) {
+    for (final edit in write.edits) {
+      if (!(isDone ? done : undone).contains(edit)) _put(edit, isDone: isDone);
     }
   }
 
-  void _put(_Write edit, {required bool isDone, int revertGroup = 0}) {
+  void _put(_Write edit, {required bool isDone}) {
     if (isDone) edit.isAccepted = false;
     (isDone ? undone : done).remove(edit);
-    edit
-      ..restoredGroup = isDone ? revertGroup : 0
-      ..step = _placeOf(edit, isDone, revertGroup: revertGroup);
-    final target = isDone ? done : undone;
-    if (isDone && revertGroup != 0) {
-      final index = target.indexWhere((it) => it.step > edit.step);
-      index < 0 ? target.add(edit) : target.insert(index, edit);
-    } else {
-      target.add(edit);
-    }
+    (isDone ? done : undone).add(edit..step = _placeOf(edit, isDone));
   }
 
   // [write] was stored after it was taken back: what was made before the place
   // that it leads to is done, and what was made after that is undone.
   void _follow(_Write write) {
-    if (write.kind == _Kind.revert || write.reverts != null) {
-      final reverted = write.reverts ?? write.edits;
+    if (write.kind == _Kind.revert) {
       final after = done.reversed
-          .takeWhile((it) => !reverted.contains(it))
+          .takeWhile((it) => !write.edits.contains(it))
           .toList();
       if (after.isNotEmpty) after.last.setBefore(write.shows);
-      final toDrop = {...write.edits, ...?write.reverts};
-      _revertedWrites.remove(write);
-      write.reverts = null;
-      done.removeWhere(toDrop.contains);
-      return undone.removeWhere(toDrop.contains);
+      done.removeWhere(write.edits.contains);
+      return undone.removeWhere(write.edits.contains);
     }
     final edit = write.edits.single;
     final isUndone = write.kind == _Kind.undo;
@@ -372,7 +294,7 @@ class _Cell {
     if (!isUndone && !done.contains(edit)) _put(edit, isDone: true);
   }
 
-  late final num Function(_Write edit, bool isDone, {int revertGroup}) _placeOf;
+  late final num Function(_Write edit, bool isDone) _placeOf;
 
   /// The edits that lead back to the accepted value: the ones that are done,
   /// and before them one that nobody made here, if it takes that. That one is
@@ -442,8 +364,6 @@ class _Saves {
   final log = <String>[];
   _Kind _kind = _Kind.edit;
   int _count = 0;
-  int _revertCount = 0;
-  int _activeRevertGroup = 0;
   int _ofOthers = 100;
 
   T oneOf<T>(Iterable<T> all) => all.elementAt(random.nextInt(all.length));
@@ -462,10 +382,7 @@ class _Saves {
 
   // The place of [edit], which is the next one to undo or to redo. Those that
   // were made in one step stay one.
-  num _placeOf(_Write edit, bool isDone, {int revertGroup = 0}) {
-    if (isDone && revertGroup != 0) {
-      return _placeOfReverted(edit, revertGroup);
-    }
+  num _placeOf(_Write edit, bool isDone) {
     final cells = this.cells.values;
     final all = cells.map((it) => (isDone ? it.done : it.undone).lastOrNull);
     final steps = all.nonNulls.map((it) => it.step);
@@ -480,63 +397,6 @@ class _Saves {
                   (edit.change.key, edit.change.field),
         );
     return isWhole ? last! : _between();
-  }
-
-  num _placeOfReverted(_Write edit, int revertGroup) {
-    final cellKey = (edit.change.key, edit.change.field);
-    final cell = cells[cellKey]!;
-    final doneAll = [
-      for (final c in cells.values) ...c.done,
-    ]..sort((a, b) => a.step.compareTo(b.step));
-    num? ceiling;
-    for (final other in cell.done) {
-      if (other.madeIn > edit.madeIn &&
-          (ceiling == null || other.step < ceiling)) {
-        ceiling = other.step;
-      }
-    }
-    final below = [
-      for (final other in doneAll)
-        if (ceiling == null || other.step < ceiling) other,
-    ];
-    // Locate the contiguous suffix of [below] belonging to [revertGroup].
-    var start = below.length;
-    while (start > 0 && below[start - 1].restoredGroup == revertGroup) {
-      start--;
-    }
-    final group = below.sublist(start);
-    // Rejoin sibling cells of the same multi-cell step within [revertGroup].
-    final byStep = <num, List<_Write>>{};
-    for (final other in group) {
-      (byStep[other.step] ??= []).add(other);
-    }
-    for (final MapEntry(:key, value: atStep) in byStep.entries) {
-      if (atStep.every(
-        (it) =>
-            it.madeIn == edit.madeIn &&
-            (it.change.key, it.change.field) != cellKey,
-      )) {
-        return key;
-      }
-    }
-    var hi = ceiling;
-    for (final other in group) {
-      if (other.madeIn > edit.madeIn && (hi == null || other.step < hi)) {
-        hi = other.step;
-      }
-    }
-    if (hi == null) {
-      final undone = cells.values.expand((it) => it.undone);
-      final last = doneAll.fold<num>(-1000, (a, it) => max(a, it.step));
-      final next = undone.fold<num>(last + 2, (a, it) => min(a, it.step));
-      return (last + next) / 2;
-    }
-    final beforeHi = [
-      for (final other in doneAll)
-        if (other.step < hi) other.step,
-    ];
-    final lo = beforeHi.isEmpty ? -1000 : beforeHi.reduce(max);
-    return (lo + hi) / 2;
   }
 
   void _save(List<FieldChange<_Row>> changes) {
@@ -564,8 +424,7 @@ class _Saves {
       } else if (_kind == _Kind.revert) {
         write
           ..shows = cell.accepted.now
-          ..edits = cell.allSinceAccepted(madeIn: madeIn)
-          ..revertGroup = _activeRevertGroup;
+          ..edits = cell.allSinceAccepted(madeIn: madeIn);
       } else {
         final (edit, to) = cell.next(_kind).first;
         write
@@ -656,47 +515,8 @@ class _Saves {
         to.add(edit);
       }
       if (_kind == _Kind.revert) {
-        final attached = <_Write>{};
-        if (!isAway && cell.shown.value == cell.accepted.now.value) {
-          final active = cell.writes
-              .where((it) => it.isOpen && it.number > cell._storedNumber)
-              .lastOrNull;
-          if (active != null &&
-              (active.kind == _Kind.edit || active.kind == _Kind.redo) &&
-              active.reverts == null) {
-            final since = [...done.where((it) => !it.isAccepted)];
-            final earlier = [
-              for (final e in since)
-                if (!active.edits.contains(e)) e,
-            ];
-            final from =
-                (earlier.firstOrNull?.before ??
-                        (active.kind == _Kind.edit
-                            ? active.over
-                            : active.edits.first.before))
-                    .now;
-            if (from.value != cell.accepted.now.value) {
-              final other = _Write(active.change, -1, _Kind.edit)
-                ..fate = _Fate.stored
-                ..madeIn = -1
-                ..over = cell.accepted.now
-                ..before = cell.accepted.now
-                ..after = from
-                ..standsFor = from;
-              earlier.insert(0, other);
-            }
-            if (earlier.isNotEmpty) {
-              active
-                ..reverts = earlier
-                ..revertGroup = _activeRevertGroup;
-              cell._revertedWrites.add(active);
-              attached.addAll(earlier);
-            }
-          }
-        }
         for (final edit in done) {
-          edit.isAccepted =
-              !steps.contains(edit.step) && !attached.contains(edit);
+          edit.isAccepted = !steps.contains(edit.step);
         }
         done.clear();
       }
@@ -781,19 +601,14 @@ class _Saves {
 
   Future<void> move(_Kind kind) async {
     _kind = kind;
-    if (kind == _Kind.revert) _activeRevertGroup = ++_revertCount;
     log.add(kind.name);
-    try {
-      await switch (kind) {
-        _Kind.undo => edits.undo(),
-        _Kind.redo => edits.redo(),
-        _ => edits.revert(),
-      };
-      // Without a change there was nothing to save.
-      if (kind == _Kind.revert) _moveSteps(const []);
-    } finally {
-      if (kind == _Kind.revert) _activeRevertGroup = 0;
-    }
+    await switch (kind) {
+      _Kind.undo => edits.undo(),
+      _Kind.redo => edits.redo(),
+      _ => edits.revert(),
+    };
+    // Without a change there was nothing to save.
+    if (kind == _Kind.revert) _moveSteps(const []);
   }
 
   /// Whether nobody can tell how a cell of the two goes on.

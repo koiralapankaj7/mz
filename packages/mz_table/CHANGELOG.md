@@ -370,6 +370,11 @@
   fires for Tab/Enter out of an editor, and arrow keys update the range before
   firing `onCursorChanged`). Programmatic cursor moves out of the selection
   select their cell without firing `onRangeChanged`.
+- Delete, Cut, Copy, Paste and Fill no longer act on a stale off-cursor range
+  or ticked rows when the cursor sits on a header row, a group/non-data row, or
+  an unselectable column in cell focus (ticked-row commands still work from the
+  checkbox column when no cell range is active, and clicking a selectable
+  column header clears a stale off-cell cursor).
 - A merged cell counts once in copy, cut, clear, paste, fill and the status bar
   (including side-entry ranges), and cells covered by a span keep their values.
 - Range listeners are also notified when a column inside a selection is hidden
@@ -434,6 +439,10 @@
 - The actions to move a column are on the same semantics node as its header.
 - A text that an input method is still composing is replaced as a whole.
 - The number editor can hold NaN and infinity.
+- The number editor (`MzColumnType.number`) preserves the user's raw text
+  instead of silently stripping disallowed characters, so invalid formats such
+  as `"(5)"`, `"50%"`, `"0x10"`, and non-ASCII digits are rejected through
+  validation rather than coerced into another number or `null`.
 - The set filter of the Material dialog finds `NaN`, and theme animations that
   overshoot stay within valid colors and sizes.
 - The checkbox of a row is named by `MzTableLocalizations.selectRow` for screen

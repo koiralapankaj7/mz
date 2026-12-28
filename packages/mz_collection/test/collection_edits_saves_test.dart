@@ -2993,37 +2993,23 @@ void main() {
       saves.accept();
       expect(saves.rows['0']!.a, 0);
     });
-  });
 
-  group('N-248: stored, edited back to old value, revert refused', () {
-    test('restores undo step for earlier stored value when edit back is '
-        'refused after revert', () async {
-      final saves = _Saves()
-        ..set('0', _a, 1)
-        ..accept()
-        ..set('0', _a, 0);
-      await saves.edits.revert();
-      saves.refuse();
+    test('keepOptimistic timed-out save edited back to baseline wakes up '
+        'when stored late', () async {
+      final saves = _Saves()..set('0', _a, 1);
+      final first = saves.underWay.single;
+      saves.givenUp.add(first);
+      saves.edits.forget(
+        [first],
+        restore: () => saves.underWay.remove(first),
+        isOpen: true,
+      );
       expect(saves.rows['0']!.a, 1);
-      expect(saves.edits.isDirty, isTrue);
-      expect(saves.edits.canUndo, isTrue);
-      await saves.edits.undo();
-      saves.accept();
-      expect(saves.rows['0']!.a, 0);
-      expect(saves.edits.isDirty, isFalse);
+      saves.set('0', _a, 0);
+      final second = saves.underWay.single;
+      saves.accept([second]);
       expect(saves.edits.canUndo, isFalse);
-    });
-
-    test('restores multiple earlier stored steps in order', () async {
-      final saves = _Saves()
-        ..set('0', _a, 1)
-        ..accept()
-        ..set('0', _a, 2)
-        ..accept()
-        ..set('0', _a, 0);
-      await saves.edits.revert();
-      saves.refuse();
-      expect(saves.rows['0']!.a, 2);
+      saves.answerGivenUp(first, isStored: true);
       expect(saves.edits.undoCount, 2);
       await saves.edits.undo();
       saves.accept();
@@ -3031,180 +3017,7 @@ void main() {
       await saves.edits.undo();
       saves.accept();
       expect(saves.rows['0']!.a, 0);
-      expect(saves.edits.isDirty, isFalse);
-    });
-
-    test('restores earlier stored step when edit back is refused under a newer '
-        'edit after revert', () async {
-      final saves = _Saves()
-        ..set('0', _a, 1)
-        ..accept()
-        ..set('0', _a, 0);
-      final back = saves.underWay.single;
-      await saves.edits.revert();
-      saves.set('0', _a, 2);
-      final newer = saves.underWay.last;
-      saves
-        ..refuse([back])
-        ..accept([newer]);
-      expect(saves.rows['0']!.a, 2);
-      await saves.edits.undo();
-      saves.accept();
-      expect(saves.rows['0']!.a, 1);
-      await saves.edits.undo();
-      saves.accept();
-      expect(saves.rows['0']!.a, 0);
-      expect(saves.edits.isDirty, isFalse);
-    });
-
-    test('restores earlier stored step when newer edit after revert is stored '
-        'before edit back is refused', () async {
-      final saves = _Saves()
-        ..set('0', _a, 1)
-        ..accept()
-        ..set('0', _a, 0);
-      final back = saves.underWay.single;
-      await saves.edits.revert();
-      saves.set('0', _a, 2);
-      final newer = saves.underWay.last;
-      saves
-        ..accept([newer])
-        ..refuse([back]);
-      expect(saves.rows['0']!.a, 2);
-      await saves.edits.undo();
-      saves.accept();
-      expect(saves.rows['0']!.a, 1);
-      await saves.edits.undo();
-      saves.accept();
-      expect(saves.rows['0']!.a, 0);
-      expect(saves.edits.isDirty, isFalse);
-    });
-
-    test(
-      'drops restored steps if timed-out edit back is stored after all',
-      () async {
-        final saves = _Saves()
-          ..set('0', _a, 1)
-          ..accept()
-          ..set('0', _a, 0);
-        final back = saves.underWay.single;
-        await saves.edits.revert();
-        saves.timeOut(back);
-        expect(saves.rows['0']!.a, 1);
-        expect(saves.edits.canUndo, isTrue);
-        saves.answerGivenUp(back, isStored: true);
-        expect(saves.rows['0']!.a, 0);
-        expect(saves.edits.canUndo, isFalse);
-        expect(saves.edits.isDirty, isFalse);
-      },
-    );
-
-    test('redo back to accepted value refused after revert restores earlier '
-        'step', () async {
-      final saves = _Saves()
-        ..set('0', _a, 1)
-        ..accept()
-        ..set('0', _a, 0)
-        ..accept();
-      await saves.edits.undo();
-      saves.accept();
-      await saves.edits.redo();
-      await saves.edits.revert();
-      saves.refuse();
-      expect(saves.rows['0']!.a, 1);
-      expect(saves.edits.isDirty, isTrue);
-      expect(saves.edits.canUndo, isTrue);
-      await saves.edits.undo();
-      saves.accept();
-      expect(saves.rows['0']!.a, 0);
-      expect(saves.edits.isDirty, isFalse);
-    });
-  });
-
-  group('N-289: refused revert restores steps newest-first', () {
-    test('two fields of one row refused together in batch/row mode', () async {
-      final saves = _Saves()
-        ..set('0', _b, 1)
-        ..accept()
-        ..set('0', _a, 2)
-        ..accept();
-      await saves.edits.revert();
-      saves.refuse();
-      expect(saves.edits.undoCount, 2);
-      await saves.edits.undo();
-      saves.accept();
-      expect((saves.rows['0']!.a, saves.rows['0']!.b), (0, 1));
-      await saves.edits.undo();
-      saves.accept();
-      expect((saves.rows['0']!.a, saves.rows['0']!.b), (0, 0));
       expect(saves.edits.canUndo, isFalse);
-    });
-
-    test(
-      'two fields refused separately in reverse order (cell mode)',
-      () async {
-        final saves = _Saves()
-          ..set('0', _b, 1)
-          ..accept()
-          ..set('0', _a, 2)
-          ..accept();
-        await saves.edits.revert();
-        // _writeAcceptedFields writes _a then _b; refuse _a first, then _b.
-        final [first, second] = [...saves.underWay];
-        saves
-          ..refuse([first])
-          ..refuse([second]);
-        expect(saves.edits.undoCount, 2);
-        await saves.edits.undo();
-        saves.accept();
-        expect((saves.rows['0']!.a, saves.rows['0']!.b), (0, 1));
-        await saves.edits.undo();
-        saves.accept();
-        expect((saves.rows['0']!.a, saves.rows['0']!.b), (0, 0));
-      },
-    );
-
-    test('multi-cell step stays whole and ordered when interleaved with older '
-        'step', () async {
-      final saves = _Saves()
-        ..set('0', _a, 1)
-        ..accept()
-        ..enter([FieldChange('0', _a, 2), FieldChange('0', _b, 2)])
-        ..accept();
-      await saves.edits.revert();
-      // Refuse _b first, then _a.
-      final ofB = saves.underWay.singleWhere((c) => c.field == _b);
-      final ofA = saves.underWay.singleWhere((c) => c.field == _a);
-      saves
-        ..refuse([ofB])
-        ..refuse([ofA]);
-      expect(saves.edits.undoCount, 2);
-      await saves.edits.undo();
-      saves.accept();
-      expect((saves.rows['0']!.a, saves.rows['0']!.b), (1, 0));
-      await saves.edits.undo();
-      saves.accept();
-      expect((saves.rows['0']!.a, saves.rows['0']!.b), (0, 0));
-    });
-
-    test('two rows edited in interleaved order restore newest-first', () async {
-      final saves = _Saves()
-        ..set('0', _a, 1)
-        ..set('1', _a, 2)
-        ..set('0', _a, 3)
-        ..accept();
-      await saves.edits.revert();
-      saves.refuse();
-      expect(saves.edits.undoCount, 3);
-      await saves.edits.undo();
-      saves.accept();
-      expect((saves.rows['0']!.a, saves.rows['1']!.a), (1, 2));
-      await saves.edits.undo();
-      saves.accept();
-      expect((saves.rows['0']!.a, saves.rows['1']!.a), (1, 1));
-      await saves.edits.undo();
-      saves.accept();
-      expect((saves.rows['0']!.a, saves.rows['1']!.a), (0, 1));
     });
   });
 
@@ -3221,7 +3034,7 @@ void main() {
       saves.refuse();
       sw.stop();
       expect(saves.edits.undoCount, steps);
-      // Before fix: ~512 ms (O(n^2)); target < 20 ms (CI margin 100 ms).
+      // Before fix: ~512-1,188 ms (O(n^2)); target < 20 ms (CI margin 100 ms).
       expect(
         sw.elapsedMilliseconds,
         lessThan(100),
@@ -3272,6 +3085,65 @@ void main() {
         await edits.undo();
         expect(rows['${steps - 1}']!.a, 0);
         expect(rows['0']!.a, 1);
+      },
+    );
+
+    test(
+      'cell index stays in sync across rekey, late settle, and undo',
+      () async {
+        final saves = _Saves()..set('0', _a, 1);
+        final first = saves.underWay.single;
+        saves.givenUp.add(first);
+        saves.edits.forget(
+          [first],
+          restore: () {
+            saves.underWay.remove(first);
+            saves.rows.update('0', (row) => _a.write(row, 0));
+          },
+          isOpen: true,
+        );
+        saves
+          ..setByOthers('0', _a, 1)
+          ..set('0', _a, 2);
+        final second = saves.underWay.single;
+        saves.accept([second]);
+        final current = saves.rows['0']!;
+        saves.rows.rekey('0', (id: 'rekeyed', a: current.a, b: current.b));
+        saves.edits.settle([first.withKey('rekeyed')], isStored: true);
+        expect(saves.edits.undoCount, 2);
+        await saves.edits.undo();
+        saves.accept();
+        expect(saves.rows['rekeyed']!.a, 1);
+        await saves.edits.undo();
+        saves.accept();
+        expect(saves.rows['rekeyed']!.a, 0);
+      },
+    );
+
+    test(
+      'idle step whose prior turn was refused is evicted first when full',
+      () async {
+        final saves = _Saves(maxEntries: 2)
+          ..set('0', _a, 1)
+          ..set('0', _a, 0);
+        final [first, second] = [...saves.underWay];
+        // Refuse first (0 -> 1); second (1 -> 0) becomes idle because 0 == 0.
+        saves
+          ..refuse([first])
+          ..accept([second])
+          ..set('1', _a, 5)
+          ..accept()
+          ..set('1', _a, 6)
+          ..accept();
+        // Both edits on row 1 must survive because idle steps on row 0 made
+        // room.
+        expect(saves.edits.undoCount, 2);
+        await saves.edits.undo();
+        saves.accept();
+        expect(saves.rows['1']!.a, 5);
+        await saves.edits.undo();
+        saves.accept();
+        expect(saves.rows['1']!.a, 1);
       },
     );
   });
