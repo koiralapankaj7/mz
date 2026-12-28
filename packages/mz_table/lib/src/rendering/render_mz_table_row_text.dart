@@ -78,11 +78,16 @@ final class MzRowText {
   MzColumnStyle? columnStyleOf(MzRowCell cell) =>
       row.role == .data ? row.scope.style?.column?.call(cell.column.id) : null;
 
-  /// Resolves [cell]'s styles for this row, as it lays out.
-  void restyle(MzRowCell cell) => cell
-    ..style = cellStyleOf(cell)
-    ..columnStyle = columnStyleOf(cell)
-    ..enabled = row.cellEnabled(cell);
+  /// Resolves [cell]'s styles for this row, as it lays out; returns whether
+  /// its saving or enabled state changed.
+  bool restyle(MzRowCell cell) {
+    final (s, e) = (cell.saving, cell.enabled);
+    cell
+      ..style = cellStyleOf(cell)
+      ..columnStyle = columnStyleOf(cell)
+      ..enabled = row.cellEnabled(cell);
+    return cell.saving != s || cell.enabled != e;
+  }
 
   /// Re-colors already laid-out painted cells when only paint-only theme
   /// properties (e.g. text or toggle icon colors during `MzAnimatedTableTheme`
@@ -93,7 +98,6 @@ final class MzRowText {
     Set<WidgetState> states,
   ) {
     for (final cell in cells) {
-      restyle(cell);
       if (cell.minimized || cell.child != null) continue;
       final style = widgetTextStyle(cell, rowText, states);
       if (cell.content != null && style != cell.textStyle) {

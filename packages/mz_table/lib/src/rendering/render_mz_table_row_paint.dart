@@ -843,7 +843,7 @@ final class MzRowCellPainter {
     if (painter.alwaysGlows) row.scope.onConditionalGuideGlow?.call();
     row.inGlowingBranch = painter.isGlowing;
     final place = isCustom ? rect : Offset.zero & rect.size;
-    final (branch, anchorRatio) = _branchOf(painter, place, cache);
+    final (branch, lineRect, anchorRatio) = _branchOf(painter, place, cache);
     canvas.save();
     if (!isCustom) canvas.translate(rect.left, rect.top);
     if (isCustom || guides.startIndent + info.depth * indent > gutter.width) {
@@ -857,15 +857,11 @@ final class MzRowCellPainter {
           ? _continuousGradientBand(place, itemCount)
           : null;
       if (!isCustom) {
-        if (band != null) {
-          restingShader = _restingShaderFor(
-            guides.gradient,
-            band.rect,
-            mirrored: band.mirrored,
-          );
-        } else {
-          _disposeRestingShader();
-        }
+        restingShader = _restingShaderFor(
+          guides.gradient,
+          band?.rect ?? .zero,
+          mirrored: band?.mirrored ?? false,
+        );
         if (painter.isInActiveBranch ||
             painter.isInHoveredBranch ||
             painter.alwaysGlows) {
@@ -878,7 +874,7 @@ final class MzRowCellPainter {
           final activeGrad =
               (active ? guides.activeGradient : guides.hoverGradient) ??
               activeHl?.gradient;
-          activeShader = _branchShaderFor(activeGrad, branch);
+          activeShader = _branchShaderFor(activeGrad, lineRect);
           if (activeHl != null &&
               (activeHl.glowWidth == null || activeHl.glowWidth! > 0) &&
               (activeHl.glowGradient != null ||
@@ -922,40 +918,44 @@ final class MzRowCellPainter {
     }
   }
 
-  (Rect, double) _branchOf(
+  (Rect, Rect, double) _branchOf(
     MzTreeGuideRowPainter painter,
     Rect place,
     MzTableGuideCache? cache,
   ) {
-    final span = painter.followsActiveBranch
+    final (span, target) = painter.followsActiveBranch
+        ? (painter.activeSpan, row.treeGuides?.activeIndex)
+        : painter.isInHoveredBranch
+        ? (painter.hoveredSpan, row.scope.treeGuideHover?.index)
+        : painter.isInActiveBranch
+        ? (painter.activeSpan, row.treeGuides?.activeIndex)
+        : (null, null);
+    final lineSpan = painter.hasActiveGuide
         ? painter.activeSpan
-        : (painter.isInHoveredBranch ? painter.hoveredSpan : null);
-    if (span == null) return (place, 0.5);
-    final target = painter.followsActiveBranch
-        ? row.treeGuides?.activeIndex
-        : row.scope.treeGuideHover?.index;
-    final (first, last) = span;
-    final ext = row.scope.table?.itemExtentBuilder;
-    final h = place.height;
-    double sum(int from, int to) => cache != null
-        ? cache.extentSum(
-            ext: ext,
-            span: span,
-            from: from,
-            to: to,
-            fallback: h,
-          )
-        : (to <= from ? 0 : (to - from) * h);
-    return (
-      .fromLTRB(
+        : !painter.alwaysGlows && painter.isInHoveredBranch
+        ? painter.hoveredSpan
+        : null;
+    Rect bounds((int, int)? s) {
+      if (s == null) return place;
+      final (ext, h) = (row.scope.table?.itemExtentBuilder, place.height);
+      double sum(int a, int b) => cache != null
+          ? cache.extentSum(ext: ext, span: s, from: a, to: b, fallback: h)
+          : (b <= a ? 0 : (b - a) * h);
+      return .fromLTRB(
         place.left,
-        place.top - sum(first, row.index),
+        place.top - sum(s.$1, row.index),
         place.right,
-        place.bottom + sum(row.index + 1, last + 1),
-      ),
-      target == null || last <= first
+        place.bottom + sum(row.index + 1, s.$2 + 1),
+      );
+    }
+
+    final branch = bounds(span);
+    return (
+      branch,
+      lineSpan == span ? branch : bounds(lineSpan),
+      span == null || target == null || span.$2 <= span.$1
           ? 0.5
-          : (target - first + 0.5) / (last - first + 1),
+          : (target - span.$1 + 0.5) / (span.$2 - span.$1 + 1),
     );
   }
 

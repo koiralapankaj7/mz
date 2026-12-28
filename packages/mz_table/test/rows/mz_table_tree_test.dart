@@ -3474,6 +3474,202 @@ void main() {
         expect(row1, paints..line(color: hoverColor));
       },
     );
+
+    testWidgets(
+      'static activeGradient builds shader over full multi-row activeSpan '
+      'height with highlight: null and traceOnActive: false, even when '
+      'another branch is hovered',
+      (tester) async {
+        // Branch 1 (rows 0..5 = 6 rows * 40px = 240px), with nested sub-branch
+        // rows 1..3 (3 rows * 40px = 120px) so hovering rail 1 of row 2
+        // overlaps active branch (0..5) on row 2.
+        // Branch 2 (rows 6..9 = 4 rows * 40px = 160px) is disjoint.
+        const nodes = [
+          MzTreeNode(depth: 0, hasChildren: true, expanded: true), // 0
+          MzTreeNode(
+            depth: 1,
+            hasChildren: true,
+            expanded: true,
+            ancestorLines: [true],
+          ), // 1
+          MzTreeNode(
+            depth: 2,
+            hasChildren: false,
+            expanded: false,
+            ancestorLines: [true, true],
+          ), // 2
+          MzTreeNode(
+            depth: 2,
+            hasChildren: false,
+            expanded: false,
+            isLastSibling: true,
+            ancestorLines: [true, true],
+          ), // 3
+          MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            ancestorLines: [true],
+          ), // 4
+          MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            isLastSibling: true,
+            ancestorLines: [true],
+          ), // 5
+          MzTreeNode(depth: 0, hasChildren: true, expanded: true), // 6
+          MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            ancestorLines: [true],
+          ), // 7
+          MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            ancestorLines: [true],
+          ), // 8
+          MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            isLastSibling: true,
+            ancestorLines: [true],
+          ), // 9
+        ];
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+
+        for (final highlight in <MzTreeGuideHighlight?>[
+          null,
+          const MzTreeGuideHighlight(
+            traceOnActive: false,
+            duration: Duration(milliseconds: 400),
+          ),
+        ]) {
+          await mouse.moveTo(Offset.zero);
+          var activeGrad = _RecordingGradient(const [
+            Color(0xff2563eb),
+            Color(0xff38bdf8),
+          ]);
+          late StateSetter rebuild;
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 300,
+                    height: 500,
+                    child: StatefulBuilder(
+                      builder: (context, setState) {
+                        rebuild = setState;
+                        return MzTableTheme(
+                          data: const MzTableThemeData(
+                            headerTheme: MzTableRowThemeData(height: 40),
+                            dataRowHeight: 40,
+                          ),
+                          child: MzTable.builder(
+                            rowCount: nodes.length,
+                            rowKey: (i) => i,
+                            itemExtent: 40,
+                            treeAt: (i) => nodes[i],
+                            tree: MzTableTree(
+                              guides: MzTreeGuides.solid(
+                                indent: 20,
+                                activeIndex: 5,
+                                activeGradient: activeGrad,
+                                highlight: highlight,
+                              ),
+                            ),
+                            columns: [
+                              MzColumn(
+                                id: 'name',
+                                width: const MzColumnWidth.fixed(260),
+                                text: (i) => 'row $i',
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          // Initial paint: rows 1..5 all paint activeGradient over the full
+          // 6-row activeSpan (240px), never a single-row 40px rect.
+          expect(activeGrad.rects, hasLength(5));
+          for (final r in activeGrad.rects) {
+            expect(
+              r.height,
+              240.0,
+              reason: 'highlight=$highlight initial activeGradient rect=$r',
+            );
+          }
+          final initialRow2Shader = renderRow(
+            tester,
+            dataRow(2),
+          ).debugCachedBranchGuideShader;
+          expect(initialRow2Shader, isNotNull);
+
+          // Hover disjoint branch 2 (row 7, y = 40 header + 7*40 + 20 = 340).
+          await mouse.moveTo(const Offset(18, 340));
+          await tester.pump();
+          expect(
+            renderRow(tester, dataRow(2)).debugCachedBranchGuideShader,
+            same(initialRow2Shader),
+          );
+          final disjointGrad = _RecordingGradient(const [
+            Color(0xff1d4ed8),
+            Color(0xff0ea5e9),
+          ]);
+          rebuild(() => activeGrad = disjointGrad);
+          await tester.pump();
+          expect(disjointGrad.rects, hasLength(5));
+          for (final r in disjointGrad.rects) {
+            expect(
+              r.height,
+              240.0,
+              reason:
+                  'highlight=$highlight activeGradient rect while hovering '
+                  'disjoint branch: $r',
+            );
+          }
+
+          // Hover overlapping sub-branch rail 1 on row 2
+          // (y = 40 header + 2*40 + 20 = 140, rail 1 x ~= 38).
+          await mouse.moveTo(const Offset(38, 140));
+          await tester.pump();
+          final overlapGrad = _RecordingGradient(const [
+            Color(0xff1e40af),
+            Color(0xff0284c7),
+          ]);
+          rebuild(() => activeGrad = overlapGrad);
+          await tester.pump();
+          expect(overlapGrad.rects, hasLength(5));
+          for (final r in overlapGrad.rects) {
+            expect(
+              r.height,
+              240.0,
+              reason:
+                  'highlight=$highlight activeGradient rect while hovering '
+                  'overlapping branch: $r',
+            );
+          }
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        }
+      },
+    );
   });
 }
 
@@ -3498,6 +3694,24 @@ class _MutableExtents {
   final List<double> values;
 
   double? extentOf(int index) => values[index];
+}
+
+class _RecordingGradient extends LinearGradient {
+  _RecordingGradient(List<Color> colors)
+    : rects = <Rect>[],
+      super(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: colors,
+      );
+
+  final List<Rect> rects;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    rects.add(rect);
+    return super.createShader(rect, textDirection: textDirection);
+  }
 }
 
 class _FlakyOnceGradient extends LinearGradient {

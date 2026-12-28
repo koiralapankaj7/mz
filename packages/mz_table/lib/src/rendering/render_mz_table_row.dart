@@ -636,9 +636,10 @@ class RenderMzTableRow extends RenderBox
   int _updateTheme(MzTableThemeData old) {
     final theme = _scope.theme;
     if (!theme.equalsLayoutForRows(old)) return _fText | _fH;
-    if (theme.equalsPaintTextForRows(old)) {
-      _cells.forEach(_text.restyle);
-    } else {
+    if (_cells.fold(false, (r, c) => _text.restyle(c) || r)) {
+      return _fText | _fSem;
+    }
+    if (!theme.equalsPaintTextForRows(old)) {
       _rowText = _text.rowTextStyle(_rowStyle, _rowStates);
       _text.recolor(_cells, _rowText, _rowStates);
       if (_restyledCells case final cells?) {
@@ -649,25 +650,23 @@ class RenderMzTableRow extends RenderBox
   }
 
   int _updateStyle(MzTableStyle? old) {
-    if (_rowStyle != _laidOutRowStyle ||
-        _cells.any((c) {
-          final st = _text.cellStyleOf(c);
-          return !MzRowText.laysOutSame(c.style, st) ||
-              (c.child != null &&
-                  st?.textStyle != null &&
-                  _text.columnStyleOf(c)?.highlighted !=
-                      c.columnStyle?.highlighted);
-        })) {
-      return _fText;
-    }
+    if (_rowStyle != _laidOutRowStyle) return _fText | _fSem;
     var f = old?.painter != null || _scope.style?.painter != null ? _fPaint : 0;
     for (final c in _cells) {
+      final wasSaving = c.saving;
       final (s, cs) = (_text.cellStyleOf(c), _text.columnStyleOf(c));
-      if (s == c.style && cs == c.columnStyle) continue;
-      c
-        ..style = s
-        ..columnStyle = cs;
-      f |= _fPaint;
+      if (c.saving != wasSaving) f |= _fText | _fSem;
+      if (!MzRowText.laysOutSame(c.style, s) ||
+          (c.child != null &&
+              s?.textStyle != null &&
+              cs?.highlighted != c.columnStyle?.highlighted)) {
+        f |= _fText;
+      } else if (s != c.style || cs != c.columnStyle) {
+        c
+          ..style = s
+          ..columnStyle = cs;
+        f |= _fPaint;
+      }
     }
     return f;
   }
@@ -739,7 +738,7 @@ class RenderMzTableRow extends RenderBox
         pend.any(painted)) {
       f |= _fText;
     } else if (pend.isNotEmpty) {
-      _cells.forEach(_text.restyle);
+      if (_cells.fold(false, (r, c) => _text.restyle(c) || r)) f |= _fText;
       f |= _fPaint;
     } else if (_changedKeys(o?.errors, e?.errors).any(painted)) {
       f |= _fPaint;
@@ -816,13 +815,14 @@ class RenderMzTableRow extends RenderBox
         tips && tip != c.tip,
         c.saving != wasSaving,
       );
+      final rel = savCh || (enCh && (_edits?.allEditors ?? false));
       final paintCh = st != c.style || cs != c.columnStyle || enCh || noteCh;
       if (c.child != null) {
         final layCh =
             !MzRowText.laysOutSame(c.style, st) ||
             (st?.textStyle != null &&
                 (cs?.highlighted != c.columnStyle?.highlighted || enCh));
-        if (!layCh && !paintCh && !savCh && !tipCh) continue;
+        if (!layCh && !paintCh && !rel && !tipCh) continue;
         c
           ..style = st
           ..columnStyle = cs
@@ -832,7 +832,7 @@ class RenderMzTableRow extends RenderBox
             ..note = note
             ..tip = tip;
         }
-        if (layCh || savCh) {
+        if (layCh || rel) {
           relayout = true;
         } else {
           if (enCh || noteCh || tipCh) markNeedsSemanticsUpdate();
@@ -852,7 +852,7 @@ class RenderMzTableRow extends RenderBox
           !MzRowText.laysOutSame(c.style, st) ||
           (text == '' ? null : text) != (c.content == '' ? null : c.content) ||
           icon != c.cellIcon ||
-          savCh ||
+          rel ||
           noteCh ||
           tipCh) {
         c
@@ -1096,7 +1096,9 @@ class RenderMzTableRow extends RenderBox
             id,
             row: _w.index,
             rowKey: _w.rowKey,
-            enabled: isRowEnabled,
+            enabled:
+                isRowEnabled &&
+                (_scope.plan.columnById(id)?.enabledOf?.call(_w.index) ?? true),
           ) ??
           false);
 

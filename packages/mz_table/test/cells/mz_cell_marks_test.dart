@@ -951,6 +951,130 @@ void main() {
       expect(_row(tester, 1), isNot(paints..rect(color: barColor)));
     },
   );
+
+  testWidgets(
+    'inline MzTableStyle and paint-only theme rebuilds pick up MzCellMarks '
+    'isSavingAt toggles via setState without notifyListeners',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        const saveColor = Color(0xFF0077CC);
+        var flashColor = _flash;
+        final reusedColumns = [
+          for (final id in ['a', 'b'])
+            MzColumn(
+              id: id,
+              width: const MzColumnWidth.fixed(100),
+              text: (i) => '$id value $i',
+            ),
+        ];
+        late StateSetter rebuild;
+
+        await pumpApp(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return MzTableTheme(
+                data: MzTableThemeData(
+                  cellTheme: MzTableCellThemeData(
+                    flashColor: flashColor,
+                    savingColor: saveColor,
+                    savingStyle: MzCellSavingStyle.line,
+                    savingPeriod: const Duration(milliseconds: 600),
+                  ),
+                ),
+                child: MzTable.builder(
+                  rowCount: 4,
+                  rowKey: (i) => i,
+                  indexOfRowKey: (k) => k as int,
+                  itemExtent: 40,
+                  columns: reusedColumns,
+                  cellMarks: marks,
+                  // Inline MzTableStyle allocates fresh per build, exercising
+                  // RenderMzTableRow._updateStyle before readCells().
+                  style: MzTableStyle(cell: (_) => null),
+                ),
+              );
+            },
+          ),
+        );
+
+        List<Rect> savingRects(int row) {
+          final rects = <Rect>[];
+          expect(
+            _row(tester, row),
+            paints..everything((method, args) {
+              if (method == #drawRect && args[1] is Paint) {
+                final c = (args[1] as Paint).color;
+                if ((c.r - saveColor.r).abs() < 0.02 &&
+                    (c.g - saveColor.g).abs() < 0.02 &&
+                    (c.b - saveColor.b).abs() < 0.02) {
+                  rects.add(args[0] as Rect);
+                }
+              }
+              return true;
+            }),
+          );
+          return rects;
+        }
+
+        String cellHint(String label) => find.semantics
+            .byLabel(label)
+            .evaluate()
+            .single
+            .getSemanticsData()
+            .hint;
+
+        // Baseline: not saving.
+        await tester.pumpAndSettle();
+        expect(savingRects(1), isEmpty);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(cellHint('b value 1'), isNot(contains('saving')));
+
+        // Toggle isSavingAt false -> true via setState (no notifyListeners)
+        // with inline MzTableStyle: paints, animates, and updates semantics.
+        marks.saving = {(1, 'b')};
+        rebuild(() {});
+        await tester.pump();
+        expect(savingRects(1), isNotEmpty);
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        expect(cellHint('b value 1'), contains('saving'));
+
+        final firstFrame = savingRects(1);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        expect(savingRects(1), isNot(equals(firstFrame)));
+
+        // Toggle isSavingAt true -> false via setState (no notifyListeners)
+        // with inline MzTableStyle: clears, stops ticker, updates semantics.
+        marks.saving = {};
+        rebuild(() {});
+        await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(savingRects(1), isEmpty);
+        expect(cellHint('b value 1'), isNot(contains('saving')));
+
+        // Also verify simultaneous paint-only theme change + isSavingAt toggle
+        // (exercising _updateTheme before readCells).
+        marks.saving = {(1, 'b')};
+        rebuild(() => flashColor = const Color(0xFFBB0000));
+        await tester.pump();
+        expect(savingRects(1), isNotEmpty);
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        expect(cellHint('b value 1'), contains('saving'));
+
+        marks.saving = {};
+        rebuild(() => flashColor = const Color(0xFFCC0000));
+        await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(savingRects(1), isEmpty);
+        expect(cellHint('b value 1'), isNot(contains('saving')));
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
 }
 
 class _EmptyMarks extends MzCellMarks {

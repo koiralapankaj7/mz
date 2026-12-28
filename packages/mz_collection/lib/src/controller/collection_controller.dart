@@ -497,6 +497,7 @@ class CollectionController<T> with ChangeListenable {
     Iterable<T>? items,
   }) {
     _requireOpen();
+    if (isTree && parentKeyOf == null) _pager.recordKnownNodes();
     _places
       ..givenParentOf = parentKeyOf
       ..treeInGroups = treeInGroups ?? _places.treeInGroups;
@@ -2923,8 +2924,12 @@ class CollectionController<T> with ChangeListenable {
       if (snapshot.sort != null) {
         _order.sort?.restoreState(snapshot.sort!);
       }
+      if (snapshot.pagination case final pagination?) {
+        _pager.restore(pagination);
+      }
       if (snapshot.group != null) {
         _places.group?.restoreState(snapshot.group!);
+        if (snapshot.pagination != null) _pager.recordKnownNodes();
       }
     });
     if (snapshot.selection case final selection?) {
@@ -2938,9 +2943,6 @@ class CollectionController<T> with ChangeListenable {
         filtered: _places.isFiltered,
       );
       _grouped(settled: true);
-    }
-    if (snapshot.pagination case final pagination?) {
-      _pager.restore(pagination);
     }
     if (isRebuilding) {
       _slicedRebuilds.addCause(.restored);

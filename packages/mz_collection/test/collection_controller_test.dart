@@ -6,6 +6,7 @@
 // ignore_for_file: unreachable_from_main, unnecessary_ignore
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
@@ -1682,7 +1683,24 @@ void main() {
         sort: sort,
         dataLoader: (request) async {
           requests.add(request);
-          return const PageResponse(items: [], nextToken: EndToken());
+          final isFilteredA =
+              request.filters?.any((f) => f.values.contains('A')) ?? false;
+          final isDesc =
+              request.sort?.any((s) => s.order == SortOrder.descending) ??
+              false;
+          if (isFilteredA && isDesc) {
+            return const PageResponse(
+              items: [
+                TestItem(id: 'a2', name: 'Zeta', category: 'A'),
+                TestItem(id: 'a1', name: 'Alpha', category: 'A'),
+              ],
+              nextToken: PageToken.offset(2),
+            );
+          }
+          return const PageResponse(
+            items: [TestItem(id: 'u1', name: 'Unfiltered', category: 'B')],
+            nextToken: PageToken.offset(1),
+          );
         },
       );
       addTearDown(() {
@@ -1694,17 +1712,196 @@ void main() {
       sort.add(sort.allOptions.single, order: SortOrder.descending);
       await controller.load();
       final snapshot = controller.captureState();
+      expect(snapshot.pagination?.offsets, {'trailing': 2});
       category.clear();
       sort.clearSorts();
       await Future<void>.delayed(Duration.zero);
+      expect([for (final item in controller.items) item.id], ['u1']);
       requests.clear();
 
       controller.restoreState(snapshot);
       await Future<void>.delayed(Duration.zero);
 
       expect(requests, hasLength(1));
+      expect(requests.single.token, PageToken.empty);
       expect(requests.single.filters?.single.values, {'A'});
       expect(requests.single.sort?.single.order, SortOrder.descending);
+      expect([for (final item in controller.items) item.id], ['a2', 'a1']);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(2));
+    });
+
+    test('R4-1: restoreState with remote filter/sort and non-null pagination '
+        'keeps the live refresh across captureState, JSON, and query string '
+        'while preserving offsets when remote query is unchanged', () async {
+      final category = Filter<TestItem, String>(
+        id: 'category',
+        test: (item, value) => item.category == value,
+        source: TransformSource.remote,
+      );
+      final filter = FilterManager<TestItem>(filters: [category]);
+      final sort = SortManager<TestItem>(
+        options: [
+          ValueSortOption<TestItem, String>(
+            id: 'name',
+            sortIdentifier: (item) => item.name,
+            source: TransformSource.remote,
+          ),
+        ],
+      );
+      final pending = <(PageRequest, Completer<PageResponse<TestItem>>)>[];
+      final controller = CollectionController<TestItem>(
+        keyOf: (item) => item.id,
+        filter: filter,
+        sort: sort,
+        dataLoader: (request) {
+          final completer = Completer<PageResponse<TestItem>>();
+          pending.add((request, completer));
+          return completer.future;
+        },
+      );
+      addTearDown(() {
+        controller.dispose();
+        filter.dispose();
+        sort.dispose();
+      });
+
+      // Capture a realistic state with remote filter, remote sort, inverted
+      // selection, and non-null pagination offset.
+      final seedRefreshes = <Future<void>>[];
+      controller.addRemoteRefreshListener(seedRefreshes.add);
+      controller.batch(() {
+        category.add('A');
+        sort.add(sort.allOptions.single, order: SortOrder.descending);
+      });
+      expect(pending, hasLength(1));
+      pending
+          .removeAt(0)
+          .$2
+          .complete(
+            const PageResponse(
+              items: [TestItem(id: 'seed', name: 'Seed', category: 'A')],
+              nextToken: PageToken.offset(10),
+            ),
+          );
+      await seedRefreshes.single;
+      controller.removeRemoteRefreshListener(seedRefreshes.add);
+      controller.selection.restoreState(
+        SelectionSnapshot.allExcept(const {'skip'}),
+      );
+      final captured = controller.captureState();
+      expect(captured.pagination?.offsets, {'trailing': 10});
+
+      final variants = <String, CollectionSnapshot>{
+        'captureState': captured,
+        'fromJson': CollectionSnapshot.fromJson(
+          jsonDecode(jsonEncode(captured.toJson())) as Map<String, dynamic>,
+        ),
+        'fromQueryString': CollectionSnapshot.fromQueryString(
+          captured.toQueryString(),
+        ),
+      };
+
+      for (final MapEntry(key: label, value: snapshot) in variants.entries) {
+        // Switch away to an unfiltered query and let its refresh settle.
+        final clearRefreshes = <Future<void>>[];
+        controller.addRemoteRefreshListener(clearRefreshes.add);
+        controller.batch(() {
+          category.clear();
+          sort.clearSorts();
+        });
+        expect(pending, hasLength(1), reason: label);
+        pending
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [TestItem(id: 'other', name: 'Other', category: 'B')],
+                nextToken: PageToken.offset(1),
+              ),
+            );
+        await clearRefreshes.single;
+        controller.removeRemoteRefreshListener(clearRefreshes.add);
+        expect([for (final e in controller.items) e.id], ['other']);
+
+        // Restore the remote query + non-null pagination snapshot.
+        final refreshes = <Future<void>>[];
+        var refreshCompleted = false;
+        void onRefresh(Future<void> future) {
+          refreshes.add(future);
+          unawaited(future.then((_) => refreshCompleted = true));
+        }
+
+        controller.addRemoteRefreshListener(onRefresh);
+        controller.restoreState(snapshot);
+
+        // Wait a turn while the server response is still in flight: the
+        // refresh MUST NOT be retired or completed prematurely.
+        await Future<void>.delayed(Duration.zero);
+        expect(refreshes, hasLength(1), reason: label);
+        expect(refreshCompleted, isFalse, reason: label);
+        expect(
+          controller.pagination.isLoading('trailing'),
+          isTrue,
+          reason: label,
+        );
+        expect(pending, hasLength(1), reason: label);
+        final (req, completer) = pending.removeAt(0);
+        expect(req.token, PageToken.empty, reason: label);
+        expect(req.filters?.single.values, {'A'}, reason: label);
+        expect(req.sort?.single.order, SortOrder.descending, reason: label);
+
+        // Complete the server response: items populate, pagination advances,
+        // inverted selection stays intact, and listener future completes now.
+        completer.complete(
+          const PageResponse(
+            items: [
+              TestItem(id: 'a2', name: 'Zeta', category: 'A'),
+              TestItem(id: 'a1', name: 'Alpha', category: 'A'),
+            ],
+            nextToken: PageToken.offset(20),
+          ),
+        );
+        await refreshes.single;
+        controller.removeRemoteRefreshListener(onRefresh);
+
+        expect(refreshCompleted, isTrue, reason: label);
+        expect(
+          controller.pagination.isLoading('trailing'),
+          isFalse,
+          reason: label,
+        );
+        expect(
+          [for (final e in controller.items) e.id],
+          ['a2', 'a1'],
+          reason: label,
+        );
+        expect(
+          controller.pagination.getToken('trailing'),
+          const OffsetToken(20),
+          reason: label,
+        );
+        expect(controller.selection.isInverted(), isTrue, reason: label);
+        expect(controller.selection.isSelected('skip'), isFalse, reason: label);
+        expect(controller.selection.isSelected('a1'), isTrue, reason: label);
+      }
+
+      // When remote filter/sort did NOT change, restoreState must preserve
+      // restored pagination offsets without triggering a remote refresh.
+      final noOpRefreshes = <Future<void>>[];
+      controller.addRemoteRefreshListener(noOpRefreshes.add);
+      controller.restoreState(
+        CollectionSnapshot(
+          filter: captured.filter,
+          sort: captured.sort,
+          pagination: PaginationSnapshot.fromOffsets(const {'trailing': 40}),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      controller.removeRemoteRefreshListener(noOpRefreshes.add);
+
+      expect(noOpRefreshes, isEmpty);
+      expect(pending, isEmpty);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(40));
     });
 
     test('should refetch when sort has remote source', () async {

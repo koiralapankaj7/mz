@@ -1578,4 +1578,373 @@ void main() {
       expect(ids, isNot(contains('whole_row_0')));
     });
   });
+
+  group('CollectionPager Round-4 regressions', () {
+    for (final override in [PageApplication.append, PageApplication.prepend]) {
+      test('R4-2a: refresh() and stale restore() whose loader overrides '
+          'PageResponse.application to ${override.name} clear _edgesStale so '
+          'page 2 advances cleanly', () async {
+        final tokens = <PageToken>[];
+        var seq = 0;
+        var overrideNext = false;
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          defaultPageSize: 10,
+          dataLoader: (request) async {
+            tokens.add(request.token);
+            seq++;
+            if (request.token.isEmpty) {
+              final app = overrideNext ? override : null;
+              overrideNext = false;
+              return PageResponse(
+                items: [(id: 'p1_$seq', parent: null)],
+                nextToken: const PageToken.offset(10),
+                application: app,
+              );
+            }
+            if (request.token == const OffsetToken(10)) {
+              return PageResponse(
+                items: [(id: 'p2_$seq', parent: null)],
+                nextToken: const PageToken.offset(20),
+              );
+            }
+            throw StateError('Unexpected token: ${request.token}');
+          },
+        );
+        addTearDown(controller.dispose);
+
+        // Initial load populates page 1.
+        await controller.load();
+        expect(_treeIds(controller), ['p1_1']);
+        expect(
+          controller.pagination.getToken('trailing'),
+          const OffsetToken(10),
+        );
+
+        // 1. refresh() whose response overrides application to append/prepend.
+        tokens.clear();
+        overrideNext = true;
+        await controller.refresh();
+        expect(tokens, [PageToken.empty]);
+        expect(
+          controller.pagination.getToken('trailing'),
+          const OffsetToken(10),
+        );
+        expect(
+          _treeIds(controller),
+          override == PageApplication.prepend
+              ? ['p1_2', 'p1_1']
+              : ['p1_1', 'p1_2'],
+        );
+
+        // Page 2 MUST load from OffsetToken(10) rather than resetting to empty!
+        await controller.load();
+        expect(tokens, [PageToken.empty, const OffsetToken(10)]);
+        expect(
+          controller.pagination.getToken('trailing'),
+          const OffsetToken(20),
+        );
+        expect(
+          _treeIds(controller),
+          override == PageApplication.prepend
+              ? ['p1_2', 'p1_1', 'p2_3']
+              : ['p1_1', 'p1_2', 'p2_3'],
+        );
+
+        // 2. Stale restore() (omitting trailing) whose page 1 overrides
+        // application to append/prepend.
+        controller.restoreState(
+          const CollectionSnapshot(pagination: PaginationSnapshot.empty()),
+        );
+        tokens.clear();
+        overrideNext = true;
+        await controller.load();
+        expect(tokens, [PageToken.empty]);
+        expect(
+          controller.pagination.getToken('trailing'),
+          const OffsetToken(10),
+        );
+
+        // Next load MUST request OffsetToken(10), not PageToken.empty!
+        await controller.load();
+        expect(tokens, [PageToken.empty, const OffsetToken(10)]);
+        expect(
+          controller.pagination.getToken('trailing'),
+          const OffsetToken(20),
+        );
+        expect(_treeIds(controller), contains('p2_5'));
+      });
+    }
+
+    test('R4-2b: empty page 1 with application: PageApplication.append after '
+        'stale restore/refresh under skipEmptyPages: true advances to page 2 '
+        'instead of infinite looping', () async {
+      final tokens = <PageToken>[];
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        defaultPageSize: 10,
+        dataLoader: (request) async {
+          tokens.add(request.token);
+          if (tokens.length > 5) {
+            throw StateError('Infinite loop detected: $tokens');
+          }
+          if (request.token.isEmpty) {
+            return const PageResponse(
+              items: [],
+              nextToken: PageToken.offset(10),
+              application: PageApplication.append,
+            );
+          }
+          if (request.token == const OffsetToken(10)) {
+            return const PageResponse(
+              items: [(id: 'row_10', parent: null)],
+              nextToken: PageToken.offset(20),
+            );
+          }
+          return const PageResponse(items: [], nextToken: PageToken.end);
+        },
+      );
+      addTearDown(controller.dispose);
+
+      // Put pager into _edgesStale = true via stale restore on an empty list.
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {'trailing': 10}),
+        ),
+      );
+      controller.restoreState(
+        const CollectionSnapshot(pagination: PaginationSnapshot.empty()),
+      );
+
+      await controller.load(skipEmptyPages: true);
+      expect(tokens, [PageToken.empty, const OffsetToken(10)]);
+      expect(_treeIds(controller), ['row_10']);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(20));
+
+      // Also verify after failed refresh() leaving _edgesStale = true.
+      controller.clear();
+      var failOnce = true;
+      tokens.clear();
+      controller.dataLoader = (request) async {
+        tokens.add(request.token);
+        if (tokens.length > 5) {
+          throw StateError('Infinite loop detected: $tokens');
+        }
+        if (failOnce) {
+          failOnce = false;
+          throw StateError('transient');
+        }
+        if (request.token.isEmpty) {
+          return const PageResponse(
+            items: [],
+            nextToken: PageToken.offset(10),
+            application: PageApplication.prepend,
+          );
+        }
+        return const PageResponse(
+          items: [(id: 'row_after_refresh', parent: null)],
+          nextToken: PageToken.offset(20),
+        );
+      };
+      await expectLater(controller.refresh(), throwsStateError);
+      tokens.clear();
+
+      await controller.load(skipEmptyPages: true);
+      expect(tokens, [PageToken.empty, const OffsetToken(10)]);
+      expect(_treeIds(controller), ['row_after_refresh']);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(20));
+    });
+
+    test('R4-3a: cold-start grouped restore followed by switching to ungrouped '
+        'preserves trailing offset and items', () async {
+      final teamOption = GroupOption<_GroupItem, String>(
+        id: 'team',
+        valueBuilder: (r) => r.team,
+      );
+      final group = GroupManager<_GroupItem>(options: [teamOption]);
+      final requests = <PageRequest>[];
+      final controller = CollectionController<_GroupItem>(
+        keyOf: (r) => r.id,
+        group: group,
+        defaultPageSize: 20,
+        dataLoader: (request) async {
+          requests.add(request);
+          final offset = switch (request.token) {
+            OffsetToken(:final offset) => offset,
+            _ => 0,
+          };
+          if (offset == 0) {
+            return const PageResponse(
+              items: [(id: 'a0', team: 'a'), (id: 'b0', team: 'b')],
+              nextToken: PageToken.offset(20),
+            );
+          }
+          return PageResponse(
+            items: [(id: 'row_$offset', team: 'c')],
+            nextToken: PageToken.offset(offset + 20),
+          );
+        },
+      );
+      addTearDown(() {
+        controller.dispose();
+        group.close();
+      });
+
+      await controller.load();
+      expect(_groupIds(controller), ['a0', 'b0']);
+
+      // 1. Cold-start grouped restore, then restoreState switching to
+      // ungrouped while omitting 'team:a'.
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {
+            'trailing': 20,
+            'team:a': 10,
+          }),
+        ),
+      );
+      controller.restoreState(
+        CollectionSnapshot(
+          group: const GroupSnapshot.empty(),
+          pagination: PaginationSnapshot.fromOffsets(const {'trailing': 20}),
+        ),
+      );
+
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(20));
+      expect(controller.pagination.getToken('team:a'), PageToken.empty);
+
+      requests.clear();
+      await controller.load();
+      expect(requests, hasLength(1));
+      expect(requests.single.token, const OffsetToken(20));
+      expect(_groupIds(controller), ['a0', 'b0', 'row_20']);
+
+      // 2. Start flat (ungrouped), restore grouped snapshot with 'team:b',
+      // then manually ungroup and restore flat pagination.
+      final groupedSnap = CollectionSnapshot(
+        group: GroupSnapshot.fromData(activeIds: const ['team']),
+        pagination: PaginationSnapshot.fromOffsets(const {
+          'trailing': 40,
+          'team:b': 15,
+        }),
+      );
+      controller.restoreState(groupedSnap);
+      teamOption.enabled = false;
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {'trailing': 40}),
+        ),
+      );
+
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(40));
+      expect(controller.pagination.getToken('team:b'), PageToken.empty);
+
+      requests.clear();
+      await controller.load();
+      expect(requests, hasLength(1));
+      expect(requests.single.token, const OffsetToken(40));
+      expect(_groupIds(controller), ['a0', 'b0', 'row_20', 'row_40']);
+    });
+
+    test('R4-3b: tree restore with node:trailing and folderA followed by '
+        'setTree(null) and flat restore preserves trailing offset and '
+        'items', () async {
+      final requests = <PageRequest>[];
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        parentKeyOf: (r) => r.parent,
+        defaultPageSize: 20,
+        dataLoader: (request) async {
+          requests.add(request);
+          final offset = switch (request.token) {
+            OffsetToken(:final offset) => offset,
+            _ => 0,
+          };
+          if (offset == 0) {
+            return const PageResponse(
+              items: [
+                (id: 'folderA', parent: null),
+                (id: 'trailing', parent: null),
+              ],
+              nextToken: PageToken.offset(20),
+            );
+          }
+          return PageResponse(
+            items: [(id: 'row_$offset', parent: null)],
+            nextToken: PageToken.offset(offset + 20),
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await controller.load();
+      expect(_treeIds(controller), ['folderA', 'trailing']);
+
+      // Cold-start tree restore with both 'node:trailing' and 'folderA'.
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {
+            'trailing': 20,
+            'node:trailing': 5,
+            'folderA': 5,
+          }),
+        ),
+      );
+
+      // Leave tree mode -> collection is now flat (!hasNodes).
+      controller.setTree(null);
+      expect(controller.isTree, isFalse);
+
+      // Flat restore omits 'node:trailing' and 'folderA': MUST NOT mark edges
+      // stale or reset 'trailing'.
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {'trailing': 20}),
+        ),
+      );
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(20));
+      expect(controller.pagination.getToken('node:trailing'), PageToken.empty);
+      expect(controller.pagination.getToken('folderA'), PageToken.empty);
+
+      requests.clear();
+      await controller.load();
+      expect(requests, hasLength(1));
+      expect(requests.single.token, const OffsetToken(20));
+      expect(_treeIds(controller), ['folderA', 'trailing', 'row_20']);
+
+      // Also verify a pure flat collection (never tree, never grouped) never
+      // treats 'node:...' prefixed ids as top-level edges.
+      final flatRequests = <PageRequest>[];
+      final flat = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        defaultPageSize: 20,
+        dataLoader: (request) async {
+          flatRequests.add(request);
+          return const PageResponse(
+            items: [(id: 'flat_20', parent: null)],
+            nextToken: PageToken.offset(40),
+          );
+        },
+      );
+      addTearDown(flat.dispose);
+      flat.add(const (id: 'flat_0', parent: null));
+      flat.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {
+            'trailing': 20,
+            'node:trailing': 5,
+          }),
+        ),
+      );
+      flat.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {'trailing': 20}),
+        ),
+      );
+      expect(flat.pagination.getToken('trailing'), const OffsetToken(20));
+      await flat.load();
+      expect(flatRequests.single.token, const OffsetToken(20));
+      expect(_treeIds(flat), ['flat_0', 'flat_20']);
+    });
+  });
 }

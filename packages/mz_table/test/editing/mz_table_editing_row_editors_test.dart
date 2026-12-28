@@ -2346,5 +2346,113 @@ void main() {
         expect(first.name, 'KEPT');
       },
     );
+
+    testWidgets(
+      'MzRowEditors.all skips cells disabled by MzColumn.enabledOf and '
+      'mounts/unmounts editors live when enabledOf toggles',
+      (tester) async {
+        final controller = MzTableController();
+        addTearDown(controller.dispose);
+        var bEnabled = false;
+        var cEnabled = false;
+        late StateSetter rebuild;
+
+        // Reused column instances so toggling enabledOf exercises
+        // RenderMzTableRow.readCells() without rebuilding the column plan.
+        final columns = <MzColumnNode>[
+          MzColumn(
+            id: 'a',
+            width: const MzColumnWidth.fixed(100),
+            text: (row) => 'a$row',
+            value: (row) => 'a$row',
+            editor: textEditor,
+          ),
+          MzColumn(
+            id: 'b',
+            width: const MzColumnWidth.fixed(100),
+            text: (row) => 'b$row',
+            value: (row) => 'b$row',
+            enabledOf: (row) => row != 0 || bEnabled,
+            editor: textEditor,
+          ),
+          MzColumn(
+            id: 'c',
+            width: const MzColumnWidth.fixed(100),
+            value: (row) => 'c$row',
+            cellBuilder: (_, cell) => Text('wc${cell.row}'),
+            enabledOf: (row) => row != 0 || cEnabled,
+            editor: textEditor,
+          ),
+        ];
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return MzTable.builder(
+                rowCount: 2,
+                rowKey: (row) => row + 1,
+                indexOfRowKey: (key) => (key as int) - 1,
+                columns: columns,
+                itemExtent: editRowHeight,
+                controller: controller,
+                navigation: _keysOff,
+                editing: MzTableEditing(
+                  mode: MzEditMode.row,
+                  rowEditors: MzRowEditors.all,
+                  onEdit: (_) {},
+                ),
+              );
+            },
+          ),
+        );
+
+        // Open row edit on row 0 column 'a': disabled columns 'b' (painted)
+        // and 'c' (widget) must NOT mount editors.
+        _activate(controller, 0, 1, 'a');
+        await _settle(tester);
+        expect(_field('a0'), findsOneWidget);
+        expect(_field('b0'), findsNothing);
+        expect(_field('c0'), findsNothing);
+        expect(find.byType(EditableText), findsOneWidget);
+        expect(find.text('wc0'), findsOneWidget);
+        expect(renderRow(tester, dataRow(0)).debugCellTexts['b'], 'b0');
+
+        // Enable 'b' and 'c' live while row editors are open -> both mount.
+        rebuild(() {
+          bEnabled = true;
+          cEnabled = true;
+        });
+        await _settle(tester);
+        expect(_field('a0'), findsOneWidget);
+        expect(_field('b0'), findsOneWidget);
+        expect(_field('c0'), findsOneWidget);
+        expect(find.byType(EditableText), findsNWidgets(3));
+        expect(find.text('wc0'), findsNothing);
+
+        // Disable 'b' and 'c' live -> both unmount cleanly back to painted and
+        // widget cells while 'a' stays open.
+        rebuild(() {
+          bEnabled = false;
+          cEnabled = false;
+        });
+        await _settle(tester);
+        expect(_field('a0'), findsOneWidget);
+        expect(_field('b0'), findsNothing);
+        expect(_field('c0'), findsNothing);
+        expect(find.byType(EditableText), findsOneWidget);
+        expect(find.text('wc0'), findsOneWidget);
+        expect(renderRow(tester, dataRow(0)).debugCellTexts['b'], 'b0');
+
+        // Row 1 has all columns enabled -> mounts all 3 editors.
+        _activate(controller, 1, 2, 'a');
+        await _settle(tester);
+        expect(_field('a1'), findsOneWidget);
+        expect(_field('b1'), findsOneWidget);
+        expect(_field('c1'), findsOneWidget);
+        expect(find.byType(EditableText), findsNWidgets(3));
+      },
+    );
   });
 }

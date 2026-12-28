@@ -1253,5 +1253,102 @@ void main() {
         });
       },
     );
+
+    testWidgets(
+      'cell disabled via MzColumn.enabledOf omits Editable hint and Edit '
+      'custom semantics action',
+      (tester) async {
+        await withSemantics(tester, () async {
+          var bEnabled = false;
+          late StateSetter rebuild;
+          final columns = <MzColumnNode>[
+            MzColumn(
+              id: 'a',
+              title: 'A',
+              width: const MzColumnWidth.fixed(120),
+              text: (row) => 'a$row',
+              editor: (_, cell, draft) =>
+                  MzCellTextEditor(cell: cell, draft: draft),
+            ),
+            MzColumn(
+              id: 'b',
+              title: 'B',
+              width: const MzColumnWidth.fixed(120),
+              text: (row) => 'b$row',
+              enabledOf: (row) => row != 0 || bEnabled,
+              editor: (_, cell, draft) =>
+                  MzCellTextEditor(cell: cell, draft: draft),
+            ),
+          ];
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Material(
+                child: SizedBox(
+                  width: 400,
+                  height: 200,
+                  child: StatefulBuilder(
+                    builder: (context, setState) {
+                      rebuild = setState;
+                      return MzTable.builder(
+                        rowCount: 2,
+                        rowKey: (row) => row,
+                        itemExtent: 40,
+                        navigation: const MzTableNavigation.cells(),
+                        editing: MzTableEditing(onEdit: (_) {}),
+                        columns: columns,
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          SemanticsData cellData(String label) => find.semantics
+              .byLabel(label)
+              .evaluate()
+              .single
+              .getSemanticsData();
+
+          // Enabled sibling (0, 'a') and row 1 (1, 'b') expose editable + Edit.
+          final a0 = cellData('a0');
+          expect(a0.flagsCollection.isEnabled, isNot(Tristate.isFalse));
+          expect(a0.hint, contains('editable'));
+          expect(a0.customSemanticsActionIds, hasLength(1));
+
+          final b1 = cellData('b1');
+          expect(b1.flagsCollection.isEnabled, isNot(Tristate.isFalse));
+          expect(b1.hint, contains('editable'));
+          expect(b1.customSemanticsActionIds, hasLength(1));
+
+          // Disabled cell (0, 'b') must be disabled with NO editable hint and
+          // NO dead Edit custom semantics action.
+          final b0Disabled = cellData('b0');
+          expect(b0Disabled.flagsCollection.isEnabled, Tristate.isFalse);
+          expect(b0Disabled.hint, isNot(contains('editable')));
+          expect(b0Disabled.customSemanticsActionIds ?? const <int>[], isEmpty);
+
+          // Enabling (0, 'b') live restores editable hint and Edit action.
+          rebuild(() => bEnabled = true);
+          await tester.pump();
+          final b0Enabled = cellData('b0');
+          expect(b0Enabled.flagsCollection.isEnabled, isNot(Tristate.isFalse));
+          expect(b0Enabled.hint, contains('editable'));
+          expect(b0Enabled.customSemanticsActionIds, hasLength(1));
+
+          // Disabling again removes them cleanly.
+          rebuild(() => bEnabled = false);
+          await tester.pump();
+          final b0DisabledAgain = cellData('b0');
+          expect(b0DisabledAgain.flagsCollection.isEnabled, Tristate.isFalse);
+          expect(b0DisabledAgain.hint, isNot(contains('editable')));
+          expect(
+            b0DisabledAgain.customSemanticsActionIds ?? const <int>[],
+            isEmpty,
+          );
+        });
+      },
+    );
   });
 }

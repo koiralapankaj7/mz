@@ -165,7 +165,7 @@ final class MzRowSemantics {
       }
       row.role == .header
           ? _describeHeader(cell, cfg)
-          : _describeHints(cell, cfg, pass);
+          : _describeHints(cell, cfg, pass, enabled: enabled);
       _applyApp(cell, cfg, pass);
       final slide = row.plan.slideOf(id);
       nodes.add(
@@ -343,8 +343,9 @@ final class MzRowSemantics {
   void _describeHints(
     MzRowCell cell,
     SemanticsConfiguration config,
-    _CellPass pass,
-  ) {
+    _CellPass pass, {
+    required bool enabled,
+  }) {
     final id = cell.column.id;
     final edits = row.role == .data ? row.edits : null;
     final s = edits?.localizations;
@@ -354,7 +355,7 @@ final class MzRowSemantics {
               id,
               row: row.index,
               rowKey: row.rowKey,
-              enabled: pass.rowEnabled,
+              enabled: pass.rowEnabled && enabled,
             ) ??
             false);
     final hint = [
