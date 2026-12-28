@@ -465,11 +465,9 @@ class CollectionEdits<T> with ChangeListenable {
       if (_applying) {
         _editedByCallbacks.addAll([for (final change in written) change.key]);
       } else {
-        for (final change in written) {
-          step.add(change);
-          if (step.fields[(change.key, change.field.id)]?.isIdle ?? false) {
-            _maybeIdle = true;
-          }
+        written.forEach(step.add);
+        if (step._side == _HistorySide.undo && _isIdle(step)) {
+          _maybeIdle = true;
         }
         if (!identical(step, last)) _transaction!.add(step);
       }
@@ -769,7 +767,9 @@ class CollectionEdits<T> with ChangeListenable {
     // One that was stored since lies over it, unless a live done step rests on
     // it.
     if (isLate && !isAfter && !_isUnderDone(cell, turn)) return false;
+    final hadEditOut = state == _TurnState.stored && turn._hasEditOut;
     if (!turn.end(state)) return false;
+    if (hadEditOut) _maybeIdle = true;
     if (isTimedOut) {
       ofField._timedOut.add(turn);
     } else if (state == _TurnState.refused) {
@@ -803,7 +803,7 @@ class CollectionEdits<T> with ChangeListenable {
 
   // Looks which edits count, once [turn] can be stored or can not be any more.
   void _sort((String, Object) cell, _Turn<T> turn) {
-    if (turn._isOut) _maybeIdle = true;
+    if (turn._hasEditOut) _maybeIdle = true;
     void check(_FieldEdit<T> edit) {
       if (edit.isOut && edit.step._side == _HistorySide.undo) _maybeIdle = true;
       edit.step.sort(cell, edit);
@@ -1262,6 +1262,7 @@ class CollectionEdits<T> with ChangeListenable {
     _captureBranchBaseline();
     _makeRoom();
     _history.record(step);
+    if (_isIdle(step)) _maybeIdle = true;
     if (_acceptEpoch == epoch) _sinceAccept++;
     _invalidateCache();
     return step;
@@ -1509,6 +1510,7 @@ class CollectionEdits<T> with ChangeListenable {
     if (target == null) return;
     final current = shown.now;
     if (current._by == null) {
+      if (target._hasEditOut) _maybeIdle = true;
       target._keep();
       if (target._also case final also?) {
         for (final other in also) {
@@ -1522,11 +1524,13 @@ class CollectionEdits<T> with ChangeListenable {
     final ofField = _unsettled[key]?[field.id];
     if (ofField == null) return;
     final targets = [target, ...?target._also];
+    final hadEditOut = target._hasEditOut;
     for (final turn in ofField.turns) {
       if (!turn._isClosed && identical(turn._origin, currentOrigin)) {
         targets.forEach(turn._carry);
       }
     }
+    if (hadEditOut) _maybeIdle = true;
     _sort((key, field.id), target);
   }
 
@@ -2061,6 +2065,12 @@ final class _Turn<T> {
     final _Turn(:_open, :_isStored, :_isRefused) = _origin;
     return _isRefused && !_isStored && _open == 0;
   }
+
+  /// Whether any [_TurnKind.edit] value carried by this turn is currently out.
+  bool get _hasEditOut =>
+      (_origin.kind == _TurnKind.edit && _isOut) ||
+      (_also?.any((other) => other.kind == _TurnKind.edit && other._isOut) ??
+          false);
 
   void _keep() {
     if (_isStored) return;

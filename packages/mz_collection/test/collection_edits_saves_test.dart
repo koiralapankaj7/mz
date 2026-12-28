@@ -3146,5 +3146,121 @@ void main() {
         expect(saves.rows['1']!.a, 1);
       },
     );
+
+    test(
+      'newly recorded idle step when history is full is evicted before live '
+      'steps',
+      () async {
+        final saves = _Saves(maxEntries: 2)..set('0', _a, 1);
+        final first = saves.underWay.single;
+        saves.givenUp.add(first);
+        saves.edits.forget(
+          [first],
+          restore: () => saves.underWay.remove(first),
+          isOpen: true,
+        );
+        // Fill history and clear _maybeIdle with live steps on row 1.
+        saves
+          ..set('1', _a, 10)
+          ..accept()
+          ..set('1', _a, 20)
+          ..accept()
+          ..set('1', _a, 30)
+          ..accept()
+          // Record an idle step (1 -> 0 over timed-out 0 -> 1) when full.
+          ..set('0', _a, 0)
+          ..accept()
+          // Next live edit must evict the idle row-0 step, not 20 -> 30.
+          ..set('1', _a, 40)
+          ..accept();
+        expect(saves.edits.undoCount, 2);
+        await saves.edits.undo();
+        saves.accept();
+        expect(saves.rows['1']!.a, 30);
+        await saves.edits.undo();
+        saves.accept();
+        expect(saves.rows['1']!.a, 20);
+      },
+    );
+
+    test(
+      'step turned idle by late store of timed-out edit is evicted before '
+      'live steps',
+      () async {
+        final saves = _Saves(maxEntries: 2)..set('0', _a, 1);
+        final first = saves.underWay.single;
+        saves.givenUp.add(first);
+        saves.edits.forget(
+          [first],
+          restore: () => saves.underWay.remove(first),
+          isOpen: true,
+        );
+        // Fill history and clear _maybeIdle with live steps on row 1.
+        saves
+          ..set('1', _a, 10)
+          ..accept()
+          ..set('1', _a, 20)
+          ..accept()
+          ..set('1', _a, 30)
+          ..accept()
+          // Allowed because row 0 still shows refused 1; not idle yet.
+          ..set('0', _a, 1)
+          ..accept()
+          // Late store flips first.shows.now from 0 -> 1, making 1 -> 1 idle.
+          ..answerGivenUp(first, isStored: true)
+          // Next live edit must evict the newly idle row-0 step, not 20 -> 30.
+          ..set('1', _a, 40)
+          ..accept();
+        expect(saves.edits.undoCount, 2);
+        await saves.edits.undo();
+        saves.accept();
+        expect(saves.rows['1']!.a, 30);
+        await saves.edits.undo();
+        saves.accept();
+        expect(saves.rows['1']!.a, 20);
+      },
+    );
+
+    test(
+      'refused revert across more rows than maxEntries stays fast',
+      () async {
+        const rowsCount = 3000;
+        const maxEntries = 500;
+        final rows = CollectionController<_Row>(keyOf: (row) => row.id)
+          ..addAll([
+            for (var i = 0; i < rowsCount; i++) (id: '$i', a: 0, b: 0),
+          ]);
+        addTearDown(rows.dispose);
+        final sent = <FieldChange<_Row>>[];
+        final edits = CollectionEdits<_Row>(
+          rows,
+          maxEntries: maxEntries,
+          write: (changes) {
+            sent.addAll(changes);
+            for (final c in changes) {
+              rows.update(c.key, (r) => c.field.write(r, c.value));
+            }
+          },
+        );
+        addTearDown(edits.dispose);
+        for (var i = 0; i < rowsCount; i++) {
+          edits.setFields([FieldChange('$i', _a, 1)]);
+        }
+        edits.settle([...sent], isStored: true);
+        final beforeRevert = rows.sourceItems.toList();
+        sent.clear();
+        await edits.revert();
+        final reverted = [...sent];
+        final sw = Stopwatch()..start();
+        edits.forget(reverted, restore: () => rows.replaceAll(beforeRevert));
+        sw.stop();
+        expect(edits.undoCount, maxEntries);
+        expect(
+          sw.elapsedMilliseconds,
+          lessThan(100),
+          reason: 'elapsed ${sw.elapsedMilliseconds} ms',
+        );
+      },
+    );
   });
 }
