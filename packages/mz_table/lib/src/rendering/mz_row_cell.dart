@@ -154,6 +154,7 @@ final class MzRowCell {
   /// The marks' icon glyph (`MzCellMarks.iconAt`), laid out and held as
   /// [laidOut] is, and where it starts from the cell's left.
   MzCachedParagraph? icon;
+  MzCellIcon? cellIcon;
   double iconX = 0;
   bool iconMirror = false;
 
@@ -205,21 +206,20 @@ final class MzRowCell {
   /// [read] before the row read the text.
   static const Object unread = Object();
 
+  /// Whether this cell holds painted text, icon, toggle, or bar content.
+  bool get hasPaintedContent =>
+      content != null || icon != null || toggle != null || bar != null;
+
   /// Whether this cell holds any painted content from a prior layout.
-  bool get hasPainted =>
-      content != null ||
-      icon != null ||
-      toggle != null ||
-      bar != null ||
-      note != null;
+  bool get hasPainted => hasPaintedContent || note != null;
 
   /// Lets go of what the cell's last layout read and laid out, for a
   /// kept cell laid out again.
   void clear() {
     release();
     read = unread;
-    content = shown = textStyle = laidOut = restyled = icon = toggle = bar =
-        note = tip = spoken = null;
+    content = shown = textStyle = laidOut = restyled = icon = cellIcon =
+        toggle = bar = note = tip = spoken = null;
     iconMirror = toggleMirror = false;
   }
 }

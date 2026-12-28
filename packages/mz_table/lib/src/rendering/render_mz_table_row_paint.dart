@@ -787,6 +787,8 @@ final class MzRowCellPainter {
     final (indent, hl) = (row.resolvedTreeIndent, guides.highlight);
     final progress = hl == null
         ? 0.0
+        : row.scope.savingReducedMotion
+        ? 1.0
         : hl.curve.transform(row.scope.treeGuideGlow?.value ?? 0);
     final hover = row.scope.treeGuideHover;
     final table = row.scope.table;
@@ -868,20 +870,26 @@ final class MzRowCellPainter {
             painter.isInHoveredBranch ||
             painter.alwaysGlows) {
           final active = painter.hasActiveGuide || painter.alwaysGlows;
+          final activeHl =
+              painter.alwaysGlows ||
+                  ((active ? hl?.traceOnActive : hl?.traceOnHover) ?? false)
+              ? hl
+              : null;
           final activeGrad =
               (active ? guides.activeGradient : guides.hoverGradient) ??
-              hl?.gradient;
+              activeHl?.gradient;
           activeShader = _branchShaderFor(activeGrad, branch);
-          final wantsGlow =
-              hl != null &&
-              (hl.glowWidth == null || hl.glowWidth! > 0) &&
-              (hl.glowGradient != null ||
+          if (activeHl != null &&
+              (activeHl.glowWidth == null || activeHl.glowWidth! > 0) &&
+              (activeHl.glowGradient != null ||
                   (painter.isGlowing &&
-                      (hl.blurRadius > 0 || hl.glowWidth != null)));
-          if (wantsGlow) {
+                      (activeHl.blurRadius > 0 ||
+                          activeHl.glowWidth != null)))) {
             glowShader = MzTreeGuides.buildBranchShaders(
               branchBounds: branch,
-              highlight: hl.gradient == null ? hl : hl.copyWith(gradient: null),
+              highlight: activeHl.gradient == null
+                  ? activeHl
+                  : activeHl.copyWith(gradient: null),
               glowProgress: progress,
               anchorRatio: anchorRatio,
               axis: .vertical,
@@ -923,7 +931,7 @@ final class MzRowCellPainter {
         ? painter.activeSpan
         : (painter.isInHoveredBranch ? painter.hoveredSpan : null);
     if (span == null) return (place, 0.5);
-    final target = painter.isInActiveBranch
+    final target = painter.followsActiveBranch
         ? row.treeGuides?.activeIndex
         : row.scope.treeGuideHover?.index;
     final (first, last) = span;
@@ -1117,9 +1125,12 @@ final class MzRowCellPainter {
           end: Alignment(c + 0.5, 0),
           colors: [z, color.withValues(alpha: 0.18), z],
         ).createShader(rect);
-        canvas.drawRect(rect, _fill..shader = sh);
-        _fill.shader = null;
-        sh.dispose();
+        try {
+          canvas.drawRect(rect, _fill..shader = sh);
+        } finally {
+          _fill.shader = null;
+          sh.dispose();
+        }
       case .spinner:
         final b = box(12);
         final tr = _stroke

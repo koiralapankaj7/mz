@@ -857,6 +857,100 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'RenderMzTableRow.readCells picks up updated MzCellMarks.iconAt and barAt '
+    'on parent rebuild without calling notifyListeners',
+    (tester) async {
+      const barColor = Color(0xFF123456);
+      const red = Color(0xFFFF0000);
+      const green = Color(0xFF00AA00);
+      final reusedColumns = [
+        for (final id in ['a', 'b'])
+          MzColumn(
+            id: id,
+            width: const MzColumnWidth.fixed(100),
+            text: (i) => '$id value $i',
+          ),
+      ];
+      late StateSetter rebuild;
+
+      await pumpApp(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return MzTableTheme(
+              data: const MzTableThemeData(
+                cellTheme: MzTableCellThemeData(
+                  flashColor: _flash,
+                  flashDuration: Duration(milliseconds: 400),
+                ),
+              ),
+              child: MzTable.builder(
+                rowCount: 4,
+                rowKey: (i) => i,
+                indexOfRowKey: (k) => k as int,
+                itemExtent: 40,
+                columns: reusedColumns,
+                cellMarks: marks,
+              ),
+            );
+          },
+        ),
+      );
+
+      List<double> paragraphXs(int row) {
+        final xs = <double>[];
+        expect(
+          _row(tester, row),
+          paints..everything((method, args) {
+            if (method == #drawParagraph) xs.add((args[1] as Offset).dx);
+            return true;
+          }),
+        );
+        return xs;
+      }
+
+      final baseline = paragraphXs(1);
+      expect(baseline.length, 2);
+
+      // Mutate iconAt without notifyListeners() and rebuild parent with
+      // identical columns and marks instances.
+      marks.icons[(1, 'b')] = const MzCellIcon(Icons.arrow_upward, color: red);
+      rebuild(() {});
+      await tester.pump();
+
+      // Icon paints and shifts column 'b' text by 20px (16 icon + 4 gap),
+      // with zero flash ticker started.
+      expect(paragraphXs(1), [baseline[0], baseline[1] + 20, baseline[1]]);
+      expect(_flashAlpha(_row(tester, 1)), isNull);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Updating icon to a different MzCellIcon and adding a bar also updates
+      // without notifyListeners().
+      marks
+        ..icons[(1, 'b')] = const MzCellIcon(Icons.check, color: green)
+        ..bars[(1, 'b')] = const MzCellBar(0.5, barColor);
+      rebuild(() {});
+      await tester.pump();
+      expect(paragraphXs(1), [baseline[0], baseline[1] + 20, baseline[1]]);
+      expect(
+        _row(tester, 1),
+        paints
+          ..rect(rect: const Rect.fromLTRB(102, 3, 150, 37), color: barColor),
+      );
+
+      // Removing icon and bar without notifyListeners() restores baseline
+      // layout.
+      marks.icons.remove((1, 'b'));
+      marks.bars.remove((1, 'b'));
+      rebuild(() {});
+      await tester.pump();
+      expect(paragraphXs(1), baseline);
+      expect(_row(tester, 1), isNot(paints..rect(color: barColor)));
+    },
+  );
 }
 
 class _EmptyMarks extends MzCellMarks {

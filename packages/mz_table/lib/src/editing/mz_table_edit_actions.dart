@@ -125,7 +125,8 @@ mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
     if (column == null ||
         !MzTableKeysState.takesKeys(column) ||
         widget.plan.isFeatureColumn(column) ||
-        editorOf(column) == null) {
+        editorOf(column) == null ||
+        !(column.enabledOf?.call(row) ?? true)) {
       return false;
     }
     return widget.navigation?.canActivate?.call(_cellAt(row, id)) ?? true;

@@ -1729,7 +1729,82 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      'failing Gradient.createShader does not poison resting or branch '
+      'shader caches on subsequent paints',
+      (tester) async {
+        final flakyRest = _FlakyOnceGradient(
+          const [Color(0xff94a3b8), Color(0xff64748b)],
+        );
+        final flakyActive = _FlakyOnceGradient(
+          const [Color(0xff2563eb), Color(0xff38bdf8)],
+        );
+
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: MzTreeGuides.rail(
+              indent: 24,
+              gradient: flakyRest,
+              activeIndex: 1,
+              activeGradient: flakyActive,
+            ),
+          ),
+        );
+
+        final sliver = _rawSliverRender(tester);
+        final ctrl = sliver.treeGuidesController!;
+
+        // First paint throws on flakyActive in _lightBranches._shine ->
+        // _BranchLight.lineShaderFor must not cache poisoned keys.
+        expect(tester.takeException(), isA<StateError>());
+        expect(ctrl.debugCachedActiveShader, isNull);
+
+        // Second paint retries flakyActive (succeeds!) and throws on
+        // flakyRest in _paintRows -> restingShaderFor must not poison keys.
+        sliver.markNeedsPaint();
+        await tester.pump();
+        expect(tester.takeException(), isA<StateError>());
+        expect(ctrl.debugCachedActiveShader, isNotNull);
+        expect(ctrl.debugCachedRestingShader, isNull);
+
+        // Third paint retries flakyRest and succeeds cleanly.
+        sliver.markNeedsPaint();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(ctrl.debugCachedActiveShader, isNotNull);
+        expect(ctrl.debugCachedRestingShader, isNotNull);
+      },
+    );
   });
+}
+
+class _FlakyOnceGradient extends Gradient {
+  _FlakyOnceGradient(List<Color> colors)
+    : _threw = [false],
+      super(colors: colors);
+
+  final List<bool> _threw;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    if (!_threw[0]) {
+      _threw[0] = true;
+      throw StateError('transient shader creation failure');
+    }
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: colors,
+    ).createShader(rect, textDirection: textDirection);
+  }
+
+  @override
+  Gradient scale(double factor) => this;
+
+  @override
+  Gradient withOpacity(double opacity) => this;
 }
 
 class _MinimalDelegate extends MzSliverChildDelegate {

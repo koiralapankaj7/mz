@@ -92,7 +92,8 @@ const _gates = <String, (List<String>, int)>{
   // +73: QA audit 2026-12-22: unpinned header/footer/pinned-row slot extents
   // (TEN-5/6/7), row-drag cancel callback (TIN-19), row-checkbox clipboard
   // priority (TIN-14), resize-column tap without navigation (OLD-u).
-  'rows': (['rows'], 4783),
+  // +4: needsCellUpdate checks editor toggle on cellBuilder columns.
+  'rows': (['rows'], 4787),
   // +51: RTL glyph mirroring, multiline centered sticky band paint, active-edit
   // fill-handle suppression, spanRows autoHeight skip, disabled hitsDataRow,
   // MzTipSlot strip state; -18: Dart 3.13 private named initializing formals;

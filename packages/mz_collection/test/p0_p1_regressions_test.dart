@@ -28,6 +28,9 @@ class _FakePagedItems implements PagedItems<String> {
   @override
   bool get isTree => true;
 
+  @override
+  bool get hasNodes => isTree;
+
   final Set<String> items = {};
   final Map<String, Set<String>> childrenByParent = {};
 

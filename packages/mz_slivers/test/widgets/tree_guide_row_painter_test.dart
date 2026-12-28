@@ -216,4 +216,66 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(last.debugDisposed, isTrue);
   });
+
+  test(
+    'restingShaderFor does not poison cached keys when createShader throws '
+    'and resets mirrored state on dispose',
+    () {
+      for (final mirrored in [false, true]) {
+        final flaky = _FlakyOnceGradient(const [_rest, _active]);
+        final painter = MzTreeGuideRowPainter();
+        addTearDown(painter.dispose);
+        painter.start(
+          MzTreeGuides.solid(gradient: flaky),
+          first: 0,
+          last: 3,
+          itemCount: 4,
+          treeInfoAt: (i) => _RenderRows._infos[i],
+        );
+        const rect = Rect.fromLTWH(0, 0, 200, 160);
+        // First call throws during createShader — keys must not be poisoned.
+        expect(
+          () => painter.restingShaderFor(rect, mirrored: mirrored),
+          throwsStateError,
+        );
+        // Second call with identical (gradient, rect, mirrored) retries and
+        // succeeds.
+        final shader = painter.restingShaderFor(rect, mirrored: mirrored);
+        expect(shader, isNotNull);
+        expect(shader!.debugDisposed, isFalse);
+        expect(
+          painter.restingShaderFor(rect, mirrored: mirrored),
+          same(shader),
+        );
+        // Clearing via empty rect disposes shader and resets mirrored flag.
+        expect(painter.restingShaderFor(Rect.zero), isNull);
+        expect(shader.debugDisposed, isTrue);
+      }
+    },
+  );
+}
+
+class _FlakyOnceGradient extends Gradient {
+  _FlakyOnceGradient(List<Color> colors)
+    : _threw = [false],
+      super(colors: colors);
+
+  final List<bool> _threw;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    if (!_threw[0]) {
+      _threw[0] = true;
+      throw StateError('transient shader creation failure');
+    }
+    return LinearGradient(
+      colors: colors,
+    ).createShader(rect, textDirection: textDirection);
+  }
+
+  @override
+  Gradient scale(double factor) => this;
+
+  @override
+  Gradient withOpacity(double opacity) => this;
 }

@@ -650,9 +650,14 @@ class RenderMzTableRow extends RenderBox
 
   int _updateStyle(MzTableStyle? old) {
     if (_rowStyle != _laidOutRowStyle ||
-        _cells.any(
-          (c) => !MzRowText.laysOutSame(c.style, _text.cellStyleOf(c)),
-        )) {
+        _cells.any((c) {
+          final st = _text.cellStyleOf(c);
+          return !MzRowText.laysOutSame(c.style, st) ||
+              (c.child != null &&
+                  st?.textStyle != null &&
+                  _text.columnStyleOf(c)?.highlighted !=
+                      c.columnStyle?.highlighted);
+        })) {
       return _fText;
     }
     var f = old?.painter != null || _scope.style?.painter != null ? _fPaint : 0;
@@ -784,31 +789,72 @@ class RenderMzTableRow extends RenderBox
       spoken = true;
     }
     if (spoken) markNeedsSemanticsUpdate();
-    final data = _w.role == .data;
-    var repaint = data && _scope.style?.painter != null;
-    var relayout = false;
-    final tips = _scope.tooltips != null;
+    final (data, tips, key) = (
+      _w.role == .data,
+      _w.role == .data && _scope.tooltips != null,
+      markKey,
+    );
+    var (repaint, relayout) = (data && _scope.style?.painter != null, false);
+    final marks = key == null ? null : _scope.marks;
     for (final c in _laidOut) {
-      if (c.minimized || c.child != null) continue;
+      if (c.minimized) continue;
       final col = c.column;
       repaint |= data && col.paint != null && col.id != _w.checkboxColumn;
+      final wasSaving = c.saving;
       final (st, cs, en) = (
         _text.cellStyleOf(c),
         _text.columnStyleOf(c),
         cellEnabled(c),
       );
-      final note = tips ? col.noteOf?.call(_w.index) : null;
-      final text = _text.textOf(col);
-      final (now, was) = (
-        text == '' ? null : text,
-        c.content == '' ? null : c.content,
+      final (rawNote, tip) = tips
+          ? (col.noteOf?.call(_w.index), col.tooltip?.call(_w.index))
+          : (null, null);
+      final note = rawNote == '' ? null : rawNote;
+      final (enCh, noteCh, tipCh, savCh) = (
+        en != c.enabled,
+        tips && note != c.note,
+        tips && tip != c.tip,
+        c.saving != wasSaving,
+      );
+      final paintCh = st != c.style || cs != c.columnStyle || enCh || noteCh;
+      if (c.child != null) {
+        final layCh =
+            !MzRowText.laysOutSame(c.style, st) ||
+            (st?.textStyle != null &&
+                (cs?.highlighted != c.columnStyle?.highlighted || enCh));
+        if (!layCh && !paintCh && !savCh && !tipCh) continue;
+        c
+          ..style = st
+          ..columnStyle = cs
+          ..enabled = en;
+        if (tips) {
+          c
+            ..note = note
+            ..tip = tip;
+        }
+        if (layCh || savCh) {
+          relayout = true;
+        } else {
+          if (enCh || noteCh || tipCh) markNeedsSemanticsUpdate();
+          repaint |= paintCh;
+        }
+        continue;
+      }
+      final m = marks != null && marks.markedColumns.contains(col.id)
+          ? marks
+          : null;
+      final (icon, bar, text) = (
+        m?.iconAt(key!, col.id),
+        m?.barAt(key!, col.id),
+        _text.textOf(col),
       );
       if (c.dirtyText ||
           !MzRowText.laysOutSame(c.style, st) ||
-          was != now ||
-          (tips &&
-              ((note == '' ? null : note) != c.note ||
-                  col.tooltip?.call(_w.index) != c.tip))) {
+          (text == '' ? null : text) != (c.content == '' ? null : c.content) ||
+          icon != c.cellIcon ||
+          savCh ||
+          noteCh ||
+          tipCh) {
         c
           ..read = text
           ..dirtyText = true
@@ -816,12 +862,13 @@ class RenderMzTableRow extends RenderBox
           ..columnStyle = cs
           ..enabled = en;
         relayout = true;
-      } else if (st != c.style || cs != c.columnStyle || en != c.enabled) {
-        if (en != c.enabled) markNeedsSemanticsUpdate();
+      } else if (paintCh || bar != c.bar) {
+        if (enCh) markNeedsSemanticsUpdate();
         c
           ..style = st
           ..columnStyle = cs
-          ..enabled = en;
+          ..enabled = en
+          ..bar = bar;
         repaint = true;
       }
     }
@@ -2435,10 +2482,7 @@ class RenderMzTableRow extends RenderBox
       } else {
         cell.child = null;
       }
-      if (cell.child == null ||
-          _scope.tooltips != null ||
-          cell.hasPainted ||
-          cell.content != null) {
+      if (cell.child == null || _scope.tooltips != null || cell.hasPainted) {
         _showText(cell);
       }
       if (fixed == null && _drives(cell)) {
@@ -2450,8 +2494,10 @@ class RenderMzTableRow extends RenderBox
 
   void _showText(MzRowCell cell) {
     final hasWidget = cell.child != null;
-    if (hasWidget && (cell.hasPainted || cell.content != null)) cell.clear();
-    if ((cell.carriedIn == _layouts && (cell.content != null || hasWidget)) ||
+    if (hasWidget && cell.hasPaintedContent) {
+      cell.clear();
+    } else if ((cell.carriedIn == _layouts &&
+            (cell.content != null || hasWidget)) ||
         cell.minimized) {
       return;
     }
@@ -2469,8 +2515,9 @@ class RenderMzTableRow extends RenderBox
     }
     if (_scope.tooltips != null && _w.role == .data) {
       final note = col.noteOf?.call(_w.index);
-      if (note != null && note.isNotEmpty) cell.note = note;
-      cell.tip = col.tooltip?.call(_w.index);
+      cell
+        ..note = note == '' ? null : note
+        ..tip = col.tooltip?.call(_w.index);
     }
     if (hasWidget) return;
     TextStyle ownStyle() =>

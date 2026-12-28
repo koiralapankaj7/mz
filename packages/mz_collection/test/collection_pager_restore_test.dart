@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:mz_collection/mz_collection.dart';
 import 'package:mz_collection/src/paging/collection_pager.dart';
 import 'package:test/test.dart';
@@ -13,6 +15,9 @@ final class _FakePagedItems implements PagedItems<String> {
 
   @override
   bool get isTree => true;
+
+  @override
+  bool get hasNodes => isTree;
 
   final List<String> items = [];
   final Map<String, Set<String>> childrenByParent = {};
@@ -989,6 +994,588 @@ void main() {
       expect(childTokens, [PageToken.empty]);
       await controller.load();
       expect(_treeIds(controller), ['folderA', 'a_fresh', 'folderB']);
+    });
+  });
+
+  group('CollectionPager Round-3 regressions', () {
+    test('R3-1a: load(skipEmptyPages: true) + dataLoader = null in flight '
+        'does not throw TypeError and leaves edge idle', () async {
+      final pending = <Completer<PageResponse<_TreeItem>>>[];
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        defaultPageSize: 2,
+        dataLoader: (request) {
+          final c = Completer<PageResponse<_TreeItem>>();
+          pending.add(c);
+          return c.future;
+        },
+      );
+      addTearDown(controller.dispose);
+
+      // Case 1: dataLoader = null while page 1 is in flight.
+      final load1 = controller.load(skipEmptyPages: true);
+      expect(pending, hasLength(1));
+      controller.dataLoader = null;
+      await load1;
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(controller.pagination.isLoading('trailing'), isFalse);
+      expect(controller.pagination.hasError('trailing'), isFalse);
+      expect(controller.pagination.getToken('trailing'), PageToken.empty);
+      expect(pending, hasLength(1));
+
+      // Late completion of retired request is ignored.
+      pending.single.complete(
+        const PageResponse(items: [], nextToken: PageToken.offset(2)),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(pending, hasLength(1));
+
+      // Case 2: dataLoader = null between two empty pages (event-loop turn).
+      var calls = 0;
+      controller.dataLoader = (request) async {
+        calls++;
+        return const PageResponse(items: [], nextToken: PageToken.offset(2));
+      };
+      final load2 = controller.load(skipEmptyPages: true);
+      // Let page 1 complete so _loadPastEmptyPages pauses at the turn yield.
+      await Future<void>.microtask(() {});
+      await Future<void>.microtask(() {});
+      controller.dataLoader = null;
+      await load2;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(calls, 1);
+      expect(controller.pagination.isLoading('trailing'), isFalse);
+      expect(controller.pagination.hasError('trailing'), isFalse);
+      expect(controller.pagination.getToken('trailing'), PageToken.empty);
+    });
+
+    test('R3-1b: load(skipEmptyPages: true) + clear() in flight fires zero '
+        'phantom reloads and allows immediate fresh load', () async {
+      final pending = <Completer<PageResponse<_TreeItem>>>[];
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        defaultPageSize: 2,
+        dataLoader: (request) {
+          final c = Completer<PageResponse<_TreeItem>>();
+          pending.add(c);
+          return c.future;
+        },
+      );
+      addTearDown(controller.dispose);
+
+      // Case 1: clear() while page 1 is in flight -> no phantom reload.
+      final load1 = controller.load(skipEmptyPages: true);
+      expect(pending, hasLength(1));
+      controller.clear();
+      await load1;
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(pending, hasLength(1));
+      expect(controller.pagination.isLoading('trailing'), isFalse);
+      expect(controller.pagination.hasError('trailing'), isFalse);
+
+      // Case 2: clear() between empty pages -> no phantom reload.
+      var calls = 0;
+      controller.dataLoader = (request) async {
+        calls++;
+        return const PageResponse(items: [], nextToken: PageToken.offset(2));
+      };
+      final load2 = controller.load(skipEmptyPages: true);
+      await Future<void>.microtask(() {});
+      await Future<void>.microtask(() {});
+      controller.clear();
+      await load2;
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 1);
+
+      // Case 3: immediate synchronous load(skipEmptyPages: true) after clear()
+      // starts a fresh chain rather than joining the aborted one.
+      final freshPending = <Completer<PageResponse<_TreeItem>>>[];
+      controller.dataLoader = (request) {
+        final c = Completer<PageResponse<_TreeItem>>();
+        freshPending.add(c);
+        return c.future;
+      };
+      final aborted = controller.load(skipEmptyPages: true);
+      controller.clear();
+      final restarted = controller.load(skipEmptyPages: true);
+      expect(freshPending, hasLength(2));
+      freshPending[1].complete(
+        const PageResponse(
+          items: [(id: 'fresh', parent: null)],
+          nextToken: PageToken.end,
+        ),
+      );
+      await Future.wait([aborted, restarted]);
+      expect(_treeIds(controller), ['fresh']);
+    });
+
+    test('R3-2a: restoreState retires in-flight top-level edge load for both '
+        'empty-token page 1 and non-empty-token page 2+', () async {
+      final requests = <(PageRequest, Completer<PageResponse<_TreeItem>>)>[];
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        defaultPageSize: 2,
+        dataLoader: (request) {
+          final c = Completer<PageResponse<_TreeItem>>();
+          requests.add((request, c));
+          return c.future;
+        },
+      );
+      addTearDown(controller.dispose);
+
+      // 1. Page 1 (EmptyToken) in flight when restoreState sets offset 20.
+      final stalePage1 = controller.load();
+      expect(requests, hasLength(1));
+      expect(requests[0].$1.token, PageToken.empty);
+
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {'trailing': 20}),
+        ),
+      );
+      await stalePage1;
+      expect(controller.pagination.isLoading('trailing'), isFalse);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(20));
+
+      // Next load MUST issue a fresh request at offset 20.
+      final restoredLoad = controller.load();
+      expect(requests, hasLength(2));
+      expect(requests[1].$1.token, const OffsetToken(20));
+
+      // Stale page 1 settles late: must NOT apply rows or clobber token.
+      requests[0].$2.complete(
+        const PageResponse(
+          items: [(id: 'stale_p1', parent: null)],
+          nextToken: PageToken.offset(2),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(_treeIds(controller), isEmpty);
+      expect(controller.pagination.isLoading('trailing'), isTrue);
+
+      // Restored request at offset 20 lands cleanly.
+      requests[1].$2.complete(
+        const PageResponse(
+          items: [(id: 'row_20', parent: null)],
+          nextToken: PageToken.offset(22),
+        ),
+      );
+      await restoredLoad;
+      expect(_treeIds(controller), ['row_20']);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(22));
+
+      // 2. Page 2+ (non-empty token 22) in flight when restoreState sets 50.
+      final stalePage2 = controller.load();
+      expect(requests, hasLength(3));
+      expect(requests[2].$1.token, const OffsetToken(22));
+
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {'trailing': 50}),
+        ),
+      );
+      await stalePage2;
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(50));
+
+      // Stale page 2 settles BEFORE next load: must NOT apply or clobber 50.
+      requests[2].$2.complete(
+        const PageResponse(
+          items: [(id: 'stale_p2', parent: null)],
+          nextToken: PageToken.offset(24),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(_treeIds(controller), ['row_20']);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(50));
+
+      // Next load requests offset 50.
+      final load50 = controller.load();
+      expect(requests, hasLength(4));
+      expect(requests[3].$1.token, const OffsetToken(50));
+      requests[3].$2.complete(
+        const PageResponse(
+          items: [(id: 'row_50', parent: null)],
+          nextToken: PageToken.offset(52),
+        ),
+      );
+      await load50;
+      expect(_treeIds(controller), ['row_20', 'row_50']);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(52));
+
+      // 3. Stale failure on a retired in-flight edge load does not set error.
+      final staleErrLoad = controller.load();
+      expect(requests, hasLength(5));
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {'trailing': 60}),
+        ),
+      );
+      await staleErrLoad;
+      requests[4].$2.completeError(StateError('stale failure'));
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.pagination.hasError('trailing'), isFalse);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(60));
+    });
+
+    test('R3-2b: restoreState retires in-flight loadChildren for both '
+        'empty-token page 1 and non-empty-token page 2+', () async {
+      final requests = <(PageRequest, Completer<PageResponse<_TreeItem>>)>[];
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        parentKeyOf: (r) => r.parent,
+        defaultPageSize: 2,
+        dataLoader: (request) {
+          final c = Completer<PageResponse<_TreeItem>>();
+          requests.add((request, c));
+          return c.future;
+        },
+      );
+      addTearDown(controller.dispose);
+
+      // Seed root node with child hint.
+      final initLoad = controller.load();
+      requests
+          .removeAt(0)
+          .$2
+          .complete(
+            const PageResponse(
+              items: [(id: 'folderA', parent: null)],
+              nextToken: PageToken.offset(1),
+              childHints: {'folderA': true},
+            ),
+          );
+      await initLoad;
+
+      // 1. Child page 1 (EmptyToken) in flight when restoreState sets 20.
+      final staleChild1 = controller.loadChildren('folderA');
+      expect(requests, hasLength(1));
+      expect(requests[0].$1.token, PageToken.empty);
+      expect(requests[0].$1.extra?['nodeId'], 'folderA');
+
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {
+            'trailing': 1,
+            'folderA': 20,
+          }),
+        ),
+      );
+      await staleChild1;
+      expect(controller.pagination.isLoading('folderA'), isFalse);
+      expect(controller.pagination.getToken('folderA'), const OffsetToken(20));
+
+      final restoredChild = controller.loadChildren('folderA');
+      expect(requests, hasLength(2));
+      expect(requests[1].$1.token, const OffsetToken(20));
+      expect(requests[1].$1.extra?['nodeId'], 'folderA');
+
+      // Stale child page 1 resolves late: must NOT apply or clobber token.
+      requests[0].$2.complete(
+        const PageResponse(
+          items: [(id: 'stale_c1', parent: 'folderA')],
+          nextToken: PageToken.offset(2),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(_treeIds(controller), ['folderA']);
+
+      requests[1].$2.complete(
+        const PageResponse(
+          items: [(id: 'c_20', parent: 'folderA')],
+          nextToken: PageToken.offset(22),
+        ),
+      );
+      await restoredChild;
+      expect(_treeIds(controller), ['folderA', 'c_20']);
+      expect(controller.pagination.getToken('folderA'), const OffsetToken(22));
+
+      // 2. Child page 2 (OffsetToken 22) in flight when restoreState sets 40.
+      final staleChild2 = controller.loadChildren('folderA');
+      expect(requests, hasLength(3));
+      expect(requests[2].$1.token, const OffsetToken(22));
+
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {
+            'trailing': 1,
+            'folderA': 40,
+          }),
+        ),
+      );
+      await staleChild2;
+      expect(controller.pagination.getToken('folderA'), const OffsetToken(40));
+
+      requests[2].$2.complete(
+        const PageResponse(
+          items: [(id: 'stale_c2', parent: 'folderA')],
+          nextToken: PageToken.offset(24),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(_treeIds(controller), ['folderA', 'c_20']);
+      expect(controller.pagination.getToken('folderA'), const OffsetToken(40));
+
+      final child40 = controller.loadChildren('folderA');
+      expect(requests, hasLength(4));
+      expect(requests[3].$1.token, const OffsetToken(40));
+      requests[3].$2.complete(
+        const PageResponse(
+          items: [(id: 'c_40', parent: 'folderA')],
+          nextToken: PageToken.offset(42),
+        ),
+      );
+      await child40;
+      expect(_treeIds(controller), ['folderA', 'c_20', 'c_40']);
+      expect(controller.pagination.getToken('folderA'), const OffsetToken(42));
+    });
+
+    test(
+      'R3-2c: restoreState invalidates in-flight skipEmptyPages chain '
+      'and allows immediate load(skipEmptyPages: true) at restored offset',
+      () async {
+        final requests = <(PageRequest, Completer<PageResponse<_TreeItem>>)>[];
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          defaultPageSize: 2,
+          dataLoader: (request) {
+            final c = Completer<PageResponse<_TreeItem>>();
+            requests.add((request, c));
+            return c.future;
+          },
+        );
+        addTearDown(controller.dispose);
+
+        final staleChain = controller.load(skipEmptyPages: true);
+        expect(requests, hasLength(1));
+
+        controller.restoreState(
+          CollectionSnapshot(
+            pagination: PaginationSnapshot.fromOffsets(const {'trailing': 10}),
+          ),
+        );
+        final freshChain = controller.load(skipEmptyPages: true);
+        expect(requests, hasLength(2));
+        expect(requests[1].$1.token, const OffsetToken(10));
+
+        // Stale page resolves empty -> must not trigger extra requests.
+        requests[0].$2.complete(
+          const PageResponse(items: [], nextToken: PageToken.offset(2)),
+        );
+        // Fresh chain skips empty offset 10, then lands at offset 12.
+        requests[1].$2.complete(
+          const PageResponse(items: [], nextToken: PageToken.offset(12)),
+        );
+        // Let the completion microtasks schedule _loadPastEmptyPages's turn
+        // yield, then let that turn fire the offset-12 request.
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(requests, hasLength(3));
+        expect(requests[2].$1.token, const OffsetToken(12));
+        requests[2].$2.complete(
+          const PageResponse(
+            items: [(id: 'hit_12', parent: null)],
+            nextToken: PageToken.end,
+          ),
+        );
+        await Future.wait([staleChain, freshChain]);
+        expect(_treeIds(controller), ['hit_12']);
+      },
+    );
+
+    test('R3-3a: cold-start custom top-level edge + stale edges resets token '
+        'before replace: true (even in grouped/tree collections)', () async {
+      const ancestors = PaginationEdge('ancestors');
+      final requests = <PageRequest>[];
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        parentKeyOf: (r) => r.parent,
+        defaultPageSize: 2,
+        dataLoader: (request) async {
+          requests.add(request);
+          return PageResponse(
+            items: [
+              (id: '${request.edge.id}_p1', parent: null),
+            ],
+            nextToken: const PageToken.offset(1),
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+
+      // Fresh tree controller with initial items; ancestors has never loaded.
+      controller.addAll(const [
+        (id: 'old1', parent: null),
+        (id: 'old2', parent: null),
+      ]);
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {
+            'trailing': 2,
+            'ancestors': 20,
+          }),
+        ),
+      );
+      // Omitting 'trailing' marks _edgesStale = true.
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {'ancestors': 20}),
+        ),
+      );
+
+      // Loading ancestors MUST reset its token to EmptyToken before replace!
+      await controller.load(edge: ancestors);
+      expect(requests, hasLength(1));
+      expect(requests.single.edge, ancestors);
+      expect(requests.single.token, PageToken.empty);
+      expect(_treeIds(controller), ['ancestors_p1']);
+      expect(controller.pagination.getToken('ancestors'), const OffsetToken(1));
+    });
+
+    test('R3-3b: cold-start flat collection with custom edges only marks '
+        '_edgesStale and resets sibling custom edge on restore', () async {
+      const ancestors = PaginationEdge('ancestors');
+      const descendants = PaginationEdge('descendants');
+      final requests = <PageRequest>[];
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        defaultPageSize: 2,
+        dataLoader: (request) async {
+          requests.add(request);
+          return PageResponse(
+            items: [(id: '${request.edge.id}_fresh', parent: null)],
+            nextToken: const PageToken.offset(1),
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+
+      // Cold-start flat collection (no tree, no grouping) with initial rows.
+      controller.addAll(const [
+        (id: 'old1', parent: null),
+        (id: 'old2', parent: null),
+      ]);
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets({
+            ancestors.id: 10,
+            descendants.id: 20,
+          }),
+        ),
+      );
+
+      // Omitting 'ancestors' must classify it as a top-level edge, mark
+      // _edgesStale = true, and reset sibling custom edge 'descendants'.
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets({descendants.id: 20}),
+        ),
+      );
+      expect(controller.pagination.getToken(ancestors.id), PageToken.empty);
+      expect(controller.pagination.getToken(descendants.id), PageToken.empty);
+
+      // Next load on descendants must request EmptyToken and replace old rows.
+      await controller.load(edge: descendants);
+      expect(requests, hasLength(1));
+      expect(requests.single.edge, descendants);
+      expect(requests.single.token, PageToken.empty);
+      expect(_treeIds(controller), ['descendants_fresh']);
+    });
+
+    test('R3-polish: failed refreshChildren on outer group does not mark '
+        'nested partial group section stale, while keeping nested whole '
+        'section stale', () async {
+      final group = GroupManager<({String id, String team, String sub})>(
+        options: [
+          GroupOption<({String id, String team, String sub}), String>(
+            id: 'team',
+            valueBuilder: (r) => r.team,
+          ),
+          GroupOption<({String id, String team, String sub}), String>(
+            id: 'sub',
+            valueBuilder: (r) => r.sub,
+          ),
+        ],
+      );
+      var failOuter = false;
+      var gen = 0;
+      final controller =
+          CollectionController<({String id, String team, String sub})>(
+            keyOf: (r) => r.id,
+            group: group,
+            defaultPageSize: 2,
+            dataLoader: (request) async {
+              final section = request.extra?['nodeId'] as String?;
+              if (section == 'team:a') {
+                if (failOuter) throw StateError('outer failed');
+                return const PageResponse(items: [], nextToken: PageToken.end);
+              }
+              if (section == 'team:a/sub:partial') {
+                return PageResponse(
+                  items: [
+                    (id: 'partial_extra_$gen', team: 'a', sub: 'partial'),
+                  ],
+                  nextToken: PageToken.offset(gen + 1),
+                );
+              }
+              if (section == 'team:a/sub:whole') {
+                return PageResponse(
+                  items: [(id: 'whole_row_$gen', team: 'a', sub: 'whole')],
+                  nextToken: PageToken.offset(gen + 1),
+                );
+              }
+              // Top-level page seeds team:a/sub:partial (making it partial) and
+              // leaves team:a/sub:whole empty (making it a whole section).
+              return const PageResponse(
+                items: [(id: 'seed_partial', team: 'a', sub: 'partial')],
+                nextToken: PageToken.end,
+                childHints: {
+                  'team:a': true,
+                  'team:a/sub:partial': true,
+                  'team:a/sub:whole': true,
+                },
+              );
+            },
+          );
+      addTearDown(() {
+        controller.dispose();
+        group.close();
+      });
+
+      await controller.load();
+      await controller.loadChildren('team:a/sub:partial');
+      await controller.loadChildren('team:a/sub:whole');
+      expect(
+        [for (final r in controller.sourceItems) r.id],
+        ['seed_partial', 'partial_extra_0', 'whole_row_0'],
+      );
+
+      // Outer group refreshChildren fails: nested partial section MUST NOT be
+      // marked stale, while nested whole section IS marked stale.
+      failOuter = true;
+      await expectLater(
+        controller.refreshChildren('team:a'),
+        throwsStateError,
+      );
+
+      gen = 1;
+      await controller.loadChildren('team:a/sub:partial');
+      expect(
+        [for (final r in controller.sourceItems) r.id],
+        containsAll(['seed_partial', 'partial_extra_0', 'partial_extra_1']),
+      );
+
+      await controller.loadChildren('team:a/sub:whole');
+      final ids = [for (final r in controller.sourceItems) r.id];
+      expect(
+        ids,
+        containsAll(['seed_partial', 'partial_extra_1', 'whole_row_1']),
+      );
+      expect(ids, isNot(contains('whole_row_0')));
     });
   });
 }

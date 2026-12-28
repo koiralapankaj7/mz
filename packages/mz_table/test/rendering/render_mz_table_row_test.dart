@@ -1674,6 +1674,217 @@ void main() {
         expect(bare.treeInfoAt(0), isNull);
       },
     );
+
+    testWidgets(
+      'readCells updates widget cells (cellBuilder) for noteOf, tooltip, '
+      'enabledOf, cellFormat, and columnStyle on reused columns',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          const noteColor = Color(0xFFCC3300);
+          const bg1 = Color(0xFF112233);
+          const bg2 = Color(0xFF445566);
+          const editBorder = Color(0xFF00AA55);
+          const text1 = Color(0xFF111111);
+          const text2 = Color(0xFF222222);
+          const hlColor = Color(0xFF9900CC);
+
+          String? note = 'Initial note';
+          String? tip = 'Initial tip';
+          var enabled = true;
+          var colHighlighted = false;
+          TextStyle? observedTextStyle;
+
+          MzCellStyle makeCellStyle({
+            required Color bg,
+            required EdgeInsets padding,
+            required Alignment alignment,
+            required Color baseTextColor,
+          }) => MzCellStyle(
+            background: WidgetStatePropertyAll(bg),
+            padding: padding,
+            alignment: alignment,
+            textStyle: WidgetStateMapper<TextStyle>({
+              MzTableState.columnHighlighted: const TextStyle(color: hlColor),
+              WidgetState.any: TextStyle(color: baseTextColor),
+            }),
+          );
+
+          var cellStyle = makeCellStyle(
+            bg: bg1,
+            padding: const EdgeInsets.all(4),
+            alignment: Alignment.centerLeft,
+            baseTextColor: text1,
+          );
+
+          // Reused column list & table style instances (same identity across
+          // rebuilds, exercising RenderMzTableRow.readCells directly).
+          final reusedColumns = [
+            MzColumn(
+              id: 'w',
+              width: const MzColumnWidth.fixed(160),
+              noteOf: (r) => r == 0 ? note : null,
+              tooltip: (r) => r == 0 ? tip : null,
+              enabledOf: (r) => r != 0 || enabled,
+              cellFormat: (r) => r == 0 ? cellStyle : null,
+              editor: (_, _, _) => const SizedBox.shrink(),
+              cellBuilder: (context, cell) {
+                if (cell.row == 0) {
+                  observedTextStyle = DefaultTextStyle.of(context).style;
+                }
+                return SizedBox(
+                  width: 40,
+                  height: 20,
+                  child: Text('cell ${cell.row}'),
+                );
+              },
+            ),
+          ];
+          var tableStyle = MzTableStyle(
+            column: (id) =>
+                id == 'w' ? MzColumnStyle(highlighted: colHighlighted) : null,
+          );
+          late StateSetter rebuild;
+
+          await pumpApp(
+            tester,
+            StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return MzTableTheme(
+                  data: const MzTableThemeData(
+                    dataRowHeight: 48,
+                    cellTheme: MzTableCellThemeData(
+                      noteMarkerColor: noteColor,
+                      editableCellStyle: MzCellStyle(
+                        border: WidgetStatePropertyAll(
+                          Border.fromBorderSide(
+                            BorderSide(color: editBorder, width: 2),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  child: MzTable.builder(
+                    rowCount: 2,
+                    rowKey: (i) => i,
+                    itemExtent: 48,
+                    columns: reusedColumns,
+                    style: tableStyle,
+                    tooltips: const MzCellTooltips(),
+                    editing: MzTableEditing(onEdit: (_) {}),
+                  ),
+                );
+              },
+            ),
+          );
+
+          RenderMzTableRow row0() => renderRow(tester, dataRow(0));
+          SemanticsNode cellSem0() {
+            final r = row0().debugSemantics!;
+            late SemanticsNode found;
+            r.visitChildren((c) {
+              found = c;
+              return false;
+            });
+            return found;
+          }
+
+          // Initial state: note marker, tooltip/note semantics, enabled editable
+          // chrome, bg1, padding(4), centerLeft, base text1 color.
+          expect(row0(), paints..path(color: noteColor));
+          expect(row0(), paints..rect(color: bg1));
+          expect(
+            row0().isEditableCell(row0().windowCells.single),
+            isTrue,
+          );
+          expect(cellSem0().hint, contains('Initial note'));
+          expect(cellSem0().hint, contains('Initial tip'));
+          expect(observedTextStyle?.color, text1);
+          final child0 = row0().windowCells.single.child!;
+          expect(
+            (child0.parentData! as MzCellParentData).offset,
+            const Offset(4, 4),
+          );
+          final leftBefore = tester.getTopLeft(find.text('cell 0')).dx;
+
+          // Rebuild with SAME reusedColumns and SAME tableStyle instance:
+          // update note, tooltip, enabled -> false, cellFormat (bg2,
+          // padding 10, centerRight, text2), and columnStyle.highlighted.
+          rebuild(() {
+            note = 'Updated note';
+            tip = 'Updated tip';
+            enabled = false;
+            colHighlighted = true;
+            cellStyle = makeCellStyle(
+              bg: bg2,
+              padding: const EdgeInsets.all(10),
+              alignment: Alignment.centerRight,
+              baseTextColor: text2,
+            );
+          });
+          await tester.pump();
+
+          expect(row0(), paints..path(color: noteColor));
+          expect(
+            row0(),
+            paints
+              ..rect() // column highlight behind cell background
+              ..rect(color: bg2),
+          );
+          expect(
+            row0().isEditableCell(row0().windowCells.single),
+            isFalse,
+          );
+          expect(cellSem0().hint, contains('Updated note'));
+          expect(cellSem0().hint, contains('Updated tip'));
+          expect(cellSem0().hint, isNot(contains('Initial note')));
+          expect(observedTextStyle?.color, hlColor);
+          expect(
+            (row0().windowCells.single.child!.parentData! as MzCellParentData)
+                .offset,
+            const Offset(10, 10),
+          );
+          expect(
+            tester.getTopLeft(find.text('cell 0')).dx,
+            greaterThan(leftBefore),
+          );
+
+          // Removing note (null and empty string) clears cell.note cleanly.
+          rebuild(() {
+            note = null;
+            tip = null;
+          });
+          await tester.pump();
+          expect(row0().windowCells.single.note, isNull);
+          expect(row0(), isNot(paints..path(color: noteColor)));
+          expect(cellSem0().hint, isNot(contains('Updated note')));
+          expect(cellSem0().hint, isNot(contains('Updated tip')));
+
+          // Re-adding a note then clearing via empty string also clears
+          // cell.note even after a full layout (covering _showText).
+          rebuild(() => note = 'Temp note');
+          await tester.pump();
+          expect(row0().windowCells.single.note, 'Temp note');
+          rebuild(() {
+            note = '';
+            // New MzTableStyle identity toggling columnHighlighted -> false
+            // exercises _updateStyle() DefaultTextStyle refresh.
+            colHighlighted = false;
+            tableStyle = MzTableStyle(
+              column: (id) =>
+                  id == 'w' ? MzColumnStyle(highlighted: colHighlighted) : null,
+            );
+          });
+          await tester.pump();
+          expect(row0().windowCells.single.note, isNull);
+          expect(row0(), isNot(paints..path(color: noteColor)));
+          expect(observedTextStyle?.color, text2);
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
   });
 }
 

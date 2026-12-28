@@ -972,9 +972,10 @@ final class _BranchLight {
     }
     if (_lineGradient == gradient && _lineBounds == rect) return line;
     clearLine();
+    final shader = gradient.createShader(rect);
     _lineGradient = gradient;
     _lineBounds = rect;
-    return line = gradient.createShader(rect);
+    return line = shader;
   }
 
   void clearLine() {

@@ -3229,6 +3229,251 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    testWidgets(
+      'MzTreeGlowEffect.trace renders full active highlight under '
+      'disableAnimations: true and settles to 1.0 when toggled mid-sweep',
+      (tester) async {
+        const restColor = Color(0xff94a3b8);
+        const activeColor = Color(0xff2563eb);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(disableAnimations: true),
+                  child: SizedBox(
+                    width: 300,
+                    height: 200,
+                    child: MzTable.builder(
+                      rowCount: 3,
+                      rowKey: (i) => i,
+                      itemExtent: 40,
+                      treeAt: (i) => i == 0
+                          ? const MzTreeNode(
+                              depth: 0,
+                              hasChildren: true,
+                              expanded: true,
+                            )
+                          : const MzTreeNode(
+                              depth: 1,
+                              hasChildren: false,
+                              expanded: false,
+                              ancestorLines: [true],
+                            ),
+                      tree: const MzTableTree(
+                        guides: MzTreeGuides.solid(
+                          color: restColor,
+                          activeColor: activeColor,
+                          activeIndex: 1,
+                          highlight: MzTreeGuideHighlight(
+                            effect: MzTreeGlowEffect.trace,
+                            duration: Duration(milliseconds: 400),
+                          ),
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) => 'row $i',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+        final row1 = renderRow(tester, dataRow(1));
+        expect(row1.treeGuideGlow!.value, 0.0);
+        // With disableAnimations: true, trace progress is 1.0 so the active
+        // trace highlight still paints over the resting connector instead of
+        // disappearing at t == 0.0.
+        expect(
+          row1,
+          paints
+            ..line(color: restColor)
+            ..line(color: activeColor)
+            ..line(color: restColor)
+            ..line(color: activeColor),
+        );
+
+        // Now verify custom painter sees progress == 1.0 initially AND after
+        // toggling disableAnimations false -> true mid-sweep (not frozen).
+        final progressSeen = <double>[];
+        var customDisable = true;
+        late StateSetter rebuildCustom;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuildCustom = setState;
+                  return MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(disableAnimations: customDisable),
+                    child: SizedBox(
+                      width: 300,
+                      height: 200,
+                      child: MzTable.builder(
+                        rowCount: 3,
+                        rowKey: (i) => i,
+                        itemExtent: 40,
+                        treeAt: (i) => i == 0
+                            ? const MzTreeNode(
+                                depth: 0,
+                                hasChildren: true,
+                                expanded: true,
+                              )
+                            : const MzTreeNode(
+                                depth: 1,
+                                hasChildren: false,
+                                expanded: false,
+                                ancestorLines: [true],
+                              ),
+                        tree: MzTableTree(
+                          guides: MzTreeGuides.custom(
+                            color: restColor,
+                            activeColor: activeColor,
+                            activeIndex: 1,
+                            highlight: const MzTreeGuideHighlight(
+                              effect: MzTreeGlowEffect.trace,
+                              duration: Duration(milliseconds: 400),
+                            ),
+                            painter: (canvas, gutterRect, details) {
+                              if (details.index == 1) {
+                                progressSeen.add(details.glowProgress);
+                              }
+                              details.guides.paintDefault(
+                                canvas,
+                                gutterRect,
+                                details,
+                              );
+                            },
+                          ),
+                        ),
+                        columns: [
+                          MzColumn(
+                            id: 'name',
+                            width: const MzColumnWidth.fixed(240),
+                            text: (i) => 'row $i',
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+        expect(progressSeen.last, 1.0);
+
+        // Re-enable animations and advance mid-sweep.
+        rebuildCustom(() => customDisable = false);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 160));
+        expect(progressSeen.last, greaterThan(0.0));
+        expect(progressSeen.last, lessThan(1.0));
+
+        // Toggle disableAnimations back to true mid-sweep -> settles to 1.0.
+        rebuildCustom(() => customDisable = true);
+        await tester.pumpAndSettle();
+        expect(progressSeen.last, 1.0);
+      },
+    );
+
+    testWidgets(
+      'hovered-only branch with traceOnHover: false skips highlight gradient '
+      'and glow shader allocation',
+      (tester) async {
+        const hoverColor = Color(0xfff59e0b);
+        const hlGrad = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xff2563eb), Color(0xff38bdf8)],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 300,
+                  height: 200,
+                  child: MzTableTheme(
+                    data: const MzTableThemeData(
+                      headerTheme: MzTableRowThemeData(height: 40),
+                      dataRowHeight: 40,
+                    ),
+                    child: MzTable.builder(
+                      rowCount: 2,
+                      rowKey: (i) => i,
+                      treeAt: (i) => i == 0
+                          ? const MzTreeNode(
+                              depth: 0,
+                              hasChildren: true,
+                              expanded: true,
+                            )
+                          : const MzTreeNode(
+                              depth: 1,
+                              hasChildren: false,
+                              expanded: false,
+                              isLastSibling: true,
+                              ancestorLines: [true],
+                            ),
+                      tree: const MzTableTree(
+                        guides: MzTreeGuides.rail(
+                          indent: 20,
+                          color: Color(0xff94a3b8),
+                          hoverColor: hoverColor,
+                          highlight: MzTreeGuideHighlight(
+                            traceOnHover: false,
+                            gradient: hlGrad,
+                            glowColor: Color(0xff38bdf8),
+                            blurRadius: 4,
+                            duration: Duration(milliseconds: 400),
+                          ),
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) => 'row $i',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        // Hover rail 0 of row 1 (y = 40 header + 40 row0 + 20 mid row1 = 100).
+        await mouse.moveTo(const Offset(18, 100));
+        await tester.pump();
+
+        final row1 = renderRow(tester, dataRow(1));
+        expect(row1.debugCachedBranchGuideShader, isNull);
+        expect(row1, paints..line(color: hoverColor));
+      },
+    );
   });
 }
 

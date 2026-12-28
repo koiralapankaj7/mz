@@ -511,7 +511,9 @@ class MzTableRowElement extends RenderObjectElement
   @override
   bool needsCellUpdate(List<MzTableRowCell> cells) {
     if (_needsBuild) return true;
-    if (_asked == null && identical(cells, _mountedAsked)) return false;
+    if (_asked == null && identical(cells, _mountedAsked)) {
+      return cells.any((c) => renderObject.showsEditor(c.column.id));
+    }
     final asked = _ensureAsked();
     if (cells.isEmpty) {
       return (asked?.isNotEmpty ?? false) ||
@@ -519,13 +521,16 @@ class MzTableRowElement extends RenderObjectElement
           (_cells?.isNotEmpty ?? false);
     }
     if (asked == null || asked.length != cells.length) return true;
+    final cellMap = _ensureCells();
     for (final c in cells) {
       final p = asked[c.column.id];
+      final frame = cellMap?[c.column.id]?.widget as _MzCellSemantics?;
       if (p == null ||
           !identical(p.column, c.column) ||
           !identical(p.group, c.group) ||
           (p.minimized, p.end, p.textStyle, p.alignment) !=
-              (c.minimized, c.end, c.textStyle, c.alignment)) {
+              (c.minimized, c.end, c.textStyle, c.alignment) ||
+          (frame?.editing ?? false) != renderObject.showsEditor(c.column.id)) {
         return true;
       }
     }

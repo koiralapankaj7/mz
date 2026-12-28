@@ -18,6 +18,10 @@ abstract interface class PagedItems<T> {
   /// Whether the items are a tree.
   bool get isTree;
 
+  /// Whether the collection has child nodes or group sections that can be paged
+  /// separately from top-level edges.
+  bool get hasNodes;
+
   /// Whether there are none.
   bool get isEmpty;
 
@@ -127,14 +131,22 @@ final class CollectionPager<T> {
     'none',
   };
 
+  // Monotonic generation bumped whenever paging resets, restores, refreshes,
+  // or disposes, so an in-flight skipEmptyPages chain cannot continue after it.
+  int _epoch = 0;
+
   static String _stateIdOf(String nodeId) => PaginationEdge.node(nodeId).id;
 
   // Whether [id] identifies a top-level pagination edge rather than a node.
   //
-  // Common edges are never reused for nodes, and custom edges are recorded in
-  // [_edgeAdapters] (which is retained across [reset] and [_replacing]).
+  // Common edges are never reused for nodes, custom edges are recorded in
+  // [_edgeAdapters] (which is retained across [reset] and [_replacing]), and in
+  // a flat collection without nodes every id outside [_nodeAdapters] is a
+  // top-level edge.
   bool _isEdgeId(String id) =>
-      _edgeAdapters.containsKey(id) || _commonEdgeIds.contains(id);
+      _edgeAdapters.containsKey(id) ||
+      _commonEdgeIds.contains(id) ||
+      (!_items.hasNodes && !_nodeAdapters.containsKey(id));
 
   void _requireOpen() {
     if (!_items.isOpen) throw StateError('CollectionController is disposed');
@@ -142,6 +154,8 @@ final class CollectionPager<T> {
 
   /// Starts all paging again and gives up what loads.
   void reset() {
+    _epoch++;
+    _emptyPageChains.clear();
     for (final adapter in _edgeAdapters.values) {
       adapter.reset();
     }
@@ -158,11 +172,19 @@ final class CollectionPager<T> {
 
   /// Takes the state of the pages from [snapshot].
   void restore(PaginationSnapshot snapshot) {
+    _epoch++;
+    _emptyPageChains.clear();
     final loaded = {
       for (final id in _pagination.ids)
         if (!_pagination.getToken(id).isEmpty) id,
     };
     _pagination.batch(() {
+      for (final adapter in [..._edgeAdapters.values]) {
+        adapter.reset();
+      }
+      for (final adapter in [..._nodeAdapters.values]) {
+        adapter.reset();
+      }
       _pagination.restoreState(snapshot);
       // An edge or node reset to its first page replaces what it holds on
       // its next load, as after a failed refresh.
@@ -170,21 +192,33 @@ final class CollectionPager<T> {
         if (!_pagination.getToken(id).isEmpty) continue;
         if (_isEdgeId(id)) {
           _edgesStale = true;
-        } else {
-          _nodeAdapters[id]?.reset();
-          if (_isStaleNodeAfterReset(id)) {
-            _staleNodeIds.add(id);
-          }
+        } else if (_isStaleNodeAfterReset(id)) {
+          _staleNodeIds.add(id);
         }
       }
       if (_edgesStale) _resetEdges();
       for (final stateId in _staleNodeIds) {
         if (!_pagination.getToken(stateId).isEmpty) {
-          _nodeAdapters[stateId]?.reset();
           _pagination.reset(stateId);
         }
       }
     });
+  }
+
+  Future<void> _loadEdge(
+    PaginationEdge edge,
+    CollectionPaginationAdapter<T> adapter,
+    Map<String, dynamic>? extra,
+  ) {
+    if (_edgesStale &&
+        !_pagination.isLoading(edge.id) &&
+        !_pagination.getToken(edge.id).isEmpty) {
+      return _pagination.batch(() {
+        _pagination.reset(edge.id);
+        return adapter.load(replace: true, extra: extra);
+      });
+    }
+    return adapter.load(replace: _edgesStale, extra: extra);
   }
 
   /// Loads the next page of [edge]; with [skipEmptyPages] the ones after it too
@@ -198,12 +232,13 @@ final class CollectionPager<T> {
     if (_loader == null) return;
     final adapter = _adapter(edge.id, edge);
     if (!skipEmptyPages) {
-      await adapter.load(replace: _edgesStale, extra: extra);
+      await _loadEdge(edge, adapter, extra);
       return;
     }
     if (_emptyPageChains[edge.id] case final running?) return running;
-    final chain = _loadPastEmptyPages(edge, adapter, extra);
-    _emptyPageChains[edge.id] = chain;
+    final epoch = _epoch;
+    final chain = _loadPastEmptyPages(edge, adapter, extra, epoch);
+    if (epoch == _epoch) _emptyPageChains[edge.id] = chain;
     try {
       await chain;
     } finally {
@@ -223,13 +258,16 @@ final class CollectionPager<T> {
     PaginationEdge edge,
     CollectionPaginationAdapter<T> adapter,
     Map<String, dynamic>? extra,
+    int epoch,
   ) async {
-    await adapter.load(replace: _edgesStale, extra: extra);
+    await _loadEdge(edge, adapter, extra);
     // The edge as this chain's last page left it: any other change (a
     // refresh, a reset, another load) takes over.
     var landed = _pagination.getState(edge.id);
     bool goesOn() =>
         _items.isOpen &&
+        _loader != null &&
+        epoch == _epoch &&
         _items.isEmpty &&
         identical(_pagination.getState(edge.id), landed) &&
         _pagination.canLoad(edge.id) &&
@@ -239,7 +277,7 @@ final class CollectionPager<T> {
       // otherwise be followed by the next in the same microtask chain.
       await Future<void>(() {});
       if (!goesOn()) return;
-      await adapter.load(replace: _edgesStale, extra: extra);
+      await _loadEdge(edge, adapter, extra);
       landed = _pagination.getState(edge.id);
     }
   }
@@ -266,6 +304,8 @@ final class CollectionPager<T> {
   }) async {
     _requireOpen();
     if (_loader == null) return;
+    _epoch++;
+    _emptyPageChains.clear();
     final adapter = _adapter(edge.id, edge);
     final waiting = [
       for (final edgeAdapter in _edgeAdapters.values) ?edgeAdapter.handOver(),
@@ -318,6 +358,7 @@ final class CollectionPager<T> {
     String? nodeId,
   }) {
     final stateId = nodeId != null ? _stateIdOf(nodeId) : id;
+    if (nodeId == null) _staleNodeIds.remove(stateId);
     return (nodeId != null ? _nodeAdapters : _edgeAdapters).putIfAbsent(
       stateId,
       () => CollectionPaginationAdapter<T>(
@@ -463,7 +504,9 @@ final class CollectionPager<T> {
         _pagination.reset(nestedStateId);
         if (_nodeAdapters[nestedStateId] case final adapter?) {
           if (adapter.handOver() case final completer?) waiting.add(completer);
-          _staleNodeIds.add(nestedStateId);
+          if (_isStaleNodeAfterReset(nestedStateId)) {
+            _staleNodeIds.add(nestedStateId);
+          }
         } else if (wasLoaded && _isStaleNodeAfterReset(nestedStateId)) {
           _staleNodeIds.add(nestedStateId);
         }
@@ -483,6 +526,8 @@ final class CollectionPager<T> {
 
   /// Gives up what loads, for good.
   void dispose() {
+    _epoch++;
+    _emptyPageChains.clear();
     for (final adapters in [_edgeAdapters, _nodeAdapters]) {
       for (final adapter in adapters.values) {
         adapter.dispose();

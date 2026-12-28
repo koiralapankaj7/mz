@@ -5051,6 +5051,111 @@ void main() {
         expect(editing.toString(), contains('selectAllOnEdit'));
       },
     );
+
+    testWidgets(
+      'endEdit(cancel: true) on a cellBuilder column unmounts the editor '
+      'without requiring a parent table rebuild',
+      (tester) async {
+        final controller = MzTableController();
+        addTearDown(controller.dispose);
+        final rows = ['alpha', 'beta'];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 200,
+                child: MzTable.builder(
+                  controller: controller,
+                  rowCount: rows.length,
+                  rowKey: (i) => 'r$i',
+                  itemExtent: 40,
+                  editing: MzTableEditing(
+                    trigger: MzEditTrigger.tap,
+                    onEdit: (_) {},
+                  ),
+                  columns: [
+                    MzColumn(
+                      id: 'name',
+                      title: 'Name',
+                      width: const MzColumnWidth.fixed(160),
+                      text: (row) => rows[row],
+                      value: (row) => rows[row],
+                      editor: textEditor,
+                      cellBuilder: (_, v) => Text('widget:${rows[v.row]}'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('widget:alpha'), findsOneWidget);
+        expect(find.byType(EditableText), findsNothing);
+
+        await tapCell(tester, 0, 'name');
+
+        expect(find.byType(EditableText), findsOneWidget);
+        expect(find.text('widget:alpha'), findsNothing);
+
+        expect(controller.endEdit(cancel: true), isTrue);
+        await tester.pump();
+
+        expect(find.byType(EditableText), findsNothing);
+        expect(find.text('widget:alpha'), findsOneWidget);
+      },
+    );
+
+    testWidgets('editsAt rejects cells disabled via column.enabledOf', (
+      tester,
+    ) async {
+      final controller = MzTableController();
+      addTearDown(controller.dispose);
+      final rows = ['locked', 'open'];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              height: 200,
+              child: MzTable.builder(
+                controller: controller,
+                rowCount: rows.length,
+                rowKey: (i) => 'r$i',
+                itemExtent: 40,
+                editing: MzTableEditing(
+                  trigger: MzEditTrigger.tap,
+                  onEdit: (_) {},
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'name',
+                    title: 'Name',
+                    width: const MzColumnWidth.fixed(160),
+                    text: (row) => rows[row],
+                    value: (row) => rows[row],
+                    enabledOf: (row) => row == 1,
+                    editor: textEditor,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tapCell(tester, 0, 'name');
+      await sendKey(tester, LogicalKeyboardKey.enter);
+      expect(find.byType(EditableText), findsNothing);
+
+      await tapCell(tester, 1, 'name');
+      expect(find.byType(EditableText), findsOneWidget);
+    });
   });
 }
 

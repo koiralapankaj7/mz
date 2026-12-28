@@ -575,6 +575,7 @@ final class MzRowText {
     final (data, pad) = (icon.icon, paddingOf(cell));
     final lead = row.disclosesIn(cell) ? _disclosureLead() : 0.0;
     cell
+      ..cellIcon = icon
       ..icon = _glyph(data, kMzCellIconSize, icon.color ?? text.color)
       ..iconMirror = row.rtl && data.matchTextDirection
       ..iconX = row.rtl

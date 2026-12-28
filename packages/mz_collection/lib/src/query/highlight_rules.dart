@@ -686,24 +686,65 @@ class HighlightRules<T, S> with ChangeListenable {
       _stats.clear();
       return true;
     }
-    if (changes.length > _maxIncrementalChanges) {
-      var dataChanges = 0;
-      for (final change in changes) {
-        if (change
-            case CollectionItemRemoved() ||
-                CollectionItemInserted() ||
-                CollectionItemUpdated() ||
-                CollectionRebuilt(
-                  cause: != CollectionRebuildCause.sort &&
-                      != CollectionRebuildCause.expansion,
-                )) {
+    var dataChanges = 0;
+    Set<Object>? removed;
+    var hasInsert = false;
+    for (final change in changes) {
+      switch (change) {
+        case CollectionRebuilt(
+          cause: CollectionRebuildCause.sort ||
+              CollectionRebuildCause.expansion,
+        ):
+        case CollectionSectionMoved():
+        case CollectionExpansionChanged():
+        case CollectionPagingChanged():
+          break;
+        case CollectionItemRemoved(entry: (final Object? item,)):
           if (++dataChanges > _maxIncrementalChanges) {
             _stats.clear();
             return true;
           }
+          if (item != null) {
+            (removed ??= Set<Object>.identity()).add(item);
+          }
+        case CollectionItemInserted(entry: (final Object? item,)):
+          if (++dataChanges > _maxIncrementalChanges) {
+            _stats.clear();
+            return true;
+          }
+          if (item != null) {
+            if (removed != null && removed.contains(item)) {
+              _stats.clear();
+              return true;
+            }
+            hasInsert = true;
+          }
+        case CollectionItemUpdated(replacement: (final before, final after)):
+          if (++dataChanges > _maxIncrementalChanges ||
+              identical(before, after)) {
+            _stats.clear();
+            return true;
+          }
+        case CollectionRebuilt() ||
+            CollectionItemRemoved() ||
+            CollectionItemInserted() ||
+            CollectionItemUpdated():
+          _stats.clear();
+          return true;
+      }
+    }
+    if (dataChanges == 0) return false;
+    if (removed != null && hasInsert) {
+      for (final change in changes) {
+        if (change case CollectionItemInserted(
+          entry: (final Object? item,),
+        ) when item != null && removed.contains(item)) {
+          _stats.clear();
+          return true;
         }
       }
     }
+
     var moved = false;
     void move(Object? before, Object? after) {
       for (final MapEntry(key: field, value: stats) in _stats.entries) {
@@ -720,41 +761,22 @@ class HighlightRules<T, S> with ChangeListenable {
       }
     }
 
-    for (var i = 0; i < changes.length; i++) {
-      switch (changes[i]) {
-        case CollectionRebuilt(
-          cause: CollectionRebuildCause.sort ||
-              CollectionRebuildCause.expansion,
-        ):
-        case CollectionSectionMoved():
-        case CollectionExpansionChanged():
-        case CollectionPagingChanged():
-          break;
-        // A move takes an item from its place and inserts it again.
+    for (final change in changes) {
+      switch (change) {
         case CollectionItemRemoved(entry: (final Object? item,)):
-          if (item != null && i + 1 < changes.length) {
-            if (changes[i + 1] case CollectionItemInserted(
-              entry: (final Object? next,),
-            ) when identical(item, next)) {
-              _stats.clear();
-              return true;
-            }
-          }
           move(item, _noItem);
         case CollectionItemInserted(entry: (final Object? item,)):
           move(_noItem, item);
         case CollectionItemUpdated(replacement: (final before, final after)):
-          if (identical(before, after)) {
-            _stats.clear();
-            return true;
-          }
           move(before, after);
         case CollectionRebuilt() ||
             CollectionItemRemoved() ||
             CollectionItemInserted() ||
-            CollectionItemUpdated():
-          _stats.clear();
-          return true;
+            CollectionItemUpdated() ||
+            CollectionSectionMoved() ||
+            CollectionExpansionChanged() ||
+            CollectionPagingChanged():
+          break;
       }
     }
     return moved;

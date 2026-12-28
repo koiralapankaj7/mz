@@ -250,10 +250,7 @@ final class MzTreeGuideRowPainter {
       return _restingShader;
     }
     _disposeRestingShader();
-    _restingGradient = gradient;
-    _restingRect = rect;
-    _restingMirrored = mirrored;
-    return _restingShader =
+    final shader =
         (mirrored && gradient is LinearGradient
                 ? LinearGradient(
                     begin: gradient.end,
@@ -265,6 +262,10 @@ final class MzTreeGuideRowPainter {
                   )
                 : gradient)
             .createShader(rect);
+    _restingGradient = gradient;
+    _restingRect = rect;
+    _restingMirrored = mirrored;
+    return _restingShader = shader;
   }
 
   /// Paints the guides of the row in [itemRect] and of the [nextGap] after it,
@@ -336,6 +337,7 @@ final class MzTreeGuideRowPainter {
     _restingShader = null;
     _restingGradient = null;
     _restingRect = null;
+    _restingMirrored = false;
   }
 
   /// Releases the kept shader. Call it when no row shows any longer.

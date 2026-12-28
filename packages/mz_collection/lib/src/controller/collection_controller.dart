@@ -3595,6 +3595,12 @@ final class _PagedCollection<T> implements PagedItems<T> {
   bool get isTree => _collection.isTree;
 
   @override
+  bool get hasNodes =>
+      _collection.isTree ||
+      _collection._places.isGrouped ||
+      _collection._structure.isGrouped;
+
+  @override
   bool get isEmpty => _collection._source.items.isEmpty;
 
   @override
