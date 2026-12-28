@@ -787,26 +787,26 @@ class CollectionController<T> with ChangeListenable {
     final group = _places.group;
     final outer = _followHeld;
     outer?.call();
-    var filterVersion = filter?.changeVersion;
-    var sortVersion = sort?.changeVersion;
-    var groupVersion = group?.changeVersion;
-    var pagingVersion = _pagination.changeVersion;
+    _followedFilter = filter?.changeVersion;
+    _followedSort = sort?.changeVersion;
+    _followedGroup = group?.changeVersion;
+    _followedPaging = _pagination.changeVersion;
     void follow() {
       if (_isDisposed) return;
-      if (sort != null && sort.changeVersion != sortVersion) {
-        sortVersion = sort.changeVersion;
+      if (sort != null && sort.changeVersion != _followedSort) {
+        _followedSort = sort.changeVersion;
         _onSortChanged();
       }
-      if (filter != null && filter.changeVersion != filterVersion) {
-        filterVersion = filter.changeVersion;
+      if (filter != null && filter.changeVersion != _followedFilter) {
+        _followedFilter = filter.changeVersion;
         _onQueryChanged();
       }
-      if (group != null && group.changeVersion != groupVersion) {
-        groupVersion = group.changeVersion;
+      if (group != null && group.changeVersion != _followedGroup) {
+        _followedGroup = group.changeVersion;
         _onGroupChanged();
       }
-      if (_pagination.changeVersion != pagingVersion) {
-        pagingVersion = _pagination.changeVersion;
+      if (_pagination.changeVersion != _followedPaging) {
+        _followedPaging = _pagination.changeVersion;
         _onPaginationChanged();
       }
     }
@@ -831,6 +831,10 @@ class CollectionController<T> with ChangeListenable {
 
   // Follows the owners that changed while [configure] keeps them from telling.
   void Function()? _followHeld;
+  int? _followedFilter;
+  int? _followedSort;
+  int? _followedGroup;
+  int? _followedPaging;
 
   // Whether an edit can change the structure in place, which is the one of the
   // queries as they are now, also in [configure].
@@ -910,6 +914,7 @@ class CollectionController<T> with ChangeListenable {
           _isDisposed ? _reports.drop() : _reports.flush();
           _checkRemoteQuery();
         } finally {
+          _selectionRestoredForRemoteFilters = null;
           _reports.callWaiting();
         }
       }
@@ -928,14 +933,27 @@ class CollectionController<T> with ChangeListenable {
   /// listener.
   void afterBatch(void Function() callback) => _reports.afterwards(callback);
 
+  // Remote filter signature for which [restoreState] restored default-scope
+  // selection inside an active [batch] or [configure], so a deferred
+  // [_checkRemoteQuery] preserves it unless remote filters changed again.
+  int? _selectionRestoredForRemoteFilters;
+
   // Reloads once when the remote query a [batch] leaves differs from the
   // one the server last saw.
   void _checkRemoteQuery() {
+    final restoredFor = _selectionRestoredForRemoteFilters;
+    _selectionRestoredForRemoteFilters = null;
     if (!_remote.isCompareDue || _isDisposed) return;
     _remote.isCompareDue = false;
     final filtersChanged = _remote.askFilters();
     final sortsChanged = _remote.askSorts();
-    if (filtersChanged) _selection.queryChanged();
+    if (filtersChanged) {
+      _selection.queryChanged(
+        keepDefault: restoredFor != null && restoredFor == _remote.askedFilters,
+      );
+    } else if (restoredFor != null && restoredFor != _remote.askedFilters) {
+      _selection.queryChanged(onlyDefault: true);
+    }
     if (sortsChanged || filtersChanged) _refreshInBackground();
   }
 
@@ -2102,6 +2120,7 @@ class CollectionController<T> with ChangeListenable {
     if (isBatching) {
       _remote.isCompareDue |= _remote.filtersChanged;
     } else if (_remote.askFilters()) {
+      _selectionRestoredForRemoteFilters = null;
       _selection.queryChanged();
       _refreshInBackground();
     }
@@ -2194,6 +2213,9 @@ class CollectionController<T> with ChangeListenable {
 
   void _onGroupChanged() {
     if (_isDisposed) return;
+    if (_structure.isGrouped && !_places.isGrouped) {
+      _pager.recordKnownNodes(force: true);
+    }
     _grouped(settled: !isBatching);
     if (_structure.isTree != isTree) _structure.forgetItems();
     if (_slices) {
@@ -2921,19 +2943,38 @@ class CollectionController<T> with ChangeListenable {
           failure = (error, stack);
         }
       }
+      if (_isDisposed) return;
       if (snapshot.sort != null) {
         _order.sort?.restoreState(snapshot.sort!);
       }
+      if (_isDisposed) return;
+      if (snapshot.group != null) {
+        _pager.recordKnownNodes();
+        _places.group?.restoreState(snapshot.group!);
+      }
+      _followHeld?.call();
+      if (_isDisposed) return;
       if (snapshot.pagination case final pagination?) {
         _pager.restore(pagination);
       }
-      if (snapshot.group != null) {
-        _places.group?.restoreState(snapshot.group!);
-        if (snapshot.pagination != null) _pager.recordKnownNodes();
-      }
     });
+    if (_isDisposed) {
+      if (failure case (final error, final stack)) {
+        Error.throwWithStackTrace(error, stack);
+      }
+      return;
+    }
     if (snapshot.selection case final selection?) {
       _selection.restoreState(_knownSelection(selection));
+      if (_isDisposed) {
+        if (failure case (final error, final stack)) {
+          Error.throwWithStackTrace(error, stack);
+        }
+        return;
+      }
+      if (isBatching) {
+        _selectionRestoredForRemoteFilters = _remote.currentFilters;
+      }
     }
     if (snapshot.collapse case final collapse?) {
       _expansion.restore(
@@ -3291,6 +3332,7 @@ class CollectionController<T> with ChangeListenable {
     _reports.dropLog();
     if (_isDisposed) return;
     _isDisposed = true;
+    _selectionRestoredForRemoteFilters = null;
     _remoteRefreshListeners.clear();
     _keyListeners.clear();
     _updates.close();
@@ -3597,10 +3639,7 @@ final class _PagedCollection<T> implements PagedItems<T> {
   bool get isTree => _collection.isTree;
 
   @override
-  bool get hasNodes =>
-      _collection.isTree ||
-      _collection._places.isGrouped ||
-      _collection._structure.isGrouped;
+  bool get hasNodes => _collection.isTree || _collection._places.isGrouped;
 
   @override
   bool get isEmpty => _collection._source.items.isEmpty;

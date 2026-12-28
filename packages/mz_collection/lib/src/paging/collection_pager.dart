@@ -158,12 +158,15 @@ final class CollectionPager<T> {
               !_knownNodeIds.contains(id)));
 
   /// Records non-edge ids currently present in [_pagination] as known nodes
-  /// while the collection has nodes, so they are not reclassified as top-level
-  /// edges after ungrouping or leaving tree mode.
-  void recordKnownNodes() {
-    if (!_items.hasNodes) return;
+  /// while the collection has nodes (or when [force] is `true`, as the
+  /// collection leaves grouped mode), so they are not reclassified as
+  /// top-level edges after ungrouping or leaving tree mode.
+  void recordKnownNodes({bool force = false}) {
+    if (!force && !_items.hasNodes) return;
     for (final id in _pagination.ids) {
-      if (!_isEdgeId(id) && !id.startsWith('node:')) {
+      if (!id.startsWith('node:') &&
+          !_edgeAdapters.containsKey(id) &&
+          !_commonEdgeIds.contains(id)) {
         _knownNodeIds.add(id);
       }
     }
@@ -450,21 +453,29 @@ final class CollectionPager<T> {
                 ? PageApplication.prepend
                 : PageApplication.append;
           }
-          if (mode == PageApplication.replace) _edgesStale = false;
+          final epoch = _epoch;
           switch (application) {
             case PageApplication.replace:
-              _replacing({
-                ..._nodeAdapters.keys,
-                for (final stateId in _pagination.ids)
-                  if (!_isEdgeId(stateId)) stateId,
-              });
-              _edgesStale = false;
-              _staleNodeIds.clear();
               _items.replaceAll(response.items);
+              if (epoch == _epoch && _items.isOpen) {
+                _replacing({
+                  ..._nodeAdapters.keys,
+                  for (final stateId in _pagination.ids)
+                    if (!_isEdgeId(stateId)) stateId,
+                });
+                _edgesStale = false;
+                _staleNodeIds.clear();
+              }
             case PageApplication.prepend:
               _items.prepend(response.items);
+              if (mode == PageApplication.replace && epoch == _epoch) {
+                _edgesStale = false;
+              }
             case PageApplication.append:
               _items.append(response.items);
+              if (mode == PageApplication.replace && epoch == _epoch) {
+                _edgesStale = false;
+              }
           }
         },
       ),
@@ -524,7 +535,7 @@ final class CollectionPager<T> {
     Map<String, dynamic>? extra,
   }) async {
     _requireOpen();
-    final below = _items.nodesBelow(nodeId);
+    final below = _items.nodesBelow(nodeId)?.toList(growable: false);
     if (_loader == null || below == null) return;
     final waiting = <Completer<void>>[];
     // One change for the paging's listeners, as in [refresh]: the node and

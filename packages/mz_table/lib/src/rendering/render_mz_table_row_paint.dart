@@ -866,31 +866,30 @@ final class MzRowCellPainter {
             painter.isInHoveredBranch ||
             painter.alwaysGlows) {
           final active = painter.hasActiveGuide || painter.alwaysGlows;
-          final activeHl =
+          final lineHl =
               painter.alwaysGlows ||
                   ((active ? hl?.traceOnActive : hl?.traceOnHover) ?? false)
               ? hl
               : null;
           final activeGrad =
               (active ? guides.activeGradient : guides.hoverGradient) ??
-              activeHl?.gradient;
+              lineHl?.gradient;
           activeShader = _branchShaderFor(activeGrad, lineRect);
-          if (activeHl != null &&
-              (activeHl.glowWidth == null || activeHl.glowWidth! > 0) &&
-              (activeHl.glowGradient != null ||
+          final glowActive = painter.followsActiveBranch || painter.alwaysGlows;
+          if (hl != null &&
+              (glowActive || (painter.isInHoveredBranch && hl.traceOnHover)) &&
+              (hl.glowWidth == null || hl.glowWidth! > 0) &&
+              (hl.glowGradient != null ||
                   (painter.isGlowing &&
-                      (activeHl.blurRadius > 0 ||
-                          activeHl.glowWidth != null)))) {
+                      (hl.blurRadius > 0 || hl.glowWidth != null)))) {
             glowShader = MzTreeGuides.buildBranchShaders(
               branchBounds: branch,
-              highlight: activeHl.gradient == null
-                  ? activeHl
-                  : activeHl.copyWith(gradient: null),
+              highlight: hl.gradient == null ? hl : hl.copyWith(gradient: null),
               glowProgress: progress,
               anchorRatio: anchorRatio,
               axis: .vertical,
               baseColor:
-                  (active ? guides.activeColor : guides.hoverColor) ??
+                  (glowActive ? guides.activeColor : guides.hoverColor) ??
                   guides.restingColor,
             ).glowShader;
           }

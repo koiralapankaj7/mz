@@ -824,5 +824,130 @@ void main() {
       final page = await open(tester, notes, stored: 'a', into: WayIn.code);
       expect(editing(tester, page), isTrue);
     });
+
+    testWidgets(
+      'staging a pending edit on an editable widget column applies '
+      'cellFormat padding, alignment, and textStyle changes',
+      (tester) async {
+        const cleanColor = Color(0xff111111);
+        const dirtyColor = Color(0xffd97706);
+        final controller = MzTableController();
+        addTearDown(controller.dispose);
+        final pending = <Object, Map<Object, Object?>>{};
+        late StateSetter rebuild;
+
+        final columns = [
+          MzColumn(
+            id: 'title',
+            width: const MzColumnWidth.fixed(200),
+            value: (r) => 'Item $r',
+            cellBuilder: (_, v) =>
+                Text('${pending[v.rowKey]?['title'] ?? 'Item ${v.row}'}'),
+            cellFormat: (r) {
+              final isDirty = pending[r]?.containsKey('title') ?? false;
+              return MzCellStyle(
+                padding: EdgeInsets.only(left: isDirty ? 28 : 4),
+                alignment: isDirty
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
+                textStyle: WidgetStatePropertyAll(
+                  TextStyle(
+                    fontWeight: isDirty ? FontWeight.w700 : FontWeight.w400,
+                    color: isDirty ? dirtyColor : cleanColor,
+                  ),
+                ),
+              );
+            },
+            editor: textEditor,
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return SizedBox(
+                    width: 240,
+                    height: 200,
+                    child: MzTable.builder(
+                      controller: controller,
+                      rowCount: 2,
+                      rowKey: (r) => r,
+                      columns: columns,
+                      navigation: const MzTableNavigation.cells(),
+                      editing: MzTableEditing(
+                        mode: MzEditMode.batch,
+                        pending: {
+                          for (final e in pending.entries)
+                            e.key: Map.of(e.value),
+                        },
+                        onEdit: (event) {
+                          if (event is MzCellEditEnd && event.changed) {
+                            rebuild(() {
+                              (pending[event.rowKey!] ??= {})[event.columnId] =
+                                  event.value;
+                            });
+                          }
+                        },
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        final beforeLeft = tester.getTopLeft(find.text('Item 0')).dx;
+        expect(
+          DefaultTextStyle.of(
+            tester.element(find.text('Item 0')),
+          ).style.fontWeight,
+          FontWeight.w400,
+        );
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('Item 0'))).style.color,
+          cleanColor,
+        );
+
+        // Stage a pending edit on the widget column without opening an editor
+        // so RenderMzTableRow takes the _updateEdits `pend.isNotEmpty` path.
+        rebuild(() => pending[0] = {'title': 'Edited'});
+        await tester.pump();
+
+        expect(find.text('Edited'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('Edited')).dx,
+          greaterThan(beforeLeft + 20),
+        );
+        expect(
+          DefaultTextStyle.of(
+            tester.element(find.text('Edited')),
+          ).style.fontWeight,
+          FontWeight.w700,
+        );
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('Edited'))).style.color,
+          dirtyColor,
+        );
+
+        // Clearing the pending edit reverts padding, alignment, and textStyle.
+        rebuild(pending.clear);
+        await tester.pump();
+        expect(tester.getTopLeft(find.text('Item 0')).dx, beforeLeft);
+        expect(
+          DefaultTextStyle.of(
+            tester.element(find.text('Item 0')),
+          ).style.fontWeight,
+          FontWeight.w400,
+        );
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('Item 0'))).style.color,
+          cleanColor,
+        );
+      },
+    );
   });
 }

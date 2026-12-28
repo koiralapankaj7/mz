@@ -295,5 +295,156 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'paint-only theme text color updates restyle cellBuilder widget cells '
+      'for both rowTextStyle and cellStyle.textStyle',
+      (tester) async {
+        const black = Color(0xff000000);
+        const white = Color(0xffffffff);
+        final columns = [
+          MzColumn(
+            id: 'widget',
+            width: const MzColumnWidth.fixed(160),
+            cellBuilder: (context, cell) => Text('Widget ${cell.row}'),
+          ),
+          MzColumn(
+            id: 'painted',
+            width: const MzColumnWidth.fixed(160),
+            text: (i) => 'Painted $i',
+          ),
+        ];
+
+        for (final useCellStyle in [false, true]) {
+          var isDark = false;
+          late StateSetter rebuild;
+          MzTableThemeData themeFor({required bool dark}) {
+            final color = dark ? white : black;
+            return useCellStyle
+                ? MzTableThemeData(
+                    cellStyle: MzCellStyle(
+                      textStyle: WidgetStatePropertyAll(
+                        TextStyle(color: color),
+                      ),
+                    ),
+                  )
+                : MzTableThemeData(
+                    rowTextStyle: WidgetStatePropertyAll(
+                      TextStyle(color: color),
+                    ),
+                  );
+          }
+
+          final table = MzTable.builder(
+            rowCount: 2,
+            rowKey: (i) => i,
+            columns: columns,
+          );
+
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return MzTableTheme(
+                    data: themeFor(dark: isDark),
+                    child: SizedBox(width: 340, height: 200, child: table),
+                  );
+                },
+              ),
+            ),
+          );
+
+          Color? widgetTextColor() => DefaultTextStyle.of(
+            tester.element(find.text('Widget 0')),
+          ).style.color;
+
+          expect(widgetTextColor(), black);
+          expect(
+            tester
+                .renderObject<RenderParagraph>(find.text('Widget 0'))
+                .text
+                .style
+                ?.color,
+            black,
+          );
+
+          rebuild(() => isDark = true);
+          await tester.pump();
+
+          expect(
+            widgetTextColor(),
+            white,
+            reason:
+                'cellBuilder DefaultTextStyle must update on paint-only '
+                '${useCellStyle ? 'cellStyle.textStyle' : 'rowTextStyle'} '
+                'theme change',
+          );
+          expect(
+            tester
+                .renderObject<RenderParagraph>(find.text('Widget 0'))
+                .text
+                .style
+                ?.color,
+            white,
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'MzAnimatedTableTheme smoothly restyles cellBuilder widget cells '
+      'during paint-only text color transitions',
+      (tester) async {
+        const black = Color(0xff000000);
+        const white = Color(0xffffffff);
+        final columns = [
+          MzColumn(
+            id: 'widget',
+            width: const MzColumnWidth.fixed(180),
+            cellBuilder: (context, cell) => Text('Anim ${cell.row}'),
+          ),
+        ];
+        final table = MzTable.builder(
+          rowCount: 2,
+          rowKey: (i) => i,
+          columns: columns,
+        );
+        var isDark = false;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return MzAnimatedTableTheme(
+                  data: MzTableThemeData(
+                    rowTextStyle: WidgetStatePropertyAll(
+                      TextStyle(color: isDark ? white : black),
+                    ),
+                  ),
+                  child: SizedBox(width: 240, height: 200, child: table),
+                );
+              },
+            ),
+          ),
+        );
+
+        Color? colorNow() => DefaultTextStyle.of(
+          tester.element(find.text('Anim 0')),
+        ).style.color;
+
+        expect(colorNow(), black);
+        rebuild(() => isDark = true);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(colorNow(), Color.lerp(black, white, 0.5));
+        await tester.pumpAndSettle();
+        expect(colorNow(), white);
+      },
+    );
   });
 }

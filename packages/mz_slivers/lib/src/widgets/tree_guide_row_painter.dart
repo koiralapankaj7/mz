@@ -317,19 +317,22 @@ final class MzTreeGuideRowPainter {
       );
       return custom(canvas, details.gutterRect, details);
     }
-    MzTreeGuidePen(
-      canvas,
-      guides,
-      _row,
-      line: _line,
-      glow: _glow,
-      path: _path,
-      restingShader: restingShader,
-      activeShader: activeShader,
-      glowShader: glowShader,
-    ).paint();
-    _line.shader = null;
-    _glow.shader = null;
+    try {
+      MzTreeGuidePen(
+        canvas,
+        guides,
+        _row,
+        line: _line,
+        glow: _glow,
+        path: _path,
+        restingShader: restingShader,
+        activeShader: activeShader,
+        glowShader: glowShader,
+      ).paint();
+    } finally {
+      _line.shader = null;
+      _glow.shader = null;
+    }
   }
 
   void _disposeRestingShader() {

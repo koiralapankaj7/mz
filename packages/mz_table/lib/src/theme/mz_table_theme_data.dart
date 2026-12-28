@@ -791,7 +791,7 @@ class MzTableThemeData with Diagnosticable {
           _sameRowThemeLayout(groupTheme, other.groupTheme) &&
           _sameRowThemeLayout(filterRowTheme, other.filterRowTheme) &&
           _sameRowThemeLayout(groupPanelTheme, other.groupPanelTheme) &&
-          _sameStateTextMetrics(rowTextStyle, other.rowTextStyle) &&
+          mzSameStateTextMetrics(rowTextStyle, other.rowTextStyle) &&
           _sameCellStyleLayout(cellStyle, other.cellStyle);
 
   /// Returns whether text and glyph colors baked into cached [ui.Paragraph]
@@ -890,7 +890,10 @@ bool _sameTextMetrics(TextStyle? a, TextStyle? b) {
       a.overflow == b.overflow;
 }
 
-bool _sameStateTextMetrics(
+/// Returns whether two state-resolved text styles share identical layout
+/// metrics (ignoring paint-only properties such as color or decoration).
+@internal
+bool mzSameStateTextMetrics(
   WidgetStateProperty<TextStyle?>? a,
   WidgetStateProperty<TextStyle?>? b,
 ) {
@@ -911,7 +914,7 @@ bool _sameCellStyleLayout(MzCellStyle? a, MzCellStyle? b) {
   if (a == null || b == null) return false;
   return a.padding == b.padding &&
       a.alignment == b.alignment &&
-      _sameStateTextMetrics(a.textStyle, b.textStyle);
+      mzSameStateTextMetrics(a.textStyle, b.textStyle);
 }
 
 bool _sameRowThemeLayout(MzTableRowThemeData? a, MzTableRowThemeData? b) {

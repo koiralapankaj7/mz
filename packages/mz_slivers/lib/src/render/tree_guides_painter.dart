@@ -948,7 +948,10 @@ final class MzSliverTreeGuidesController {
         level: _focusedLevelOf(i),
         restingShader: restingShader,
         activeShader: light.line,
-        glowShader: light.glow,
+        glowShader:
+            branch?.glow ??
+            light.glow ??
+            (rows.alwaysGlows ? _alwaysLight.glow : null),
       );
     }
     return sawConditionalGlow;

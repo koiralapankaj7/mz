@@ -40,6 +40,12 @@ final class RemoteQuery<T> {
   /// Whether the remote sorts are not those the server was asked last.
   bool get sortsChanged => _sorts() != _askedSorts;
 
+  /// The signature of the remote filters as they stand now.
+  int get currentFilters => _filters();
+
+  /// The signature of the remote filters the server was asked last.
+  int? get askedFilters => _askedFilters;
+
   /// Takes the remote filters of now as asked; returns whether they changed.
   bool askFilters() => _askedFilters != (_askedFilters = _filters());
 

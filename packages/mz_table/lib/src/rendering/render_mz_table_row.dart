@@ -633,43 +633,50 @@ class RenderMzTableRow extends RenderBox
     return s.tooltips != o.tooltips ? (f | _fText | _fSem) : f;
   }
 
-  int _updateTheme(MzTableThemeData old) {
-    final theme = _scope.theme;
-    if (!theme.equalsLayoutForRows(old)) return _fText | _fH;
-    if (_cells.fold(false, (r, c) => _text.restyle(c) || r)) {
-      return _fText | _fSem;
-    }
-    if (!theme.equalsPaintTextForRows(old)) {
-      _rowText = _text.rowTextStyle(_rowStyle, _rowStates);
-      _text.recolor(_cells, _rowText, _rowStates);
-      if (_restyledCells case final cells?) {
-        _childManager?.restyleCells(_askedCells = cells);
-      }
-    }
-    return _fPaint;
-  }
-
-  int _updateStyle(MzTableStyle? old) {
-    if (_rowStyle != _laidOutRowStyle) return _fText | _fSem;
-    var f = old?.painter != null || _scope.style?.painter != null ? _fPaint : 0;
-    for (final c in _cells) {
-      final wasSaving = c.saving;
-      final (s, cs) = (_text.cellStyleOf(c), _text.columnStyleOf(c));
-      if (c.saving != wasSaving) f |= _fText | _fSem;
-      if (!MzRowText.laysOutSame(c.style, s) ||
-          (c.child != null &&
-              s?.textStyle != null &&
-              cs?.highlighted != c.columnStyle?.highlighted)) {
-        f |= _fText;
-      } else if (s != c.style || cs != c.columnStyle) {
-        c
-          ..style = s
-          ..columnStyle = cs;
-        f |= _fPaint;
-      }
+  int _restyleCells({bool textMetricsOnly = false}) {
+    var f = 0;
+    for (final c in _measured.isEmpty ? _cells : _cells.followedBy(_measured)) {
+      final (st, cs, sav, en) = (c.style, c.columnStyle, c.saving, c.enabled);
+      _text.restyle(c);
+      f |=
+          (c.saving != sav || c.enabled != en ? _fText | _fSem : 0) |
+          (!MzRowText.laysOutSame(
+                    st,
+                    c.style,
+                    textMetricsOnly: textMetricsOnly,
+                  ) ||
+                  (c.child != null &&
+                      c.style?.textStyle != null &&
+                      cs?.highlighted != c.columnStyle?.highlighted)
+              ? _fText
+              : st != c.style || cs != c.columnStyle
+              ? _fPaint
+              : 0);
     }
     return f;
   }
+
+  int _updateTheme(MzTableThemeData old) {
+    final theme = _scope.theme;
+    if (!theme.equalsLayoutForRows(old)) return _fText | _fH;
+    if (_rowStyle != _laidOutRowStyle) return _fText | _fSem;
+    final textCh = !theme.equalsPaintTextForRows(old);
+    final f = _restyleCells(textMetricsOnly: textCh);
+    if (f & _fText != 0) return f;
+    if (textCh) {
+      _rowText = _text.rowTextStyle(_rowStyle, _rowStates);
+      _text.recolor(_cells, _rowText, _rowStates);
+      if (_restyledCells(all: true) case final cells?) {
+        _childManager?.restyleCells(_askedCells = cells);
+      }
+    }
+    return f | _fPaint;
+  }
+
+  int _updateStyle(MzTableStyle? old) => _rowStyle != _laidOutRowStyle
+      ? _fText | _fSem
+      : (old?.painter != null || _scope.style?.painter != null ? _fPaint : 0) |
+            _restyleCells();
 
   int _updateCellText(MzTableRowCellText? old) {
     final t = _w.cellText;
@@ -738,8 +745,7 @@ class RenderMzTableRow extends RenderBox
         pend.any(painted)) {
       f |= _fText;
     } else if (pend.isNotEmpty) {
-      if (_cells.fold(false, (r, c) => _text.restyle(c) || r)) f |= _fText;
-      f |= _fPaint;
+      f |= _restyleCells() | _fPaint;
     } else if (_changedKeys(o?.errors, e?.errors).any(painted)) {
       f |= _fPaint;
     }
@@ -1313,7 +1319,7 @@ class RenderMzTableRow extends RenderBox
     } else {
       markNeedsPaint();
       if (!rfCh) {
-        if (_restyledCells case final c?) {
+        if (_restyledCells() case final c?) {
           _childManager?.restyleCells(_askedCells = c);
         }
       }
@@ -2641,36 +2647,32 @@ class RenderMzTableRow extends RenderBox
     return found;
   }
 
-  // The widget cells the last layout asked for, each in the text style
-  // of its own states now, when a cell's style resolves its text by
-  // state (`MzCellStyle.textStyle`); null when none does.
-  List<MzTableRowCell>? get _restyledCells {
+  // The widget cells the last layout asked for, each in its newly resolved
+  // text style; when [all] is false, only cells whose style resolves text by
+  // state (`MzCellStyle.textStyle`) are checked. Returns null when no cell's
+  // text style changed.
+  List<MzTableRowCell>? _restyledCells({bool all = false}) {
     if (_askedCells.isEmpty) return null;
     final byId = {for (final c in _cells.followedBy(_measured)) c.column.id: c};
-    bool byState(MzRowCell? c) =>
-        c?.style?.textStyle != null &&
-        c!.style!.textStyle is! WidgetStatePropertyAll<TextStyle?>;
-    if (!_askedCells.any((a) => byState(byId[a.column.id]))) return null;
+    bool takes(MzRowCell? c) =>
+        c != null &&
+        (all ||
+            (c.style?.textStyle != null &&
+                c.style!.textStyle is! WidgetStatePropertyAll<TextStyle?>));
+    if (!all && !_askedCells.any((a) => takes(byId[a.column.id]))) return null;
     final leaves = markLeaves;
     final rects = _resolveMarkRects(leaves);
-    return [
+    final out = [
       for (final a in _askedCells)
-        if (byId[a.column.id] case final c? when byState(c))
-          (
-            column: a.column,
-            group: a.group,
-            end: a.end,
-            minimized: a.minimized,
-            textStyle: _text.widgetTextStyle(
-              c,
-              _rowText,
-              marksOn(c, _rowStates, leaves, rects).states,
-            ),
-            alignment: a.alignment,
-          )
+        if (byId[a.column.id] case final c? when takes(c))
+          _askedCell(c, leaves, rects)
         else
           a,
     ];
+    for (var i = 0; i < out.length; i++) {
+      if (out[i].textStyle != _askedCells[i].textStyle) return out;
+    }
+    return null;
   }
 
   // The widget cells the last layout asked its child manager for.

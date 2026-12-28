@@ -3670,6 +3670,135 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'overlapping active (traceOnActive: false) and hovered '
+      '(traceOnHover: true) branches keep non-null glowShader on shared rows',
+      (tester) async {
+        // Active branch: rows 0..5 (depth 0 -> depth 1..2).
+        // Hovered sub-branch: rows 1..3 (rail 1 on row 2).
+        // Row 2 carries both active rail 0 and hovered rail 1.
+        const nodes = [
+          MzTreeNode(depth: 0, hasChildren: true, expanded: true), // 0
+          MzTreeNode(
+            depth: 1,
+            hasChildren: true,
+            expanded: true,
+            ancestorLines: [true],
+          ), // 1
+          MzTreeNode(
+            depth: 2,
+            hasChildren: false,
+            expanded: false,
+            ancestorLines: [true, true],
+          ), // 2
+          MzTreeNode(
+            depth: 2,
+            hasChildren: false,
+            expanded: false,
+            isLastSibling: true,
+            ancestorLines: [true, true],
+          ), // 3
+          MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            isLastSibling: true,
+            ancestorLines: [true],
+          ), // 4
+        ];
+        final glowGrad = _RecordingNonLinearGradient(const [
+          Color(0xfff59e0b),
+          Color(0xfffef08a),
+        ]);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 300,
+                  height: 300,
+                  child: MzTableTheme(
+                    data: const MzTableThemeData(
+                      headerTheme: MzTableRowThemeData(height: 40),
+                      dataRowHeight: 40,
+                    ),
+                    child: MzTable.builder(
+                      rowCount: nodes.length,
+                      rowKey: (i) => i,
+                      itemExtent: 40,
+                      treeAt: (i) => nodes[i],
+                      tree: MzTableTree(
+                        guides: MzTreeGuides.solid(
+                          indent: 20,
+                          activeIndex: 4,
+                          activeColor: const Color(0xff2563eb),
+                          hoverColor: const Color(0xfff59e0b),
+                          highlight: MzTreeGuideHighlight(
+                            traceOnActive: false,
+                            glowGradient: glowGrad,
+                            duration: const Duration(milliseconds: 400),
+                          ),
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(260),
+                          text: (i) => 'row $i',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        // Hover rail 1 on row 2
+        // (y = 40 header + 2*40 + 20 = 140, rail 1 x ~= 38).
+        await mouse.moveTo(const Offset(38, 140));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final row2 = renderRow(tester, dataRow(2));
+        final recorded = <Paint>[];
+        final layer = ContainerLayer();
+        addTearDown(layer.dispose);
+        glowGrad.rects.clear();
+        row2.paint(
+          _RecordingPaintingContext(
+            layer,
+            _RecordingCanvas(recorded),
+            Offset.zero & row2.size,
+          ),
+          Offset.zero,
+        );
+
+        expect(
+          glowGrad.rects,
+          isNotEmpty,
+          reason:
+              'shared row must build glowShader for hovered traceOnHover '
+              'branch even when overlapping active traceOnActive: false branch',
+        );
+        expect(glowGrad.rects.single.height, 120.0);
+        expect(
+          recorded.any((p) => p.shader != null),
+          isTrue,
+          reason: 'shared row must paint with non-null glowShader',
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
   });
 }
 
@@ -3712,6 +3841,30 @@ class _RecordingGradient extends LinearGradient {
     rects.add(rect);
     return super.createShader(rect, textDirection: textDirection);
   }
+}
+
+class _RecordingNonLinearGradient extends Gradient {
+  _RecordingNonLinearGradient(List<Color> colors)
+    : rects = <Rect>[],
+      super(colors: colors);
+
+  final List<Rect> rects;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    rects.add(rect);
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: colors,
+    ).createShader(rect, textDirection: textDirection);
+  }
+
+  @override
+  Gradient scale(double factor) => this;
+
+  @override
+  Gradient withOpacity(double opacity) => this;
 }
 
 class _FlakyOnceGradient extends LinearGradient {

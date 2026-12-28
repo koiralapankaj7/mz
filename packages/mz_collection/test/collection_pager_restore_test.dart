@@ -1947,4 +1947,563 @@ void main() {
       expect(_treeIds(flat), ['flat_0', 'flat_20']);
     });
   });
+
+  group('CollectionPager & restoreState Round-5 regressions', () {
+    test('R5-1a: Flat -> Grouped restoreState preserves restored group '
+        'offsets instead of wiping them in _resetEdges()', () async {
+      for (final sliced in [false, true]) {
+        final teamOption = GroupOption<_GroupItem, String>(
+          id: 'team',
+          valueBuilder: (r) => r.team,
+          enabled: false,
+        );
+        final group = GroupManager<_GroupItem>(options: [teamOption]);
+        final requests = <PageRequest>[];
+        final controller = CollectionController<_GroupItem>(
+          keyOf: (r) => r.id,
+          group: group,
+          defaultPageSize: 20,
+          sliceThreshold: sliced ? 0 : null,
+          sliceBudget: Duration.zero,
+          dataLoader: (request) async {
+            requests.add(request);
+            final nodeId = request.extra?['nodeId'] as String?;
+            if (nodeId == 'team:a') {
+              return const PageResponse(
+                items: [(id: 'a_from_10', team: 'a')],
+                nextToken: PageToken.offset(20),
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'a0', team: 'a'), (id: 'b0', team: 'b')],
+              nextToken: PageToken.offset(20),
+              childHints: {'team:a': true},
+            );
+          },
+        );
+        addTearDown(() {
+          controller.dispose();
+          group.close();
+        });
+
+        // Start flat and load page 1 so 'trailing' is at OffsetToken(20).
+        await controller.load();
+        expect(controller.group!.hasActiveGroups, isFalse);
+        expect(
+          controller.pagination.getToken('trailing'),
+          const OffsetToken(20),
+        );
+
+        // Flat -> Grouped restoreState omitting 'trailing' while restoring
+        // 'team:a' at OffsetToken(10).
+        controller.restoreState(
+          CollectionSnapshot(
+            group: GroupSnapshot.fromData(activeIds: const ['team']),
+            pagination: PaginationSnapshot.fromOffsets(const {'team:a': 10}),
+          ),
+        );
+
+        expect(controller.pagination.getToken('trailing'), PageToken.empty);
+        expect(
+          controller.pagination.getToken('team:a'),
+          const OffsetToken(10),
+          reason: 'sliced=$sliced',
+        );
+
+        // Loading children for 'team:a' MUST resume from OffsetToken(10).
+        requests.clear();
+        await controller.loadChildren('team:a');
+        expect(requests, hasLength(1));
+        expect(requests.single.extra?['nodeId'], 'team:a');
+        expect(requests.single.token, const OffsetToken(10));
+
+        // Top-level trailing edge was omitted -> next load() still replaces.
+        requests.clear();
+        await controller.load();
+        expect(requests, hasLength(1));
+        expect(requests.single.token, PageToken.empty);
+        expect(_groupIds(controller), ['a0', 'b0']);
+
+        if (sliced) await controller.whenSettled();
+      }
+    });
+
+    test(
+      'R5-1b: Grouped -> Flat restoreState with custom flat edge '
+      'does not poison _knownNodeIds and replaces on subsequent omit',
+      () async {
+        for (final sliced in [false, true]) {
+          final teamOption = GroupOption<_GroupItem, String>(
+            id: 'team',
+            valueBuilder: (r) => r.team,
+          );
+          final group = GroupManager<_GroupItem>(options: [teamOption]);
+          final requests = <PageRequest>[];
+          var generation = 0;
+          final controller = CollectionController<_GroupItem>(
+            keyOf: (r) => r.id,
+            group: group,
+            defaultPageSize: 20,
+            sliceThreshold: sliced ? 0 : null,
+            sliceBudget: Duration.zero,
+            dataLoader: (request) async {
+              requests.add(request);
+              generation++;
+              return PageResponse(
+                items: [(id: 'fresh_$generation', team: 'a')],
+                nextToken: const PageToken.offset(20),
+              );
+            },
+          );
+          addTearDown(() {
+            controller.dispose();
+            group.close();
+          });
+
+          controller.addAll(const [
+            (id: 'seed_a', team: 'a'),
+            (id: 'seed_b', team: 'b'),
+          ]);
+          // While grouped, only 'team:a' has an offset (no 'trailing').
+          controller.restoreState(
+            CollectionSnapshot(
+              pagination: PaginationSnapshot.fromOffsets(const {'team:a': 10}),
+            ),
+          );
+          // Grouped -> Flat restoreState: drops 'team:a' (known node, NOT
+          // stale) and sets custom flat edge 'feed': 20 (NOT poisoned in
+          // _knownNodeIds).
+          controller.restoreState(
+            CollectionSnapshot(
+              group: const GroupSnapshot.empty(),
+              pagination: PaginationSnapshot.fromOffsets(const {'feed': 20}),
+            ),
+          );
+          expect(controller.pagination.getToken('feed'), const OffsetToken(20));
+
+          // Flat restore omitting 'feed' MUST classify 'feed' as a top-level
+          // edge, set _edgesStale = true, and replace rows on next
+          // load(edge: PaginationEdge('feed')).
+          controller.restoreState(
+            const CollectionSnapshot(pagination: PaginationSnapshot.empty()),
+          );
+          expect(controller.pagination.getToken('feed'), PageToken.empty);
+
+          requests.clear();
+          await controller.load(edge: const PaginationEdge('feed'));
+          expect(requests, hasLength(1));
+          expect(requests.single.edge, const PaginationEdge('feed'));
+          expect(requests.single.token, PageToken.empty);
+          expect(
+            _groupIds(controller),
+            ['fresh_$generation'],
+            reason: 'stale rows must be replaced (sliced=$sliced)',
+          );
+
+          if (sliced) await controller.whenSettled();
+        }
+      },
+    );
+
+    test('R5-1 polish: manual ungrouping records directly-registered group '
+        'nodes before rebuilding', () async {
+      final teamOption = GroupOption<_GroupItem, String>(
+        id: 'team',
+        valueBuilder: (r) => r.team,
+      );
+      final group = GroupManager<_GroupItem>(options: [teamOption]);
+      final requests = <PageRequest>[];
+      final controller = CollectionController<_GroupItem>(
+        keyOf: (r) => r.id,
+        group: group,
+        defaultPageSize: 20,
+        dataLoader: (request) async {
+          requests.add(request);
+          return const PageResponse(
+            items: [(id: 'row_20', team: 'b')],
+            nextToken: PageToken.offset(40),
+          );
+        },
+      );
+      addTearDown(() {
+        controller.dispose();
+        group.close();
+      });
+
+      controller.add(const (id: 'a0', team: 'a'));
+      // Register 'team:a' directly on pagination (bypassing restoreState).
+      controller.pagination.restoreState(
+        PaginationSnapshot.fromOffsets(const {'trailing': 20, 'team:a': 10}),
+      );
+
+      // Manual ungroup fires _onGroupChanged() -> records 'team:a'.
+      teamOption.enabled = false;
+
+      // Flat restore omitting 'team:a' must NOT treat 'team:a' as a top-level
+      // edge or wipe 'trailing'.
+      controller.restoreState(
+        CollectionSnapshot(
+          pagination: PaginationSnapshot.fromOffsets(const {'trailing': 20}),
+        ),
+      );
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(20));
+
+      await controller.load();
+      expect(requests.single.token, const OffsetToken(20));
+      expect(_groupIds(controller), ['a0', 'row_20']);
+    });
+
+    test('R5-2a: restoreState inside batch() and configure() preserves '
+        'restored inverted selection on remote filter change, fires refresh, '
+        'and clears on subsequent remote filter mutation', () async {
+      for (final mode in ['batch', 'configure']) {
+        final status = Filter<_GroupItem, String>(
+          id: 'status',
+          test: (r, v) => r.team == v,
+          source: TransformSource.remote,
+        );
+        final filter = FilterManager<_GroupItem>(filters: [status]);
+        final loadedFilters = <Set<Object?>>[];
+        var refreshCallbacks = 0;
+        var listenerCalls = 0;
+        final controller = CollectionController<_GroupItem>(
+          keyOf: (r) => r.id,
+          filter: filter,
+          dataLoader: (request) async {
+            final values =
+                request.filters
+                    ?.where((f) => f.id == 'status')
+                    .expand((f) => f.values)
+                    .toSet() ??
+                const <Object?>{};
+            loadedFilters.add(values);
+            return const PageResponse(
+              items: [(id: 'r1', team: 'closed'), (id: 'r2', team: 'closed')],
+              nextToken: PageToken.end,
+            );
+          },
+        );
+        addTearDown(() {
+          controller.dispose();
+          filter.close();
+        });
+
+        controller.addAll(const [
+          (id: 'r1', team: 'open'),
+          (id: 'r2', team: 'open'),
+        ]);
+        status.add('open');
+        await Future<void>.delayed(Duration.zero);
+        loadedFilters.clear();
+
+        // Also seed an inverted selection on a non-default scope to verify it
+        // is still cleared when the remote filter changes.
+        controller.selection.selectAllExcept(
+          except: const {'r2'},
+          scope: 'other',
+        );
+
+        controller
+          ..addRemoteRefreshListener((_) => refreshCallbacks++)
+          ..addChangeListener(() => listenerCalls++);
+
+        final snapshot = CollectionSnapshot(
+          filter: FilterSnapshot.fromValues(const {
+            'status': ['closed'],
+          }),
+          selection: SelectionSnapshot.allExcept(const {'r1'}),
+        );
+
+        void runInMode(void Function() fn) {
+          if (mode == 'batch') {
+            controller.batch(fn);
+          } else {
+            controller.configure(fn);
+          }
+        }
+
+        listenerCalls = 0;
+        runInMode(() => controller.restoreState(snapshot));
+
+        if (mode == 'configure') {
+          expect(listenerCalls, 0, reason: 'configure must not notify');
+        }
+        expect(
+          controller.selection.isInverted(),
+          isTrue,
+          reason: '$mode must preserve restored inverted selection',
+        );
+        expect(controller.selection.excludedKeys(), const {'r1'});
+        expect(
+          controller.selection.isInverted(scope: 'other'),
+          isFalse,
+          reason: '$mode must still clear non-default stale inverted scopes',
+        );
+        expect(
+          refreshCallbacks,
+          1,
+          reason: '$mode must still fire remote refresh',
+        );
+
+        await Future<void>.delayed(Duration.zero);
+        expect(loadedFilters, [
+          const {'closed'},
+        ]);
+        // Selection stays intact after the remote refresh response lands.
+        expect(controller.selection.isInverted(), isTrue);
+        expect(controller.selection.excludedKeys(), const {'r1'});
+
+        // Now verify a subsequent remote filter change inside the SAME outer
+        // batch/configure STILL clears the restored inverted selection!
+        loadedFilters.clear();
+        refreshCallbacks = 0;
+        final snap2 = CollectionSnapshot(
+          filter: FilterSnapshot.fromValues(const {
+            'status': ['pending'],
+          }),
+          selection: SelectionSnapshot.allExcept(const {'r2'}),
+        );
+        runInMode(() {
+          controller.restoreState(snap2);
+          status.replaceAll(const ['archived']);
+        });
+
+        expect(
+          controller.selection.isInverted(),
+          isFalse,
+          reason: '$mode: later remote filter change must clear selection',
+        );
+        expect(controller.selection.isEmpty, isTrue);
+        expect(refreshCallbacks, 1);
+
+        await Future<void>.delayed(Duration.zero);
+        expect(loadedFilters, [
+          const {'archived'},
+        ]);
+
+        // Also verify reverting back to the pre-batch remote filter in the
+        // same outer batch clears the selection restored for the intermediate
+        // filter without a redundant refresh.
+        loadedFilters.clear();
+        refreshCallbacks = 0;
+        runInMode(() {
+          controller.restoreState(
+            CollectionSnapshot(
+              filter: FilterSnapshot.fromValues(const {
+                'status': ['draft'],
+              }),
+              selection: SelectionSnapshot.allExcept(const {'r1'}),
+            ),
+          );
+          status.replaceAll(const ['archived']);
+        });
+        expect(
+          controller.selection.isInverted(),
+          isFalse,
+          reason:
+              '$mode: reverting remote filter after restore must clear '
+              'restored inverted selection',
+        );
+        expect(refreshCallbacks, 0);
+      }
+    });
+
+    test('R5-2b: configure(() => restoreState(snapshot)) on a tree with local '
+        'filter preserves CollapseSnapshot.decidedInFilter', () async {
+      for (final nested in [false, true]) {
+        FilterManager<_TreeItem> makeFilter() => FilterManager<_TreeItem>(
+          filters: [
+            Filter<_TreeItem, String>(
+              id: 'match',
+              test: (r, v) => r.id.startsWith(v),
+            ),
+          ],
+        );
+
+        const items = <_TreeItem>[
+          (id: 'parentA', parent: null),
+          (id: 'hit_A', parent: 'parentA'),
+          (id: 'parentB', parent: null),
+          (id: 'hit_B', parent: 'parentB'),
+        ];
+
+        final sourceFilter = makeFilter();
+        final source = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          filter: sourceFilter,
+        )..addAll(items);
+        addTearDown(() {
+          source.dispose();
+          sourceFilter.close();
+        });
+
+        // Activate local filter -> both parentA and parentB auto-expand.
+        sourceFilter['match']!.add('hit_');
+        expect(source.isExpanded('parentA'), isTrue);
+        expect(source.isExpanded('parentB'), isTrue);
+
+        // Manually collapse parentA under the active filter.
+        source.setExpanded('parentA', expanded: false);
+        expect(source.isExpanded('parentA'), isFalse);
+        expect(source.isExpanded('parentB'), isTrue);
+
+        final snapshot = source.captureState();
+        expect(snapshot.collapse?.decidedInFilter, contains('parentA'));
+
+        // Restore into a fresh tree controller inside configure().
+        final targetFilter = makeFilter();
+        final target = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          filter: targetFilter,
+        )..addAll(items);
+        addTearDown(() {
+          target.dispose();
+          targetFilter.close();
+        });
+
+        var notifications = 0;
+        target.addChangeListener(() => notifications++);
+
+        if (nested) {
+          target.configure(
+            () => target.configure(() => target.restoreState(snapshot)),
+          );
+        } else {
+          target.configure(() => target.restoreState(snapshot));
+        }
+
+        expect(notifications, 0);
+        expect(
+          target.isExpanded('parentA'),
+          isFalse,
+          reason:
+              'decidedInFilter must keep parentA collapsed (nested=$nested)',
+        );
+        expect(target.isExpanded('parentB'), isTrue);
+        expect(
+          [for (final item in target.visibleItems) item.id],
+          ['parentA', 'parentB', 'hit_B'],
+        );
+      }
+    });
+
+    test('Polish: mid-restoreState disposal by a listener does not throw', () {
+      // 1. Controller listener disposes synchronously during batch flush.
+      final filter1 = FilterManager<_GroupItem>(
+        filters: [
+          Filter<_GroupItem, String>(id: 'team', test: (r, v) => r.team == v),
+        ],
+      );
+      final controller1 = CollectionController<_GroupItem>(
+        keyOf: (r) => r.id,
+        filter: filter1,
+      )..addAll(const [(id: 'a', team: 'x'), (id: 'b', team: 'y')]);
+      addTearDown(() {
+        controller1.dispose();
+        filter1.close();
+      });
+
+      controller1.addChangeListener(controller1.dispose);
+      expect(
+        () => controller1.restoreState(
+          CollectionSnapshot(
+            filter: FilterSnapshot.fromValues(const {
+              'team': ['x'],
+            }),
+            selection: SelectionSnapshot.fromKeys(const {'a'}),
+            collapse: const CollapseSnapshot.empty(),
+          ),
+        ),
+        returnsNormally,
+      );
+      expect(controller1.isDisposed, isTrue);
+
+      // 2. Filter listener disposes synchronously mid-batch in restoreState.
+      final filter2 = FilterManager<_GroupItem>(
+        filters: [
+          Filter<_GroupItem, String>(id: 'team', test: (r, v) => r.team == v),
+        ],
+      );
+      final controller2 = CollectionController<_GroupItem>(
+        keyOf: (r) => r.id,
+        filter: filter2,
+      )..addAll(const [(id: 'a', team: 'x')]);
+      addTearDown(() {
+        controller2.dispose();
+        filter2.close();
+      });
+
+      filter2.addChangeListener(controller2.dispose);
+      expect(
+        () => controller2.restoreState(
+          CollectionSnapshot(
+            filter: FilterSnapshot.fromValues(const {
+              'team': ['x'],
+            }),
+            pagination: PaginationSnapshot.fromOffsets(const {'trailing': 10}),
+            selection: SelectionSnapshot.fromKeys(const {'a'}),
+          ),
+        ),
+        returnsNormally,
+      );
+      expect(controller2.isDisposed, isTrue);
+    });
+
+    test('Polish: throwing keyOf on replacing page keeps _edgesStale true so '
+        'retry replaces stale rows', () async {
+      var throwOnBadKey = false;
+      var pageNumber = 0;
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) {
+          if (throwOnBadKey && r.id == 'bad') {
+            throw StateError('bad key');
+          }
+          return r.id;
+        },
+        defaultPageSize: 2,
+        dataLoader: (request) async {
+          pageNumber++;
+          if (pageNumber == 1) {
+            return const PageResponse(
+              items: [
+                (id: 'stale_1', parent: null),
+                (id: 'stale_2', parent: null),
+              ],
+              nextToken: PageToken.offset(2),
+            );
+          }
+          if (pageNumber == 2) {
+            return const PageResponse(
+              items: [(id: 'bad', parent: null)],
+              nextToken: PageToken.offset(2),
+            );
+          }
+          return const PageResponse(
+            items: [(id: 'fresh_1', parent: null)],
+            nextToken: PageToken.offset(2),
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await controller.load();
+      expect(_treeIds(controller), ['stale_1', 'stale_2']);
+
+      // refresh() brings a page whose keyOf throws: stale rows remain and
+      // _edgesStale MUST stay true!
+      throwOnBadKey = true;
+      await expectLater(controller.refresh(), throwsStateError);
+      expect(_treeIds(controller), ['stale_1', 'stale_2']);
+      expect(controller.pagination.getToken('trailing'), PageToken.empty);
+
+      // Retry load(): MUST replace ['stale_1', 'stale_2'] with ['fresh_1']
+      // instead of appending!
+      throwOnBadKey = false;
+      await controller.load();
+      expect(_treeIds(controller), ['fresh_1']);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(2));
+    });
+  });
 }

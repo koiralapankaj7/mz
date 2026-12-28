@@ -11,6 +11,7 @@ import 'package:mz_table/src/rendering/mz_text_cache.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_style.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
+import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
 /// The text of a [RenderMzTableRow]'s painted cells: the styles they
 /// resolve (the row's text style, each cell's style and look, the
@@ -29,10 +30,16 @@ final class MzRowText {
   /// The row whose cells these are.
   final RenderMzTableRow row;
 
-  static bool laysOutSame(MzCellStyle? a, MzCellStyle? b) =>
-      a?.textStyle == b?.textStyle &&
+  static bool laysOutSame(
+    MzCellStyle? a,
+    MzCellStyle? b, {
+    bool textMetricsOnly = false,
+  }) =>
       a?.padding == b?.padding &&
-      a?.alignment == b?.alignment;
+      a?.alignment == b?.alignment &&
+      (textMetricsOnly
+          ? mzSameStateTextMetrics(a?.textStyle, b?.textStyle)
+          : a?.textStyle == b?.textStyle);
 
   /// The text style a widget cell of [cell] builds in (its
   /// `DefaultTextStyle`), as a painted cell lays out its text: [rowText],
@@ -78,16 +85,11 @@ final class MzRowText {
   MzColumnStyle? columnStyleOf(MzRowCell cell) =>
       row.role == .data ? row.scope.style?.column?.call(cell.column.id) : null;
 
-  /// Resolves [cell]'s styles for this row, as it lays out; returns whether
-  /// its saving or enabled state changed.
-  bool restyle(MzRowCell cell) {
-    final (s, e) = (cell.saving, cell.enabled);
-    cell
-      ..style = cellStyleOf(cell)
-      ..columnStyle = columnStyleOf(cell)
-      ..enabled = row.cellEnabled(cell);
-    return cell.saving != s || cell.enabled != e;
-  }
+  /// Resolves [cell]'s styles and enabled state for this row.
+  void restyle(MzRowCell cell) => cell
+    ..style = cellStyleOf(cell)
+    ..columnStyle = columnStyleOf(cell)
+    ..enabled = row.cellEnabled(cell);
 
   /// Re-colors already laid-out painted cells when only paint-only theme
   /// properties (e.g. text or toggle icon colors during `MzAnimatedTableTheme`

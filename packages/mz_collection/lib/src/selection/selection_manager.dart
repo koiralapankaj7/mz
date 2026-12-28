@@ -980,9 +980,14 @@ class SelectionManager with ChangeListenable {
   /// Follows a collection that asks another question of its server: every row
   /// of the query before is no longer a selection.
   @internal
-  void queryChanged() {
+  void queryChanged({bool keepDefault = false, bool onlyDefault = false}) {
     final before = _byScope.length;
-    _byScope.removeWhere((_, ticks) => ticks.isQuery);
+    _byScope.removeWhere(
+      (scope, ticks) =>
+          ticks.isQuery &&
+          !(keepDefault && scope == null) &&
+          (!onlyDefault || scope == null),
+    );
     if (_byScope.length == before) return;
     _tidy();
     _changed(null);

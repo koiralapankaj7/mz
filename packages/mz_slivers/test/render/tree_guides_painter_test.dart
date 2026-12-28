@@ -1777,7 +1777,101 @@ void main() {
         expect(ctrl.debugCachedRestingShader, isNotNull);
       },
     );
+
+    testWidgets(
+      'overlapping active (traceOnActive: false) and hovered '
+      '(traceOnHover: true) branches pass non-null glowShader on shared rows',
+      (tester) async {
+        // Active branch spans rows 0..4 (activeIndex: 4).
+        // Hovering rail 1 on row 2 ('leafA') highlights sub-branch rows 1..3.
+        // Row 2 (y in 80..120) carries both active rail 0 and hovered rail 1.
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: const MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeColor: _activeColor,
+              hoverColor: _hoverColor,
+              activeIndex: 4,
+              highlight: MzTreeGuideHighlight(
+                traceOnActive: false,
+                glowGradient: LinearGradient(
+                  colors: [Color(0xfff59e0b), Color(0xfffef08a)],
+                ),
+                duration: Duration(milliseconds: 400),
+              ),
+            ),
+          ),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        // Hover rail 1 of row 2 ('leafA', y = 80..120, rail 1 x = 24..48).
+        await mouse.moveTo(const Offset(36, 100));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final sliver = _rawSliverRender(tester);
+        final lines = <(Offset, Offset, Shader?)>[];
+        final layer = ContainerLayer();
+        addTearDown(layer.dispose);
+        sliver.paint(
+          _RecordingPaintingContext(
+            layer,
+            _LineRecordingCanvas(lines),
+            const Rect.fromLTWH(0, 0, 400, 600),
+          ),
+          Offset.zero,
+        );
+
+        final row2Lines = lines.where(
+          (l) =>
+              l.$1.dy >= 80 &&
+              l.$1.dy <= 120 &&
+              l.$2.dy >= 80 &&
+              l.$2.dy <= 120,
+        );
+        expect(row2Lines, isNotEmpty);
+        expect(
+          row2Lines.any((l) => l.$3 != null),
+          isTrue,
+          reason:
+              'shared row 2 must paint hovered branch glow with non-null '
+              'glowShader even when overlapping active traceOnActive: false '
+              'branch',
+        );
+      },
+    );
   });
+}
+
+class _LineRecordingCanvas implements Canvas {
+  _LineRecordingCanvas(this.lines);
+
+  final List<(Offset, Offset, Shader?)> lines;
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    lines.add((p1, p2, paint.shader));
+  }
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
+}
+
+class _RecordingPaintingContext extends PaintingContext {
+  _RecordingPaintingContext(
+    super._containerLayer,
+    this._canvas,
+    super.estimatedBounds,
+  );
+
+  final Canvas _canvas;
+
+  @override
+  Canvas get canvas => _canvas;
 }
 
 class _FlakyOnceGradient extends Gradient {

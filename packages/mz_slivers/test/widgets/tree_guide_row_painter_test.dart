@@ -253,6 +253,81 @@ void main() {
       }
     },
   );
+
+  test(
+    'paint clears cached Paint shaders in finally when drawing throws',
+    () {
+      final painter = MzTreeGuideRowPainter();
+      addTearDown(painter.dispose);
+      const guides = MzTreeGuides.solid(
+        color: _rest,
+        hoverColor: _hover,
+        indent: 20,
+        highlight: MzTreeGuideHighlight(
+          glowGradient: LinearGradient(colors: [_hover, _active]),
+          duration: Duration(milliseconds: 400),
+        ),
+      );
+      painter
+        ..start(
+          guides,
+          first: 0,
+          last: 3,
+          itemCount: 4,
+          treeInfoAt: (i) => _RenderRows._infos[i],
+          hoveredIndex: 1,
+          glowProgress: 0.5,
+        )
+        ..moveTo(1, _RenderRows._infos[1]);
+
+      const rect = Rect.fromLTWH(0, 40, 200, 40);
+      final restShader = const LinearGradient(
+        colors: [_rest, _active],
+      ).createShader(rect);
+      final glowShader = const LinearGradient(
+        colors: [_hover, _active],
+      ).createShader(rect);
+      final throwing = _ThrowingLineCanvas();
+      expect(
+        () => painter.paint(
+          throwing,
+          rect,
+          restingShader: restShader,
+          glowShader: glowShader,
+        ),
+        throwsStateError,
+      );
+      restShader.dispose();
+      glowShader.dispose();
+
+      // Subsequent paint with null shaders must not retain disposed shaders.
+      final recorded = <Shader?>[];
+      painter.paint(_ShaderCaptureCanvas(recorded), rect);
+      expect(recorded, isNotEmpty);
+      expect(recorded.every((s) => s == null), isTrue);
+    },
+  );
+}
+
+class _ThrowingLineCanvas implements Canvas {
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) =>
+      throw StateError('canvas failure');
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
+}
+
+class _ShaderCaptureCanvas implements Canvas {
+  _ShaderCaptureCanvas(this.shaders);
+
+  final List<Shader?> shaders;
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) => shaders.add(paint.shader);
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
 }
 
 class _FlakyOnceGradient extends Gradient {
