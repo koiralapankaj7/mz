@@ -2483,7 +2483,7 @@ class CollectionController<T> with ChangeListenable {
         item,
         hasNew: hasNew,
         () {
-          remove(newKey);
+          if (hasNew) remove(newKey);
           final index = sourceIndexOf(key);
           remove(key);
           if (parent != null) _places.loadedParents[newKey] = parent;

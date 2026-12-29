@@ -1580,10 +1580,10 @@ class EventManager<T> {
   }) {
     for (final entry in affected) {
       entry._superseded = true;
-      final token = entry._event.token;
       try {
         EventCallbackErrors()
           ..invoke(() {
+            final token = entry._event.token;
             if (token != null &&
                 !identical(token, incomingToken) &&
                 !_ownership.hasOtherAdmissionsForToken(
@@ -1615,26 +1615,29 @@ class EventManager<T> {
       ...queued,
       if (active != null && !active.isTerminated) active,
     ];
-    for (final entry in queued) {
+    final errors = EventCallbackErrors();
+    void cancelEntry(_QueuedEvent<T, BaseEvent<T>> entry) {
       cancelled = true;
-      final token = entry._event.token;
-      if (token != null &&
-          !_ownership.hasOtherAdmissionsForToken(token, excluding: affected)) {
-        token.cancel(reason: reason, retriable: false);
-      }
-      entry.cancel(reason, this, retriable: false);
-      _operations?._markCancelled(key, entry);
+      errors
+        ..invoke(() {
+          final token = entry._event.token;
+          if (token != null &&
+              !_ownership.hasOtherAdmissionsForToken(
+                token,
+                excluding: affected,
+              )) {
+            token.cancel(reason: reason, retriable: false);
+          }
+        })
+        ..invoke(() => entry.cancel(reason, this, retriable: false))
+        ..invoke(() => _operations?._markCancelled(key, entry));
     }
+
+    queued.forEach(cancelEntry);
     if (active != null && !active.isTerminated) {
-      cancelled = true;
-      final token = active._event.token;
-      if (token != null &&
-          !_ownership.hasOtherAdmissionsForToken(token, excluding: affected)) {
-        token.cancel(reason: reason, retriable: false);
-      }
-      active.cancel(reason, this, retriable: false);
-      _operations?._markCancelled(key, active);
+      cancelEntry(active);
     }
+    errors.rethrowIfPresent();
     return cancelled;
   }
 

@@ -1943,6 +1943,122 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'shimmer saving and row gradient fill reset _fill.color to opaque '
+      '0xFFFFFFFF after translucent/transparent fills',
+      (tester) async {
+        const rowGrad = LinearGradient(
+          colors: [Color(0xFF112233), Color(0xFF445566)],
+        );
+        await pumpApp(
+          tester,
+          SizedBox(
+            width: 360,
+            height: 160,
+            child: MzTableTheme(
+              data: const MzTableThemeData(
+                cellTheme: MzTableCellThemeData(
+                  savingStyle: MzCellSavingStyle.shimmer,
+                  savingColor: Color(0xFF0077CC),
+                  savingPeriod: Duration(milliseconds: 600),
+                ),
+              ),
+              child: MzTable.builder(
+                rowCount: 2,
+                rowKey: (i) => i,
+                itemExtent: 40,
+                style: MzTableStyle(
+                  row: (i) => MzRowStyle(
+                    decoration: WidgetStatePropertyAll(
+                      i == 0
+                          ? const MzRowDecoration(color: Color(0x0A000000))
+                          : const MzRowDecoration(
+                              color: Color(0x10FF0000),
+                              gradient: rowGrad,
+                            ),
+                    ),
+                  ),
+                ),
+                editing: const MzTableEditing(
+                  saving: {
+                    0: {'b', 'w'},
+                  },
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'a',
+                    width: const MzColumnWidth.fixed(100),
+                    text: (i) => 'a$i',
+                    // Transparent fill immediately before saving cell 'b'
+                    // leaves _fill.color alpha at 0x00 if shimmer omits reset.
+                    cellStyle: const MzCellStyle(
+                      background: WidgetStatePropertyAll(Color(0x00FF0000)),
+                    ),
+                  ),
+                  MzColumn(
+                    id: 'b',
+                    width: const MzColumnWidth.fixed(120),
+                    text: (i) => 'b$i',
+                  ),
+                  MzColumn(
+                    id: 'w',
+                    width: const MzColumnWidth.fixed(120),
+                    cellBuilder: (_, cell) => Text('w${cell.row}'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+
+        List<(Rect, Color, ui.Shader)> shaderDraws(RenderMzTableRow row) {
+          final draws = <(Rect, Color, ui.Shader)>[];
+          expect(
+            row,
+            paints..everything((method, args) {
+              if ((method == #drawRect || method == #drawRRect) &&
+                  args[1] is Paint) {
+                final paint = args[1] as Paint;
+                if (paint.shader case final sh?) {
+                  final rect = args[0] is RRect
+                      ? (args[0] as RRect).outerRect
+                      : args[0] as Rect;
+                  draws.add((rect, paint.color, sh));
+                }
+              }
+              return true;
+            }),
+          );
+          return draws;
+        }
+
+        // Row 0: both painted cell 'b' and widget cell 'w' shimmer with full
+        // opaque _fill.color (alpha 0xFF) despite preceding transparent fill.
+        final row0 = rowsOf(
+          tester,
+          role: MzTableRowRole.data,
+        ).firstWhere((r) => r.index == 0);
+        final shimmerDraws = shaderDraws(row0);
+        expect(shimmerDraws, hasLength(2));
+        for (final (_, color, shader) in shimmerDraws) {
+          expect(color, const Color(0xFFFFFFFF));
+          expect(shader.debugDisposed, isTrue);
+        }
+
+        // Row 1: MzRowDecoration with both translucent color and gradient
+        // paints the gradient with opaque _fill.color (alpha 0xFF).
+        final row1 = rowsOf(
+          tester,
+          role: MzTableRowRole.data,
+        ).firstWhere((r) => r.index == 1);
+        final gradDraws = shaderDraws(row1);
+        expect(gradDraws, hasLength(1));
+        expect(gradDraws.single.$2, const Color(0xFFFFFFFF));
+        expect(gradDraws.single.$3.debugDisposed, isTrue);
+      },
+    );
   });
 }
 

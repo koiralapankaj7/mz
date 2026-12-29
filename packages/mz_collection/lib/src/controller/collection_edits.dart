@@ -1071,14 +1071,22 @@ class CollectionEdits<T> with ChangeListenable {
     final isAdded = _added.remove(key) || replaced != null || returned != null;
     final isReturned = _returned.remove(key);
     final isEditedByCallback = _editedByCallbacks.remove(key);
-    if (row.isKnown) return;
-    if (isEditedByCallback) _editedByCallbacks.add(newKey);
-    if (isAdded) {
-      _added.add(newKey);
-    } else if (fields != null) {
-      _originals[newKey] = _withKey(fields, newKey)!;
+    if (isAdded && row.now != null && _removed.containsKey(newKey)) {
+      _lost.remove(newKey);
+      _replaced[newKey] = _removed.remove(newKey)!;
+      _returned.add(newKey);
+      if (row.isKnown) return;
+      if (isEditedByCallback) _editedByCallbacks.add(newKey);
+    } else {
+      if (row.isKnown) return;
+      if (isEditedByCallback) _editedByCallbacks.add(newKey);
+      if (isAdded) {
+        _added.add(newKey);
+      } else if (fields != null) {
+        _originals[newKey] = _withKey(fields, newKey)!;
+      }
+      if (isReturned) _returned.add(newKey);
     }
-    if (isReturned) _returned.add(newKey);
     if (unsettled == null) return;
     _unsettled[newKey] = unsettled;
     for (final MapEntry(key: field, value: ofField) in unsettled.entries) {

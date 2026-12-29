@@ -286,38 +286,81 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   @override
   void publishState(EventState state) {
     final ctrl = _event._stateControllerField;
-    if (ctrl != null) {
-      // A reentrant release cannot replace the terminal state that caused it.
-      if (state.isTerminal && ctrl.isTerminal) return;
-      ctrl.value = state;
-    } else {
-      if (state.isTerminal && (_event._inlineState?.isTerminal ?? false)) {
-        return;
+    final alreadyTerminal =
+        state.isTerminal &&
+        (ctrl != null
+            ? ctrl.isTerminal
+            : (_event._inlineState?.isTerminal ?? false));
+    Object? firstError;
+    StackTrace? firstStack;
+    if (!alreadyTerminal) {
+      if (ctrl != null) {
+        try {
+          ctrl.value = state;
+        } on Object catch (error, stackTrace) {
+          firstError = error;
+          firstStack = stackTrace;
+        }
+      } else {
+        _event._inlineState = state;
       }
-      _event._inlineState = state;
+      if (EventManager._isDebug) _event._recordState(state);
     }
-    if (EventManager._isDebug) _event._recordState(state);
-    final isLive = !isTerminated && !isCancelled;
-    if (state is EventStart && isLive) _attemptCount++;
-    // Who hears it can cancel this, so it is told before the action starts.
-    if (_key case final key?) {
-      final manager = _owningManager;
-      switch (state) {
-        case EventStart() when isLive:
-          manager!.operations._markRunning(key, this, attempt: _attemptCount);
-        case EventRetry(:final attempt) when isLive:
-          manager!.operations._markRetrying(
-            key,
-            this,
-            attempt: attempt,
-            error: _lastFailure,
-          );
-        case EventCancel():
-          manager?._operations?._markCancelled(key, this);
-        case _:
-      }
+    switch (state) {
+      case EventStart():
+        try {
+          if (!isTerminated && !isCancelled) {
+            _attemptCount++;
+            // Who hears it can cancel this, so it is told before the action
+            // starts.
+            if (_key case final key?) {
+              _owningManager!.operations._markRunning(
+                key,
+                this,
+                attempt: _attemptCount,
+              );
+            }
+          }
+        } on Object catch (error, stackTrace) {
+          firstError ??= error;
+          firstStack ??= stackTrace;
+        }
+      case EventRetry(:final attempt):
+        try {
+          if (!isTerminated && !isCancelled) {
+            if (_key case final key?) {
+              _owningManager!.operations._markRetrying(
+                key,
+                this,
+                attempt: attempt,
+                error: _lastFailure,
+              );
+            }
+          }
+        } on Object catch (error, stackTrace) {
+          firstError ??= error;
+          firstStack ??= stackTrace;
+        }
+      case EventCancel():
+        if (_key case final key?) {
+          try {
+            _owningManager?._operations?._markCancelled(key, this);
+          } on Object catch (error, stackTrace) {
+            firstError ??= error;
+            firstStack ??= stackTrace;
+          }
+        }
+        try {
+          _run?.ended();
+        } on Object catch (error, stackTrace) {
+          firstError ??= error;
+          firstStack ??= stackTrace;
+        }
+      case _:
     }
-    if (state is EventCancel) _run?.ended();
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
+    }
   }
 
   @override
@@ -362,10 +405,12 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
         : (_event._inlineState?.isPaused ?? false);
     if (batch == null) manager.logger?.addEvent(_event);
     publishState(EventState.queue());
-    if (_key case final key?) {
-      manager.operations._markQueued(key, this);
+    if (!isTerminated && !isCancelled) {
+      if (_key case final key?) {
+        manager.operations._markQueued(key, this);
+      }
+      if (pausedBeforeAdmission) _event._stateController._onPause();
     }
-    if (pausedBeforeAdmission) _event._stateController._onPause();
   }
 
   @override

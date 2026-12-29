@@ -323,22 +323,14 @@ final class MzRowCellPainter {
     MzRowDecoration dec, [
     BorderRadius? radius,
   ]) {
-    if (dec.gradient == null && dec.color == null) return;
-    final shader = dec.gradient?.createShader(
-      rect,
-      textDirection: row.textDirection,
-    );
-    final p = _fill
-      ..blendMode = dec.blendMode ?? .srcOver
-      ..color = dec.color ?? const Color(0xff000000)
-      ..shader = shader;
-    try {
+    if (dec.gradient case final g?) {
+      _paintShader(canvas(), rect, g, radius, dec.blendMode);
+    } else if (dec.color case final c?) {
+      final p = _fill
+        ..blendMode = dec.blendMode ?? .srcOver
+        ..color = c;
       _drawRect(canvas(), rect, p, radius);
-    } finally {
-      p
-        ..shader = null
-        ..blendMode = .srcOver;
-      shader?.dispose();
+      p.blendMode = .srcOver;
     }
   }
 
@@ -532,16 +524,29 @@ final class MzRowCellPainter {
 
   void _paintGradient(MzCanvasOf canvas, Rect rect, MzCellStyle style) {
     if (style.gradient case final g?) {
-      final shader = g.createShader(rect, textDirection: row.textDirection);
-      final p = _fill
-        ..color = const Color(0xff000000)
-        ..shader = shader;
-      try {
-        _drawRect(canvas(), rect, p, style.borderRadius);
-      } finally {
-        p.shader = null;
-        shader.dispose();
-      }
+      _paintShader(canvas(), rect, g, style.borderRadius);
+    }
+  }
+
+  void _paintShader(
+    Canvas canvas,
+    Rect rect,
+    Gradient gradient, [
+    BorderRadius? radius,
+    BlendMode? blendMode,
+  ]) {
+    final sh = gradient.createShader(rect, textDirection: row.textDirection);
+    final p = _fill
+      ..blendMode = blendMode ?? .srcOver
+      ..color = const Color(0xFFFFFFFF)
+      ..shader = sh;
+    try {
+      _drawRect(canvas, rect, p, radius);
+    } finally {
+      p
+        ..shader = null
+        ..blendMode = .srcOver;
+      sh.dispose();
     }
   }
 
@@ -1121,17 +1126,15 @@ final class MzRowCellPainter {
         }
         final c = row.rtl ? 1.5 - p * 2.0 : -0.5 + p * 2.0;
         final z = color.withValues(alpha: 0);
-        final sh = LinearGradient(
-          begin: Alignment(c - 0.5, 0),
-          end: Alignment(c + 0.5, 0),
-          colors: [z, color.withValues(alpha: 0.18), z],
-        ).createShader(rect);
-        try {
-          canvas.drawRect(rect, _fill..shader = sh);
-        } finally {
-          _fill.shader = null;
-          sh.dispose();
-        }
+        _paintShader(
+          canvas,
+          rect,
+          LinearGradient(
+            begin: Alignment(c - 0.5, 0),
+            end: Alignment(c + 0.5, 0),
+            colors: [z, color.withValues(alpha: 0.18), z],
+          ),
+        );
       case .spinner:
         final b = box(12);
         final tr = _stroke

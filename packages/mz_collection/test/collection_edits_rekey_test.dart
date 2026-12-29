@@ -176,6 +176,120 @@ void main() {
     rows.rekey('tmp', _row('3', 1));
   });
 
+  group('rekeying an added row onto a removed accepted key', () {
+    test('moves the key out of removedKeys and preserves undo, redo, '
+        'and revert', () async {
+      final rows = list([_row('k1', 1, 'a'), _row('k2', 2, 'b')]);
+      final edits = CollectionEdits(rows);
+      addTearDown(edits.dispose);
+
+      edits
+        ..remove('k2')
+        ..add(_row('tmp', 9, 'new'));
+      expect(edits.removedKeys, {'k2'});
+      expect(edits.dirtyKeys, {'tmp'});
+
+      expect(rows.rekey('tmp', _row('k2', 9, 'new')), isTrue);
+      expect(edits.removedKeys, isEmpty);
+      expect(edits.dirtyKeys, {'k2'});
+      expect(edits.isDirty, isTrue);
+      expect(edits.isDirtyAt('k2'), isTrue);
+
+      await edits.undo();
+      expect(rows.containsKey('k2'), isFalse);
+      expect(edits.removedKeys, {'k2'});
+      expect(edits.dirtyKeys, isEmpty);
+
+      await edits.undo();
+      expect(rows['k2'], _row('k2', 2, 'b'));
+      expect(edits.isDirty, isFalse);
+      expect(edits.removedKeys, isEmpty);
+      expect(edits.dirtyKeys, isEmpty);
+
+      await edits.redo();
+      await edits.redo();
+      expect(rows['k2'], _row('k2', 9, 'new'));
+      expect(edits.removedKeys, isEmpty);
+      expect(edits.dirtyKeys, {'k2'});
+
+      await edits.revert();
+      expect(rows.sourceItems, [_row('k1', 1, 'a'), _row('k2', 2, 'b')]);
+      expect(edits.isDirty, isFalse);
+      expect(edits.removedKeys, isEmpty);
+      expect(edits.dirtyKeys, isEmpty);
+    });
+
+    test('restores accepted baseline cleanly when history overflows and when '
+        'tmp was edited back to accepted values', () async {
+      final rows = list([_row('k1', 1, 'a'), _row('k2', 2, 'b')]);
+      final edits = CollectionEdits(rows);
+      addTearDown(edits.dispose);
+
+      edits
+        ..remove('k2')
+        ..add(_row('tmp', 9, 'b'))
+        ..setFields([FieldChange('tmp', _qty, 2)]);
+      expect(rows.rekey('tmp', _row('k2', 2, 'b')), isTrue);
+      expect(edits.removedKeys, isEmpty);
+      expect(edits.dirtyKeys, {'k2'});
+
+      await edits.undo();
+      expect(rows['k2']!.qty, 9);
+      await edits.undo();
+      expect(rows.containsKey('k2'), isFalse);
+      expect(edits.removedKeys, {'k2'});
+      await edits.undo();
+      expect(rows['k2'], _row('k2', 2, 'b'));
+      expect(edits.isDirty, isFalse);
+      expect(edits.removedKeys, isEmpty);
+      expect(edits.dirtyKeys, isEmpty);
+
+      // With history eviction (maxEntries: 1), revert still restores k2.
+      final rows2 = list([_row('k1', 1, 'a'), _row('k2', 2, 'b')]);
+      final edits2 = CollectionEdits(rows2, maxEntries: 1);
+      addTearDown(edits2.dispose);
+      edits2
+        ..remove('k2')
+        ..add(_row('tmp', 9, 'new'));
+      expect(rows2.rekey('tmp', _row('k2', 9, 'new')), isTrue);
+      expect(edits2.removedKeys, isEmpty);
+      expect(edits2.dirtyKeys, {'k2'});
+      await edits2.revert();
+      expect(rows2.sourceItems, [_row('k1', 1, 'a'), _row('k2', 2, 'b')]);
+      expect(edits2.isDirty, isFalse);
+    });
+
+    test('moves key out of removedKeys even when removed key had prior field '
+        'edits', () async {
+      final rows = list([_row('k1', 1, 'a'), _row('k2', 2, 'b')]);
+      final edits = CollectionEdits(rows);
+      addTearDown(edits.dispose);
+
+      edits
+        ..setFields([FieldChange('k2', _qty, 5)])
+        ..remove('k2')
+        ..add(_row('tmp', 9, 'new'));
+      expect(rows.rekey('tmp', _row('k2', 9, 'new')), isTrue);
+      expect(edits.removedKeys, isEmpty);
+      expect(edits.dirtyKeys, {'k2'});
+
+      await edits.undo();
+      expect(rows.containsKey('k2'), isFalse);
+      expect(edits.removedKeys, {'k2'});
+
+      await edits.undo();
+      expect(rows['k2'], _row('k2', 5, 'b'));
+      expect(edits.dirtyKeys, {'k2'});
+      expect(edits.dirtyFieldsOf('k2'), {'qty'});
+
+      await edits.undo();
+      expect(rows['k2'], _row('k2', 2, 'b'));
+      expect(edits.isDirty, isFalse);
+      expect(edits.removedKeys, isEmpty);
+      expect(edits.dirtyKeys, isEmpty);
+    });
+  });
+
   test('random edits, rows added with temporary keys, many keys', () async {
     final bad = <String>[];
     for (final seed in fuzzSeeds(3000)) {

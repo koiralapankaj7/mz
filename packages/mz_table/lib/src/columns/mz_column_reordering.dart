@@ -337,11 +337,11 @@ class MzColumnReorderEnd extends MzColumnReorderEvent {
 // ---- The move, pure functions of the plan ---------------------------------
 
 /// Returns whether [anchor] may move to [target]'s position under [behavior]
-/// for [solution].
+/// for [solution] (or [plan]'s declared pins when [solution] is `null`).
 @internal
 bool mzCanReorder(
   MzColumnPlan plan,
-  MzColumnSolution solution,
+  MzColumnSolution? solution,
   MzColumn anchor,
   MzColumn target,
   MzColumnReorderBehavior behavior,
@@ -351,8 +351,9 @@ bool mzCanReorder(
       !target.can(.reorder)) {
     return false;
   }
-  final sameRegion =
-      solution.regionOf(anchor.id) == solution.regionOf(target.id);
+  final sameRegion = solution == null
+      ? plan.pinOf(anchor) == plan.pinOf(target)
+      : solution.regionOf(anchor.id) == solution.regionOf(target.id);
   return switch (behavior) {
     // A column that is not pinnable keeps its section.
     .all => anchor.can(.pin) || sameRegion,
@@ -420,6 +421,53 @@ Object _groupEdgeId(
   return after ? ids.last : ids.first;
 }
 
+List<Object> _movedBeside(
+  MzColumnPlan plan,
+  MzColumn col,
+  MzColumn target, {
+  required bool after,
+  List<Object>? order,
+}) {
+  final edge = _groupEdgeId(plan, col, target, after: after);
+  return mzMovedOrder(
+    order ?? mzLeafOrder(plan),
+    col.id,
+    before: after ? null : edge,
+    after: after ? edge : null,
+  );
+}
+
+/// Computes the [MzColumnReorderEnd] for moving column [id] to [toIndex] in
+/// [plan]'s declaration leaf order under [behavior], enforcing section, group,
+/// pin, and foreign-group boundary rules; returns `null` when disallowed or a
+/// no-op.
+@internal
+MzColumnReorderEnd? mzMoveColumn(
+  MzColumnPlan plan,
+  Object id,
+  int toIndex,
+  MzColumnReorderBehavior behavior,
+) {
+  final order = mzLeafOrder(plan);
+  final (c, from) = (plan.columnById(id), order.indexOf(id));
+  if (c == null || from < 0) return null;
+  final to = toIndex.clamp(0, order.length - 1);
+  final target = plan.columnById(order[to]);
+  if (target == null || !mzCanReorder(plan, null, c, target, behavior)) {
+    return null;
+  }
+  final moved = _movedBeside(plan, c, target, after: to > from, order: order);
+  final pin = plan.pinOf(target);
+  if (listEquals(moved, order) && pin == plan.pinOf(c)) return null;
+  return MzColumnReorderEnd(
+    columnId: id,
+    from: from,
+    to: moved.indexOf(id),
+    pin: pin,
+    order: .unmodifiable(moved),
+  );
+}
+
 /// Computes where [dragged] drops after moving [travel] logical pixels along
 /// the header row: the order and pin it gets, the column it lands beside and
 /// whether after that one. Returns `null` if it stays in place.
@@ -482,7 +530,6 @@ Object _groupEdgeId(
   final after = towardsEnd || before == null;
   final target = after ? last : before;
   if (target == null) return null;
-  final edgeId = _groupEdgeId(plan, dragged, target, after: after);
   final anchorId = _groupEdgeId(
     plan,
     dragged,
@@ -491,11 +538,12 @@ Object _groupEdgeId(
     shown: {for (final c in shown) c.id},
   );
   final baseOrder = mzLeafOrder(plan);
-  final order = mzMovedOrder(
-    baseOrder,
-    dragged.id,
-    before: after ? null : edgeId,
-    after: after ? edgeId : null,
+  final order = _movedBeside(
+    plan,
+    dragged,
+    target,
+    after: after,
+    order: baseOrder,
   );
   final targetRegion = solution.regionOf(target.id);
   final pin = targetRegion == region ? dragged.pin : targetRegion;
@@ -521,13 +569,7 @@ Object _groupEdgeId(
   for (var i = at + step; i >= 0 && i < shown.length; i += step) {
     final target = shown[i];
     if (!mzCanReorder(plan, solution, column, target, behavior)) continue;
-    final edge = _groupEdgeId(plan, column, target, after: !towardsStart);
-    final order = mzMovedOrder(
-      mzLeafOrder(plan),
-      column.id,
-      before: towardsStart ? edge : null,
-      after: towardsStart ? null : edge,
-    );
+    final order = _movedBeside(plan, column, target, after: !towardsStart);
     final targetRegion = solution.regionOf(target.id);
     final pin = targetRegion == solution.regionOf(column.id)
         ? column.pin
@@ -1005,32 +1047,23 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
         draggedId: column.id,
         dropTarget: dropTarget,
       );
-      final order = drop?.$1 ?? mzLeafOrder(plan);
-      reordering.onReorder(
-        MzColumnReorderUpdate(
-          columnId: column.id,
-          from: from,
-          to: order.indexOf(column.id),
-          pin: dropTarget?.pin ?? column.pin,
-        ),
-      );
-      return;
+    } else {
+      final next = drop == null
+          ? MzColumnPreview(draggedId: column.id)
+          : MzColumnPreview(
+              order: drop.$1,
+              pins: drop.$2 == column.pin ? const {} : {column.id: drop.$2},
+              draggedId: column.id,
+              dropTarget: dropTarget,
+            );
+      if (listEquals(next.order, shown?.order) &&
+          mapEquals(next.pins, shown?.pins ?? const {}) &&
+          next.dropTarget == shown?.dropTarget) {
+        return;
+      }
+      _showMove(next, column.id, width);
     }
-    final next = drop == null
-        ? MzColumnPreview(draggedId: column.id)
-        : MzColumnPreview(
-            order: drop.$1,
-            pins: drop.$2 == column.pin ? const {} : {column.id: drop.$2},
-            draggedId: column.id,
-            dropTarget: dropTarget,
-          );
-    if (listEquals(next.order, shown?.order) &&
-        mapEquals(next.pins, shown?.pins ?? const {}) &&
-        next.dropTarget == shown?.dropTarget) {
-      return;
-    }
-    _showMove(next, column.id, width);
-    final order = next.order ?? mzLeafOrder(plan);
+    final order = drop?.$1 ?? mzLeafOrder(plan);
     reordering.onReorder(
       MzColumnReorderUpdate(
         columnId: column.id,
@@ -1109,17 +1142,11 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
       } else if (!validPending) {
         order = mzLeafOrder(plan);
       } else {
-        final edgeId = _groupEdgeId(
+        order = _movedBeside(
           plan,
           moved!.$1,
           targetCol,
           after: pendingDrop.after,
-        );
-        order = mzMovedOrder(
-          mzLeafOrder(plan),
-          id,
-          before: pendingDrop.after ? null : edgeId,
-          after: pendingDrop.after ? edgeId : null,
         );
       }
       // Clear preview before external callback so synchronous unmount cannot

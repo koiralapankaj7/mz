@@ -19,6 +19,7 @@ class _SyncEvent extends BaseEvent<void> {
     this.policy,
     this.eventPriority = 0,
     this.eventRetryPolicy,
+    this.eventTimeout,
   });
 
   final FutureOr<Object?> Function(EventManager<void> manager) _action;
@@ -26,6 +27,7 @@ class _SyncEvent extends BaseEvent<void> {
   final KeyConflictPolicy? policy;
   final int eventPriority;
   final RetryPolicy? eventRetryPolicy;
+  final Duration? eventTimeout;
 
   @override
   Object? get concurrencyKey => key;
@@ -38,6 +40,9 @@ class _SyncEvent extends BaseEvent<void> {
 
   @override
   RetryPolicy? get retryPolicy => eventRetryPolicy;
+
+  @override
+  Duration? get timeout => eventTimeout;
 
   @override
   FutureOr<Object?> buildAction(EventManager<void> manager) => _action(manager);
@@ -113,7 +118,10 @@ class _CellSave extends MapSave<void> {
     required this.cellKey,
     required Object? newValue,
     required this.onCommit,
+    super.token,
     this.eventRetryPolicy,
+    this.eventTimeout,
+    this.eventKeepsFailure = false,
     this.onConfirmCallback,
     this.onFailedCallback,
     this.throwInShow = false,
@@ -125,6 +133,8 @@ class _CellSave extends MapSave<void> {
   final Object? cellKey;
   final FutureOr<Object?> Function(EventManager<void> manager) onCommit;
   final RetryPolicy? eventRetryPolicy;
+  final Duration? eventTimeout;
+  final bool eventKeepsFailure;
   final void Function(Object? result)? onConfirmCallback;
   final void Function(BaseError error)? onFailedCallback;
   final bool throwInShow;
@@ -138,6 +148,12 @@ class _CellSave extends MapSave<void> {
 
   @override
   RetryPolicy? get retryPolicy => eventRetryPolicy;
+
+  @override
+  Duration? get timeout => eventTimeout;
+
+  @override
+  bool get keepsFailure => eventKeepsFailure;
 
   @override
   BaseEvent<void> cloneForRetry() => cloneOnRetry
@@ -1837,6 +1853,683 @@ void main() {
       },
     );
   });
+
+  group(
+    'Round 12 hardening: throwing cancel observers and tracker cleanup',
+    () {
+      for (final variant in ['stateListener', 'tokenListener', 'both']) {
+        test(
+          'operations.cancelKey cancels all queued and active entries without '
+          'orphaning when e1 throws ($variant)',
+          () async {
+            final manager = EventManager<void>(mode: const Keyed());
+            addTearDown(manager.disposeAsync);
+
+            final ops = manager.operations;
+            final activeGate = Completer<Object?>();
+            final token0 = EventToken();
+            final token1 = EventToken();
+            final token2 = EventToken();
+            final stateBoom = StateError('e1-onCancel-boom-$variant');
+            final tokenBoom = StateError('e1-token-boom-$variant');
+
+            if (variant == 'tokenListener' || variant == 'both') {
+              token1.addStateListener(() => throw tokenBoom);
+            }
+
+            final e0 = _SyncEvent(
+              (_) => activeGate.future,
+              key: 'A1',
+              token: token0,
+            );
+            var e1Ran = false;
+            final e1 = _SyncEvent(
+              (_) {
+                e1Ran = true;
+                return 'e1';
+              },
+              key: 'A1',
+              token: token1,
+            );
+            if (variant == 'stateListener' || variant == 'both') {
+              e1.listen(onCancel: (_) => throw stateBoom);
+            }
+            var e2Ran = false;
+            final e2 = _SyncEvent(
+              (_) {
+                e2Ran = true;
+                return 'e2';
+              },
+              key: 'A1',
+              token: token2,
+            );
+
+            final f0 = _asFuture(manager.enqueue(e0));
+            final f1 = _asFuture(manager.enqueue(e1));
+            final f2 = _asFuture(manager.enqueue(e2));
+
+            expect(ops.statusOf('A1').status, OperationStatus.running);
+            expect(ops.statusOf('A1').event, same(e0));
+            expect(manager.queueLength, 2);
+            expect(manager.ownedAdmissionCount, 3);
+
+            final expectedBoom = variant == 'stateListener'
+                ? stateBoom
+                : tokenBoom;
+            expect(
+              () => ops.cancelKey('A1', reason: 'user-abort'),
+              throwsA(same(expectedBoom)),
+            );
+
+            // Every admission (e0, e1, e2) must complete cleanly without
+            // hanging, leak no ownership, and report EventCancel.
+            expect(await f0.timeout(const Duration(seconds: 2)), isNull);
+            expect(await f1.timeout(const Duration(seconds: 2)), isNull);
+            expect(await f2.timeout(const Duration(seconds: 2)), isNull);
+
+            expect(e1Ran, isFalse);
+            expect(e2Ran, isFalse);
+            expect(e0.state, isA<EventCancel>());
+            expect(e1.state, isA<EventCancel>());
+            expect(e2.state, isA<EventCancel>());
+            expect(token0.isCancelled, isTrue);
+            expect(token1.isCancelled, isTrue);
+            expect(token2.isCancelled, isTrue);
+            expect(manager.queueLength, 0);
+            expect(manager.ownedAdmissionCount, 0);
+            expect(manager.ownedTokenCount, 0);
+
+            // OperationTracker must not stay wedged in running.
+            expect(ops.statusOf('A1').status, OperationStatus.idle);
+            expect(ops.isKeyBusy('A1'), isFalse);
+            expect(ops.hasActive, isFalse);
+
+            // A subsequent event on 'A1' runs cleanly and reports statuses.
+            final statuses = <OperationStatus>[];
+            ops.addKeyListener(
+              'A1',
+              () => statuses.add(ops.statusOf('A1').status),
+            );
+            final nextGate = Completer<Object?>();
+            final fNext = _asFuture(
+              manager.enqueue(_SyncEvent((_) => nextGate.future, key: 'A1')),
+            );
+            expect(statuses, [OperationStatus.queued, OperationStatus.running]);
+            nextGate.complete('next-ok');
+            expect(await fNext, 'next-ok');
+            expect(statuses, [
+              OperationStatus.queued,
+              OperationStatus.running,
+              OperationStatus.idle,
+            ]);
+
+            // Drain activeGate so physicalActionCount returns to 0.
+            activeGate.complete('late');
+            await Future<void>.delayed(Duration.zero);
+            expect(manager.physicalActionCount, 0);
+            expect(manager.activeEventCount, 0);
+          },
+        );
+      }
+
+      test(
+        'operations.cancelKey also cancels remaining queued & active entries '
+        'when OperationTracker listener throws',
+        () async {
+          final uncaught = <Object>[];
+          final trackerBoom = StateError('tracker-listener-boom');
+          final manager = EventManager<void>(mode: const Keyed());
+          final ops = manager.operations;
+          final activeGate = Completer<Object?>();
+          addTearDown(() async {
+            if (!activeGate.isCompleted) activeGate.complete('cleanup');
+            await manager.disposeAsync();
+          });
+
+          var failListener = false;
+          ops.addKeyListener('A1', () {
+            if (failListener) throw trackerBoom;
+          });
+
+          final e0 = _SyncEvent((_) => activeGate.future, key: 'A1');
+          final e1 = _SyncEvent((_) => 'e1', key: 'A1');
+          final e2 = _SyncEvent((_) => 'e2', key: 'A1');
+          final f0 = _asFuture(manager.enqueue(e0));
+          final f1 = _asFuture(manager.enqueue(e1));
+          final f2 = _asFuture(manager.enqueue(e2));
+
+          bool? result;
+          runZonedGuarded(() {
+            failListener = true;
+            try {
+              result = ops.cancelKey('A1');
+            } finally {
+              failListener = false;
+            }
+          }, (error, _) => uncaught.add(error));
+
+          expect(result, isTrue);
+          expect(uncaught, [same(trackerBoom)]);
+          expect(await f0.timeout(const Duration(seconds: 2)), isNull);
+          expect(await f1.timeout(const Duration(seconds: 2)), isNull);
+          expect(await f2.timeout(const Duration(seconds: 2)), isNull);
+          expect(e0.state, isA<EventCancel>());
+          expect(e1.state, isA<EventCancel>());
+          expect(e2.state, isA<EventCancel>());
+          expect(ops.statusOf('A1').status, OperationStatus.idle);
+          expect(ops.isKeyBusy('A1'), isFalse);
+          expect(ops.hasActive, isFalse);
+          expect(manager.ownedAdmissionCount, 0);
+
+          activeGate.complete('late');
+          await Future<void>.delayed(Duration.zero);
+          expect(manager.physicalActionCount, 0);
+        },
+      );
+
+      for (final trigger in ['token', 'cancelKey', 'timeout', 'supersede']) {
+        test(
+          'active keyed event with throwing onCancel releases '
+          'OperationTracker via $trigger and accepts new work cleanly',
+          () async {
+            final uncaught = <Object>[];
+            final cancelBoom = StateError('active-onCancel-$trigger');
+            final manager = EventManager<void>(
+              mode: Keyed(
+                defaultConflict: trigger == 'supersede'
+                    ? KeyConflictPolicy.supersede
+                    : KeyConflictPolicy.queue,
+              ),
+            );
+            final ops = manager.operations;
+            final gate = Completer<Object?>();
+            final e1Gate = Completer<Object?>();
+            final nextGate = Completer<Object?>();
+            addTearDown(() async {
+              if (!gate.isCompleted) gate.complete('cleanup');
+              if (!e1Gate.isCompleted) e1Gate.complete('cleanup');
+              if (!nextGate.isCompleted) nextGate.complete('cleanup');
+              await manager.disposeAsync();
+            });
+
+            final token = EventToken();
+            final e0 = _SyncEvent(
+              (_) => gate.future,
+              key: 'A1',
+              token: token,
+              eventTimeout: trigger == 'timeout'
+                  ? const Duration(milliseconds: 10)
+                  : null,
+            )..listen(onCancel: (_) => throw cancelBoom);
+
+            late Future<Object?> f0;
+            late _SyncEvent e1;
+            Future<Object?>? f1;
+            Object? syncError;
+            final done = Completer<void>();
+
+            unawaited(
+              runZonedGuarded(() async {
+                try {
+                  f0 = _asFuture(manager.enqueue(e0));
+                  switch (trigger) {
+                    case 'token':
+                      try {
+                        token.cancel();
+                      } on Object catch (e) {
+                        syncError = e;
+                      }
+                    case 'cancelKey':
+                      try {
+                        ops.cancelKey('A1');
+                      } on Object catch (e) {
+                        syncError = e;
+                      }
+                    case 'timeout':
+                      await f0.timeout(const Duration(seconds: 2));
+                    case 'supersede':
+                      // Pause so the superseding event stays queued; if e0 had
+                      // stayed wedged in OperationStatus.running, _markQueued
+                      // for e1 would have been ignored!
+                      manager.pauseEvents();
+                      e1 = _SyncEvent((_) => e1Gate.future, key: 'A1');
+                      f1 = _asFuture(manager.enqueue(e1));
+                      await f0.timeout(const Duration(seconds: 2));
+                  }
+                  await Future<void>.delayed(Duration.zero);
+                } finally {
+                  if (!done.isCompleted) done.complete();
+                }
+              }, (error, _) => uncaught.add(error)),
+            );
+
+            await done.future.timeout(const Duration(seconds: 2));
+
+            if (trigger == 'token' || trigger == 'cancelKey') {
+              expect(syncError, same(cancelBoom));
+              expect(uncaught, isEmpty);
+            } else {
+              expect(syncError, isNull);
+              expect(uncaught, [same(cancelBoom)]);
+            }
+
+            expect(await f0.timeout(const Duration(seconds: 2)), isNull);
+            expect(e0.state, isA<EventCancel>());
+
+            if (trigger == 'supersede') {
+              expect(ops.statusOf('A1').status, OperationStatus.queued);
+              expect(ops.statusOf('A1').event, same(e1));
+
+              final statuses = <OperationStatus>[];
+              ops.addKeyListener(
+                'A1',
+                () => statuses.add(ops.statusOf('A1').status),
+              );
+              manager.resumeEvents();
+              expect(statuses, [OperationStatus.running]);
+              e1Gate.complete('superseded-ok');
+              expect(await f1!, 'superseded-ok');
+              expect(statuses, [
+                OperationStatus.running,
+                OperationStatus.idle,
+              ]);
+              expect(ops.statusOf('A1').status, OperationStatus.idle);
+              expect(ops.isKeyBusy('A1'), isFalse);
+              expect(ops.hasActive, isFalse);
+            } else {
+              expect(ops.statusOf('A1').status, OperationStatus.idle);
+              expect(ops.isKeyBusy('A1'), isFalse);
+              expect(ops.hasActive, isFalse);
+
+              // Verify a new event on 'A1' transitions cleanly through
+              // queued -> running -> idle.
+              final observed = <OperationStatus>[];
+              ops.addKeyListener(
+                'A1',
+                () => observed.add(ops.statusOf('A1').status),
+              );
+              final nextEvent = _SyncEvent(
+                (_) => nextGate.future,
+                key: 'A1',
+              );
+              final fNext = _asFuture(manager.enqueue(nextEvent));
+              expect(observed, [
+                OperationStatus.queued,
+                OperationStatus.running,
+              ]);
+              expect(ops.statusOf('A1').event, same(nextEvent));
+              nextGate.complete('fresh-ok');
+              expect(await fNext, 'fresh-ok');
+              expect(observed, [
+                OperationStatus.queued,
+                OperationStatus.running,
+                OperationStatus.idle,
+              ]);
+              expect(ops.isKeyBusy('A1'), isFalse);
+              expect(ops.hasActive, isFalse);
+            }
+
+            gate.complete('late');
+            await Future<void>.delayed(Duration.zero);
+            expect(manager.ownedAdmissionCount, 0);
+            expect(manager.activeEventCount, 0);
+            expect(manager.physicalActionCount, 0);
+          },
+        );
+      }
+
+      for (final trigger in ['token', 'cancelKey', 'timeout', 'supersede']) {
+        test(
+          'active keyed OptimisticEvent with throwing onCancel releases '
+          'OperationTracker and invokes onFailed via $trigger',
+          () async {
+            final uncaught = <Object>[];
+            final cancelBoom = StateError('optimistic-onCancel-$trigger');
+            final manager = EventManager<void>(
+              mode: Keyed(
+                defaultConflict: trigger == 'supersede'
+                    ? KeyConflictPolicy.supersede
+                    : KeyConflictPolicy.queue,
+              ),
+            );
+            final ops = manager.operations;
+            final store = <Object?, Object?>{'A1': 'initial'};
+            final gate = Completer<Object?>();
+            final gate1 = Completer<Object?>();
+            final nextGate = Completer<Object?>();
+            addTearDown(() async {
+              if (!gate.isCompleted) gate.complete('cleanup');
+              if (!gate1.isCompleted) gate1.complete('cleanup');
+              if (!nextGate.isCompleted) nextGate.complete('cleanup');
+              await manager.disposeAsync();
+            });
+
+            final token = EventToken();
+            var failedCalls = 0;
+            BaseError? failedError;
+            Object? confirmed1;
+
+            final save0 = _CellSave(
+              store: store,
+              cellKey: 'A1',
+              newValue: 'draft',
+              token: token,
+              eventTimeout: trigger == 'timeout'
+                  ? const Duration(milliseconds: 10)
+                  : null,
+              onCommit: (_) => gate.future,
+              onFailedCallback: (error) {
+                failedCalls++;
+                failedError = error;
+              },
+            )..listen(onCancel: (_) => throw cancelBoom);
+
+            late Future<Object?> f0;
+            late _CellSave save1;
+            Future<Object?>? f1;
+            Object? syncError;
+            final done = Completer<void>();
+
+            unawaited(
+              runZonedGuarded(() async {
+                try {
+                  f0 = _asFuture(manager.enqueue(save0));
+                  switch (trigger) {
+                    case 'token':
+                      try {
+                        token.cancel();
+                      } on Object catch (e) {
+                        syncError = e;
+                      }
+                    case 'cancelKey':
+                      try {
+                        ops.cancelKey('A1');
+                      } on Object catch (e) {
+                        syncError = e;
+                      }
+                    case 'timeout':
+                      await f0.timeout(const Duration(seconds: 2));
+                    case 'supersede':
+                      save1 = _CellSave(
+                        store: store,
+                        cellKey: 'A1',
+                        newValue: 'latest',
+                        onCommit: (_) => gate1.future,
+                        onConfirmCallback: (r) => confirmed1 = r,
+                      );
+                      f1 = _asFuture(manager.enqueue(save1));
+                      await f0.timeout(const Duration(seconds: 2));
+                  }
+                  await Future<void>.delayed(Duration.zero);
+                } finally {
+                  if (!done.isCompleted) done.complete();
+                }
+              }, (error, _) => uncaught.add(error)),
+            );
+
+            await done.future.timeout(const Duration(seconds: 2));
+
+            if (trigger == 'token' || trigger == 'cancelKey') {
+              expect(syncError, same(cancelBoom));
+              expect(uncaught, isEmpty);
+            } else {
+              expect(syncError, isNull);
+              expect(uncaught, [same(cancelBoom)]);
+            }
+
+            expect(await f0.timeout(const Duration(seconds: 2)), isNull);
+            expect(save0.state, isA<EventCancel>());
+
+            switch (trigger) {
+              case 'token':
+              case 'cancelKey':
+                expect(failedCalls, 1);
+                expect(failedError, isNotNull);
+                expect(store['A1'], 'initial');
+                expect(ops.statusOf('A1').status, OperationStatus.idle);
+                expect(ops.isKeyBusy('A1'), isFalse);
+                expect(ops.hasActive, isFalse);
+              case 'timeout':
+                // OptimisticEvent records a timeout as a failed write in its
+                // ledger while rolling back the screen value (keepsFailure:
+                // false), so OperationTracker moves cleanly to failed (not
+                // stuck in running) and onFailed still fires.
+                expect(failedCalls, 1);
+                expect(failedError, isNotNull);
+                expect(store['A1'], 'initial');
+                expect(ops.statusOf('A1').status, OperationStatus.failed);
+                expect(ops.hasErrorFor('A1'), isTrue);
+                expect(ops.isKeyBusy('A1'), isFalse);
+                expect(ops.hasActive, isFalse);
+              case 'supersede':
+                // Superseded optimistic save intentionally skips onFailed,
+                // while OperationTracker cleanly tracks the new save.
+                expect(failedCalls, 0);
+                expect(store['A1'], 'latest');
+                expect(ops.statusOf('A1').status, OperationStatus.running);
+                expect(ops.statusOf('A1').event, same(save1));
+                gate1.complete('ack');
+                expect(await f1!, 'ack');
+                expect(confirmed1, 'ack');
+                expect(ops.statusOf('A1').status, OperationStatus.idle);
+                expect(ops.isKeyBusy('A1'), isFalse);
+                expect(ops.hasActive, isFalse);
+            }
+
+            if (trigger != 'supersede') {
+              final statuses = <OperationStatus>[];
+              ops.addKeyListener(
+                'A1',
+                () => statuses.add(ops.statusOf('A1').status),
+              );
+              final saveNext = _CellSave(
+                store: store,
+                cellKey: 'A1',
+                newValue: 'saved-next',
+                onCommit: (_) => nextGate.future,
+              );
+              final fNext = _asFuture(manager.enqueue(saveNext));
+              expect(statuses, [
+                OperationStatus.queued,
+                OperationStatus.running,
+              ]);
+              nextGate.complete('ok');
+              expect(await fNext, 'ok');
+              expect(statuses, [
+                OperationStatus.queued,
+                OperationStatus.running,
+                OperationStatus.idle,
+              ]);
+              expect(store['A1'], 'saved-next');
+            }
+
+            gate.complete('late');
+            await Future<void>.delayed(Duration.zero);
+            expect(manager.ownedAdmissionCount, 0);
+            expect(manager.activeEventCount, 0);
+            expect(manager.physicalActionCount, 0);
+          },
+        );
+      }
+
+      test(
+        'OptimisticEvent with keepsFailure: true and throwing onCancel '
+        'transitions cleanly to failed on timeout and calls onFailed',
+        () async {
+          final uncaught = <Object>[];
+          final cancelBoom = StateError('timeout-keepsFailure-boom');
+          final manager = EventManager<void>(mode: const Keyed());
+          final ops = manager.operations;
+          final store = <Object?, Object?>{'A1': 'initial'};
+          final gate = Completer<Object?>();
+          addTearDown(() async {
+            if (!gate.isCompleted) gate.complete('cleanup');
+            await manager.disposeAsync();
+          });
+
+          var failedCalls = 0;
+          final save = _CellSave(
+            store: store,
+            cellKey: 'A1',
+            newValue: 'kept-draft',
+            eventTimeout: const Duration(milliseconds: 10),
+            eventKeepsFailure: true,
+            onCommit: (_) => gate.future,
+            onFailedCallback: (_) => failedCalls++,
+          )..listen(onCancel: (_) => throw cancelBoom);
+
+          late Future<Object?> future;
+          final done = Completer<void>();
+          unawaited(
+            runZonedGuarded(() async {
+              try {
+                future = _asFuture(manager.enqueue(save));
+                await future.timeout(const Duration(seconds: 2));
+                await Future<void>.delayed(Duration.zero);
+              } finally {
+                if (!done.isCompleted) done.complete();
+              }
+            }, (error, _) => uncaught.add(error)),
+          );
+          await done.future.timeout(const Duration(seconds: 2));
+
+          expect(uncaught, [same(cancelBoom)]);
+          expect(await future, isNull);
+          expect(failedCalls, 1);
+          expect(ops.statusOf('A1').status, OperationStatus.failed);
+          expect(ops.isKeyBusy('A1'), isFalse);
+          expect(ops.hasActive, isFalse);
+          expect(ops.hasErrorFor('A1'), isTrue);
+          expect(store['A1'], 'kept-draft');
+
+          expect(ops.dismissKey('A1'), isTrue);
+          expect(ops.statusOf('A1').status, OperationStatus.idle);
+          expect(store['A1'], 'initial');
+
+          gate.complete('late');
+          await Future<void>.delayed(Duration.zero);
+        },
+      );
+
+      test(
+        'throwing onStart state listener still marks OperationTracker running '
+        'and completes cleanly',
+        () async {
+          final uncaught = <Object>[];
+          final startBoom = StateError('onStart-boom');
+          final manager = EventManager<void>(mode: const Keyed());
+          final ops = manager.operations;
+          final gate = Completer<Object?>();
+          addTearDown(() async {
+            if (!gate.isCompleted) gate.complete('cleanup');
+            await manager.disposeAsync();
+          });
+
+          final statuses = <OperationStatus>[];
+          ops.addKeyListener(
+            'A1',
+            () => statuses.add(ops.statusOf('A1').status),
+          );
+
+          final event = _SyncEvent((_) => gate.future, key: 'A1')
+            ..listen(onStart: () => throw startBoom);
+          late Future<Object?> future;
+          runZonedGuarded(() {
+            future = _asFuture(manager.enqueue(event));
+          }, (error, _) => uncaught.add(error));
+
+          expect(uncaught, [same(startBoom)]);
+          expect(ops.statusOf('A1').status, OperationStatus.running);
+          expect(ops.statusOf('A1').attempt, 1);
+          expect(statuses, [OperationStatus.queued, OperationStatus.running]);
+
+          gate.complete('done');
+          expect(await future, 'done');
+          expect(statuses, [
+            OperationStatus.queued,
+            OperationStatus.running,
+            OperationStatus.idle,
+          ]);
+          expect(ops.isKeyBusy('A1'), isFalse);
+        },
+      );
+
+      test(
+        'cancelling keyed event inside onQueue listener does not wedge '
+        'OperationTracker in queued',
+        () async {
+          for (final viaToken in [false, true]) {
+            final manager = EventManager<void>(mode: const Keyed());
+            addTearDown(manager.disposeAsync);
+            final ops = manager.operations;
+            final token = EventToken();
+            var ran = false;
+
+            late final _SyncEvent event;
+            event =
+                _SyncEvent(
+                  (_) {
+                    ran = true;
+                    return 'never';
+                  },
+                  key: 'A1',
+                  token: viaToken ? token : null,
+                )..listen(
+                  onQueue: () => viaToken ? token.cancel() : event.cancel(),
+                );
+
+            expect(manager.enqueue(event), isNull);
+            expect(ran, isFalse);
+            expect(event.state, isA<EventCancel>());
+            expect(ops.statusOf('A1').status, OperationStatus.idle);
+            expect(ops.isKeyBusy('A1'), isFalse);
+            expect(ops.hasActive, isFalse);
+            expect(manager.ownedAdmissionCount, 0);
+
+            expect(manager.enqueue(_SyncEvent((_) => 'ok', key: 'A1')), 'ok');
+            expect(ops.statusOf('A1').status, OperationStatus.idle);
+          }
+        },
+      );
+
+      test(
+        'reentrant cancelKey inside pre-registered onCancel during direct '
+        'cancel releases OperationTracker and calls OptimisticEvent.onFailed '
+        'once',
+        () async {
+          final manager = EventManager<void>(mode: const Keyed());
+          addTearDown(manager.disposeAsync);
+
+          final ops = manager.operations;
+          final store = <Object?, Object?>{'A1': 'initial'};
+          final gate = Completer<Object?>();
+          var failedCalls = 0;
+
+          final save = _CellSave(
+            store: store,
+            cellKey: 'A1',
+            newValue: 'draft',
+            onCommit: (_) => gate.future,
+            onFailedCallback: (_) => failedCalls++,
+          )..listen(onCancel: (_) => ops.cancelKey('A1'));
+
+          final future = _asFuture(manager.enqueue(save));
+          expect(ops.statusOf('A1').status, OperationStatus.running);
+
+          save.cancel(reason: 'direct-cancel');
+          expect(await future, isNull);
+          expect(failedCalls, 1);
+          expect(ops.statusOf('A1').status, OperationStatus.idle);
+          expect(ops.isKeyBusy('A1'), isFalse);
+          expect(ops.hasActive, isFalse);
+          expect(store['A1'], 'initial');
+
+          gate.complete('late');
+          await Future<void>.delayed(Duration.zero);
+        },
+      );
+    },
+  );
 }
 
 final class _AlwaysCancelledSupersedeEvent extends BaseEvent<void> {

@@ -1075,6 +1075,86 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'fixed-height widget column applies MzCellMarks.formatAt textStyle and '
+    'alignment on initial mount and after scrolling away and back',
+    (tester) async {
+      const customColor = Color(0xFFCC2244);
+      const customStyle = TextStyle(
+        color: customColor,
+        fontWeight: FontWeight.w700,
+      );
+      marks.formats[(0, 'b')] = const MzCellStyle(
+        textStyle: WidgetStatePropertyAll(customStyle),
+        alignment: Alignment.centerRight,
+      );
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      await pumpApp(
+        tester,
+        SizedBox(
+          width: 400,
+          height: 200,
+          child: MzTable.builder(
+            rowCount: 40,
+            rowKey: (i) => i,
+            itemExtent: 40,
+            verticalDetails: ScrollableDetails.vertical(controller: controller),
+            columns: [
+              MzColumn(
+                id: 'a',
+                title: 'A',
+                width: const MzColumnWidth.fixed(100),
+                text: (i) => 'a$i',
+              ),
+              MzColumn(
+                id: 'b',
+                title: 'B',
+                width: const MzColumnWidth.fixed(200),
+                cellBuilder: (context, cell) =>
+                    Text('w${cell.row}', key: ValueKey('cell_${cell.row}')),
+              ),
+            ],
+            cellMarks: marks,
+          ),
+        ),
+      );
+
+      void verifyRow0Applied() {
+        final cell0 = find.byKey(const ValueKey('cell_0'));
+        expect(cell0, findsOneWidget);
+        final resolved = DefaultTextStyle.of(tester.element(cell0)).style;
+        expect(resolved.color, customColor);
+        expect(resolved.fontWeight, FontWeight.w700);
+        final box0 = cellRect(tester, dataRow(0), 'b')!;
+        final widgetRect0 = tester.getRect(cell0);
+        expect(widgetRect0.left, greaterThan(box0.center.dx));
+        expect(widgetRect0.right, closeTo(box0.right, 16));
+
+        // Unmarked row 1 keeps default style and does not align to the right.
+        final cell1 = find.byKey(const ValueKey('cell_1'));
+        expect(cell1, findsOneWidget);
+        final style1 = DefaultTextStyle.of(tester.element(cell1)).style;
+        expect(style1.color, isNot(customColor));
+        final box1 = cellRect(tester, dataRow(1), 'b')!;
+        expect(tester.getRect(cell1).left, lessThan(box1.center.dx));
+      }
+
+      // 1. Initial mount (header solved plan before data rows mounted).
+      verifyRow0Applied();
+
+      // 2. Scroll far enough to unmount row 0, then scroll back.
+      controller.jumpTo(1200);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('cell_0')), findsNothing);
+
+      controller.jumpTo(0);
+      await tester.pump();
+      verifyRow0Applied();
+    },
+  );
 }
 
 class _EmptyMarks extends MzCellMarks {

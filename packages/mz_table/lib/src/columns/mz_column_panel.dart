@@ -129,21 +129,21 @@ class MzColumnPanelDetails {
     this.onClose,
   }) : _totalVisibleCount = null;
 
-  const MzColumnPanelDetails._({
-    required this.title,
-    required this.columns,
-    required this.isVisible,
-    required this.setVisible,
-    required this.pinOf,
-    required this.setPin,
-    required this.canMove,
-    required this.move,
-    required this.canGroup,
-    required this.isGrouped,
-    required this.setGrouped,
-    required this.onClose,
-    required this._totalVisibleCount,
-  });
+  MzColumnPanelDetails._(
+    MzColumnPanelDetails base,
+    this.columns,
+    this.move,
+    this.title,
+    this._totalVisibleCount,
+  ) : isVisible = base.isVisible,
+      setVisible = base.setVisible,
+      pinOf = base.pinOf,
+      setPin = base.setPin,
+      canMove = base.canMove,
+      canGroup = base.canGroup,
+      isGrouped = base.isGrouped,
+      setGrouped = base.setGrouped,
+      onClose = base.onClose;
 
   final int? _totalVisibleCount;
 
@@ -220,26 +220,17 @@ class MzColumnPanelDetails {
     String? title,
   }) {
     final next = List<MzColumn>.unmodifiable(columns);
-    final full = this.columns;
     return MzColumnPanelDetails._(
-      title: title ?? this.title,
-      columns: next,
-      isVisible: isVisible,
-      setVisible: setVisible,
-      pinOf: pinOf,
-      setPin: setPin,
-      canMove: canMove,
-      move: (id, toIndex) {
+      this,
+      next,
+      (id, toIndex) {
         if (next.isEmpty) return;
         final targetId = next[toIndex.clamp(0, next.length - 1)].id;
-        final fullTo = full.indexWhere((c) => c.id == targetId);
+        final fullTo = this.columns.indexWhere((c) => c.id == targetId);
         if (fullTo >= 0) move(id, fullTo);
       },
-      canGroup: canGroup,
-      isGrouped: isGrouped,
-      setGrouped: setGrouped,
-      onClose: onClose,
-      totalVisibleCount: totalVisibleCount ?? visibleCount,
+      title ?? this.title,
+      totalVisibleCount ?? visibleCount,
     );
   }
 }
@@ -362,7 +353,6 @@ class MzColumnPanel extends StatelessWidget {
   MzColumnPanelDetails _details(String title) {
     // A plan of the app's columns gives their order and pins.
     final plan = MzColumnPlan(columns, pinning: pinning);
-    final order = mzLeafOrder(plan);
     final moves = reordering != null;
     final groups = grouping?.onGroupingChanged != null;
     bool groupsCol(Object id) =>
@@ -375,10 +365,7 @@ class MzColumnPanel extends StatelessWidget {
           ? null
           : (id, {required visible}) =>
                 hiding!.setVisible(plan, id, visible: visible),
-      pinOf: (id) => switch (plan.columnById(id)) {
-        final c? => plan.pinOf(c),
-        null => .none,
-      },
+      pinOf: (id) => plan.columnById(id)?.pin ?? .none,
       setPin: pinning?.onPinChanged == null
           ? null
           : (id, pin) {
@@ -388,23 +375,11 @@ class MzColumnPanel extends StatelessWidget {
             },
       canMove: (id) => moves && (plan.columnById(id)?.can(.reorder) ?? false),
       move: (id, toIndex) {
-        final c = plan.columnById(id);
-        if (!moves || c == null || !c.can(.reorder)) return;
-        final from = order.indexOf(id);
-        final to = toIndex.clamp(0, order.length - 1);
-        if (from == to) return;
-        final moved = [...order]
-          ..removeAt(from)
-          ..insert(to, id);
-        reordering!.onReorder(
-          MzColumnReorderEnd(
-            columnId: id,
-            from: from,
-            to: to,
-            pin: plan.pinOf(c),
-            order: .unmodifiable(moved),
-          ),
-        );
+        if (!moves) return;
+        if (mzMoveColumn(plan, id, toIndex, reordering!.behavior)
+            case final end?) {
+          reordering!.onReorder(end);
+        }
       },
       canGroup: (id) => groups && groupsCol(id),
       isGrouped: (id) => grouping?.groupedColumns.contains(id) ?? false,

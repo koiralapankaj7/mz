@@ -248,6 +248,26 @@ class SelectionManager with ChangeListenable {
 
   static const Object _app = Object();
 
+  // Active rekey operations whose in-flight remove/insert lifecycle hooks for
+  // `(oldKey, newKey)` are deferred and discarded once the rekey succeeds.
+  final List<_RekeyGuard> _rekeyGuards = [];
+
+  _RekeyGuard? _rekeyGuardFor(HeldItems held, String key) {
+    for (var i = _rekeyGuards.length - 1; i >= 0; i--) {
+      final guard = _rekeyGuards[i];
+      if (guard.held == held && guard.matches(key)) return guard;
+    }
+    return null;
+  }
+
+  _RekeyGuard? _rekeyGuardForKey(String key) {
+    for (var i = _rekeyGuards.length - 1; i >= 0; i--) {
+      final guard = _rekeyGuards[i];
+      if (guard.matches(key)) return guard;
+    }
+    return null;
+  }
+
   int _version = 0;
 
   /// A number bumped once by every change to any scope's selection (also
@@ -842,11 +862,34 @@ class SelectionManager with ChangeListenable {
   ///
   /// Their keys go too, but for those the app gave the item of.
   @internal
-  void itemsDeleted(Iterable<String> keys, {required bool notify}) =>
-      removeKeys([
-        for (final key in keys)
-          if (_items[key]?.keeper != _app) key,
-      ], notify: notify);
+  void itemsDeleted(Iterable<String> keys, {required bool notify}) {
+    ensureActive();
+    if (_byScope.isEmpty) return;
+    var active = keys;
+    if (_rekeyGuards.isNotEmpty) {
+      List<String>? remaining;
+      Map<_RekeyGuard, List<String>>? suppressedByGuard;
+      for (final key in keys) {
+        final guard = _rekeyGuardForKey(key);
+        if (guard != null) {
+          ((suppressedByGuard ??= {})[guard] ??= []).add(key);
+        } else {
+          (remaining ??= []).add(key);
+        }
+      }
+      if (suppressedByGuard != null) {
+        suppressedByGuard.forEach((guard, suppressed) {
+          guard.deferred.add(() => itemsDeleted(suppressed, notify: notify));
+        });
+        if (remaining == null) return;
+        active = remaining;
+      }
+    }
+    removeKeys([
+      for (final key in active)
+        if (_items[key]?.keeper != _app) key,
+    ], notify: notify);
+  }
 
   /// Selects the items of [held] but [except], next to the keys selected
   /// before.
@@ -891,10 +934,32 @@ class SelectionManager with ChangeListenable {
   /// them was there to be selected.
   @internal
   void itemsJoined(HeldItems held, Iterable<String> keys) {
+    if (_byScope.isEmpty) return;
+    var active = keys is List<String> ? keys : keys.toList(growable: false);
+    if (active.isEmpty) return;
+    if (_rekeyGuards.isNotEmpty) {
+      List<String>? remaining;
+      Map<_RekeyGuard, List<String>>? suppressedByGuard;
+      for (final key in active) {
+        final guard = _rekeyGuardFor(held, key);
+        if (guard != null) {
+          ((suppressedByGuard ??= {})[guard] ??= []).add(key);
+        } else {
+          (remaining ??= []).add(key);
+        }
+      }
+      if (suppressedByGuard != null) {
+        suppressedByGuard.forEach((guard, suppressed) {
+          guard.deferred.add(() => itemsJoined(held, suppressed));
+        });
+        if (remaining == null) return;
+        active = remaining;
+      }
+    }
     var joined = false;
     for (final ticks in _byScope.values) {
       if (!ticks.isHeldBy(held)) continue;
-      ticks.keys.addAll(keys);
+      ticks.keys.addAll(active);
       joined = true;
     }
     if (joined) _changed(null, notify: false);
@@ -912,12 +977,33 @@ class SelectionManager with ChangeListenable {
     Map<String, Object?> items, {
     bool keep = false,
   }) {
+    if (items.isEmpty || _byScope.isEmpty) return;
+    var active = items;
+    if (_rekeyGuards.isNotEmpty) {
+      Map<String, Object?>? remaining;
+      Map<_RekeyGuard, Map<String, Object?>>? suppressedByGuard;
+      for (final entry in items.entries) {
+        final guard = _rekeyGuardFor(held, entry.key);
+        if (guard != null) {
+          ((suppressedByGuard ??= {})[guard] ??= {})[entry.key] = entry.value;
+        } else {
+          (remaining ??= {})[entry.key] = entry.value;
+        }
+      }
+      if (suppressedByGuard != null) {
+        suppressedByGuard.forEach((guard, suppressed) {
+          guard.deferred.add(() => itemsLeft(held, suppressed, keep: keep));
+        });
+        if (remaining == null) return;
+        active = remaining;
+      }
+    }
     var changed = false;
     for (final ticks in _byScope.values) {
       if (ticks.isQuery) continue;
       final isOwn = ticks.isHeldBy(held);
       final selected = [
-        for (final key in items.keys)
+        for (final key in active.keys)
           // [held] is without them by now, so its own scope cannot say: there
           // a key that was not left out was selected.
           if (isOwn ? !ticks.keys.remove(key) : ticks.contains(key)) key,
@@ -926,7 +1012,7 @@ class SelectionManager with ChangeListenable {
         final keeper = _items[key]?.keeper;
         if (keep) {
           _items[key] = (
-            item: items[key],
+            item: active[key],
             keeper: keeper == _app ? _app : held,
           );
         }
@@ -938,7 +1024,7 @@ class SelectionManager with ChangeListenable {
       }
     }
     if (!changed) return;
-    _tidy(items.keys);
+    _tidy(active.keys);
     _changed(null, notify: false);
   }
 
@@ -971,20 +1057,42 @@ class SelectionManager with ChangeListenable {
           (hasNew || !ticks.isQuery) && ticks.contains(newKey);
     }
     final kept = _items[key] ?? _items[newKey];
-    if (!edit()) return false;
+    final guard = _RekeyGuard(held, key, newKey);
+    _rekeyGuards.add(guard);
+    var succeeded = false;
+    try {
+      succeeded = edit();
+    } finally {
+      _rekeyGuards.removeLast();
+      if (!succeeded && !isDisposed) {
+        for (final replay in guard.deferred) {
+          replay();
+        }
+      }
+    }
+    if (!succeeded || isDisposed) return succeeded;
     var changed = hadExcludedOld;
+    var hasSelected = false;
     selected.forEach((scope, isSelected) {
+      if (isSelected) hasSelected = true;
       if (!isSelected && !_byScope.containsKey(scope)) return;
       final ticks = _ticksOf(scope);
       if (ticks.leavesOut && !ticks.isQuery && !ticks.isHeldBy(held)) return;
       final removedOld = ticks.keys.remove(key);
       final hadNew = ticks.keys.contains(newKey);
       ticks.set(newKey, selected: isSelected);
-      if (isSelected || removedOld || ticks.keys.contains(newKey) != hadNew) {
+      if (ticks.isHeldBy(held) ||
+          removedOld ||
+          ticks.keys.contains(newKey) != hadNew) {
         changed = true;
       }
     });
-    if (kept != null) _items[newKey] = (item: item, keeper: kept.keeper);
+    if (kept != null && hasSelected) {
+      if (_items.containsKey(key) || !identical(_items[newKey]?.item, item)) {
+        changed = true;
+      }
+      _items[newKey] = (item: item, keeper: kept.keeper);
+    }
     _tidy([key, newKey]);
     if (changed) _changed(null);
     return true;
@@ -1092,6 +1200,19 @@ class SelectionManager with ChangeListenable {
 /// The items a collection holds now, by key.
 @internal
 typedef HeldItems = Map<String, Object?> Function();
+
+/// Suppresses in-flight lifecycle hooks for the two keys being rekeyed while
+/// [SelectionManager.rekey]'s `edit()` callback runs.
+final class _RekeyGuard {
+  _RekeyGuard(this.held, this.oldKey, this.newKey);
+
+  final HeldItems held;
+  final String oldKey;
+  final String newKey;
+  final List<void Function()> deferred = [];
+
+  bool matches(String key) => key == oldKey || key == newKey;
+}
 
 /// What one scope of a [SelectionManager] selects.
 final class _Ticks {

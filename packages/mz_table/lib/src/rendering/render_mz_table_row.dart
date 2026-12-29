@@ -1611,8 +1611,10 @@ class RenderMzTableRow extends RenderBox
         _w.extent == null ||
         _w.geometry != null ||
         _w.disclosure != null ||
+        _w.keepMounted.isNotEmpty ||
         _editingColumn != null ||
         _edits != null ||
+        markKey != null ||
         _scope.style != null ||
         _scope.theme.rowTextStyle != null ||
         tStyle?.textStyle != null ||
@@ -1625,12 +1627,7 @@ class RenderMzTableRow extends RenderBox
       trailingPixels,
       _scope.columnCacheExtent,
     );
-    final ids = sol.windowAt(
-      scroll: key.$1,
-      leadingScrollAreaScroll: key.$2,
-      trailingScrollAreaScroll: key.$3,
-      cacheExtent: key.$4,
-    );
+    final ids = _windowOf(sol);
     final cache = _scope.textCache;
     if (cache.preMountMemo case final _PreMemo m
         when identical(m.$1, sol) &&
