@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show TapGestureRecognizer;
+import 'package:flutter/gestures.dart'
+    show TapGestureRecognizer, kPrimaryButton;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart'
@@ -1023,6 +1024,7 @@ class RenderMzTableRow extends RenderBox
     }
     if (rowCh ||
         cellHover ||
+        (col != wasCol && _scope.style?.painter != null) ||
         (col != wasCol &&
             _edits != null &&
             (_scope.theme.cellTheme.editableCellStyle?.followsHover ??
@@ -1485,8 +1487,7 @@ class RenderMzTableRow extends RenderBox
     _bind(add: false);
     _syncSemanticsListener(active: false);
     _presses?.clear();
-    _guideTapLevel = null;
-    _guideTapPointer = null;
+    _guideTap?.clear();
     _mouseOver = false;
     _painterField?.clearGuides();
     _semanticsField?.clear();
@@ -3434,9 +3435,7 @@ class RenderMzTableRow extends RenderBox
   // goes down on it, as the Material slider's render object adds its
   // pointers to its own recognizers; made at the first such press.
   TapGestureRecognizer? _toggleTap;
-  TapGestureRecognizer? _guideTap;
-  int? _guideTapLevel;
-  int? _guideTapPointer;
+  _MzGuideTap? _guideTap;
 
   Set<int>? _presses;
 
@@ -3458,45 +3457,22 @@ class RenderMzTableRow extends RenderBox
     }
     if ((_presses?.isNotEmpty ?? false) != was) markNeedsPaint();
     if (event is! PointerDownEvent) return;
-    final (hasGuide, touch) = (
-      _scope.treeGuides?.onGuideTap != null,
-      event.kind == .touch,
-    );
+    final hasGuide = _scope.treeGuides?.onGuideTap != null;
+    final (pos, touch) = (event.localPosition, event.kind == .touch);
     void toggle() => (_toggleTap ??= TapGestureRecognizer(
       debugOwner: this,
     )..onTap = () => _w.onToggle?.call()).addPointer(event);
-    if (hasGuide &&
-        _w.onToggle != null &&
-        _hits.onDisclosure(
-          event.localPosition,
-          touch: touch,
-          excludeRails: true,
-        )) {
-      return toggle();
-    }
     if (hasGuide) {
-      if (_hits.onGuideLevel(event.localPosition) case final level?) {
-        if (_guideTapPointer == null || _guideTapPointer == event.pointer) {
-          _guideTapPointer = event.pointer;
-          _guideTapLevel = level;
-          (_guideTap ??= TapGestureRecognizer(debugOwner: this)
-                ..onTap = () {
-                  final l = _guideTapLevel;
-                  _guideTapLevel = _guideTapPointer = null;
-                  if (l != null && attached) {
-                    _scope.treeGuides?.onGuideTap?.call(index, l);
-                  }
-                }
-                ..onTapCancel = () => _guideTapLevel = _guideTapPointer = null)
-              .addPointer(event);
-        }
+      if (_w.onToggle != null &&
+          _hits.onDisclosure(pos, touch: touch, excludeRails: true)) {
+        return toggle();
+      }
+      if (_hits.onGuideLevel(pos) case final level?) {
+        (_guideTap ??= _MzGuideTap(this)).arm(event, level);
         return;
       }
     }
-    if (_w.onToggle != null &&
-        _hits.onDisclosure(event.localPosition, touch: touch)) {
-      toggle();
-    }
+    if (_w.onToggle != null && _hits.onDisclosure(pos, touch: touch)) toggle();
   }
 
   /// Returns whether this row has no vertical column boundary at [id]'s
@@ -3752,3 +3728,44 @@ typedef _PreMemo = (
   List<MzWindowSlot>,
   List<MzTableRowCell>?,
 );
+
+class _MzGuideTap extends TapGestureRecognizer {
+  _MzGuideTap(this._row) : super(debugOwner: _row) {
+    onTap = () {
+      final l = _hit?.$2;
+      _hit = null;
+      if (l != null && _row.attached) {
+        _row._scope.treeGuides?.onGuideTap?.call(_row.index, l);
+      }
+    };
+    onTapCancel = clear;
+  }
+
+  final RenderMzTableRow _row;
+  (int, int)? _hit;
+
+  void arm(PointerDownEvent e, int level) {
+    if (state == .ready &&
+        (e.buttons == 0 || e.buttons == kPrimaryButton) &&
+        (_hit == null || _hit!.$1 == e.pointer)) {
+      _hit = (e.pointer, level);
+      addPointer(e);
+    }
+  }
+
+  void clear([int? p]) {
+    if (p == null || _hit?.$1 == p) _hit = null;
+  }
+
+  @override
+  void rejectGesture(int p) {
+    super.rejectGesture(p);
+    clear(p);
+  }
+
+  @override
+  void handleNonAllowedPointer(PointerDownEvent e) {
+    super.handleNonAllowedPointer(e);
+    clear(e.pointer);
+  }
+}

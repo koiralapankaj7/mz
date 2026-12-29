@@ -4269,6 +4269,203 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    testWidgets(
+      'quick drag (< 100ms, > kTouchSlop) starting on a guide rail does not '
+      'fire onGuideTap or jam subsequent guide taps',
+      (tester) async {
+        final taps = <(int, int)>[];
+        final nodes = <(String, MzTreeNode)>[
+          (
+            'root',
+            const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          ),
+          (
+            'branch',
+            const MzTreeNode(
+              depth: 1,
+              hasChildren: true,
+              expanded: true,
+              ancestorLines: [true],
+            ),
+          ),
+          for (var i = 0; i < 10; i++)
+            (
+              'leaf$i',
+              MzTreeNode(
+                depth: 2,
+                hasChildren: false,
+                expanded: false,
+                isLastSibling: i == 9,
+                ancestorLines: [true, i < 9],
+              ),
+            ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 300,
+                  height: 200,
+                  child: MzTableTheme(
+                    data: const MzTableThemeData(
+                      headerTheme: MzTableRowThemeData(height: 40),
+                      dataRowHeight: 40,
+                    ),
+                    child: MzTable.builder(
+                      rowCount: nodes.length,
+                      rowKey: (i) => nodes[i].$1,
+                      itemExtent: 40,
+                      treeAt: (i) => nodes[i].$2,
+                      tree: MzTableTree(
+                        guides: MzTreeGuides.rail(
+                          indent: 20,
+                          onGuideTap: (index, level) =>
+                              taps.add((index, level)),
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) => nodes[i].$1,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Pointer down on row 2's ancestor rail 0 and drag past kTouchSlop
+        // within < 100ms (kPressTimeout) so TapGestureRecognizer is rejected
+        // with _sentTapDown == false (onTapCancel never fires).
+        final beforeRect = tester.getRect(dataRow(2));
+        final drag = await tester.startGesture(
+          Offset(beforeRect.left + 18, beforeRect.center.dy),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+        await drag.moveBy(const Offset(0, -(kTouchSlop + 20)));
+        await tester.pump(const Duration(milliseconds: 20));
+        await drag.up();
+        await tester.pumpAndSettle();
+
+        expect(taps, isEmpty);
+
+        // Subsequent primary tap on row 2's guide rail must fire onGuideTap.
+        final afterRect = tester.getRect(dataRow(2));
+        await tester.tapAt(Offset(afterRect.left + 18, afterRect.center.dy));
+        await tester.pump();
+
+        expect(taps, [(2, 0)]);
+      },
+    );
+
+    testWidgets(
+      'right-click and middle-click on a guide rail do not fire onGuideTap '
+      'or jam subsequent primary left-clicks',
+      (tester) async {
+        final taps = <(int, int)>[];
+        const nodes = [
+          ('root', MzTreeNode(depth: 0, hasChildren: true, expanded: true)),
+          (
+            'branch',
+            MzTreeNode(
+              depth: 1,
+              hasChildren: true,
+              expanded: true,
+              ancestorLines: [true],
+            ),
+          ),
+          (
+            'leaf',
+            MzTreeNode(
+              depth: 2,
+              hasChildren: false,
+              expanded: false,
+              isLastSibling: true,
+              ancestorLines: [true, false],
+            ),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 300,
+                  height: 200,
+                  child: MzTableTheme(
+                    data: const MzTableThemeData(
+                      headerTheme: MzTableRowThemeData(height: 40),
+                      dataRowHeight: 40,
+                    ),
+                    child: MzTable.builder(
+                      rowCount: nodes.length,
+                      rowKey: (i) => nodes[i].$1,
+                      itemExtent: 40,
+                      treeAt: (i) => nodes[i].$2,
+                      tree: MzTableTree(
+                        guides: MzTreeGuides.rail(
+                          indent: 20,
+                          onGuideTap: (index, level) =>
+                              taps.add((index, level)),
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) => nodes[i].$1,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final rowRect = tester.getRect(dataRow(2));
+        final railAt = Offset(rowRect.left + 18, rowRect.center.dy);
+
+        // Right-click (kSecondaryButton) on guide rail: ignored, does not jam.
+        await tester.tapAt(
+          railAt,
+          buttons: kSecondaryButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(taps, isEmpty);
+
+        // Subsequent primary left-click fires onGuideTap.
+        await tester.tapAt(railAt, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        expect(taps, [(2, 0)]);
+
+        // Middle-click (kTertiaryButton) on guide rail: ignored, does not jam.
+        await tester.tapAt(
+          railAt,
+          buttons: kTertiaryButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(taps, [(2, 0)]);
+
+        // Subsequent primary left-click still fires onGuideTap.
+        await tester.tapAt(railAt, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        expect(taps, [(2, 0), (2, 0)]);
+      },
+    );
   });
 }
 

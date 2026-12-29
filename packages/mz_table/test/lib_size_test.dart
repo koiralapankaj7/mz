@@ -153,7 +153,9 @@ const _gates = <String, (List<String>, int)>{
   // metrics match (+34).
   // +8: Round-9 blockers: alwaysGlows branch/activeShader guards &
   // disabled-cell cursorOver.
-  'rendering': (['rendering'], 8136),
+  // +10: Round-11 blockers: _MzGuideTap reject/non-allowed cleanup & button
+  // guard; _hoverChanged repaint for MzTableStyle.painter horizontal moves.
+  'rendering': (['rendering'], 8146),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.

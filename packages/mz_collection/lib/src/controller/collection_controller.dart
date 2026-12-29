@@ -2476,14 +2476,21 @@ class CollectionController<T> with ChangeListenable {
     final hasNew = _source.containsKey(newKey);
     batch(() {
       final parent = _places.loadedParents[key];
-      final isThere = _selection.rekey(key, newKey, item, hasNew: hasNew, () {
-        remove(newKey);
-        final index = sourceIndexOf(key);
-        remove(key);
-        if (parent != null) _places.loadedParents[newKey] = parent;
-        _expansion.renameBranch(key, newKey);
-        return insert(index, item);
-      });
+      final isThere = _selection.rekey(
+        _heldItems,
+        key,
+        newKey,
+        item,
+        hasNew: hasNew,
+        () {
+          remove(newKey);
+          final index = sourceIndexOf(key);
+          remove(key);
+          if (parent != null) _places.loadedParents[newKey] = parent;
+          _expansion.renameBranch(key, newKey);
+          return insert(index, item);
+        },
+      );
       if (isThere) _tellNewKey(key, newKey);
     });
     return true;

@@ -942,14 +942,16 @@ class SelectionManager with ChangeListenable {
     _changed(null, notify: false);
   }
 
-  /// Follows a collection in which [edit] puts [item], keyed [newKey], in the
-  /// place of the one keyed [key].
+  /// Follows a collection ([held]) in which [edit] puts [item], keyed [newKey],
+  /// in the place of the one keyed [key].
   ///
   /// It is selected where that one was, or where the one was that had its key
-  /// before, if the collection [hasNew]. Returns what [edit] does: `false` when
-  /// the item is not there.
+  /// before, if the collection [hasNew]. Held-items inverted scopes owned by
+  /// other collections are left untouched. Returns what [edit] does: `false`
+  /// when the item is not there.
   @internal
   bool rekey(
+    HeldItems held,
     String key,
     String newKey,
     Object? item,
@@ -960,6 +962,7 @@ class SelectionManager with ChangeListenable {
     final selected = <Object?, bool>{};
     var hadExcludedOld = false;
     for (final MapEntry(key: scope, value: ticks) in _byScope.entries) {
+      if (ticks.leavesOut && !ticks.isQuery && !ticks.isHeldBy(held)) continue;
       if (ticks.leavesOut && ticks.keys.contains(key)) {
         hadExcludedOld = true;
       }
@@ -973,6 +976,7 @@ class SelectionManager with ChangeListenable {
     selected.forEach((scope, isSelected) {
       if (!isSelected && !_byScope.containsKey(scope)) return;
       final ticks = _ticksOf(scope);
+      if (ticks.leavesOut && !ticks.isQuery && !ticks.isHeldBy(held)) return;
       final removedOld = ticks.keys.remove(key);
       final hadNew = ticks.keys.contains(newKey);
       ticks.set(newKey, selected: isSelected);
@@ -1123,7 +1127,10 @@ final class _Ticks {
   bool get isEmpty => !isQuery && length == 0;
 
   void set(String key, {required bool selected}) {
-    if (selected && !(_held?.call().containsKey(key) ?? true)) list();
+    if (_held != null && !_held!().containsKey(key)) {
+      if (!selected) return;
+      list();
+    }
     if (selected != leavesOut) {
       keys.add(key);
     } else {

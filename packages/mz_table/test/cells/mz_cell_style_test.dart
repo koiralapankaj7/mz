@@ -329,6 +329,7 @@ Widget _table({
   MzCellStyle? Function(MzColumn column)? cell,
   MzRowStyle? Function(int index)? row,
   MzColumnStyleBuilder? column,
+  MzCellPainter? painter,
   MzTableController? controller,
 }) => Align(
   alignment: Alignment.topLeft,
@@ -350,7 +351,12 @@ Widget _table({
             text: (i) => '$id$i',
           ),
       ],
-      style: MzTableStyle(cell: cell, row: row, column: column),
+      style: MzTableStyle(
+        cell: cell,
+        row: row,
+        column: column,
+        painter: painter,
+      ),
     ),
   ),
 );
@@ -1141,6 +1147,45 @@ void main() {
       );
       expect(_fills(tester, 0), [_hover, _hover, _hover]);
     });
+
+    testWidgets(
+      'MzTableStyle.painter repaints on horizontal hover across cells of the '
+      'same row without per-cell hover styles',
+      (tester) async {
+        final hoveredByCol = <Object, bool>{};
+        var row0Paints = 0;
+        await pumpApp(
+          tester,
+          _table(
+            painter: (canvas, rect, details) {
+              final isHovered = details.states.contains(WidgetState.hovered);
+              if (details.row == 0) {
+                if (details.column.id == 'a') row0Paints++;
+                hoveredByCol[details.column.id] = isHovered;
+              }
+              canvas.drawRect(
+                rect,
+                Paint()..color = isHovered ? _hover : _rest,
+              );
+              return true;
+            },
+          ),
+        );
+        await addMouse(tester);
+
+        await hover(tester, _at(tester, 0, 0));
+        expect(hoveredByCol['a'], isTrue);
+        expect(hoveredByCol['b'], isFalse);
+
+        hoveredByCol.clear();
+        final paintsBefore = row0Paints;
+        await hover(tester, _at(tester, 0, 1));
+        expect(row0Paints, greaterThan(paintsBefore));
+        expect(hoveredByCol['a'], isFalse);
+        expect(hoveredByCol['b'], isTrue);
+        expect(_fills(tester, 0), [_rest, _hover, _rest]);
+      },
+    );
 
     test('MzCellPaints.progress guards NaN/infinity/non-positive thickness and MzCellStyle.followsHover checks textStyle & selected+hovered', () {
       final recorder = ui.PictureRecorder();

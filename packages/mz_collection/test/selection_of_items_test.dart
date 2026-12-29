@@ -701,4 +701,169 @@ void main() {
       expect(controller.selection.selectedKeys(), {'r0'});
     });
   });
+
+  group(
+    'Round-11 Blocker: shared SelectionManager foreign held-scope rekey',
+    () {
+      for (final aKeys in [
+        ['a1'],
+        ['a1', 'a2'],
+        ['a1', 'a2', 'a3'],
+      ]) {
+        test('foreign controller rekey leaves held selectAll scope untouched '
+            'for ${aKeys.length} item(s)', () {
+          final selection = SelectionManager();
+          addTearDown(selection.dispose);
+          final a = CollectionController<_Row>(
+            keyOf: (row) => row.id,
+            selection: selection,
+          )..addAll([for (final id in aKeys) _row(id)]);
+          final b =
+              CollectionController<_Row>(
+                keyOf: (row) => row.id,
+                selection: selection,
+              )..addAll([
+                _row('draft-1'),
+                _row('draft-2'),
+                _row('draft-3'),
+                _row('draft-4'),
+              ]);
+          addTearDown(a.dispose);
+          addTearDown(b.dispose);
+
+          a.selectAll(scope: 'tabA');
+          final versionBefore = selection.version;
+          var notified = 0;
+          selection.addChangeListener(() => notified++);
+
+          for (var i = 1; i <= 4; i++) {
+            expect(b.rekey('draft-$i', _row('srv-$i')), isTrue);
+            expect(selection.countAllIn(scope: 'tabA'), aKeys.length);
+            expect(selection.allSelectedIn(scope: 'tabA'), aKeys.toSet());
+            expect(a.keysLeftOut(scope: 'tabA'), isEmpty);
+            expect(selection.isSelected('srv-$i', scope: 'tabA'), isFalse);
+            expect(selection.version, versionBefore);
+            expect(notified, 0);
+          }
+        });
+      }
+
+      test('foreign controller rekey of a key deselected in another '
+          "controller's held selectAll scope keeps it deselected", () {
+        final selection = SelectionManager();
+        addTearDown(selection.dispose);
+        final a = CollectionController<_Row>(
+          keyOf: (row) => row.id,
+          selection: selection,
+        )..addAll([_row('a1'), _row('shared')]);
+        final b = CollectionController<_Row>(
+          keyOf: (row) => row.id,
+          selection: selection,
+        )..addAll([_row('shared')]);
+        addTearDown(a.dispose);
+        addTearDown(b.dispose);
+
+        a.selectAll(scope: 'tabA');
+        selection.select('shared', scope: 'tabA', state: Tristate.no);
+        final versionBefore = selection.version;
+        var notified = 0;
+        selection.addChangeListener(() => notified++);
+
+        expect(b.rekey('shared', _row('srv-shared')), isTrue);
+
+        expect(selection.isSelected('shared', scope: 'tabA'), isFalse);
+        expect(selection.isSelected('srv-shared', scope: 'tabA'), isFalse);
+        expect(selection.isSelected('a1', scope: 'tabA'), isTrue);
+        expect(selection.countAllIn(scope: 'tabA'), 1);
+        expect(selection.allSelectedIn(scope: 'tabA'), {'a1'});
+        expect(a.keysLeftOut(scope: 'tabA'), {'shared'});
+        expect(selection.version, versionBefore);
+        expect(notified, 0);
+      });
+
+      test(
+        'foreign controller rekey updates its own normal and query-inverted '
+        "scopes while leaving another controller's held scope untouched",
+        () {
+          final selection = SelectionManager();
+          addTearDown(selection.dispose);
+          final a = CollectionController<_Row>(
+            keyOf: (row) => row.id,
+            selection: selection,
+          )..addAll([_row('a1'), _row('a2')]);
+          final b = CollectionController<_Row>(
+            keyOf: (row) => row.id,
+            selection: selection,
+          )..addAll([_row('draft-1'), _row('b2')]);
+          addTearDown(a.dispose);
+          addTearDown(b.dispose);
+
+          a.selectAll(scope: 'tabA');
+          selection
+            ..select('draft-1', scope: 'tabB')
+            ..selectAllExcept(except: ['draft-1'], scope: 'query');
+          final versionBefore = selection.version;
+          var notified = 0;
+          selection.addChangeListener(() => notified++);
+
+          expect(b.rekey('draft-1', _row('srv-1')), isTrue);
+
+          expect(selection.allSelectedIn(scope: 'tabA'), {'a1', 'a2'});
+          expect(selection.countAllIn(scope: 'tabA'), 2);
+          expect(a.keysLeftOut(scope: 'tabA'), isEmpty);
+          expect(selection.allSelectedIn(scope: 'tabB'), {'srv-1'});
+          expect(selection.excludedKeys(scope: 'query'), {'srv-1'});
+          expect(selection.version, greaterThan(versionBefore));
+          expect(notified, 1);
+        },
+      );
+
+      test(
+        'owning controller rekeying selected and excluded keys in held '
+        'selectAll() still updates selection, bumps version, and notifies',
+        () {
+          final selection = SelectionManager();
+          addTearDown(selection.dispose);
+          final a = CollectionController<_Row>(
+            keyOf: (row) => row.id,
+            selection: selection,
+          )..addAll([_row('a1'), _row('sel-draft'), _row('excl-draft')]);
+          final b = CollectionController<_Row>(
+            keyOf: (row) => row.id,
+            selection: selection,
+          )..addAll([_row('b1')]);
+          addTearDown(a.dispose);
+          addTearDown(b.dispose);
+
+          a.selectAll();
+          b.selectAll(scope: 'tabB');
+          selection.select('excl-draft', state: Tristate.no);
+
+          var notified = 0;
+          selection.addChangeListener(() => notified++);
+
+          final v1 = selection.version;
+          expect(a.rekey('sel-draft', _row('sel-srv')), isTrue);
+          expect(selection.version, greaterThan(v1));
+          expect(notified, 1);
+          expect(selection.allSelectedIn(), {'a1', 'sel-srv'});
+          expect(selection.countAllIn(), 2);
+          expect(a.keysLeftOut(), {'excl-draft'});
+          expect(selection.allSelectedIn(scope: 'tabB'), {'b1'});
+          expect(b.keysLeftOut(scope: 'tabB'), isEmpty);
+
+          final v2 = selection.version;
+          expect(a.rekey('excl-draft', _row('excl-srv')), isTrue);
+          expect(selection.version, greaterThan(v2));
+          expect(notified, 2);
+          expect(selection.allSelectedIn(), {'a1', 'sel-srv'});
+          expect(selection.countAllIn(), 2);
+          expect(a.keysLeftOut(), {'excl-srv'});
+          expect(selection.isSelected('excl-srv'), isFalse);
+          expect(selection.allSelectedIn(scope: 'tabB'), {'b1'});
+          expect(b.keysLeftOut(scope: 'tabB'), isEmpty);
+        },
+      );
+    },
+  );
 }

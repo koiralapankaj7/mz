@@ -548,7 +548,12 @@ final class MzSliverTreeGuidesController {
 
   void _onRailPointerDown(PointerDownEvent event, int index, int? level) {
     if (!_attached || _guides.onGuideTap == null || level == null) return;
+    if (event.buttons != 0 && event.buttons != kPrimaryButton) return;
     if (_primaryTapPointer != null) return;
+    if (_tapRecognizer case final existing?
+        when existing.state != GestureRecognizerState.ready) {
+      return;
+    }
     _primaryTapPointer = event.pointer;
     _tapCandidateIndex = index;
     _tapCandidateLevel = level;
@@ -1024,6 +1029,16 @@ class _GuideTapGestureRecognizer extends TapGestureRecognizer {
   @override
   void rejectGesture(int pointer) {
     super.rejectGesture(pointer);
+    _clearIfPrimary(pointer);
+  }
+
+  @override
+  void handleNonAllowedPointer(PointerDownEvent event) {
+    super.handleNonAllowedPointer(event);
+    _clearIfPrimary(event.pointer);
+  }
+
+  void _clearIfPrimary(int pointer) {
     if (_controller._primaryTapPointer == pointer) {
       _controller._clearTapCandidate();
     }

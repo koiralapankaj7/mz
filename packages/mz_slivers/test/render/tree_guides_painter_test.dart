@@ -162,6 +162,90 @@ void main() {
     });
 
     testWidgets(
+      'secondary, tertiary, and non-allowed guide rail clicks are ignored '
+      'without bricking subsequent primary mouse or touch taps',
+      (tester) async {
+        final taps = <(int, int)>[];
+
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: MzTreeGuides.rail(
+              color: _restColor,
+              indent: 24,
+              onGuideTap: (index, level) => taps.add((index, level)),
+            ),
+          ),
+        );
+
+        // Right-click (kSecondaryButton) on row 2 rail 0: ignored.
+        await tester.tapAt(
+          const Offset(12, 100),
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryButton,
+        );
+        await tester.pump();
+        expect(taps, isEmpty);
+
+        // Subsequent primary mouse left-click on the same guide rail still
+        // fires with exact (index, level).
+        await tester.tapAt(
+          const Offset(12, 100),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(taps, [(2, 0)]);
+
+        // Middle-click (kTertiaryButton) on row 2 rail 1: ignored.
+        await tester.tapAt(
+          const Offset(36, 100),
+          kind: PointerDeviceKind.mouse,
+          buttons: kTertiaryButton,
+        );
+        await tester.pump();
+        expect(taps, [(2, 0)]);
+
+        // Chorded click and zero-button press (exercising
+        // handleNonAllowedPointer) on row 2 rail 1: ignored without sticking.
+        await tester.tapAt(
+          const Offset(36, 100),
+          kind: PointerDeviceKind.mouse,
+          buttons: kPrimaryButton | kSecondaryButton,
+        );
+        await tester.pump();
+        await tester.tapAt(
+          const Offset(36, 100),
+          kind: PointerDeviceKind.mouse,
+          buttons: 0,
+        );
+        await tester.pump();
+        expect(taps, [(2, 0)]);
+
+        // Subsequent primary mouse left-click on the same guide rail (2, 1)
+        // and another row's guide rail (3, 0) still fire.
+        await tester.tapAt(
+          const Offset(36, 100),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        await tester.tapAt(
+          const Offset(12, 140),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(taps, [(2, 0), (2, 1), (3, 0)]);
+
+        // Subsequent touch taps on the same rail and another row's rail still
+        // fire with exact (index, level).
+        await tester.tapAt(const Offset(36, 100));
+        await tester.pump();
+        await tester.tapAt(const Offset(36, 140));
+        await tester.pump();
+        expect(taps, [(2, 0), (2, 1), (3, 0), (2, 1), (3, 1)]);
+      },
+    );
+
+    testWidgets(
       'zero-widget onGuideHover fires deduplicated events without rebuilds',
       (tester) async {
         final hovers = <(int?, int?)>[];
