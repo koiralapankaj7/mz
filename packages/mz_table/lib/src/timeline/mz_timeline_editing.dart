@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_table/extension.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/columns/mz_column_type.dart';
+import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
 import 'package:mz_table/src/timeline/mz_time_scale.dart';
 import 'package:mz_table/src/timeline/mz_timeline_bar.dart';
 import 'package:mz_table/src/timeline/mz_timeline_controller.dart';
@@ -712,13 +713,15 @@ const MzTimelineEditing _kReadOnlyEditing = MzTimelineEditing(
   MzTimelineController controller,
   BuildContext? focus,
 ) {
-  final table = focus?.findAncestorWidgetOfExactType<MzSliverTable>();
+  final scope = focus?.getInheritedWidgetOfExactType<MzTableEditScope>();
+  if (!(scope?.focusNode?.hasPrimaryFocus ?? false)) return null;
+  final table = focus!.findAncestorWidgetOfExactType<MzSliverTable>();
   final tableController = controller.effectiveTableController;
   final position = tableController.cursor.value;
   final attached = controller.attachedColumn;
-  final row = focus == null ? null : mzTableCursorRowOf(focus);
+  final row = mzTableCursorRowOf(focus);
   if (table == null ||
-      !identical(MzSliverTable.maybeControllerOf(focus!), tableController) ||
+      !identical(MzSliverTable.maybeControllerOf(focus), tableController) ||
       (table.navigation == null && table.selection == null) ||
       position == null ||
       row == null ||
