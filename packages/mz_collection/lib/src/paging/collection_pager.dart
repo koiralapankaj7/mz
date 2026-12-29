@@ -146,6 +146,14 @@ final class CollectionPager<T> {
   // or disposes, so an in-flight skipEmptyPages chain cannot continue after it.
   int _epoch = 0;
 
+  // Pre-refresh state captured while a top-level [refresh] is in flight, so
+  // cancelling via [PageLoadCancelled] (even after a superseded refresh)
+  // restores pagination and staleness cleanly.
+  _RefreshRollback? _pendingRefreshRollback;
+
+  // Pre-refresh state captured per node while [refreshChildren] is in flight.
+  final Map<String, _NodeRefreshRollback> _pendingNodeRefreshRollbacks = {};
+
   static String _stateIdOf(String nodeId) => PaginationEdge.node(nodeId).id;
 
   // Whether [id] identifies a top-level pagination edge rather than a node.
@@ -186,6 +194,8 @@ final class CollectionPager<T> {
   void reset() {
     _epoch++;
     _emptyPageChains.clear();
+    _pendingRefreshRollback = null;
+    _pendingNodeRefreshRollbacks.clear();
     for (final adapter in [..._edgeAdapters.values]) {
       adapter.reset();
     }
@@ -205,6 +215,8 @@ final class CollectionPager<T> {
   void restore(PaginationSnapshot snapshot) {
     _epoch++;
     _emptyPageChains.clear();
+    _pendingRefreshRollback = null;
+    _pendingNodeRefreshRollbacks.clear();
     final loaded = {
       for (final id in _pagination.ids)
         if (!_pagination.getToken(id).isEmpty) id,
@@ -268,35 +280,36 @@ final class CollectionPager<T> {
       await _loadEdge(edge, adapter, extra);
       return;
     }
-    if (_emptyPageChains[edge.id] case final running?) return running;
+    if (_emptyPageChains[edge.id] case final running? when running.isAlive()) {
+      return running.future;
+    }
     final epoch = _epoch;
-    final chain = _loadPastEmptyPages(edge, adapter, extra, epoch);
-    if (epoch == _epoch) _emptyPageChains[edge.id] = chain;
+    final entry = _loadPastEmptyPages(edge, adapter, extra, epoch);
+    if (epoch == _epoch) _emptyPageChains[edge.id] = entry;
     try {
-      await chain;
+      await entry.future;
     } finally {
-      // Awaited above: removing it drops nothing.
-      if (identical(_emptyPageChains[edge.id], chain)) {
-        unawaited(_emptyPageChains.remove(edge.id));
+      if (identical(_emptyPageChains[edge.id], entry)) {
+        _emptyPageChains.remove(edge.id);
       }
     }
   }
 
   // The [load]s with `skipEmptyPages` running, by edge id.
-  final Map<String, Future<void>> _emptyPageChains = {};
+  final Map<String, ({Future<void> future, bool Function() isAlive})>
+  _emptyPageChains = {};
 
   // Loads pages of [edge] while they leave the collection empty and the
   // edge has more ([load]'s `skipEmptyPages`).
-  Future<void> _loadPastEmptyPages(
+  ({Future<void> future, bool Function() isAlive}) _loadPastEmptyPages(
     PaginationEdge edge,
     CollectionPaginationAdapter<T> adapter,
     Map<String, dynamic>? extra,
     int epoch,
-  ) async {
-    await _loadEdge(edge, adapter, extra);
-    // The edge as this chain's last page left it: any other change (a
-    // refresh, a reset, another load) takes over.
-    var landed = _pagination.getState(edge.id);
+  ) {
+    var inFlight = true;
+    var done = false;
+    EdgeState? landed;
     bool goesOn() =>
         _items.isOpen &&
         _loader != null &&
@@ -305,14 +318,29 @@ final class CollectionPager<T> {
         identical(_pagination.getState(edge.id), landed) &&
         _pagination.canLoad(edge.id) &&
         !_pagination.hasError(edge.id);
-    while (goesOn()) {
-      // A new event-loop turn: an empty page answered from memory would
-      // otherwise be followed by the next in the same microtask chain.
-      await Future<void>(() {});
-      if (!goesOn()) return;
-      await _loadEdge(edge, adapter, extra);
-      landed = _pagination.getState(edge.id);
+    Future<void> run() async {
+      try {
+        await _loadEdge(edge, adapter, extra);
+        // The edge as this chain's last page left it: any other change (a
+        // refresh, a reset, another load) takes over.
+        landed = _pagination.getState(edge.id);
+        while (goesOn()) {
+          // A new event-loop turn: an empty page answered from memory would
+          // otherwise be followed by the next in the same microtask chain.
+          inFlight = false;
+          await Future<void>(() {});
+          if (!goesOn()) return;
+          inFlight = true;
+          await _loadEdge(edge, adapter, extra);
+          landed = _pagination.getState(edge.id);
+        }
+      } finally {
+        inFlight = false;
+        done = true;
+      }
     }
+
+    return (future: run(), isAlive: () => !done && (inFlight || goesOn()));
   }
 
   // Resets the paging of every edge: once one edge's rows are stale, the
@@ -336,8 +364,38 @@ final class CollectionPager<T> {
   }) async {
     _requireOpen();
     if (_loader == null) return;
-    _epoch++;
+    final Map<String, EdgeState> savedStates;
+    final bool savedEdgesStale;
+    final Map<String, int> savedStaleNodes;
+    if (_pendingRefreshRollback case final prior?
+        when prior.epoch == _epoch && _edgesStale) {
+      savedStates = Map<String, EdgeState>.of(prior.states);
+      savedEdgesStale = prior.edgesStale;
+      savedStaleNodes = Map<String, int>.of(prior.staleNodes);
+      // Preserve any non-edge node that actually landed new pages while
+      // [prior] was in flight.
+      for (final id in _pagination.ids) {
+        if (id == prior.edgeId || _isEdgeId(id)) continue;
+        final current = _pagination.getState(id);
+        if (current != null && !current.token.isEmpty) {
+          savedStates[id] = current.isLoading
+              ? EdgeState(token: current.token)
+              : current;
+          savedStaleNodes.remove(id);
+        }
+      }
+    } else {
+      savedStates = {
+        for (final id in _pagination.ids)
+          if (_pagination.getState(id) case final s?)
+            id: s.isLoading ? EdgeState(token: s.token) : s,
+      };
+      savedEdgesStale = _edgesStale;
+      savedStaleNodes = Map<String, int>.of(_staleNodes);
+    }
+    final epoch = ++_epoch;
     _emptyPageChains.clear();
+    _pendingNodeRefreshRollbacks.clear();
     final adapter = _adapter(edge.id, edge);
     final waiting = [
       for (final edgeAdapter in [..._edgeAdapters.values])
@@ -348,6 +406,7 @@ final class CollectionPager<T> {
     // One change for the paging's listeners: every edge reset with the
     // first page loading (a listener that loads when nothing does never
     // sees the edge idle in between).
+    late final _RefreshRollback rollback;
     final load = _pagination.batch(() {
       final resetNodes = {
         ..._nodeAdapters.keys,
@@ -359,9 +418,77 @@ final class CollectionPager<T> {
       for (final id in resetNodes) {
         if (_isStaleNodeAfterReset(id)) _markStaleNode(id);
       }
-      return adapter.load(replace: true, extra: extra);
+      rollback = _RefreshRollback(
+        epoch: epoch,
+        edgeId: edge.id,
+        staleSeq: _staleSeq,
+        states: savedStates,
+        edgesStale: savedEdgesStale,
+        staleNodes: savedStaleNodes,
+      );
+      _pendingRefreshRollback = rollback;
+      return adapter.loadWithCancel(
+        replace: true,
+        extra: extra,
+        onCancel: () => _rollbackRefresh(edge.id, rollback),
+      );
     });
-    await _settleWith(load, waiting);
+    try {
+      await _settleWith(load, waiting);
+    } finally {
+      if (identical(_pendingRefreshRollback, rollback)) {
+        _pendingRefreshRollback = null;
+      }
+    }
+  }
+
+  void _rollbackRefresh(String edgeId, _RefreshRollback rollback) {
+    final active = identical(_pendingRefreshRollback, rollback);
+    if (active) _pendingRefreshRollback = null;
+    if (rollback.epoch != _epoch || !_items.isOpen || _pagination.isDisposed) {
+      return;
+    }
+    var otherEdgeTouched = !active || !_edgesStale;
+    if (!otherEdgeTouched) {
+      for (final id in _pagination.ids) {
+        if (id != edgeId &&
+            _isEdgeId(id) &&
+            _pagination.getState(id) != const EdgeState()) {
+          otherEdgeTouched = true;
+          break;
+        }
+      }
+    }
+    _pagination.batch(() {
+      if (otherEdgeTouched) {
+        if (rollback.states.containsKey(edgeId)) {
+          _pagination.reset(edgeId);
+        } else {
+          _pagination.restoreEntry(edgeId, null);
+        }
+        return;
+      }
+      _edgesStale = rollback.edgesStale;
+      _staleNodes.removeWhere(
+        (id, seq) =>
+            seq <= rollback.staleSeq &&
+            _pagination.getState(id) == const EdgeState(),
+      );
+      for (final MapEntry(:key, :value) in rollback.staleNodes.entries) {
+        if (!_staleNodes.containsKey(key) &&
+            _pagination.getState(key) == const EdgeState()) {
+          _staleNodes[key] = value;
+        }
+      }
+      _pagination.restoreEntry(edgeId, rollback.states[edgeId]);
+      for (final MapEntry(:key, :value) in rollback.states.entries) {
+        if (key == edgeId) continue;
+        if (_pagination.getState(key) == const EdgeState() &&
+            (_staleNodes[key] ?? 0) <= rollback.staleSeq) {
+          _pagination.restoreEntry(key, value);
+        }
+      }
+    });
   }
 
   // [load], completing the futures of the loads it superseded ([waiting],
@@ -479,6 +606,10 @@ final class CollectionPager<T> {
                       when seq <= staleSeqBefore) {
                     _staleNodes.remove(stateId);
                   }
+                  if (_pendingNodeRefreshRollbacks[stateId] case final pending?
+                      when pending.staleSeq <= staleSeqBefore) {
+                    _pendingNodeRefreshRollbacks.remove(stateId);
+                  }
                   _replacing(
                     belowIds,
                     except: stateId,
@@ -506,6 +637,7 @@ final class CollectionPager<T> {
                   committed = true;
                   if (epoch == _epoch && _items.isOpen) {
                     _edgesStale = false;
+                    _pendingRefreshRollback = null;
                     _staleNodes.removeWhere((_, seq) => seq <= staleSeqBefore);
                     _replacing(
                       {
@@ -524,6 +656,7 @@ final class CollectionPager<T> {
                       epoch == _epoch &&
                       _items.isOpen) {
                     _edgesStale = false;
+                    _pendingRefreshRollback = null;
                   }
                 case PageApplication.append:
                   _items.append(response.items);
@@ -532,6 +665,7 @@ final class CollectionPager<T> {
                       epoch == _epoch &&
                       _items.isOpen) {
                     _edgesStale = false;
+                    _pendingRefreshRollback = null;
                   }
               }
             }
@@ -613,6 +747,7 @@ final class CollectionPager<T> {
         continue;
       }
       _staleNodes.remove(id);
+      _pendingNodeRefreshRollbacks.remove(id);
       _wholeSectionIds.remove(id);
       if (_pagination.isLoading(id) && _pagination.getToken(id).isEmpty) {
         continue;
@@ -635,15 +770,55 @@ final class CollectionPager<T> {
     _requireOpen();
     final below = _items.nodesBelow(nodeId)?.toList(growable: false);
     if (_loader == null || below == null) return;
+    final epoch = _epoch;
+    final stateId = _stateIdOf(nodeId);
+    final belowStateIds = [for (final nested in below) _stateIdOf(nested)];
+    final affectedIds = <String>{stateId, ...belowStateIds};
+    final preStates = <String, EdgeState>{};
+    final preStaleNodes = <String, int>{};
+    final prior = _pendingNodeRefreshRollbacks[stateId];
+    if (prior != null &&
+        prior.epoch == epoch &&
+        _staleNodes[stateId] == prior.staleSeq) {
+      affectedIds.addAll(prior.affectedIds);
+      for (final id in affectedIds) {
+        if (id == stateId) {
+          if (prior.states[id] case final s?) preStates[id] = s;
+          if (prior.staleNodes[id] case final seq?) preStaleNodes[id] = seq;
+          continue;
+        }
+        final current = _pagination.getState(id);
+        if (prior.affectedIds.contains(id) &&
+            (current == null || current.token.isEmpty)) {
+          if (prior.states[id] case final s?) preStates[id] = s;
+          if (prior.staleNodes[id] case final seq?) preStaleNodes[id] = seq;
+        } else {
+          if (current != null) {
+            preStates[id] = current.isLoading
+                ? EdgeState(token: current.token)
+                : current;
+          }
+          if (_staleNodes[id] case final seq?) preStaleNodes[id] = seq;
+        }
+      }
+    } else {
+      for (final id in affectedIds) {
+        if (_pagination.getState(id) case final s?) {
+          preStates[id] = s.isLoading ? EdgeState(token: s.token) : s;
+        }
+        if (_staleNodes[id] case final seq?) preStaleNodes[id] = seq;
+      }
+    }
     final waiting = <Completer<void>>[];
     // One change for the paging's listeners, as in [refresh]: the node and
     // its descendants reset with the node's first page loading.
+    late final _NodeRefreshRollback rollback;
     final load = _pagination.batch(() {
-      for (final nested in below) {
-        final nestedStateId = _stateIdOf(nested);
+      for (final nestedStateId in belowStateIds) {
         if (!nestedStateId.startsWith('node:')) {
           _knownNodeIds.add(nestedStateId);
         }
+        _pendingNodeRefreshRollbacks.remove(nestedStateId);
         final wasLoaded = !_pagination.getToken(nestedStateId).isEmpty;
         _pagination.reset(nestedStateId);
         if (_nodeAdapters[nestedStateId] case final adapter?) {
@@ -657,21 +832,76 @@ final class CollectionPager<T> {
       }
       final adapter = _adapter(nodeId, edge, nodeId: nodeId);
       if (adapter.handOver() case final completer?) waiting.add(completer);
-      final stateId = _stateIdOf(nodeId);
       _pagination.reset(stateId);
       _markStaleNode(stateId);
-      return adapter.load(
+      rollback = _NodeRefreshRollback(
+        epoch: epoch,
+        staleSeq: _staleSeq,
+        affectedIds: affectedIds,
+        states: preStates,
+        staleNodes: preStaleNodes,
+      );
+      _pendingNodeRefreshRollbacks[stateId] = rollback;
+      return adapter.loadWithCancel(
         replace: true,
         extra: extra == null ? null : {...extra, 'nodeId': nodeId},
+        onCancel: () => _rollbackNodeRefresh(stateId, rollback),
       );
     });
-    await _settleWith(load, waiting);
+    try {
+      await _settleWith(load, waiting);
+    } finally {
+      if (identical(_pendingNodeRefreshRollbacks[stateId], rollback)) {
+        _pendingNodeRefreshRollbacks.remove(stateId);
+      }
+    }
+  }
+
+  void _rollbackNodeRefresh(String stateId, _NodeRefreshRollback rollback) {
+    final active = identical(_pendingNodeRefreshRollbacks[stateId], rollback);
+    if (active) _pendingNodeRefreshRollbacks.remove(stateId);
+    if (rollback.epoch != _epoch || !_items.isOpen || _pagination.isDisposed) {
+      return;
+    }
+    final stillOwnsRefresh =
+        active && _staleNodes[stateId] == rollback.staleSeq;
+    _pagination.batch(() {
+      if (!stillOwnsRefresh) {
+        if (rollback.states.containsKey(stateId)) {
+          _pagination.reset(stateId);
+        } else {
+          _pagination.restoreEntry(stateId, null);
+        }
+        return;
+      }
+      _staleNodes.remove(stateId);
+      if (rollback.staleNodes[stateId] case final priorSeq?) {
+        _staleNodes[stateId] = priorSeq;
+      }
+      _pagination.restoreEntry(stateId, rollback.states[stateId]);
+      for (final nestedId in rollback.affectedIds) {
+        if (nestedId == stateId) continue;
+        final current = _pagination.getState(nestedId);
+        final untouched =
+            (current == const EdgeState() ||
+                (current == null && !rollback.states.containsKey(nestedId))) &&
+            (_staleNodes[nestedId] ?? 0) <= rollback.staleSeq;
+        if (!untouched) continue;
+        _staleNodes.remove(nestedId);
+        if (rollback.staleNodes[nestedId] case final priorSeq?) {
+          _staleNodes[nestedId] = priorSeq;
+        }
+        _pagination.restoreEntry(nestedId, rollback.states[nestedId]);
+      }
+    });
   }
 
   /// Gives up what loads, for good.
   void dispose() {
     _epoch++;
     _emptyPageChains.clear();
+    _pendingRefreshRollback = null;
+    _pendingNodeRefreshRollbacks.clear();
     final edgeAdapters = [..._edgeAdapters.values];
     final nodeAdapters = [..._nodeAdapters.values];
     _edgeAdapters.clear();
@@ -688,4 +918,38 @@ final class CollectionPager<T> {
     _staleNodes.clear();
     _loader = null;
   }
+}
+
+final class _RefreshRollback {
+  const _RefreshRollback({
+    required this.epoch,
+    required this.edgeId,
+    required this.staleSeq,
+    required this.states,
+    required this.edgesStale,
+    required this.staleNodes,
+  });
+
+  final int epoch;
+  final String edgeId;
+  final int staleSeq;
+  final Map<String, EdgeState> states;
+  final bool edgesStale;
+  final Map<String, int> staleNodes;
+}
+
+final class _NodeRefreshRollback {
+  const _NodeRefreshRollback({
+    required this.epoch,
+    required this.staleSeq,
+    required this.affectedIds,
+    required this.states,
+    required this.staleNodes,
+  });
+
+  final int epoch;
+  final int staleSeq;
+  final Set<String> affectedIds;
+  final Map<String, EdgeState> states;
+  final Map<String, int> staleNodes;
 }

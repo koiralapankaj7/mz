@@ -1,4 +1,4 @@
-part of '../../../pagination.dart';
+part of '../pagination.dart';
 
 // =============================================================================
 // Page Tokens
@@ -590,6 +590,19 @@ class PaginationState with ChangeListenable {
     if (!keepHint) {
       _hints.remove(id);
     }
+    notifyChanged();
+  }
+
+  /// Restores [id] to [previous], or removes [id] when [previous] is `null`.
+  @internal
+  void restoreEntry(String id, EdgeState? previous) {
+    if (isDisposed) return;
+    if (previous == null) {
+      if (_states.remove(id) != null) notifyChanged();
+      return;
+    }
+    if (_states[id] == previous) return;
+    _states[id] = previous;
     notifyChanged();
   }
 

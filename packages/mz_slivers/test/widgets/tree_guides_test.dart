@@ -1660,7 +1660,298 @@ void main() {
         );
       },
     );
+
+    test(
+      'paintDefaultGuides does not leak highlight.gradient onto non-glowing '
+      'active lines on overlapping hover, and still applies it when glowing',
+      () {
+        const pureRed = Color(0xffff0000);
+        const pureBlue = Color(0xff0000ff);
+        const pureGreen = Color(0xff00ff00);
+        const rect = Rect.fromLTWH(0, 0, 100, 40);
+        const info = MzTreeItemInfo(depth: 2, ancestorLines: [true, true]);
+
+        // 1. Overlapping active (traceOnActive: false, activeGradient: null)
+        // + hovered (traceOnHover: true) with highlight.gradient != null:
+        // active rail must NOT inherit highlight.gradient, while hover glow
+        // halo still receives a non-null glowShader that is disposed in
+        // finally.
+        var hlGradCalls = 0;
+        final hlGrad = _CountingGradient(
+          const [pureRed, pureRed],
+          onCreate: () => hlGradCalls++,
+        );
+        final overlapGuides = MzTreeGuides.solid(
+          indent: 24,
+          color: _gray,
+          activeColor: pureBlue,
+          hoverColor: pureGreen,
+          highlight: MzTreeGuideHighlight(
+            traceOnActive: false,
+            gradient: hlGrad,
+            glowWidth: 10,
+            duration: const Duration(milliseconds: 400),
+          ),
+        );
+        final overlapDetails = MzTreeGuideDetails(
+          index: 1,
+          info: info,
+          itemRect: rect,
+          gutterRect: rect,
+          guides: overlapGuides,
+          glowProgress: 0.5,
+          isBranchActive: true,
+          isBranchHovered: true,
+          highlightedLevelBits: 0x3,
+        );
+        final overlapPaints = <Paint>[];
+        MzTreeGuides.paintDefaultGuides(
+          _LinePaintCanvas(overlapPaints, x: 12),
+          rect,
+          overlapDetails,
+        );
+        expect(
+          hlGradCalls,
+          0,
+          reason:
+              'paintDefaultGuides must not build highlight.gradient for a '
+              'non-glowing active line overlapping hover',
+        );
+        final linePaints = overlapPaints
+            .where((p) => p.strokeWidth < 5)
+            .toList();
+        final haloPaints = overlapPaints
+            .where((p) => p.strokeWidth >= 5)
+            .toList();
+        expect(linePaints, isNotEmpty);
+        expect(
+          linePaints.every(
+            (p) =>
+                p.shader == null && p.color.toARGB32() == pureBlue.toARGB32(),
+          ),
+          isTrue,
+          reason:
+              'non-glowing active line must keep solid activeColor with '
+              'null shader',
+        );
+        expect(haloPaints, isNotEmpty);
+        expect(
+          haloPaints.every((p) => p.shader != null),
+          isTrue,
+          reason: 'overlapping hover halo must still paint with glowShader',
+        );
+        expect(
+          haloPaints.every((p) => p.shader!.debugDisposed),
+          isTrue,
+          reason: 'paintDefault must dispose glowShader in finally',
+        );
+
+        // 2. Same overlap with explicit activeGradient: uses activeGradient,
+        // still never builds highlight.gradient.
+        var activeGradCalls = 0;
+        final activeGrad = _CountingGradient(
+          const [pureBlue, pureBlue],
+          onCreate: () => activeGradCalls++,
+        );
+        final explicitGuides = overlapGuides.copyWith(
+          activeGradient: activeGrad,
+        );
+        final explicitPaints = <Paint>[];
+        MzTreeGuides.paintDefaultGuides(
+          _LinePaintCanvas(explicitPaints, x: 12),
+          rect,
+          MzTreeGuideDetails(
+            index: 1,
+            info: info,
+            itemRect: rect,
+            gutterRect: rect,
+            guides: explicitGuides,
+            glowProgress: 0.5,
+            isBranchActive: true,
+            isBranchHovered: true,
+            highlightedLevelBits: 0x3,
+          ),
+        );
+        expect(hlGradCalls, 0);
+        expect(activeGradCalls, 1);
+        final explicitLines = explicitPaints
+            .where((p) => p.strokeWidth < 5)
+            .toList();
+        expect(explicitLines, isNotEmpty);
+        expect(explicitLines.every((p) => p.shader != null), isTrue);
+        expect(explicitLines.every((p) => p.shader!.debugDisposed), isTrue);
+
+        // 3. Positive case: traceOnActive: true still applies
+        // highlight.gradient and disposes the shader in finally.
+        hlGradCalls = 0;
+        final traceActiveGuides = MzTreeGuides.solid(
+          indent: 24,
+          color: _gray,
+          activeColor: pureBlue,
+          highlight: MzTreeGuideHighlight(
+            gradient: hlGrad,
+            duration: const Duration(milliseconds: 400),
+          ),
+        );
+        final traceActivePaints = <Paint>[];
+        MzTreeGuides.paintDefaultGuides(
+          _LinePaintCanvas(traceActivePaints, x: 12),
+          rect,
+          MzTreeGuideDetails(
+            index: 1,
+            info: info,
+            itemRect: rect,
+            gutterRect: rect,
+            guides: traceActiveGuides,
+            glowProgress: 0.5,
+            isBranchActive: true,
+            highlightedLevelBits: 0x3,
+          ),
+        );
+        expect(hlGradCalls, 1);
+        expect(traceActivePaints, isNotEmpty);
+        expect(traceActivePaints.any((p) => p.shader != null), isTrue);
+        expect(
+          traceActivePaints
+              .where((p) => p.shader != null)
+              .every((p) => p.shader!.debugDisposed),
+          isTrue,
+        );
+
+        // 4. Positive case: alwaysGlowWhen with traceOnActive: false still
+        // applies highlight.gradient in paintDefaultGuides and disposes it.
+        hlGradCalls = 0;
+        final alwaysGuides = MzTreeGuides.solid(
+          indent: 24,
+          color: _gray,
+          activeColor: pureBlue,
+          hoverColor: pureGreen,
+          highlight: MzTreeGuideHighlight(
+            traceOnActive: false,
+            gradient: hlGrad,
+            duration: const Duration(milliseconds: 400),
+            alwaysGlowWhen: (i, _) => i == 1,
+          ),
+        );
+        final alwaysPaints = <Paint>[];
+        MzTreeGuides.paintDefaultGuides(
+          _LinePaintCanvas(alwaysPaints, x: 12),
+          rect,
+          MzTreeGuideDetails(
+            index: 1,
+            info: info,
+            itemRect: rect,
+            gutterRect: rect,
+            guides: alwaysGuides,
+            glowProgress: 0.5,
+            isBranchActive: true,
+            isBranchHovered: true,
+            highlightedLevelBits: 0x3,
+          ),
+        );
+        expect(hlGradCalls, 1);
+        expect(alwaysPaints, isNotEmpty);
+        expect(alwaysPaints.any((p) => p.shader != null), isTrue);
+        expect(
+          alwaysPaints
+              .where((p) => p.shader != null)
+              .every((p) => p.shader!.debugDisposed),
+          isTrue,
+        );
+
+        // 5. Positive case: hovered-only (not active) with traceOnHover: true
+        // still applies highlight.gradient.
+        hlGradCalls = 0;
+        final hoverOnlyPaints = <Paint>[];
+        MzTreeGuides.paintDefaultGuides(
+          _LinePaintCanvas(hoverOnlyPaints, x: 12),
+          rect,
+          MzTreeGuideDetails(
+            index: 1,
+            info: info,
+            itemRect: rect,
+            gutterRect: rect,
+            guides: overlapGuides,
+            glowProgress: 0.5,
+            isBranchHovered: true,
+            highlightedLevelBits: 0x3,
+          ),
+        );
+        expect(hlGradCalls, 1);
+        expect(
+          hoverOnlyPaints
+              .where((p) => p.strokeWidth < 5)
+              .every((p) => p.shader != null && p.shader!.debugDisposed),
+          isTrue,
+        );
+
+        // 6. Positive case: lit-only (highlightedLevelBits != 0 without active
+        // or hover flags) still applies highlight.gradient.
+        hlGradCalls = 0;
+        final litOnlyPaints = <Paint>[];
+        MzTreeGuides.paintDefaultGuides(
+          _LinePaintCanvas(litOnlyPaints, x: 12),
+          rect,
+          MzTreeGuideDetails(
+            index: 1,
+            info: info,
+            itemRect: rect,
+            gutterRect: rect,
+            guides: overlapGuides,
+            glowProgress: 0.5,
+            highlightedLevelBits: 0x3,
+          ),
+        );
+        expect(hlGradCalls, 1);
+        expect(
+          litOnlyPaints
+              .where((p) => p.strokeWidth < 5)
+              .every((p) => p.shader != null && p.shader!.debugDisposed),
+          isTrue,
+        );
+      },
+    );
   });
+}
+
+class _CountingGradient extends LinearGradient {
+  const _CountingGradient(List<Color> colors, {required this.onCreate})
+    : super(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: colors,
+      );
+
+  final VoidCallback onCreate;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    onCreate();
+    return super.createShader(rect, textDirection: textDirection);
+  }
+}
+
+class _LinePaintCanvas implements Canvas {
+  _LinePaintCanvas(this.paints, {required this.x});
+
+  final List<Paint> paints;
+  final double x;
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    if ((p1.dx - x).abs() < 1 && (p2.dx - x).abs() < 1) {
+      paints.add(
+        Paint()
+          ..color = paint.color
+          ..strokeWidth = paint.strokeWidth
+          ..shader = paint.shader
+          ..maskFilter = paint.maskFilter,
+      );
+    }
+  }
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
 }
 
 class _TreeTestDelegate extends MzSliverChildDelegate {

@@ -103,10 +103,27 @@ class CollectionPaginationAdapter<T> {
   /// the response is applied with [PageApplication.replace]; otherwise leading
   /// and top edges use [PageApplication.prepend] and all other identifiers use
   /// [PageApplication.append].
-  Future<void> load({bool replace = false, Map<String, dynamic>? extra}) {
+  Future<void> load({bool replace = false, Map<String, dynamic>? extra}) =>
+      _load(replace: replace, extra: extra);
+
+  /// Loads one page for [id], invoking [onCancel] instead of the default
+  /// single-entry rollback if the loader throws [engine.PageLoadCancelled].
+  @internal
+  Future<void> loadWithCancel({
+    bool replace = false,
+    Map<String, dynamic>? extra,
+    void Function()? onCancel,
+  }) => _load(replace: replace, extra: extra, onCancel: onCancel);
+
+  Future<void> _load({
+    required bool replace,
+    Map<String, dynamic>? extra,
+    void Function()? onCancel,
+  }) {
     if (_disposed || state.isDisposed) return Future.value();
     if (_pending case final operation?) return operation.completion.future;
     if (state.isRegistered(id) && !state.canLoad(id)) return Future.value();
+    final priorState = state.getState(id);
     final request = _requestBuilder!(state.getToken(id)).copyWith(extra: extra);
     final operation = _Operation<T>(
       request,
@@ -115,6 +132,8 @@ class CollectionPaginationAdapter<T> {
           : id == PaginationEdge.leading.id || id == PaginationEdge.top.id
           ? PageApplication.prepend
           : PageApplication.append,
+      priorState: priorState,
+      onCancel: onCancel,
     );
     _pending = operation;
     operation.generation = _paginator.onStart(request)!;
@@ -170,6 +189,23 @@ class CollectionPaginationAdapter<T> {
       if (!_current(operation)) return;
       _pending = null;
       owned = true;
+      if (error is engine.PageLoadCancelled) {
+        _paginator.reset();
+        try {
+          if (!state.isDisposed) {
+            if (operation.onCancel case final cancel?) {
+              cancel();
+            } else {
+              state.restoreEntry(id, operation.priorState);
+            }
+          }
+        } finally {
+          if (!operation.completion.isCompleted) {
+            operation.completion.completeError(error, stack);
+          }
+        }
+        return;
+      }
       _paginator.onError(
         engine.PageError(
           asyncError: AsyncError(error, stack),
@@ -251,10 +287,12 @@ class CollectionPaginationAdapter<T> {
 }
 
 class _Operation<T> {
-  _Operation(this.request, this.mode);
+  _Operation(this.request, this.mode, {this.priorState, this.onCancel});
 
   final PageRequest request;
   final PageApplication mode;
+  final EdgeState? priorState;
+  final void Function()? onCancel;
   final completion = Completer<void>();
   late final int generation;
   void Function(void Function() store)? onEnd;

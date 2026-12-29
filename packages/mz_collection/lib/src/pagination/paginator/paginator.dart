@@ -1,4 +1,4 @@
-part of '../../../pagination.dart';
+part of '../pagination.dart';
 
 /// Signature for a callback that fetches one page of paginated items.
 ///

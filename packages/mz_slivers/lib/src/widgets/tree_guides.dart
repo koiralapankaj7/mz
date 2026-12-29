@@ -1710,20 +1710,23 @@ class MzTreeGuides with Diagnosticable {
             (hl.traceOnActive ||
                 (hl.alwaysGlowWhen?.call(details.index, details.info) ??
                     false));
-        final activeHl =
+        final hoverGlows =
             hl != null &&
-                (glowAct ||
-                    ((details.isBranchHovered || details.isHovered) &&
-                        hl.traceOnHover) ||
-                    (details.highlightedLevelBits != 0 &&
-                        !isAct &&
-                        !details.isBranchHovered &&
-                        !details.isHovered))
-            ? hl
-            : null;
+            (details.isBranchHovered || details.isHovered) &&
+            hl.traceOnHover;
+        final litOnly =
+            hl != null &&
+            details.highlightedLevelBits != 0 &&
+            !isAct &&
+            !details.isBranchHovered &&
+            !details.isHovered;
+        final activeHl = glowAct || hoverGlows || litOnly ? hl : null;
+        final lineGlows = isAct ? glowAct : (hoverGlows || litOnly);
         shaders = buildBranchShaders(
           branchBounds: details.branchRect ?? gutterRect,
-          highlight: activeHl,
+          highlight: activeHl == null || lineGlows || activeHl.gradient == null
+              ? activeHl
+              : activeHl.copyWith(gradient: null),
           glowProgress: details.glowProgress,
           anchorRatio: details.glowAnchorRatio,
           axis: details.axis,

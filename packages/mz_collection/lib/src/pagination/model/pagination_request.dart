@@ -1,4 +1,4 @@
-part of '../../../pagination.dart';
+part of '../pagination.dart';
 
 /// Framework-independent request input read by a [Paginator].
 abstract interface class PaginationRequest {

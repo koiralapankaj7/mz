@@ -24,21 +24,7 @@
 /// paginator.dispose();
 /// store.dispose();
 /// ```
+/// @docImport 'pagination.dart';
 library;
 
-import 'dart:async';
-import 'dart:collection';
-
-import 'package:meta/meta.dart';
-
-import 'src/core/core.dart' show ChangeListenable, ChangeListener;
-import 'src/core/query_string.dart';
-
-part 'src/pagination/model/page_errors.dart';
-part 'src/pagination/paginator/page_store.dart';
-part 'src/pagination/paginator/paginator.dart';
-part 'src/pagination/model/pagination_state.dart';
-part 'src/pagination/model/pagination_request.dart';
-
-/// An asynchronous retry action.
-typedef PageRetryCallback = Future<void> Function();
+export 'src/pagination/pagination.dart';

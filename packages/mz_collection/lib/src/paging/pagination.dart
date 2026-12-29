@@ -10,6 +10,7 @@ export '../../pagination.dart'
         LoadingStatus,
         OffsetToken,
         PageApplication,
+        PageLoadCancelled,
         PageResponse,
         PageToken,
         PaginationEdge,

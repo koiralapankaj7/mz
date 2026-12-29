@@ -937,9 +937,13 @@ final class MzSliverTreeGuidesController {
 
       final branch = rows.followsActiveBranch
           ? _activeLight
+          : rows.alwaysGlows
+          ? _alwaysLight
           : (rows.isInHoveredBranch ? _hoverLight : null);
       final light = rows.hasActiveGuide
           ? _activeLight
+          : rows.alwaysGlows
+          ? _alwaysLight
           : (rows.hasHoveredGuide ? _hoverLight : _alwaysLight);
       rows.paint(
         canvas,
@@ -958,7 +962,8 @@ final class MzSliverTreeGuidesController {
         gradientRect: viewport,
         level: _focusedLevelOf(i),
         restingShader: restingShader,
-        activeShader: light.line,
+        activeShader:
+            light.line ?? (rows.alwaysGlows ? _alwaysLight.line : null),
         glowShader:
             branch?.glow ??
             light.glow ??

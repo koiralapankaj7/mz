@@ -1,4 +1,4 @@
-part of '../../../pagination.dart';
+part of '../pagination.dart';
 
 const Object _unset = Object();
 
@@ -110,4 +110,23 @@ class TriggerPageError extends Error {
 
   @override
   String toString() => '${asyncError.error}';
+}
+
+/// Thrown by a `DataLoader` to signal that a page load or refresh was
+/// intentionally cancelled rather than failing with an error.
+///
+/// Unlike an ordinary exception, [PageLoadCancelled] leaves the collection
+/// and [PaginationState] in their pre-request state rather than entering
+/// [LoadingStatus.error] or marking previously loaded pages stale.
+@immutable
+final class PageLoadCancelled implements Exception {
+  /// Creates a [PageLoadCancelled] exception with an optional [reason].
+  const PageLoadCancelled([this.reason]);
+
+  /// Optional human-readable cancellation reason for diagnostics.
+  final String? reason;
+
+  @override
+  String toString() =>
+      reason == null ? 'PageLoadCancelled' : 'PageLoadCancelled: $reason';
 }
