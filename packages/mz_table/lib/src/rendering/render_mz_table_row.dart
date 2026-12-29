@@ -664,6 +664,7 @@ class RenderMzTableRow extends RenderBox
     final f = _restyleCells(textMetricsOnly: textCh);
     if (f & _fText != 0) return f;
     if (textCh) {
+      _rowStates = _states(_rowStyle);
       _rowText = _text.rowTextStyle(_rowStyle, _rowStates);
       _text.recolor(_cells, _rowText, _rowStates);
       if (_restyledCells(all: true) case final cells?) {
@@ -723,11 +724,17 @@ class RenderMzTableRow extends RenderBox
             : 0);
     if (_w.selected != old.selected) {
       final style = _rowStyle;
-      f |=
-          _fSem |
-          (_text.rowTextStyle(style, _states(style)) != _rowText
-              ? _fText
-              : _fPaint);
+      final states = _states(style);
+      if (_text.rowTextStyle(style, states) != _rowText) {
+        f |= _fText | _fSem;
+      } else {
+        _rowStates = states;
+        _text.recolor(_cells, _rowText, states);
+        if (_restyledCells() case final cells?) {
+          _childManager?.restyleCells(_askedCells = cells);
+        }
+        f |= _fSem | _fPaint;
+      }
     }
     return f;
   }
@@ -746,7 +753,7 @@ class RenderMzTableRow extends RenderBox
       f |= _fText;
     } else if (pend.isNotEmpty) {
       f |= _restyleCells() | _fPaint;
-    } else if (_changedKeys(o?.errors, e?.errors).any(painted)) {
+    } else if (_changedKeys(o?.errors, e?.errors).isNotEmpty) {
       f |= _fPaint;
     }
     if (!setEquals(o?.saving, e?.saving) ||
@@ -1317,11 +1324,13 @@ class RenderMzTableRow extends RenderBox
         (_scope.theme.rowTextStyle != null || _scope.style?.row != null)) {
       _markNeedsTextLayout();
     } else {
+      if (rfCh) {
+        _rowStates = _states(_rowStyle);
+        _text.recolor(_cells, _rowText, _rowStates);
+      }
       markNeedsPaint();
-      if (!rfCh) {
-        if (_restyledCells() case final c?) {
-          _childManager?.restyleCells(_askedCells = c);
-        }
+      if (_restyledCells() case final c?) {
+        _childManager?.restyleCells(_askedCells = c);
       }
     }
     markNeedsSemanticsUpdate();
@@ -3233,8 +3242,11 @@ class RenderMzTableRow extends RenderBox
         if (cell.note != null && !cell.joinsUp) {
           _painter.paintNoteMarker(() => ctx.canvas, rect);
         }
-        if (cell.saving && !showsEditor(cell.column.id)) {
-          _painter.paintSaving(ctx.canvas, rect);
+        if (!showsEditor(cell.column.id)) {
+          if (_edits?.errors?[cell.column.id] case final result?) {
+            _painter.paintValidation(ctx.canvas, rect, result);
+          }
+          if (cell.saving) _painter.paintSaving(ctx.canvas, rect);
         }
       }
     }

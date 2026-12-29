@@ -1699,9 +1699,15 @@ class MzTreeGuides with Diagnosticable {
           details.isHovered;
       if (isHot) {
         final hl = highlight;
+        final glowAct =
+            isAct &&
+            hl != null &&
+            (hl.traceOnActive ||
+                (hl.alwaysGlowWhen?.call(details.index, details.info) ??
+                    false));
         final activeHl =
             hl != null &&
-                ((isAct && (hl.traceOnActive || hl.alwaysGlowWhen != null)) ||
+                (glowAct ||
                     ((details.isBranchHovered || details.isHovered) &&
                         hl.traceOnHover) ||
                     (details.highlightedLevelBits != 0 &&
@@ -1717,7 +1723,7 @@ class MzTreeGuides with Diagnosticable {
           anchorRatio: details.glowAnchorRatio,
           axis: details.axis,
           isReversed: details.isReversed,
-          baseColor: (isAct ? activeColor : hoverColor) ?? restingColor,
+          baseColor: (glowAct ? activeColor : hoverColor) ?? restingColor,
           activeGradient: isAct ? activeGradient : hoverGradient,
         );
       }

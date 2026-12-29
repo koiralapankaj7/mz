@@ -2973,7 +2973,9 @@ class CollectionController<T> with ChangeListenable {
         return;
       }
       if (isBatching) {
-        _selectionRestoredForRemoteFilters = _remote.currentFilters;
+        _selectionRestoredForRemoteFilters = selection.inverted
+            ? _remote.currentFilters
+            : null;
       }
     }
     if (snapshot.collapse case final collapse?) {
@@ -3243,36 +3245,36 @@ class CollectionController<T> with ChangeListenable {
     final prepared = _prepareGiven(items);
     final additions = _lay(prepared);
     Map<String, String?>? priorParents;
-    if (isTree && nodeId != 'root') {
-      for (final MapEntry(:key, :value) in prepared.entries) {
-        if (key != nodeId && _places.givenParentOf!(value) == null) {
-          (priorParents ??= <String, String?>{})[key] =
-              _places.loadedParents[key];
-          _places.loadedParents[key] = nodeId;
-        }
-      }
-    }
-    // A replacing page takes the place of the rows it drops, in its own
-    // order; rows stored elsewhere are updated where they are.
-    final block = <T>[
-      for (final MapEntry(:key, :value) in additions.entries)
-        if (dropped.contains(key) || !_source.containsKey(key)) value,
-    ];
-    var blockPlaced = false;
-    final next = <T>[];
-    for (final item in _source.items) {
-      final key = keyOf(item);
-      if (dropped.contains(key)) {
-        if (!blockPlaced) {
-          next.addAll(block);
-          blockPlaced = true;
-        }
-        continue;
-      }
-      next.add(_source.replacedBy(additions, item));
-    }
-    if (!blockPlaced) next.addAll(block);
     try {
+      if (isTree && nodeId != 'root') {
+        for (final MapEntry(:key, :value) in prepared.entries) {
+          if (key != nodeId && _places.givenParentOf!(value) == null) {
+            (priorParents ??= <String, String?>{})[key] =
+                _places.loadedParents[key];
+            _places.loadedParents[key] = nodeId;
+          }
+        }
+      }
+      // A replacing page takes the place of the rows it drops, in its own
+      // order; rows stored elsewhere are updated where they are.
+      final block = <T>[
+        for (final MapEntry(:key, :value) in additions.entries)
+          if (dropped.contains(key) || !_source.containsKey(key)) value,
+      ];
+      var blockPlaced = false;
+      final next = <T>[];
+      for (final item in _source.items) {
+        final key = keyOf(item);
+        if (dropped.contains(key)) {
+          if (!blockPlaced) {
+            next.addAll(block);
+            blockPlaced = true;
+          }
+          continue;
+        }
+        next.add(_source.replacedBy(additions, item));
+      }
+      if (!blockPlaced) next.addAll(block);
       _commitItems(
         next,
         dropped.isNotEmpty

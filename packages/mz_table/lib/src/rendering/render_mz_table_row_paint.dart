@@ -640,7 +640,7 @@ final class MzRowCellPainter {
     if (!isPainted) return;
     if (cell.note != null && !cell.joinsUp) paintNoteMarker(canvas, rect);
     if (row.edits?.errors?[cell.column.id] case final result?) {
-      _paintValidation(canvas(), rect, result);
+      paintValidation(canvas(), rect, result);
     }
     if (cell.saving && !row.showsEditor(cell.column.id)) {
       paintSaving(canvas(), rect);
@@ -1042,7 +1042,8 @@ final class MzRowCellPainter {
     );
   }
 
-  void _paintValidation(Canvas c, Rect rect, MzValidation result) {
+  /// Paints the validation severity border around [rect] for [result].
+  void paintValidation(Canvas c, Rect rect, MzValidation result) {
     final cells = row.theme.cellTheme;
     final color = switch (result.severity) {
       .error => cells.errorColor,

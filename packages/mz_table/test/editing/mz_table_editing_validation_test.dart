@@ -1580,5 +1580,150 @@ void main() {
         expect(find.text('Already Errored'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'editable cellBuilder column paints validation error/warning/info '
+      'frames when closed, repaints on errors-only updates, and suppresses '
+      'the closed frame while its editor is open',
+      (tester) async {
+        const errorColor = Color(0xffcc1122);
+        const warningColor = Color(0xffff8800);
+        const infoColor = Color(0xff0088ff);
+        final controller = MzTableController();
+        addTearDown(controller.dispose);
+
+        var errors = const <Object, Map<Object, MzValidation>>{};
+        late StateSetter rebuild;
+
+        for (final withStylePainter in [false, true]) {
+          var row0Paints = 0;
+          errors = const {};
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Material(
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 300,
+                    height: 200,
+                    child: MzTableTheme(
+                      data: const MzTableThemeData(
+                        dataRowHeight: 30,
+                        cellTheme: MzTableCellThemeData(
+                          errorColor: errorColor,
+                          warningColor: warningColor,
+                          infoColor: infoColor,
+                        ),
+                      ),
+                      child: StatefulBuilder(
+                        builder: (context, setState) {
+                          rebuild = setState;
+                          return MzTable.builder(
+                            rowCount: 2,
+                            rowKey: (i) => i,
+                            indexOfRowKey: (key) => key as int,
+                            controller: controller,
+                            style: withStylePainter
+                                ? MzTableStyle(
+                                    painter: (canvas, rect, details) {
+                                      if (details.row == 0) row0Paints++;
+                                      return false;
+                                    },
+                                  )
+                                : null,
+                            columns: [
+                              MzColumn(
+                                id: 'qty',
+                                title: 'Qty',
+                                width: const MzColumnWidth.fixed(140),
+                                cellBuilder: (context, cell) =>
+                                    Text('Widget ${cell.row}'),
+                                value: (i) => i,
+                                editor: (context, cell, draft) =>
+                                    const SizedBox.shrink(key: ValueKey('ed')),
+                              ),
+                            ],
+                            editing: MzTableEditing(
+                              onEdit: (_) {},
+                              errors: errors,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          RenderObject row0() => mountedDataRows().first;
+
+          // Initially no validation borders.
+          expect(row0(), isNot(_frame(errorColor)));
+          expect(row0(), isNot(_frame(warningColor)));
+          expect(row0(), isNot(_frame(infoColor)));
+
+          // Adding an error without changing pending immediately repaints row.
+          var paintsBefore = row0Paints;
+          rebuild(
+            () => errors = const {
+              0: {'qty': MzValidation.error('Bad')},
+            },
+          );
+          await tester.pump();
+          if (withStylePainter) expect(row0Paints, greaterThan(paintsBefore));
+          expect(row0(), _frame(errorColor));
+
+          // Updating error -> warning repaints immediately.
+          paintsBefore = row0Paints;
+          rebuild(
+            () => errors = const {
+              0: {'qty': MzValidation.warning('Warn')},
+            },
+          );
+          await tester.pump();
+          if (withStylePainter) expect(row0Paints, greaterThan(paintsBefore));
+          expect(row0(), isNot(_frame(errorColor)));
+          expect(row0(), _frame(warningColor));
+
+          // Updating warning -> info repaints immediately.
+          paintsBefore = row0Paints;
+          rebuild(
+            () => errors = const {
+              0: {'qty': MzValidation.info('Info')},
+            },
+          );
+          await tester.pump();
+          if (withStylePainter) expect(row0Paints, greaterThan(paintsBefore));
+          expect(row0(), isNot(_frame(warningColor)));
+          expect(row0(), _frame(infoColor));
+
+          // Opening the editor suppresses the closed-cell validation border.
+          controller.cursor.value = const MzCellPosition(
+            row: 0,
+            rowKey: 0,
+            column: 'qty',
+            active: true,
+          );
+          await tester.pump();
+          expect(find.byKey(const ValueKey('ed')), findsOneWidget);
+          expect(row0(), isNot(_frame(infoColor)));
+
+          // Closing the editor restores the closed-cell validation border.
+          controller.cursor.value = null;
+          await tester.pump();
+          expect(row0(), _frame(infoColor));
+
+          // Clearing errors without changing pending repaints & drops frame.
+          paintsBefore = row0Paints;
+          rebuild(() => errors = const {});
+          await tester.pump();
+          if (withStylePainter) expect(row0Paints, greaterThan(paintsBefore));
+          expect(row0(), isNot(_frame(infoColor)));
+        }
+      },
+    );
   });
 }

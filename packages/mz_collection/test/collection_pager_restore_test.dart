@@ -2506,4 +2506,644 @@ void main() {
       expect(controller.pagination.getToken('trailing'), const OffsetToken(2));
     });
   });
+
+  group('CollectionPager & restoreState Round-6 regressions', () {
+    test(
+      'R6-1a: failed refreshChildren putChildren (cycle, reserved root, '
+      'throwing keyOf) keeps folder and descendant stale for retry',
+      () async {
+        for (final mode in ['cycle', 'reserved_root', 'throwing_keyOf']) {
+          var failFolder = false;
+          var throwOnBadKey = false;
+          var folderGen = 0;
+          var stale1Gen = 0;
+          final controller = CollectionController<_TreeItem>(
+            keyOf: (r) {
+              if (throwOnBadKey && r.id == 'bad_key') {
+                throw StateError('bad key');
+              }
+              return r.id;
+            },
+            parentKeyOf: (r) => r.parent,
+            initiallyExpanded: true,
+            defaultPageSize: 2,
+            dataLoader: (request) async {
+              final nodeId = request.extra?['nodeId'] as String?;
+              if (nodeId == 'folder') {
+                if (failFolder) {
+                  return switch (mode) {
+                    'cycle' => const PageResponse(
+                      items: [(id: 'bad', parent: 'bad')],
+                      nextToken: PageToken.offset(1),
+                    ),
+                    'reserved_root' => const PageResponse(
+                      items: [(id: 'root', parent: 'folder')],
+                      nextToken: PageToken.offset(1),
+                    ),
+                    _ => const PageResponse(
+                      items: [(id: 'bad_key', parent: 'folder')],
+                      nextToken: PageToken.offset(1),
+                    ),
+                  };
+                }
+                folderGen++;
+                if (folderGen == 1) {
+                  return const PageResponse(
+                    items: [(id: 'stale_1', parent: 'folder')],
+                    nextToken: PageToken.offset(1),
+                    childHints: {'stale_1': true},
+                  );
+                }
+                return PageResponse(
+                  items: [(id: 'fresh_$folderGen', parent: 'folder')],
+                  nextToken: const PageToken.offset(1),
+                );
+              }
+              if (nodeId == 'stale_1') {
+                stale1Gen++;
+                if (stale1Gen == 1) {
+                  return const PageResponse(
+                    items: [(id: 'stale_gc1', parent: 'stale_1')],
+                    nextToken: PageToken.offset(1),
+                  );
+                }
+                return PageResponse(
+                  items: [(id: 'fresh_gc_$stale1Gen', parent: 'stale_1')],
+                  nextToken: const PageToken.offset(1),
+                );
+              }
+              return const PageResponse(
+                items: [(id: 'folder', parent: null)],
+                nextToken: PageToken.offset(1),
+                childHints: {'folder': true},
+              );
+            },
+          );
+          addTearDown(controller.dispose);
+
+          await controller.load();
+          await controller.loadChildren('folder');
+          await controller.loadChildren('stale_1');
+          expect(_treeIds(controller), ['folder', 'stale_1', 'stale_gc1']);
+
+          // 1. refreshChildren('folder') fails inside putChildren: stale rows
+          // must remain AND both 'folder' and 'stale_1' must remain stale.
+          failFolder = true;
+          throwOnBadKey = mode == 'throwing_keyOf';
+          await expectLater(
+            controller.refreshChildren('folder'),
+            throwsA(anything),
+            reason: 'mode=$mode must throw from putChildren',
+          );
+          failFolder = false;
+          throwOnBadKey = false;
+          expect(
+            _treeIds(controller),
+            ['folder', 'stale_1', 'stale_gc1'],
+            reason: 'mode=$mode must roll back rows',
+          );
+          expect(controller.pagination.getToken('folder'), PageToken.empty);
+          expect(controller.pagination.getToken('stale_1'), PageToken.empty);
+
+          // 2. Retrying loadChildren('stale_1') BEFORE retrying 'folder' must
+          // STILL replace 'stale_gc1' cleanly instead of appending onto it.
+          await controller.loadChildren('stale_1');
+          expect(
+            _treeIds(controller),
+            ['folder', 'stale_1', 'fresh_gc_2'],
+            reason: 'mode=$mode: stale_1 must replace stale grandchildren',
+          );
+
+          // 3. Now retrying loadChildren('folder') must STILL replace 'stale_1'
+          // and its descendants with only ['fresh_2']!
+          await controller.loadChildren('folder');
+          expect(
+            _treeIds(controller),
+            ['folder', 'fresh_2'],
+            reason: 'mode=$mode: folder retry must replace all stale rows',
+          );
+          expect(
+            controller.pagination.getToken('folder'),
+            const OffsetToken(1),
+          );
+        }
+      },
+    );
+
+    test('R6-1a (direct retry): failed refreshChildren on folder retried '
+        'immediately replaces stale children and grandchildren', () async {
+      var failFolder = false;
+      var folderGen = 0;
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        parentKeyOf: (r) => r.parent,
+        initiallyExpanded: true,
+        defaultPageSize: 2,
+        dataLoader: (request) async {
+          final nodeId = request.extra?['nodeId'] as String?;
+          if (nodeId == 'folder') {
+            if (failFolder) {
+              return const PageResponse(
+                items: [(id: 'bad', parent: 'bad')],
+                nextToken: PageToken.offset(1),
+              );
+            }
+            folderGen++;
+            if (folderGen == 1) {
+              return const PageResponse(
+                items: [(id: 'stale_1', parent: 'folder')],
+                nextToken: PageToken.offset(1),
+                childHints: {'stale_1': true},
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'fresh_1', parent: 'folder')],
+              nextToken: PageToken.offset(1),
+            );
+          }
+          if (nodeId == 'stale_1') {
+            return const PageResponse(
+              items: [(id: 'stale_gc1', parent: 'stale_1')],
+              nextToken: PageToken.offset(1),
+            );
+          }
+          return const PageResponse(
+            items: [(id: 'folder', parent: null)],
+            nextToken: PageToken.offset(1),
+            childHints: {'folder': true},
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await controller.load();
+      await controller.loadChildren('folder');
+      await controller.loadChildren('stale_1');
+      expect(_treeIds(controller), ['folder', 'stale_1', 'stale_gc1']);
+
+      failFolder = true;
+      await expectLater(
+        controller.refreshChildren('folder'),
+        throwsArgumentError,
+      );
+      expect(_treeIds(controller), ['folder', 'stale_1', 'stale_gc1']);
+
+      failFolder = false;
+      await controller.loadChildren('folder');
+      expect(_treeIds(controller), ['folder', 'fresh_1']);
+    });
+
+    test('R6-1b: grouped whole-section refreshChildren failure inside '
+        'putChildren keeps section stale so retry replaces cleanly', () async {
+      final group = GroupManager<_GroupItem>(
+        options: [
+          GroupOption<_GroupItem, String>(
+            id: 'team',
+            valueBuilder: (r) => r.team,
+          ),
+        ],
+      );
+      var failTeamA = false;
+      var throwOnBadKey = false;
+      var teamAGen = 0;
+      final controller = CollectionController<_GroupItem>(
+        keyOf: (r) {
+          if (throwOnBadKey && r.id == 'bad_a') {
+            throw StateError('bad group key');
+          }
+          return r.id;
+        },
+        group: group,
+        defaultPageSize: 2,
+        dataLoader: (request) async {
+          final section = request.extra?['nodeId'] as String?;
+          if (section == 'team:a') {
+            if (failTeamA) {
+              return const PageResponse(
+                items: [(id: 'bad_a', team: 'a')],
+                nextToken: PageToken.offset(1),
+              );
+            }
+            teamAGen++;
+            if (teamAGen == 1) {
+              return const PageResponse(
+                items: [
+                  (id: 'a_stale_1', team: 'a'),
+                  (id: 'a_stale_2', team: 'a'),
+                ],
+                nextToken: PageToken.offset(2),
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'a_fresh_1', team: 'a')],
+              nextToken: PageToken.offset(1),
+            );
+          }
+          if (section == 'team:b') {
+            return const PageResponse(
+              items: [(id: 'b_keep', team: 'b')],
+              nextToken: PageToken.offset(1),
+            );
+          }
+          return const PageResponse(
+            items: [],
+            nextToken: PageToken.offset(1),
+            childHints: {'team:a': true, 'team:b': true},
+          );
+        },
+      );
+      addTearDown(() {
+        controller.dispose();
+        group.close();
+      });
+
+      // Both team:a and team:b start empty -> whole sections.
+      await controller.load();
+      await controller.loadChildren('team:a');
+      await controller.loadChildren('team:b');
+      expect(_groupIds(controller), ['a_stale_1', 'a_stale_2', 'b_keep']);
+
+      // refreshChildren('team:a') fails inside putChildren.
+      failTeamA = true;
+      throwOnBadKey = true;
+      await expectLater(
+        controller.refreshChildren('team:a'),
+        throwsStateError,
+      );
+      expect(_groupIds(controller), ['a_stale_1', 'a_stale_2', 'b_keep']);
+      expect(controller.pagination.getToken('team:a'), PageToken.empty);
+
+      // Retry loadChildren('team:a') MUST replace stale team:a items without
+      // touching team:b.
+      failTeamA = false;
+      throwOnBadKey = false;
+      await controller.loadChildren('team:a');
+      expect(_groupIds(controller), ['a_fresh_1', 'b_keep']);
+      expect(controller.pagination.getToken('team:a'), const OffsetToken(1));
+    });
+
+    test('R6-1c: synchronous change listener calling refreshChildren during '
+        'replaceAll or putChildren preserves its fresh stale flag', () async {
+      // 1. Re-entrant refreshChildren during top-level replaceAll.
+      {
+        var topGen = 0;
+        var failFolderRefresh = false;
+        var triggered = false;
+        Future<Object?>? reentrantError;
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          initiallyExpanded: true,
+          defaultPageSize: 2,
+          dataLoader: (request) async {
+            final nodeId = request.extra?['nodeId'] as String?;
+            if (nodeId == 'folder') {
+              if (failFolderRefresh) {
+                throw StateError('folder refresh failed');
+              }
+              return const PageResponse(
+                items: [(id: 'inner_fresh', parent: 'folder')],
+                nextToken: PageToken.offset(1),
+              );
+            }
+            topGen++;
+            if (topGen == 1) {
+              return const PageResponse(
+                items: [
+                  (id: 'folder', parent: null),
+                  (id: 'initial_child', parent: 'folder'),
+                ],
+                nextToken: PageToken.offset(2),
+                childHints: {'folder': true},
+              );
+            }
+            return const PageResponse(
+              items: [
+                (id: 'folder', parent: null),
+                (id: 'outer_child', parent: 'folder'),
+              ],
+              nextToken: PageToken.offset(2),
+              childHints: {'folder': true},
+            );
+          },
+        );
+        addTearDown(controller.dispose);
+
+        await controller.load();
+        expect(_treeIds(controller), ['folder', 'initial_child']);
+
+        // During the top-level refresh's replaceAll, fire a re-entrant
+        // refreshChildren('folder') that fails.
+        failFolderRefresh = true;
+        controller.addChangeListener(() {
+          if (!triggered && controller.containsKey('outer_child')) {
+            triggered = true;
+            reentrantError = controller
+                .refreshChildren('folder')
+                .then<Object?>((_) => null, onError: (Object error) => error);
+          }
+        });
+
+        await controller.refresh();
+        expect(triggered, isTrue);
+        expect(await reentrantError, isA<StateError>());
+        expect(_treeIds(controller), ['folder', 'outer_child']);
+
+        // Because outer replaceAll must NOT clear the fresh stale flag from the
+        // re-entrant refreshChildren('folder'), retrying loadChildren('folder')
+        // replaces 'outer_child' with 'inner_fresh'!
+        failFolderRefresh = false;
+        await controller.loadChildren('folder');
+        expect(_treeIds(controller), ['folder', 'inner_fresh']);
+      }
+
+      // 2. Re-entrant refreshChildren(same nodeId) during putChildren.
+      {
+        var folderCall = 0;
+        var triggered = false;
+        Future<Object?>? reentrantError;
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          initiallyExpanded: true,
+          defaultPageSize: 2,
+          dataLoader: (request) async {
+            final nodeId = request.extra?['nodeId'] as String?;
+            if (nodeId == 'folder') {
+              folderCall++;
+              if (folderCall == 1) {
+                return const PageResponse(
+                  items: [(id: 'stale_0', parent: 'folder')],
+                  nextToken: PageToken.offset(1),
+                );
+              }
+              if (folderCall == 2) {
+                return const PageResponse(
+                  items: [(id: 'outer_child', parent: 'folder')],
+                  nextToken: PageToken.offset(1),
+                );
+              }
+              if (folderCall == 3) {
+                throw StateError('reentrant folder refresh failed');
+              }
+              return const PageResponse(
+                items: [(id: 'inner_fresh', parent: 'folder')],
+                nextToken: PageToken.offset(1),
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'folder', parent: null)],
+              nextToken: PageToken.offset(1),
+              childHints: {'folder': true},
+            );
+          },
+        );
+        addTearDown(controller.dispose);
+
+        await controller.load();
+        await controller.loadChildren('folder');
+        expect(_treeIds(controller), ['folder', 'stale_0']);
+
+        controller.addChangeListener(() {
+          if (!triggered && controller.containsKey('outer_child')) {
+            triggered = true;
+            reentrantError = controller
+                .refreshChildren('folder')
+                .then<Object?>((_) => null, onError: (Object error) => error);
+          }
+        });
+
+        await controller.refreshChildren('folder');
+        expect(triggered, isTrue);
+        expect(await reentrantError, isA<StateError>());
+        expect(_treeIds(controller), ['folder', 'outer_child']);
+
+        await controller.loadChildren('folder');
+        expect(_treeIds(controller), ['folder', 'inner_fresh']);
+      }
+
+      // 3. Re-entrant refreshChildren(child in belowIds) during putChildren.
+      {
+        var folderCall = 0;
+        var childCall = 0;
+        var triggered = false;
+        Future<Object?>? reentrantError;
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          initiallyExpanded: true,
+          defaultPageSize: 2,
+          dataLoader: (request) async {
+            final nodeId = request.extra?['nodeId'] as String?;
+            if (nodeId == 'folder') {
+              folderCall++;
+              if (folderCall == 1) {
+                return const PageResponse(
+                  items: [(id: 'child', parent: 'folder')],
+                  nextToken: PageToken.offset(1),
+                  childHints: {'child': true},
+                );
+              }
+              return const PageResponse(
+                items: [
+                  (id: 'child', parent: 'folder'),
+                  (id: 'outer_gc', parent: 'child'),
+                ],
+                nextToken: PageToken.offset(2),
+                childHints: {'child': true},
+              );
+            }
+            if (nodeId == 'child') {
+              childCall++;
+              if (childCall == 1) {
+                return const PageResponse(
+                  items: [(id: 'old_gc', parent: 'child')],
+                  nextToken: PageToken.offset(1),
+                );
+              }
+              if (childCall == 2) {
+                throw StateError('reentrant child refresh failed');
+              }
+              return const PageResponse(
+                items: [(id: 'fresh_gc', parent: 'child')],
+                nextToken: PageToken.offset(1),
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'folder', parent: null)],
+              nextToken: PageToken.offset(1),
+              childHints: {'folder': true},
+            );
+          },
+        );
+        addTearDown(controller.dispose);
+
+        await controller.load();
+        await controller.loadChildren('folder');
+        await controller.loadChildren('child');
+        expect(_treeIds(controller), ['folder', 'child', 'old_gc']);
+
+        controller.addChangeListener(() {
+          if (!triggered && controller.containsKey('outer_gc')) {
+            triggered = true;
+            reentrantError = controller
+                .refreshChildren('child')
+                .then<Object?>((_) => null, onError: (Object error) => error);
+          }
+        });
+
+        await controller.refreshChildren('folder');
+        expect(triggered, isTrue);
+        expect(await reentrantError, isA<StateError>());
+        expect(_treeIds(controller), ['folder', 'child', 'outer_gc']);
+
+        // Outer _replacing(belowIds) must NOT have cleared 'child''s fresh
+        // stale mark, so retry replaces 'outer_gc' with 'fresh_gc'.
+        await controller.loadChildren('child');
+        expect(_treeIds(controller), ['folder', 'child', 'fresh_gc']);
+      }
+    });
+
+    test('Polish 1: non-inverted SelectionSnapshot restored in batch() + '
+        'filter revert + selectAllExcept preserves new inverted '
+        'selection', () async {
+      for (final mode in ['batch', 'configure']) {
+        final status = Filter<_GroupItem, String>(
+          id: 'status',
+          test: (r, v) => r.team == v,
+          source: TransformSource.remote,
+        );
+        final filter = FilterManager<_GroupItem>(filters: [status]);
+        var refreshCallbacks = 0;
+        final controller = CollectionController<_GroupItem>(
+          keyOf: (r) => r.id,
+          filter: filter,
+          dataLoader: (request) async => const PageResponse(
+            items: [(id: 'r1', team: 'open'), (id: 'r2', team: 'open')],
+            nextToken: PageToken.end,
+          ),
+        );
+        addTearDown(() {
+          controller.dispose();
+          filter.close();
+        });
+
+        controller.addAll(const [
+          (id: 'r1', team: 'open'),
+          (id: 'r2', team: 'open'),
+        ]);
+        status.add('open');
+        await Future<void>.delayed(Duration.zero);
+
+        controller.addRemoteRefreshListener((_) => refreshCallbacks++);
+
+        void runInMode(void Function() fn) {
+          if (mode == 'batch') {
+            controller.batch(fn);
+          } else {
+            controller.configure(fn);
+          }
+        }
+
+        // Restore a NON-inverted selection under an intermediate remote filter,
+        // then revert back to 'open' and create a new inverted selection.
+        runInMode(() {
+          controller.restoreState(
+            CollectionSnapshot(
+              filter: FilterSnapshot.fromValues(const {
+                'status': ['closed'],
+              }),
+              selection: SelectionSnapshot.fromKeys(const {'r1'}),
+            ),
+          );
+          status.replaceAll(const ['open']);
+          controller.selection.selectAllExcept(except: const {'r2'});
+        });
+
+        expect(
+          controller.selection.isInverted(),
+          isTrue,
+          reason: '$mode must preserve newly created inverted selection',
+        );
+        expect(controller.selection.excludedKeys(), const {'r2'});
+        expect(refreshCallbacks, 0);
+      }
+    });
+
+    test('Polish 2: throwing parentKeyOf mid-child-page rolls back '
+        'loadedParents for earlier items in the same page', () async {
+      var throwOnC2 = false;
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        parentKeyOf: (r) {
+          if (throwOnC2 && r.id == 'c2') {
+            throw StateError('parentKeyOf failed on c2');
+          }
+          return r.parent;
+        },
+        initiallyExpanded: true,
+        defaultPageSize: 4,
+        dataLoader: (request) async {
+          final nodeId = request.extra?['nodeId'] as String?;
+          if (nodeId == 'folderA') {
+            return const PageResponse(
+              items: [(id: 'existing', parent: null)],
+              nextToken: PageToken.offset(1),
+            );
+          }
+          if (nodeId == 'folderB') {
+            return const PageResponse(
+              items: [
+                (id: 'c1', parent: null),
+                (id: 'existing', parent: null),
+                (id: 'c2', parent: null),
+              ],
+              nextToken: PageToken.offset(3),
+            );
+          }
+          return const PageResponse(
+            items: [
+              (id: 'folderA', parent: null),
+              (id: 'folderB', parent: null),
+            ],
+            nextToken: PageToken.offset(2),
+            childHints: {'folderA': true, 'folderB': true},
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await controller.load();
+      // Record 'existing' under 'folderA' via loadedParents.
+      await controller.loadChildren('folderA');
+      expect(
+        controller.parentKeyOf(const (id: 'existing', parent: null)),
+        'folderA',
+      );
+      expect(controller.parentKeyOf(const (id: 'c1', parent: null)), isNull);
+
+      // Loading children of 'folderB' visits 'c1' and 'existing' (mutating
+      // loadedParents) before throwing on 'c2'.
+      throwOnC2 = true;
+      await expectLater(controller.loadChildren('folderB'), throwsStateError);
+      throwOnC2 = false;
+
+      // Both 'c1' (previously absent) and 'existing' (previously 'folderA')
+      // must be cleanly rolled back!
+      expect(controller.parentKeyOf(const (id: 'c1', parent: null)), isNull);
+      expect(
+        controller.parentKeyOf(const (id: 'existing', parent: null)),
+        'folderA',
+      );
+
+      // Adding 'c1' directly must keep it as a root item, NOT parented under
+      // 'folderB'.
+      controller.add(const (id: 'c1', parent: null));
+      expect(controller.root.map((item) => item.id), contains('c1'));
+      expect(
+        controller.root.findNode('folderB')?.flattenedKeys ?? const <String>[],
+        isNot(contains('c1')),
+      );
+    });
+  });
 }

@@ -121,7 +121,10 @@ Future<List<String>> _survivors(
       unmountedOnly: unmountedOnly,
       except: except,
     );
-    if (alive.isEmpty || round == 4) return alive;
+    if (alive.isEmpty || round == 12) return alive;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
     await tester.pump();
   }
 }

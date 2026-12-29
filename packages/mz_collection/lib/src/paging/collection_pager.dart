@@ -110,8 +110,14 @@ final class CollectionPager<T> {
 
   // Nodes reset by a refresh or [restore] whose first page has not replaced
   // their children yet (it is in flight or failed): their next load starts
-  // from the first page and must replace what they hold.
-  final Set<String> _staleNodeIds = {};
+  // from the first page and must replace what they hold. Each entry stores the
+  // monotonic [_staleSeq] when it was marked stale so an outer page apply
+  // never clears a newer re-entrant [refreshChildren].
+  final Map<String, int> _staleNodes = {};
+  int _staleSeq = 0;
+
+  void _markStaleNode(String id) => _staleNodes[id] = ++_staleSeq;
+  bool _isStaleNode(String id) => _staleNodes.containsKey(id);
 
   // The group sections whose own pages start at their first row: they were
   // empty when the first page came. The pages of the others continue after
@@ -192,7 +198,7 @@ final class CollectionPager<T> {
     _knownNodeIds.clear();
     _pagination.resetAll();
     _edgesStale = false;
-    _staleNodeIds.clear();
+    _staleNodes.clear();
   }
 
   /// Takes the state of the pages from [snapshot].
@@ -220,11 +226,11 @@ final class CollectionPager<T> {
         if (_isEdgeId(id)) {
           _edgesStale = true;
         } else if (_isStaleNodeAfterReset(id)) {
-          _staleNodeIds.add(id);
+          _markStaleNode(id);
         }
       }
       if (_edgesStale) _resetEdges();
-      for (final stateId in _staleNodeIds) {
+      for (final stateId in _staleNodes.keys) {
         if (!_pagination.getToken(stateId).isEmpty) {
           _pagination.reset(stateId);
         }
@@ -351,7 +357,7 @@ final class CollectionPager<T> {
       _pagination.resetAll(keepHints: true);
       _edgesStale = true;
       for (final id in resetNodes) {
-        if (_isStaleNodeAfterReset(id)) _staleNodeIds.add(id);
+        if (_isStaleNodeAfterReset(id)) _markStaleNode(id);
       }
       return adapter.load(replace: true, extra: extra);
     });
@@ -387,7 +393,7 @@ final class CollectionPager<T> {
   }) {
     final stateId = nodeId != null ? _stateIdOf(nodeId) : id;
     if (nodeId == null) {
-      _staleNodeIds.remove(stateId);
+      _staleNodes.remove(stateId);
       _knownNodeIds.remove(stateId);
     } else if (!stateId.startsWith('node:')) {
       _knownNodeIds.add(stateId);
@@ -410,7 +416,7 @@ final class CollectionPager<T> {
               !_items.containsKey(nodeId)) {
             // The node left the collection while its page was loading:
             // drop the page and its hints, and start its paging again.
-            _staleNodeIds.remove(stateId);
+            _staleNodes.remove(stateId);
             _wholeSectionIds.remove(stateId);
             _nodeAdapters.remove(stateId)?.dispose();
             _pagination.reset(stateId);
@@ -427,19 +433,41 @@ final class CollectionPager<T> {
             final replace =
                 response.application == PageApplication.replace ||
                 mode == PageApplication.replace;
+            final wasTree = _items.isTree;
             final dropped = replace
                 ? _items.keysBelow(nodeId)
                 : const <String>{};
-            if (replace) {
-              _staleNodeIds.remove(stateId);
-              final below = _items.isTree ? dropped : _items.nodesBelow(nodeId);
-              _replacing([...?below?.map(_stateIdOf)], except: stateId);
-            }
-            if (!_items.isTree &&
-                (replace || initial && _items.keysBelow(nodeId).isEmpty)) {
-              _wholeSectionIds.add(stateId);
-            }
+            final belowIds = replace
+                ? [
+                    ...?(wasTree ? dropped : _items.nodesBelow(nodeId))?.map(
+                      _stateIdOf,
+                    ),
+                  ]
+                : const <String>[];
+            final wasEmpty =
+                !wasTree &&
+                !replace &&
+                initial &&
+                _items.keysBelow(nodeId).isEmpty;
+            final epoch = _epoch;
+            final staleSeqBefore = _staleSeq;
             _items.putChildren(nodeId, response.items, dropped: dropped);
+            if (epoch == _epoch && _items.isOpen) {
+              if (replace) {
+                if (_staleNodes[stateId] case final seq?
+                    when seq <= staleSeqBefore) {
+                  _staleNodes.remove(stateId);
+                }
+                _replacing(
+                  belowIds,
+                  except: stateId,
+                  maxStaleSeq: staleSeqBefore,
+                );
+              }
+              if (!wasTree && !_items.isTree && (replace || wasEmpty)) {
+                _wholeSectionIds.add(stateId);
+              }
+            }
             return;
           }
           var application = response.application ?? mode;
@@ -456,15 +484,19 @@ final class CollectionPager<T> {
           final epoch = _epoch;
           switch (application) {
             case PageApplication.replace:
+              final topStaleSeq = _staleSeq;
               _items.replaceAll(response.items);
               if (epoch == _epoch && _items.isOpen) {
-                _replacing({
-                  ..._nodeAdapters.keys,
-                  for (final stateId in _pagination.ids)
-                    if (!_isEdgeId(stateId)) stateId,
-                });
+                _replacing(
+                  {
+                    ..._nodeAdapters.keys,
+                    for (final stateId in _pagination.ids)
+                      if (!_isEdgeId(stateId)) stateId,
+                  },
+                  maxStaleSeq: topStaleSeq,
+                );
                 _edgesStale = false;
-                _staleNodeIds.clear();
+                _staleNodes.removeWhere((_, seq) => seq <= topStaleSeq);
               }
             case PageApplication.prepend:
               _items.prepend(response.items);
@@ -496,7 +528,7 @@ final class CollectionPager<T> {
     if (!stateId.startsWith('node:')) _knownNodeIds.add(stateId);
     if (_loader == null || !_pagination.canLoad(stateId)) return;
     await _adapter(nodeId, edge, nodeId: nodeId).load(
-      replace: _staleNodeIds.contains(stateId),
+      replace: _isStaleNode(stateId),
       extra: extra == null ? null : {...extra, 'nodeId': nodeId},
     );
   }
@@ -511,10 +543,17 @@ final class CollectionPager<T> {
   // is stale any more, and their paging starts again, since pages they
   // loaded meanwhile (after the refresh began) are gone. Only a first page
   // in flight is kept: it lands after the replacement.
-  void _replacing(Iterable<String> ids, {String? except}) {
+  void _replacing(
+    Iterable<String> ids, {
+    required int maxStaleSeq,
+    String? except,
+  }) {
     for (final id in [...ids]) {
       if (id == except) continue;
-      _staleNodeIds.remove(id);
+      if (_staleNodes[id] case final seq? when seq > maxStaleSeq) {
+        continue;
+      }
+      _staleNodes.remove(id);
       _wholeSectionIds.remove(id);
       if (_pagination.isLoading(id) && _pagination.getToken(id).isEmpty) {
         continue;
@@ -551,17 +590,17 @@ final class CollectionPager<T> {
         if (_nodeAdapters[nestedStateId] case final adapter?) {
           if (adapter.handOver() case final completer?) waiting.add(completer);
           if (_isStaleNodeAfterReset(nestedStateId)) {
-            _staleNodeIds.add(nestedStateId);
+            _markStaleNode(nestedStateId);
           }
         } else if (wasLoaded && _isStaleNodeAfterReset(nestedStateId)) {
-          _staleNodeIds.add(nestedStateId);
+          _markStaleNode(nestedStateId);
         }
       }
       final adapter = _adapter(nodeId, edge, nodeId: nodeId);
       if (adapter.handOver() case final completer?) waiting.add(completer);
       final stateId = _stateIdOf(nodeId);
       _pagination.reset(stateId);
-      _staleNodeIds.add(stateId);
+      _markStaleNode(stateId);
       return adapter.load(
         replace: true,
         extra: extra == null ? null : {...extra, 'nodeId': nodeId},
@@ -587,7 +626,7 @@ final class CollectionPager<T> {
     _wholeSectionIds.clear();
     _knownNodeIds.clear();
     _edgesStale = false;
-    _staleNodeIds.clear();
+    _staleNodes.clear();
     _loader = null;
   }
 }

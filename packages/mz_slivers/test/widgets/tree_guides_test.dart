@@ -1604,6 +1604,62 @@ void main() {
         isNot(contains('cornerRadius: 6.0')),
       );
     });
+
+    test(
+      'paintDefault uses hoverColor baseColor when active (traceOnActive: '
+      'false) and hovered (traceOnHover: true) overlap',
+      () async {
+        const pureBlue = Color(0xff0000ff);
+        const pureGreen = Color(0xff00ff00);
+        const guides = MzTreeGuides.solid(
+          indent: 24,
+          color: _gray,
+          activeColor: pureBlue,
+          hoverColor: pureGreen,
+          highlight: MzTreeGuideHighlight(
+            traceOnActive: false,
+            glowWidth: 10,
+            duration: Duration(milliseconds: 400),
+          ),
+        );
+        const details = MzTreeGuideDetails(
+          index: 1,
+          info: MzTreeItemInfo(depth: 2, ancestorLines: [true, true]),
+          itemRect: Rect.fromLTWH(0, 0, 100, 40),
+          gutterRect: Rect.fromLTWH(0, 0, 100, 40),
+          guides: guides,
+          glowProgress: 0.5,
+          isBranchActive: true,
+          isBranchHovered: true,
+          highlightedLevelBits: 0x3,
+        );
+
+        final recorder = PictureRecorder();
+        final canvas = Canvas(recorder);
+        guides.paintDefault(canvas, details.gutterRect, details);
+        final picture = recorder.endRecording();
+        final image = picture.toImageSync(60, 40);
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+        picture.dispose();
+
+        // Sample (x = 39, y = 10): 3px off rail 1 (x = 36), above the
+        // horizontal elbow at y = 20, strictly in the 10px halo glow built
+        // from baseColor.
+        const offset = (10 * 60 + 39) * 4;
+        final g = bytes.getUint8(offset + 1);
+        final b = bytes.getUint8(offset + 2);
+        final a = bytes.getUint8(offset + 3);
+        expect(a, greaterThan(0));
+        expect(
+          g,
+          greaterThan(b),
+          reason:
+              'paintDefault must build hover glowShader with hoverColor '
+              '(green), not activeColor (blue)',
+        );
+      },
+    );
   });
 }
 

@@ -656,6 +656,7 @@ final class MzSliverTreeGuidesController {
     Rect bounds, {
     required bool isActive,
     required bool glows,
+    bool? glowActive,
     double anchorRatio = 0.5,
   }) {
     light.clearGlow();
@@ -672,7 +673,9 @@ final class MzSliverTreeGuidesController {
       return;
     }
     final axis = _sliver.paintAxisDirection;
-    final color = isActive ? _guides.activeColor : _guides.hoverColor;
+    final color = (glowActive ?? isActive)
+        ? _guides.activeColor
+        : _guides.hoverColor;
     light.glow = MzTreeGuides.buildBranchShaders(
       branchBounds: bounds,
       highlight: hl.gradient == null ? hl : hl.copyWith(gradient: null),
@@ -703,23 +706,25 @@ final class MzSliverTreeGuidesController {
     final gradientRect = _sliver.geometry!.paintExtent > 0
         ? _viewportRect(offset)
         : itemRect;
-    final isActive = rows.isInActiveBranch || rows.alwaysGlows;
+    final isActive = rows.hasActiveGuide || rows.alwaysGlows;
+    final glowActive = rows.followsActiveBranch || rows.alwaysGlows;
     final light = _pinnedLight;
     final hl = _guides.highlight;
+    final glows =
+        glowActive || (rows.isInHoveredBranch && (hl?.traceOnHover ?? false));
 
     _inPaint = true;
     try {
       Shader? restingShader;
       if (_guides.painter == null) {
         restingShader = _restingShader = rows.restingShaderFor(gradientRect);
-        if (isActive || rows.isInHoveredBranch) {
+        if (isActive || rows.isInHoveredBranch || glows) {
           _shine(
             light,
             itemRect,
             isActive: isActive,
-            glows:
-                rows.alwaysGlows ||
-                ((isActive ? hl?.traceOnActive : hl?.traceOnHover) ?? false),
+            glows: glows,
+            glowActive: glowActive,
           );
         }
       }

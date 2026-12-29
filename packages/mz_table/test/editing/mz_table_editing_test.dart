@@ -1877,8 +1877,8 @@ void main() {
           // builds; the frame shows (the paint below).
           expect(counters.builds.keys, everyElement(3));
           expect(counters.layouts, 0);
-          // A painted cell frames its error; a widget cell shows its own.
-          expect(counters.paintedItems, widgets ? isEmpty : {3});
+          // Both painted and closed widget cells frame their error on row 3.
+          expect(counters.paintedItems, {3});
         });
 
         testWidgets('committing staged values rebuilds their rows ($name)', (

@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -1841,6 +1843,203 @@ void main() {
               'shared row 2 must paint hovered branch glow with non-null '
               'glowShader even when overlapping active traceOnActive: false '
               'branch',
+        );
+      },
+    );
+
+    testWidgets(
+      'pinned header with overlapping active (traceOnActive: false) and '
+      'hovered (traceOnHover: true) branches paints non-null glowShader with '
+      'hover baseColor',
+      (tester) async {
+        // Row 1 is a pinned header at depth 2 carrying both:
+        // - active ancestor rail at level 0 (from activeIndex: 3 at depth 1)
+        // - hovered rail at level 1 (when hovering rail 1 on pinned row 1)
+        final pinnedNodes = <(String, MzTreeItemInfo)>[
+          ('root', const MzTreeItemInfo(hasChildren: true, expanded: true)),
+          (
+            'pinnedBranch',
+            const MzTreeItemInfo(
+              depth: 2,
+              hasChildren: true,
+              expanded: true,
+              ancestorLines: [true, true],
+            ),
+          ),
+          (
+            'leafA',
+            const MzTreeItemInfo(
+              depth: 3,
+              isLastSibling: true,
+              ancestorLines: [true, true, false],
+            ),
+          ),
+          ('activeSibling', const MzTreeItemInfo(depth: 1)),
+          ...List.generate(
+            12,
+            (i) => (
+              'tail$i',
+              const MzTreeItemInfo(depth: 1, ancestorLines: [true]),
+            ),
+          ),
+        ];
+
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+
+        Widget buildSliver(MzTreeGuides guides) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(400, 200)),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: 200,
+                child: CustomScrollView(
+                  controller: scrollController,
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: pinnedNodes.length,
+                      itemExtent: 40,
+                      itemKindBuilder: (i) => i == 1
+                          ? const MzSliverItemKind.header(level: 0)
+                          : MzSliverItemKind.item,
+                      treeInfoBuilder: (i) => pinnedNodes[i].$2,
+                      treeGuides: guides,
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 40, child: Text(pinnedNodes[i].$1)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Part 1: glowGradient must pass a non-null glowShader in
+        // paintPinnedChild even when active rail has traceOnActive: false.
+        await tester.pumpWidget(
+          buildSliver(
+            const MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeColor: _activeColor,
+              hoverColor: _hoverColor,
+              activeIndex: 3,
+              highlight: MzTreeGuideHighlight(
+                traceOnActive: false,
+                glowGradient: LinearGradient(
+                  colors: [Color(0xfff59e0b), Color(0xfffef08a)],
+                ),
+                duration: Duration(milliseconds: 400),
+              ),
+            ),
+          ),
+        );
+
+        // Scroll past row 0 and into row 1 so row 1 pins at y = 0..40.
+        scrollController.jumpTo(60);
+        await tester.pump();
+
+        final sliver = _rawSliverRender(tester);
+        expect(sliver.pinnedCount, 1);
+        expect(sliver.pinnedInPaintOrder(0), 1);
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        // Hover rail 1 (x = 24..48) of pinned row 1 (pinned at y = 0..40).
+        await mouse.moveTo(const Offset(36, 20));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final pinnedChild = sliver.itemChildren[1]!;
+        final lines = <(Offset, Offset, Shader?)>[];
+        sliver.treeGuidesController!.paintPinnedChild(
+          _LineRecordingCanvas(lines),
+          Offset.zero,
+          pinnedChild,
+        );
+        final rail1Lines = lines.where(
+          (l) => (l.$1.dx - 36).abs() < 1 && (l.$2.dx - 36).abs() < 1,
+        );
+        expect(rail1Lines, isNotEmpty);
+        expect(
+          rail1Lines.any((l) => l.$3 != null),
+          isTrue,
+          reason:
+              'pinned header with overlapping active (traceOnActive: false) '
+              'and hovered (traceOnHover: true) glowGradient must paint with '
+              'a non-null glowShader',
+        );
+
+        // Part 2: halo glow without glowColor/hl.color/glowGradient must build
+        // glowShader using hoverColor (green), NOT activeColor (blue).
+        const pureBlue = Color(0xff0000ff);
+        const pureGreen = Color(0xff00ff00);
+        await tester.pumpWidget(
+          buildSliver(
+            const MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeColor: pureBlue,
+              hoverColor: pureGreen,
+              activeIndex: 3,
+              highlight: MzTreeGuideHighlight(
+                traceOnActive: false,
+                glowWidth: 10,
+                duration: Duration(milliseconds: 400),
+                repeat: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final haloLines = <(Offset, Offset, Shader?)>[];
+        sliver.treeGuidesController!.paintPinnedChild(
+          _LineRecordingCanvas(haloLines),
+          Offset.zero,
+          sliver.itemChildren[1]!,
+        );
+        expect(
+          haloLines.any(
+            (l) =>
+                (l.$1.dx - 36).abs() < 1 &&
+                (l.$2.dx - 36).abs() < 1 &&
+                l.$3 != null,
+          ),
+          isTrue,
+        );
+
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder);
+        sliver.treeGuidesController!.paintPinnedChild(
+          canvas,
+          Offset.zero,
+          sliver.itemChildren[1]!,
+        );
+        final picture = recorder.endRecording();
+        final image = picture.toImageSync(60, 40);
+        final bytes = (await tester.runAsync(image.toByteData))!;
+        image.dispose();
+        picture.dispose();
+
+        // Sample (x = 39, y = 10): 3px off rail 1 (x = 36), above the
+        // horizontal elbow at y = 20, outside the 1.5px core stroke and
+        // squarely inside the 10px halo glowShader.
+        const offset = (10 * 60 + 39) * 4;
+        final g = bytes.getUint8(offset + 1);
+        final b = bytes.getUint8(offset + 2);
+        final a = bytes.getUint8(offset + 3);
+        expect(a, greaterThan(0), reason: 'halo glow must paint pixels');
+        expect(
+          g,
+          greaterThan(b),
+          reason:
+              'pinned header hover glowShader must use hoverColor (green), '
+              'not activeColor (blue)',
         );
       },
     );

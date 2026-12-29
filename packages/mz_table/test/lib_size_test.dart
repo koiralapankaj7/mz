@@ -144,7 +144,10 @@ const _gates = <String, (List<String>, int)>{
   // WidgetSpan guard & exactWidth alignment (TEN-9/10), narrow-cell leading
   // ellipsis (TEN-11), cached mergesUp starts (TEN-3), header moveActions
   // merge (TIN-21), shared MzTextCache.pinEdges (PERF-7).
-  'rendering': (['rendering'], 8101),
+  // +12: Round-6 fixes: R6-3 refresh _rowStates/recolor/widget restyle on
+  // paint-only theme, row selection, and row focus changes (+9); R6-4 paint
+  // validation borders on closed widget cells & repaint on errors changes (+3).
+  'rendering': (['rendering'], 8113),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
