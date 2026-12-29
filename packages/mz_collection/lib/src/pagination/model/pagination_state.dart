@@ -408,6 +408,10 @@ class PaginationState with ChangeListenable {
   /// the outermost batch finishes.
   @override
   void notifyChanged() {
+    if (isConfiguring) {
+      super.notifyChanged();
+      return;
+    }
     if (_batchDepth > 0) {
       _batchChanged = true;
       return;

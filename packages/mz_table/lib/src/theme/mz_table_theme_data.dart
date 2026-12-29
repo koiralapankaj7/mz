@@ -870,7 +870,10 @@ const List<Set<WidgetState>> _kTextMetricStates = [
   {WidgetState.focused},
 ];
 
-bool _sameTextMetrics(TextStyle? a, TextStyle? b) {
+/// Returns whether two text styles share identical layout metrics (ignoring
+/// paint-only properties such as color or decoration).
+@internal
+bool mzSameTextMetrics(TextStyle? a, TextStyle? b) {
   if (a == b) return true;
   if (a == null || b == null) return false;
   return a.inherit == b.inherit &&
@@ -900,11 +903,11 @@ bool mzSameStateTextMetrics(
   if (a == b) return true;
   if (a == null || b == null) return false;
   for (final s in _kTextMetricStates) {
-    if (!_sameTextMetrics(a.resolve(s), b.resolve(s))) return false;
+    if (!mzSameTextMetrics(a.resolve(s), b.resolve(s))) return false;
   }
   for (final s in MzTableState.values) {
     final ts = MzTableStates.of(s);
-    if (!_sameTextMetrics(a.resolve(ts), b.resolve(ts))) return false;
+    if (!mzSameTextMetrics(a.resolve(ts), b.resolve(ts))) return false;
   }
   return true;
 }
@@ -921,17 +924,17 @@ bool _sameRowThemeLayout(MzTableRowThemeData? a, MzTableRowThemeData? b) {
   if (a == b) return true;
   if (a == null || b == null) return false;
   return a.height == b.height &&
-      _sameTextMetrics(a.textStyle, b.textStyle) &&
+      mzSameTextMetrics(a.textStyle, b.textStyle) &&
       _sameCellStyleLayout(a.cellStyle, b.cellStyle);
 }
 
 bool _sameHeaderLabelMetrics(MzHeaderLabelStyle? a, MzHeaderLabelStyle? b) {
   if (a == b) return true;
   if (a == null || b == null) return false;
-  return _sameTextMetrics(a.sorted, b.sorted) &&
-      _sameTextMetrics(a.filtered, b.filtered) &&
-      _sameTextMetrics(a.hovered, b.hovered) &&
-      _sameTextMetrics(a.focused, b.focused);
+  return mzSameTextMetrics(a.sorted, b.sorted) &&
+      mzSameTextMetrics(a.filtered, b.filtered) &&
+      mzSameTextMetrics(a.hovered, b.hovered) &&
+      mzSameTextMetrics(a.focused, b.focused);
 }
 
 bool _sameHeaderCellLayout(
@@ -955,9 +958,9 @@ bool _sameTokenLayout(MzTableTokens? a, MzTableTokens? b) {
   return a.spacing == b.spacing &&
       a.density == b.density &&
       a.icons == b.icons &&
-      _sameTextMetrics(a.typography.body, b.typography.body) &&
-      _sameTextMetrics(a.typography.label, b.typography.label) &&
-      _sameTextMetrics(a.typography.caption, b.typography.caption);
+      mzSameTextMetrics(a.typography.body, b.typography.body) &&
+      mzSameTextMetrics(a.typography.label, b.typography.label) &&
+      mzSameTextMetrics(a.typography.caption, b.typography.caption);
 }
 
 BorderSide? _lerpSide(BorderSide? a, BorderSide? b, double t) =>

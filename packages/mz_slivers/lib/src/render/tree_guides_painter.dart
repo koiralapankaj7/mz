@@ -656,20 +656,22 @@ final class MzSliverTreeGuidesController {
     Rect bounds, {
     required bool isActive,
     required bool glows,
+    bool? lineGlows,
     bool? glowActive,
     double anchorRatio = 0.5,
   }) {
     light.clearGlow();
-    final hl = glows ? _guides.highlight : null;
+    final lineHl = (lineGlows ?? glows) ? _guides.highlight : null;
+    final glowHl = glows ? _guides.highlight : null;
     final activeGrad =
         (isActive ? _guides.activeGradient : _guides.hoverGradient) ??
-        hl?.gradient;
+        lineHl?.gradient;
     light.lineShaderFor(activeGrad, bounds);
-    if (hl == null ||
-        (hl.glowWidth != null && hl.glowWidth! <= 0) ||
-        (hl.glowGradient == null &&
-            ((hl.blurRadius <= 0 && hl.glowWidth == null) ||
-                hl.duration <= Duration.zero))) {
+    if (glowHl == null ||
+        (glowHl.glowWidth != null && glowHl.glowWidth! <= 0) ||
+        (glowHl.glowGradient == null &&
+            ((glowHl.blurRadius <= 0 && glowHl.glowWidth == null) ||
+                glowHl.duration <= Duration.zero))) {
       return;
     }
     final axis = _sliver.paintAxisDirection;
@@ -678,7 +680,9 @@ final class MzSliverTreeGuidesController {
         : _guides.hoverColor;
     light.glow = MzTreeGuides.buildBranchShaders(
       branchBounds: bounds,
-      highlight: hl.gradient == null ? hl : hl.copyWith(gradient: null),
+      highlight: glowHl.gradient == null
+          ? glowHl
+          : glowHl.copyWith(gradient: null),
       glowProgress: _glowProgress,
       anchorRatio: anchorRatio,
       axis: _sliver.constraints.axis,
@@ -710,8 +714,9 @@ final class MzSliverTreeGuidesController {
     final glowActive = rows.followsActiveBranch || rows.alwaysGlows;
     final light = _pinnedLight;
     final hl = _guides.highlight;
-    final glows =
-        glowActive || (rows.isInHoveredBranch && (hl?.traceOnHover ?? false));
+    final hoverGlows = rows.isInHoveredBranch && (hl?.traceOnHover ?? false);
+    final glows = glowActive || hoverGlows;
+    final lineGlows = isActive ? glowActive : hoverGlows;
 
     _inPaint = true;
     try {
@@ -724,6 +729,7 @@ final class MzSliverTreeGuidesController {
             itemRect,
             isActive: isActive,
             glows: glows,
+            lineGlows: lineGlows,
             glowActive: glowActive,
           );
         }

@@ -426,7 +426,7 @@ final class MzTreeGuidePen {
     _glowKind = _Glow.none;
     final glows =
         hl != null &&
-        ((isActive && (hl.traceOnActive || hl.alwaysGlowWhen != null)) ||
+        ((isActive && (hl.traceOnActive || row.alwaysGlows)) ||
             (isHovered && hl.traceOnHover) ||
             (isLit && !isActive && !isHovered));
     if (glows) {

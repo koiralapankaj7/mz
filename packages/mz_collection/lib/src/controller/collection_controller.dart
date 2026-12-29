@@ -3212,10 +3212,11 @@ class CollectionController<T> with ChangeListenable {
   // Keys of the rows below [nodeId]: in a tree its stored descendants,
   // hidden ones included; otherwise the rows its section shows.
   Set<String> _keysBelow(String nodeId) {
-    if (!isTree || nodeId == 'root') {
+    if (!isTree) {
       return _structure.root.findNode(nodeId)?.flattenedKeys.toSet() ??
           <String>{};
     }
+    if (nodeId == 'root') return _source.byKey.keys.toSet();
     final children = <String, List<String>>{};
     for (final item in _source.items) {
       if (parentKeyOf(item) case final parent?) {
@@ -3247,7 +3248,7 @@ class CollectionController<T> with ChangeListenable {
     Map<String, String?>? priorParents;
     try {
       if (isTree && nodeId != 'root') {
-        for (final MapEntry(:key, :value) in prepared.entries) {
+        for (final MapEntry(:key, :value) in additions.entries) {
           if (key != nodeId && _places.givenParentOf!(value) == null) {
             (priorParents ??= <String, String?>{})[key] =
                 _places.loadedParents[key];
@@ -3284,7 +3285,7 @@ class CollectionController<T> with ChangeListenable {
             : .added,
       );
     } catch (_) {
-      if (priorParents != null) {
+      if (!_isDisposed && priorParents != null) {
         for (final MapEntry(:key, :value) in priorParents.entries) {
           if (value == null) {
             _places.loadedParents.remove(key);
@@ -3650,8 +3651,20 @@ final class _PagedCollection<T> implements PagedItems<T> {
   bool containsKey(String key) => _collection._source.containsKey(key);
 
   @override
-  Iterable<String>? nodesBelow(String nodeId) =>
-      _collection.root.findNode(nodeId)?.descendants().map((node) => node.id);
+  Iterable<String>? nodesBelow(String nodeId) {
+    if (_collection.isTree) {
+      if (nodeId != 'root' && !_collection._source.containsKey(nodeId)) {
+        return null;
+      }
+      return nodeId == 'root'
+          ? _collection._source.byKey.keys
+          : _collection._keysBelow(nodeId);
+    }
+    return _collection.root
+        .findNode(nodeId)
+        ?.descendants()
+        .map((node) => node.id);
+  }
 
   @override
   Set<String> keysBelow(String nodeId) => _collection._keysBelow(nodeId);

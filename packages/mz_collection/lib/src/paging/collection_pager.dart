@@ -422,92 +422,149 @@ final class CollectionPager<T> {
             _pagination.reset(stateId);
             return;
           }
-          // Hints first, so a tree's structure shows hinted branches.
-          if (response.childHints case final hints?) {
-            _pagination.setHints({
+          final epoch = _epoch;
+          final staleSeqBefore = _staleSeq;
+          // Apply hints silently first so a tree build shows hinted branches
+          // without firing synchronous listeners before item validation or
+          // leaving leaked hints on failure.
+          Map<String, bool>? mappedHints;
+          Map<String, bool?>? priorHints;
+          if (response.childHints case final hints? when hints.isNotEmpty) {
+            mappedHints = {
               for (final MapEntry(:key, :value) in hints.entries)
                 _stateIdOf(key): value,
-            });
-          }
-          if (nodeId != null) {
-            final replace =
-                response.application == PageApplication.replace ||
-                mode == PageApplication.replace;
-            final wasTree = _items.isTree;
-            final dropped = replace
-                ? _items.keysBelow(nodeId)
-                : const <String>{};
-            final belowIds = replace
-                ? [
-                    ...?(wasTree ? dropped : _items.nodesBelow(nodeId))?.map(
-                      _stateIdOf,
-                    ),
-                  ]
-                : const <String>[];
-            final wasEmpty =
-                !wasTree &&
-                !replace &&
-                initial &&
-                _items.keysBelow(nodeId).isEmpty;
-            final epoch = _epoch;
-            final staleSeqBefore = _staleSeq;
-            _items.putChildren(nodeId, response.items, dropped: dropped);
-            if (epoch == _epoch && _items.isOpen) {
-              if (replace) {
-                if (_staleNodes[stateId] case final seq?
-                    when seq <= staleSeqBefore) {
-                  _staleNodes.remove(stateId);
-                }
-                _replacing(
-                  belowIds,
-                  except: stateId,
-                  maxStaleSeq: staleSeqBefore,
-                );
-              }
-              if (!wasTree && !_items.isTree && (replace || wasEmpty)) {
-                _wholeSectionIds.add(stateId);
+            };
+            for (final MapEntry(:key, :value) in mappedHints.entries) {
+              final existing = _pagination.getHint(key);
+              if (existing != value) {
+                (priorHints ??= <String, bool?>{})[key] = existing;
               }
             }
-            return;
+            if (priorHints != null) {
+              _pagination.applyConfigured(
+                () => _pagination.setHints(mappedHints!),
+              );
+            }
           }
-          var application = response.application ?? mode;
-          if (response.application == null &&
-              mode == PageApplication.replace &&
-              !_edgesStale) {
-            // Another edge's first page already replaced the stale rows:
-            // extend it instead of dropping it.
-            application =
-                id == PaginationEdge.leading.id || id == PaginationEdge.top.id
-                ? PageApplication.prepend
-                : PageApplication.append;
-          }
-          final epoch = _epoch;
-          switch (application) {
-            case PageApplication.replace:
-              final topStaleSeq = _staleSeq;
-              _items.replaceAll(response.items);
+          var committed = false;
+          try {
+            if (nodeId != null) {
+              final replace =
+                  response.application == PageApplication.replace ||
+                  mode == PageApplication.replace;
+              final wasTree = _items.isTree;
+              final dropped = replace
+                  ? _items.keysBelow(nodeId)
+                  : const <String>{};
+              final belowIds = replace
+                  ? [
+                      ...?(wasTree ? dropped : _items.nodesBelow(nodeId))?.map(
+                        _stateIdOf,
+                      ),
+                    ]
+                  : const <String>[];
+              final wasEmpty =
+                  !wasTree &&
+                  !replace &&
+                  initial &&
+                  _items.keysBelow(nodeId).isEmpty;
+              _items.putChildren(nodeId, response.items, dropped: dropped);
+              committed = true;
               if (epoch == _epoch && _items.isOpen) {
-                _replacing(
-                  {
-                    ..._nodeAdapters.keys,
-                    for (final stateId in _pagination.ids)
-                      if (!_isEdgeId(stateId)) stateId,
-                  },
-                  maxStaleSeq: topStaleSeq,
-                );
-                _edgesStale = false;
-                _staleNodes.removeWhere((_, seq) => seq <= topStaleSeq);
+                if (!wasTree && !_items.isTree && (replace || wasEmpty)) {
+                  _wholeSectionIds.add(stateId);
+                }
+                if (replace) {
+                  if (_staleNodes[stateId] case final seq?
+                      when seq <= staleSeqBefore) {
+                    _staleNodes.remove(stateId);
+                  }
+                  _replacing(
+                    belowIds,
+                    except: stateId,
+                    maxStaleSeq: staleSeqBefore,
+                    epoch: epoch,
+                  );
+                }
               }
-            case PageApplication.prepend:
-              _items.prepend(response.items);
-              if (mode == PageApplication.replace && epoch == _epoch) {
-                _edgesStale = false;
+            } else {
+              var application = response.application ?? mode;
+              if (response.application == null &&
+                  mode == PageApplication.replace &&
+                  !_edgesStale) {
+                // Another edge's first page already replaced the stale rows:
+                // extend it instead of dropping it.
+                application =
+                    id == PaginationEdge.leading.id ||
+                        id == PaginationEdge.top.id
+                    ? PageApplication.prepend
+                    : PageApplication.append;
               }
-            case PageApplication.append:
-              _items.append(response.items);
-              if (mode == PageApplication.replace && epoch == _epoch) {
-                _edgesStale = false;
+              switch (application) {
+                case PageApplication.replace:
+                  _items.replaceAll(response.items);
+                  committed = true;
+                  if (epoch == _epoch && _items.isOpen) {
+                    _edgesStale = false;
+                    _staleNodes.removeWhere((_, seq) => seq <= staleSeqBefore);
+                    _replacing(
+                      {
+                        ..._nodeAdapters.keys,
+                        for (final stateId in _pagination.ids)
+                          if (!_isEdgeId(stateId)) stateId,
+                      },
+                      maxStaleSeq: staleSeqBefore,
+                      epoch: epoch,
+                    );
+                  }
+                case PageApplication.prepend:
+                  _items.prepend(response.items);
+                  committed = true;
+                  if (mode == PageApplication.replace &&
+                      epoch == _epoch &&
+                      _items.isOpen) {
+                    _edgesStale = false;
+                  }
+                case PageApplication.append:
+                  _items.append(response.items);
+                  committed = true;
+                  if (mode == PageApplication.replace &&
+                      epoch == _epoch &&
+                      _items.isOpen) {
+                    _edgesStale = false;
+                  }
               }
+            }
+          } catch (_) {
+            if (!committed &&
+                priorHints != null &&
+                epoch == _epoch &&
+                _items.isOpen &&
+                !_pagination.isDisposed) {
+              _pagination.applyConfigured(() {
+                for (final MapEntry(:key, :value) in priorHints!.entries) {
+                  if (value == null) {
+                    _pagination.clearHint(key);
+                  } else {
+                    _pagination.setHint(key, hasMore: value);
+                  }
+                }
+              });
+            }
+            rethrow;
+          }
+          if (priorHints != null &&
+              epoch == _epoch &&
+              _items.isOpen &&
+              !_pagination.isDisposed &&
+              !_pagination.isRegistered(stateId)) {
+            final changedKey = priorHints.keys.first;
+            final current = _pagination.getHint(changedKey);
+            if (current != null) {
+              _pagination
+                ..applyConfigured(() => _pagination.clearHint(changedKey))
+                ..setHint(changedKey, hasMore: current);
+            }
           }
         },
       ),
@@ -546,9 +603,11 @@ final class CollectionPager<T> {
   void _replacing(
     Iterable<String> ids, {
     required int maxStaleSeq,
+    required int epoch,
     String? except,
   }) {
     for (final id in [...ids]) {
+      if (epoch != _epoch || !_items.isOpen) return;
       if (id == except) continue;
       if (_staleNodes[id] case final seq? when seq > maxStaleSeq) {
         continue;

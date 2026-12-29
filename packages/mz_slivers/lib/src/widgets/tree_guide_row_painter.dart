@@ -194,6 +194,7 @@ final class MzTreeGuideRowPainter {
     _row
       ..index = index
       ..info = info
+      ..alwaysGlows = _alwaysGlows
       ..isBranchActive = _isInActiveBranch || _alwaysGlows
       ..isBranchHovered = hovered != 0 || _row.hoveredIndex == index
       ..highlightedLevelBits =
@@ -381,6 +382,8 @@ final class _GuideRow with MzTreeGuideRowInput {
   bool isBranchHovered = false;
   @override
   bool isBranchActive = false;
+  @override
+  bool alwaysGlows = false;
 
   @override
   Rect itemRect = Rect.zero;

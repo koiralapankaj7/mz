@@ -147,7 +147,11 @@ const _gates = <String, (List<String>, int)>{
   // +12: Round-6 fixes: R6-3 refresh _rowStates/recolor/widget restyle on
   // paint-only theme, row selection, and row focus changes (+9); R6-4 paint
   // validation borders on closed widget cells & repaint on errors changes (+3).
-  'rendering': (['rendering'], 8113),
+  // +15: Round-7 fixes: R7-4 unify _refreshSignature across _updateCursorMarks,
+  // _fSig, and _cursorMarksChanged (-19); R7-5 refresh _rowText/_rowStates/
+  // recolor/widget restyle on _hoverChanged with zero relayout when font
+  // metrics match (+34).
+  'rendering': (['rendering'], 8128),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.

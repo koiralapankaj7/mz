@@ -3146,4 +3146,874 @@ void main() {
       );
     });
   });
+
+  group('Round 7 regressions', () {
+    test('R7-1a: synchronous PaginationState and CollectionController '
+        'listeners calling clear/refresh/refreshChildren/remove during '
+        'PageResponse with childHints cannot corrupt state', () async {
+      // 1. PaginationState listener calling clear() during top-level load()
+      //    with childHints leaves collection and hints empty (no resurrected
+      //    items).
+      {
+        var cleared = false;
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          initiallyExpanded: true,
+          defaultPageSize: 2,
+          dataLoader: (_) async => const PageResponse(
+            items: [(id: 'folder', parent: null)],
+            nextToken: PageToken.offset(1),
+            childHints: {'folder': true},
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        controller.pagination.addChangeListener(() {
+          if (!cleared && controller.pagination.hasHint('folder')) {
+            cleared = true;
+            controller.clear();
+          }
+        });
+
+        await controller.load();
+        expect(cleared, isTrue);
+        expect(controller.items, isEmpty);
+        expect(controller.length, 0);
+        expect(controller.pagination.hintedIds, isEmpty);
+      }
+
+      // 2. PaginationState listener calling clear() during loadChildren() with
+      //    childHints leaves collection and hints empty.
+      {
+        var cleared = false;
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          initiallyExpanded: true,
+          defaultPageSize: 2,
+          dataLoader: (request) async {
+            if (request.extra?['nodeId'] == 'folder') {
+              return const PageResponse(
+                items: [(id: 'child', parent: 'folder')],
+                nextToken: PageToken.offset(1),
+                childHints: {'child': true},
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'folder', parent: null)],
+              nextToken: PageToken.offset(1),
+              childHints: {'folder': true},
+            );
+          },
+        );
+        addTearDown(controller.dispose);
+
+        await controller.load();
+        controller.pagination.addChangeListener(() {
+          if (!cleared && controller.pagination.hasHint('child')) {
+            cleared = true;
+            controller.clear();
+          }
+        });
+
+        await controller.loadChildren('folder');
+        expect(cleared, isTrue);
+        expect(controller.items, isEmpty);
+        expect(controller.pagination.hintedIds, isEmpty);
+      }
+
+      // 3. PaginationState listener calling failing refresh() on a page with
+      //    childHints preserves fresh _edgesStale so the next load() replaces.
+      {
+        var topCalls = 0;
+        var triggered = false;
+        Future<Object?>? reentrantError;
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          initiallyExpanded: true,
+          defaultPageSize: 2,
+          dataLoader: (_) async {
+            topCalls++;
+            if (topCalls == 1) {
+              return const PageResponse(
+                items: [(id: 'old_folder', parent: null)],
+                nextToken: PageToken.offset(1),
+                childHints: {'old_folder': true},
+              );
+            }
+            if (topCalls == 2) {
+              throw StateError('reentrant refresh failed');
+            }
+            return const PageResponse(
+              items: [(id: 'fresh_folder', parent: null)],
+              nextToken: PageToken.offset(1),
+            );
+          },
+        );
+        addTearDown(controller.dispose);
+
+        controller.pagination.addChangeListener(() {
+          if (!triggered && controller.pagination.hasHint('old_folder')) {
+            triggered = true;
+            reentrantError = controller.refresh().then<Object?>(
+              (_) => null,
+              onError: (Object error) => error,
+            );
+          }
+        });
+
+        await controller.load();
+        expect(triggered, isTrue);
+        expect(await reentrantError, isA<StateError>());
+        expect(_treeIds(controller), ['old_folder']);
+
+        await controller.load();
+        expect(_treeIds(controller), ['fresh_folder']);
+      }
+
+      // 4. PaginationState listener calling failing refreshChildren('folder')
+      //    during refreshChildren('folder') with childHints preserves the fresh
+      //    stale flag so retry replaces instead of appending.
+      {
+        var folderCalls = 0;
+        var triggered = false;
+        Future<Object?>? reentrantError;
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          initiallyExpanded: true,
+          defaultPageSize: 2,
+          dataLoader: (request) async {
+            if (request.extra?['nodeId'] == 'folder') {
+              folderCalls++;
+              if (folderCalls == 1) {
+                return const PageResponse(
+                  items: [(id: 'c0', parent: 'folder')],
+                  nextToken: PageToken.offset(1),
+                );
+              }
+              if (folderCalls == 2) {
+                return const PageResponse(
+                  items: [(id: 'outer_c', parent: 'folder')],
+                  nextToken: PageToken.offset(1),
+                  childHints: {'outer_c': true},
+                );
+              }
+              if (folderCalls == 3) {
+                throw StateError('reentrant folder refresh failed');
+              }
+              return const PageResponse(
+                items: [(id: 'fresh_c', parent: 'folder')],
+                nextToken: PageToken.offset(1),
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'folder', parent: null)],
+              nextToken: PageToken.offset(1),
+              childHints: {'folder': true},
+            );
+          },
+        );
+        addTearDown(controller.dispose);
+
+        await controller.load();
+        await controller.loadChildren('folder');
+        expect(_treeIds(controller), ['folder', 'c0']);
+
+        controller.pagination.addChangeListener(() {
+          if (!triggered && controller.pagination.hasHint('outer_c')) {
+            triggered = true;
+            reentrantError = controller
+                .refreshChildren('folder')
+                .then<Object?>((_) => null, onError: (Object error) => error);
+          }
+        });
+
+        await controller.refreshChildren('folder');
+        expect(triggered, isTrue);
+        expect(await reentrantError, isA<StateError>());
+        expect(_treeIds(controller), ['folder', 'outer_c']);
+
+        await controller.loadChildren('folder');
+        expect(_treeIds(controller), ['folder', 'fresh_c']);
+      }
+
+      // 5. PaginationState listener removing 'folder' (and its descendants)
+      //    when childHints arrives does NOT observe hints before putChildren
+      //    and never leaves orphaned children inserted afterwards.
+      {
+        var removed = false;
+        var childAlreadyPresentWhenHintNotified = false;
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          initiallyExpanded: true,
+          defaultPageSize: 2,
+          dataLoader: (request) async {
+            if (request.extra?['nodeId'] == 'folder') {
+              return const PageResponse(
+                items: [(id: 'child', parent: 'folder')],
+                nextToken: PageToken.offset(1),
+                childHints: {'child': true},
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'folder', parent: null)],
+              nextToken: PageToken.offset(1),
+              childHints: {'folder': true},
+            );
+          },
+        );
+        addTearDown(controller.dispose);
+
+        await controller.load();
+        controller.pagination.addChangeListener(() {
+          if (!removed && controller.pagination.hasHint('child')) {
+            removed = true;
+            childAlreadyPresentWhenHintNotified = controller.containsKey(
+              'child',
+            );
+            controller.removeAll([
+              'folder',
+              ...controller.descendantKeysOf('folder'),
+            ]);
+          }
+        });
+
+        await controller.loadChildren('folder');
+        expect(removed, isTrue);
+        expect(childAlreadyPresentWhenHintNotified, isTrue);
+        expect(controller.items, isEmpty);
+      }
+
+      // 6. CollectionController listener calling clear() during top-level
+      //    load() with childHints leaves collection and hints cleanly empty.
+      {
+        var cleared = false;
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          initiallyExpanded: true,
+          defaultPageSize: 2,
+          dataLoader: (_) async => const PageResponse(
+            items: [(id: 'folder', parent: null)],
+            nextToken: PageToken.offset(1),
+            childHints: {'folder': true},
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        controller.addChangeListener(() {
+          if (!cleared && controller.containsKey('folder')) {
+            cleared = true;
+            controller.clear();
+          }
+        });
+
+        await controller.load();
+        expect(cleared, isTrue);
+        expect(controller.items, isEmpty);
+        expect(controller.pagination.hintedIds, isEmpty);
+      }
+
+      // 7. Unregistering the active edge mid-flight still delivers hint
+      //    notification and rebuilds tree branches when response has
+      //    childHints and empty items.
+      {
+        final gate = Completer<PageResponse<_TreeItem>>();
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          initiallyExpanded: true,
+          defaultPageSize: 2,
+          dataLoader: (_) => gate.future,
+        )..add(const (id: 'folder', parent: null));
+        addTearDown(controller.dispose);
+
+        var paginationNotifs = 0;
+        controller.pagination.addChangeListener(() => paginationNotifs++);
+
+        final pending = controller.load();
+        controller.pagination.unregister(PaginationEdge.trailing.id);
+        final notifsBeforeComplete = paginationNotifs;
+
+        gate.complete(
+          const PageResponse(
+            items: [],
+            nextToken: PageToken.end,
+            childHints: {'folder': true},
+          ),
+        );
+        await pending;
+
+        expect(paginationNotifs, greaterThan(notifsBeforeComplete));
+        expect(controller.mayHaveChildren('folder'), isTrue);
+        expect(controller.root.findNode('folder'), isNotNull);
+      }
+    });
+
+    test('R7-1b: failing putChildren and replaceAll roll back childHints '
+        'cleanly with zero spurious hint notifications', () async {
+      for (final failureKind in ['cycle', 'reservedRoot', 'throwingKeyOf']) {
+        for (final op in ['putChildren', 'replaceAll']) {
+          var throwKey = false;
+          var topCalls = 0;
+          final controller = CollectionController<_TreeItem>(
+            keyOf: (r) {
+              if (throwKey && r.id == 'bad_key') {
+                throw StateError('keyOf boom');
+              }
+              return r.id;
+            },
+            parentKeyOf: (r) => r.parent,
+            initiallyExpanded: true,
+            defaultPageSize: 4,
+            dataLoader: (request) async {
+              final nodeId = request.extra?['nodeId'] as String?;
+              if (op == 'putChildren' && nodeId == 'folderA') {
+                return PageResponse(
+                  items: switch (failureKind) {
+                    'cycle' => const [
+                      (id: 'cyc1', parent: 'cyc2'),
+                      (id: 'cyc2', parent: 'cyc1'),
+                    ],
+                    'reservedRoot' => const [(id: 'root', parent: 'folderA')],
+                    _ => const [(id: 'bad_key', parent: 'folderA')],
+                  },
+                  nextToken: const PageToken.offset(2),
+                  childHints: const {'folderA': false, 'ghost': true},
+                );
+              }
+              topCalls++;
+              if (op == 'replaceAll' && topCalls > 1) {
+                return PageResponse(
+                  items: switch (failureKind) {
+                    'cycle' => const [
+                      (id: 'cyc1', parent: 'cyc2'),
+                      (id: 'cyc2', parent: 'cyc1'),
+                    ],
+                    'reservedRoot' => const [(id: 'root', parent: null)],
+                    _ => const [(id: 'bad_key', parent: null)],
+                  },
+                  nextToken: const PageToken.offset(2),
+                  childHints: const {'folderA': false, 'ghost': true},
+                );
+              }
+              return const PageResponse(
+                items: [(id: 'folderA', parent: null)],
+                nextToken: PageToken.offset(1),
+                childHints: {'folderA': true},
+              );
+            },
+          );
+          addTearDown(controller.dispose);
+
+          await controller.load();
+          expect(controller.mayHaveChildren('folderA'), isTrue);
+          expect(controller.pagination.getHint('folderA'), isTrue);
+          expect(controller.pagination.hintedIds, isNot(contains('ghost')));
+
+          var sawLeakedGhostHint = false;
+          var sawClearedFolderAHint = false;
+          controller.pagination.addChangeListener(() {
+            if (controller.pagination.hasHint('ghost')) {
+              sawLeakedGhostHint = true;
+            }
+            if (controller.pagination.getHint('folderA') == false) {
+              sawClearedFolderAHint = true;
+            }
+          });
+
+          throwKey = failureKind == 'throwingKeyOf';
+          final future = op == 'putChildren'
+              ? controller.loadChildren('folderA')
+              : controller.refresh();
+          await expectLater(
+            future,
+            failureKind == 'throwingKeyOf'
+                ? throwsStateError
+                : throwsArgumentError,
+            reason: '$op / $failureKind must throw',
+          );
+          throwKey = false;
+
+          expect(
+            sawLeakedGhostHint,
+            isFalse,
+            reason: '$op / $failureKind must not notify leaked ghost hint',
+          );
+          expect(
+            sawClearedFolderAHint,
+            isFalse,
+            reason: '$op / $failureKind must not notify cleared folderA hint',
+          );
+          expect(
+            controller.mayHaveChildren('folderA'),
+            isTrue,
+            reason: '$op / $failureKind must restore folderA hint',
+          );
+          expect(
+            controller.pagination.getHint('folderA'),
+            isTrue,
+            reason: '$op / $failureKind must keep folderA hint true',
+          );
+          expect(
+            controller.pagination.hintedIds,
+            isNot(contains('ghost')),
+            reason: '$op / $failureKind must remove ghost from hintedIds',
+          );
+          expect(
+            controller.pagination.hasHint('ghost'),
+            isFalse,
+            reason: '$op / $failureKind must not keep ghost hint',
+          );
+          expect(_treeIds(controller), ['folderA']);
+        }
+      }
+    });
+
+    test('R7-2: refreshChildren works on empty/exhausted tree folders, '
+        'folders whose children are hidden by a local filter, filtered-out '
+        'descendant handover, and filtered root refresh', () async {
+      // 1. Empty/exhausted tree folder (PageToken.end clears hint and TreeBuild
+      //    omits a branch Node for 'inbox').
+      {
+        var inboxCalls = 0;
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          initiallyExpanded: true,
+          defaultPageSize: 4,
+          dataLoader: (request) async {
+            if (request.extra?['nodeId'] == 'inbox') {
+              inboxCalls++;
+              if (inboxCalls == 1) {
+                return const PageResponse(items: [], nextToken: PageToken.end);
+              }
+              return const PageResponse(
+                items: [(id: 'msg_1', parent: 'inbox')],
+                nextToken: PageToken.end,
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'inbox', parent: null)],
+              nextToken: PageToken.end,
+              childHints: {'inbox': true},
+            );
+          },
+        );
+        addTearDown(controller.dispose);
+
+        await controller.load();
+        await controller.loadChildren('inbox');
+        expect(controller.root.findNode('inbox'), isNull);
+        expect(controller.pagination.isExhausted('inbox'), isTrue);
+
+        await controller.refreshChildren('inbox');
+        expect(inboxCalls, 2);
+        expect(_treeIds(controller), ['inbox', 'msg_1']);
+      }
+
+      // 2. Visible folder whose loaded children are ALL hidden by a local
+      //    filter (root.findNode('inbox') == null).
+      {
+        var inboxCalls = 0;
+        final tagFilter = Filter<_TreeItem, String>(
+          id: 'tag',
+          test: (item, value) => item.id.startsWith(value),
+        );
+        final filterManager = FilterManager<_TreeItem>(filters: [tagFilter]);
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          filter: filterManager,
+          initiallyExpanded: true,
+          defaultPageSize: 4,
+          dataLoader: (request) async {
+            if (request.extra?['nodeId'] == 'inbox') {
+              inboxCalls++;
+              if (inboxCalls == 1) {
+                return const PageResponse(
+                  items: [(id: 'hidden_old', parent: 'inbox')],
+                  nextToken: PageToken.end,
+                );
+              }
+              return const PageResponse(
+                items: [(id: 'inbox_new', parent: 'inbox')],
+                nextToken: PageToken.end,
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'inbox', parent: null)],
+              nextToken: PageToken.end,
+              childHints: {'inbox': true},
+            );
+          },
+        );
+        addTearDown(() {
+          controller.dispose();
+          filterManager.close();
+        });
+
+        await controller.load();
+        await controller.loadChildren('inbox');
+        expect(_treeIds(controller), ['inbox', 'hidden_old']);
+
+        // Filter keeps 'inbox' visible, hides 'hidden_old', so TreeBuild omits
+        // the branch node for 'inbox'.
+        tagFilter.add('inbox');
+        expect(controller.items.map((r) => r.id).toList(), ['inbox']);
+        expect(controller.root.findNode('inbox'), isNull);
+
+        await controller.refreshChildren('inbox');
+        expect(inboxCalls, 2);
+        expect(controller.items.map((r) => r.id).toList(), [
+          'inbox',
+          'inbox_new',
+        ]);
+
+        // Clearing filter proves 'hidden_old' was dropped and replaced.
+        tagFilter.clear();
+        expect(_treeIds(controller), ['inbox', 'inbox_new']);
+        expect(controller.containsKey('hidden_old'), isFalse);
+      }
+
+      // 3. Filtered-out descendant with in-flight loadChildren is handed over
+      //    when ancestor calls refreshChildren, and its late response is
+      //    dropped.
+      {
+        final hiddenSubGate = Completer<PageResponse<_TreeItem>>();
+        final inboxRefreshGate = Completer<PageResponse<_TreeItem>>();
+        var inboxCalls = 0;
+        final nameFilter = Filter<_TreeItem, String>(
+          id: 'name',
+          test: (item, value) => item.id.contains(value),
+        );
+        final filterManager = FilterManager<_TreeItem>(filters: [nameFilter]);
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          filter: filterManager,
+          initiallyExpanded: true,
+          defaultPageSize: 4,
+          dataLoader: (request) {
+            final nodeId = request.extra?['nodeId'] as String?;
+            if (nodeId == 'sub_hidden') return hiddenSubGate.future;
+            if (nodeId == 'inbox') {
+              inboxCalls++;
+              if (inboxCalls == 1) {
+                return Future.value(
+                  const PageResponse(
+                    items: [
+                      (id: 'sub_visible', parent: 'inbox'),
+                      (id: 'sub_hidden', parent: 'inbox'),
+                    ],
+                    nextToken: PageToken.end,
+                    childHints: {'sub_hidden': true},
+                  ),
+                );
+              }
+              return inboxRefreshGate.future;
+            }
+            return Future.value(
+              const PageResponse(
+                items: [(id: 'inbox', parent: null)],
+                nextToken: PageToken.end,
+                childHints: {'inbox': true},
+              ),
+            );
+          },
+        );
+        addTearDown(() {
+          controller.dispose();
+          filterManager.close();
+        });
+
+        await controller.load();
+        await controller.loadChildren('inbox');
+        nameFilter.add('visible');
+        expect(controller.items.map((r) => r.id).toList(), [
+          'inbox',
+          'sub_visible',
+        ]);
+        expect(controller.root.findNode('sub_hidden'), isNull);
+
+        // Start loadChildren on the filtered-out descendant.
+        var hiddenSettled = false;
+        final hiddenLoad = controller.loadChildren('sub_hidden').then((_) {
+          hiddenSettled = true;
+        });
+        expect(controller.pagination.isLoading('sub_hidden'), isTrue);
+
+        // Refresh ancestor 'inbox': must hand over 'sub_hidden' so it settles
+        // with the refresh and its stale late page is dropped.
+        final refreshFuture = controller.refreshChildren('inbox');
+        expect(hiddenSettled, isFalse);
+
+        inboxRefreshGate.complete(
+          const PageResponse(
+            items: [(id: 'sub_visible_fresh', parent: 'inbox')],
+            nextToken: PageToken.end,
+          ),
+        );
+        await refreshFuture;
+        await hiddenLoad;
+        expect(hiddenSettled, isTrue);
+
+        // Late completion from the retired 'sub_hidden' load must be ignored.
+        hiddenSubGate.complete(
+          const PageResponse(
+            items: [(id: 'stale_grandchild', parent: 'sub_hidden')],
+            nextToken: PageToken.end,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        nameFilter.clear();
+        expect(_treeIds(controller), ['inbox', 'sub_visible_fresh']);
+        expect(controller.containsKey('stale_grandchild'), isFalse);
+      }
+
+      // 4. refreshChildren('root') under a local filter drops hidden items too.
+      {
+        var rootCalls = 0;
+        final keepFilter = Filter<_TreeItem, String>(
+          id: 'keep',
+          test: (item, value) => item.id.startsWith(value),
+        );
+        final filterManager = FilterManager<_TreeItem>(filters: [keepFilter]);
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          filter: filterManager,
+          initiallyExpanded: true,
+          defaultPageSize: 4,
+          dataLoader: (_) async {
+            rootCalls++;
+            if (rootCalls == 1) {
+              return const PageResponse(
+                items: [
+                  (id: 'keep_old', parent: null),
+                  (id: 'hidden_old', parent: null),
+                ],
+                nextToken: PageToken.end,
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'keep_new', parent: null)],
+              nextToken: PageToken.end,
+            );
+          },
+        );
+        addTearDown(() {
+          controller.dispose();
+          filterManager.close();
+        });
+
+        await controller.load();
+        keepFilter.add('keep');
+        expect(controller.items.map((r) => r.id).toList(), ['keep_old']);
+
+        await controller.refreshChildren('root');
+        expect(controller.items.map((r) => r.id).toList(), ['keep_new']);
+
+        keepFilter.clear();
+        expect(_treeIds(controller), ['keep_new']);
+        expect(controller.containsKey('hidden_old'), isFalse);
+      }
+
+      // 5. Grouped mode (!isTree) keeps root.findNode(nodeId) semantics intact.
+      {
+        var loaderCalls = 0;
+        final group = GroupManager<_GroupItem>(
+          options: [
+            GroupOption<_GroupItem, String>(
+              id: 'team',
+              valueBuilder: (r) => r.team,
+            ),
+          ],
+        );
+        final controller = CollectionController<_GroupItem>(
+          keyOf: (r) => r.id,
+          group: group,
+          dataLoader: (request) async {
+            loaderCalls++;
+            return PageResponse(
+              items: [(id: 'fresh_$loaderCalls', team: 'a')],
+              nextToken: PageToken.end,
+            );
+          },
+        )..add(const (id: 'a1', team: 'a'));
+        addTearDown(() {
+          controller.dispose();
+          group.close();
+        });
+
+        await controller.refreshChildren('team:missing');
+        expect(loaderCalls, 0);
+
+        await controller.refreshChildren('team:a');
+        expect(loaderCalls, 1);
+        expect(controller.items.map((r) => r.id).toList(), ['fresh_1']);
+      }
+    });
+
+    test('Tiny polish: _applyChildPage skips overlay-omitted additions in '
+        'loadedParents and guards rollback against mid-_commitItems '
+        'disposal', () async {
+      // 1. Overlay-omitted item must not leak into loadedParents.
+      {
+        final overlay = _OmitTreeOverlay({'omitted'});
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          overlay: overlay,
+          initiallyExpanded: true,
+          defaultPageSize: 4,
+          dataLoader: (request) async {
+            if (request.extra?['nodeId'] == 'folderA') {
+              return const PageResponse(
+                items: [
+                  (id: 'omitted', parent: null),
+                  (id: 'kept', parent: null),
+                ],
+                nextToken: PageToken.end,
+              );
+            }
+            return const PageResponse(
+              items: [(id: 'folderA', parent: null)],
+              nextToken: PageToken.end,
+              childHints: {'folderA': true},
+            );
+          },
+        );
+        addTearDown(controller.dispose);
+
+        await controller.load();
+        await controller.loadChildren('folderA');
+
+        expect(controller.containsKey('omitted'), isFalse);
+        expect(controller.containsKey('kept'), isTrue);
+        expect(
+          controller.parentKeyOf(const (id: 'kept', parent: null)),
+          'folderA',
+        );
+        expect(
+          controller.parentKeyOf(const (id: 'omitted', parent: null)),
+          isNull,
+        );
+
+        // Once the overlay stops omitting 'omitted', adding it directly must
+        // keep it at root rather than parenting it under 'folderA'.
+        overlay.omitted.clear();
+        controller.add(const (id: 'omitted', parent: null));
+        expect(controller.root.map((item) => item.id), contains('omitted'));
+        expect(
+          controller.root.findNode('folderA')?.flattenedKeys ??
+              const <String>[],
+          isNot(contains('omitted')),
+        );
+      }
+
+      // 2. Disposing inside _commitItems must not re-insert priorParents into
+      //    loadedParents on rollback.
+      {
+        late CollectionController<_TreeItem> controller;
+        var disposeInFilter = false;
+        final triggerFilter = Filter<_TreeItem, String>(
+          id: 'trigger',
+          test: (item, value) {
+            if (disposeInFilter && item.id == 'existing') {
+              disposeInFilter = false;
+              controller.dispose();
+            }
+            return true;
+          },
+          values: const ['any'],
+        );
+        final filterManager = FilterManager<_TreeItem>(
+          filters: [triggerFilter],
+        );
+        controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          filter: filterManager,
+          initiallyExpanded: true,
+          defaultPageSize: 4,
+          dataLoader: (request) async {
+            final nodeId = request.extra?['nodeId'] as String?;
+            if (nodeId == 'folderA') {
+              return const PageResponse(
+                items: [(id: 'existing', parent: null)],
+                nextToken: PageToken.end,
+              );
+            }
+            if (nodeId == 'folderB') {
+              return const PageResponse(
+                items: [(id: 'existing', parent: null)],
+                nextToken: PageToken.end,
+              );
+            }
+            return const PageResponse(
+              items: [
+                (id: 'folderA', parent: null),
+                (id: 'folderB', parent: null),
+              ],
+              nextToken: PageToken.end,
+              childHints: {'folderA': true, 'folderB': true},
+            );
+          },
+        );
+        addTearDown(() {
+          if (!controller.isDisposed) controller.dispose();
+          filterManager.close();
+        });
+
+        await controller.load();
+        await controller.loadChildren('folderA');
+        expect(
+          controller.parentKeyOf(const (id: 'existing', parent: null)),
+          'folderA',
+        );
+
+        disposeInFilter = true;
+        // Mid-_commitItems disposal retires the adapter cleanly and triggers
+        // _applyChildPage's catch block, which must NOT re-insert 'folderA'
+        // into _places.loadedParents on the disposed controller.
+        await controller.loadChildren('folderB');
+        expect(controller.isDisposed, isTrue);
+        expect(
+          controller.parentKeyOf(const (id: 'existing', parent: null)),
+          isNull,
+        );
+      }
+    });
+  });
+}
+
+final class _OmitTreeOverlay implements CollectionOverlay<_TreeItem> {
+  _OmitTreeOverlay(this.omitted);
+
+  final Set<String> omitted;
+
+  @override
+  bool get isEmpty => omitted.isEmpty;
+
+  @override
+  Map<String, _TreeItem> lay(
+    Map<String, _TreeItem> items, {
+    required bool replaces,
+  }) => {
+    for (final MapEntry(:key, :value) in items.entries)
+      if (!omitted.contains(key)) key: value,
+  };
+
+  @override
+  void removed(Iterable<String> keys) => omitted.removeAll(keys);
+
+  @override
+  void Function(void Function() store) startLoad() =>
+      (store) => store();
 }

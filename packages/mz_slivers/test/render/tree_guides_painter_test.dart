@@ -2041,9 +2041,218 @@ void main() {
               'pinned header hover glowShader must use hoverColor (green), '
               'not activeColor (blue)',
         );
+
+        // Part 3: overlapping active (traceOnActive: false, activeGradient:
+        // null) + hovered (traceOnHover: true) with highlight.gradient != null
+        // must not leak highlight.gradient onto the active line shader of a
+        // pinned child (matches unpinned and mz_table).
+        var gradCalls = 0;
+        final grad = _CountingGradient(
+          const [Color(0xffff0000), Color(0xffffff00)],
+          onCreate: () => gradCalls++,
+        );
+        await tester.pumpWidget(
+          buildSliver(
+            MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeColor: pureBlue,
+              hoverColor: pureGreen,
+              activeIndex: 3,
+              highlight: MzTreeGuideHighlight(
+                traceOnActive: false,
+                gradient: grad,
+                duration: const Duration(milliseconds: 400),
+                repeat: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        gradCalls = 0;
+        final activeRailPaints = <Paint>[];
+        sliver.treeGuidesController!.paintPinnedChild(
+          _LinePaintCanvas(activeRailPaints, x: 12),
+          Offset.zero,
+          sliver.itemChildren[1]!,
+        );
+        expect(activeRailPaints, isNotEmpty);
+        expect(
+          gradCalls,
+          0,
+          reason:
+              'pinned active line with traceOnActive: false and '
+              'activeGradient: null must not build highlight.gradient shader',
+        );
+        expect(
+          activeRailPaints.every((p) => p.shader == null),
+          isTrue,
+          reason:
+              'pinned active line with traceOnActive: false and '
+              'activeGradient: null must not inherit highlight.gradient',
+        );
+      },
+    );
+
+    testWidgets(
+      'alwaysGlowWhen does not strip activeColor or spuriously glow '
+      'non-matching active rows in MzSliver',
+      (tester) async {
+        final items = [
+          ('root', const MzTreeItemInfo(hasChildren: true, expanded: true)),
+          ('r1', const MzTreeItemInfo(depth: 1)),
+          ('r2', const MzTreeItemInfo(depth: 1)),
+          ('r3', const MzTreeItemInfo(depth: 1, isLastSibling: true)),
+        ];
+        final guides = MzTreeGuides.solid(
+          indent: 24,
+          color: _restColor,
+          activeColor: _activeColor,
+          activeIndex: 1,
+          highlight: MzTreeGuideHighlight(
+            traceOnActive: false,
+            traceOnHover: false,
+            effect: MzTreeGlowEffect.trace,
+            glowColor: _glowColor,
+            duration: const Duration(milliseconds: 400),
+            repeat: true,
+            alwaysGlowWhen: (i, _) => i == 3,
+          ),
+        );
+
+        Widget build(double height) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: MediaQueryData(size: Size(400, height)),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: height,
+                child: CustomScrollView(
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: items.length,
+                      itemExtent: 40,
+                      treeInfoBuilder: (i) => items[i].$2,
+                      treeGuides: guides,
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 40, child: Text(items[i].$1)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // 1. Viewport height 100 -> row 3 (y=120..160) offscreen, progress=0:
+        // active row 1 (y=40..80) keeps _activeColor, NOT _restColor.
+        await tester.pumpWidget(build(100));
+        final sliver = _rawSliverRender(tester);
+        final offscreenRow1 = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(offscreenRow1, yMin: 40, yMax: 80),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 100,
+        );
+        expect(offscreenRow1, hasLength(2));
+        expect(
+          offscreenRow1.every(
+            (p) => p.color.toARGB32() == _activeColor.toARGB32(),
+          ),
+          isTrue,
+        );
+
+        // 2. Viewport height 200 -> row 3 visible and glowing: active row 1
+        // still paints only its 2 solid _activeColor strokes (no glow/trace).
+        await tester.pumpWidget(build(200));
+        await tester.pump(const Duration(milliseconds: 200));
+        final onscreenRow1 = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(onscreenRow1, yMin: 40, yMax: 80),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 200,
+        );
+        expect(onscreenRow1, hasLength(2));
+        expect(
+          onscreenRow1.every(
+            (p) =>
+                p.color.toARGB32() == _activeColor.toARGB32() &&
+                p.maskFilter == null,
+          ),
+          isTrue,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
       },
     );
   });
+}
+
+class _CountingGradient extends LinearGradient {
+  const _CountingGradient(List<Color> colors, {required this.onCreate})
+    : super(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: colors,
+      );
+
+  final VoidCallback onCreate;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    onCreate();
+    return super.createShader(rect, textDirection: textDirection);
+  }
+}
+
+class _LinePaintCanvas implements Canvas {
+  _LinePaintCanvas(this.paints, {required this.x});
+
+  final List<Paint> paints;
+  final double x;
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    if ((p1.dx - x).abs() < 1 && (p2.dx - x).abs() < 1) {
+      paints.add(
+        Paint()
+          ..color = paint.color
+          ..shader = paint.shader
+          ..maskFilter = paint.maskFilter,
+      );
+    }
+  }
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
+}
+
+class _BandPaintCanvas implements Canvas {
+  _BandPaintCanvas(this.paints, {required this.yMin, required this.yMax});
+
+  final List<Paint> paints;
+  final double yMin;
+  final double yMax;
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    final midY = (p1.dy + p2.dy) * 0.5;
+    if (midY >= yMin && midY <= yMax) {
+      paints.add(
+        Paint()
+          ..color = paint.color
+          ..shader = paint.shader
+          ..maskFilter = paint.maskFilter,
+      );
+    }
+  }
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
 }
 
 class _LineRecordingCanvas implements Canvas {

@@ -1679,4 +1679,184 @@ void main() {
       },
     );
   });
+
+  group('Round 7 hardening: pre-cancelled supersede events', () {
+    test(
+      'pre-cancelled EventToken (retriable true and false) with '
+      'KeyConflictPolicy.supersede never supersedes a live in-flight or '
+      'queued event on the same key',
+      () async {
+        for (final retriable in [true, false]) {
+          final manager = EventManager<void>(
+            mode: const Keyed(defaultConflict: KeyConflictPolicy.supersede),
+          );
+          addTearDown(manager.disposeAsync);
+
+          final liveToken = EventToken();
+          final queuedToken = EventToken();
+          final liveGate = Completer<Object?>();
+          var incomingRuns = 0;
+
+          final live = _SyncEvent(
+            (_) => liveGate.future,
+            key: 'k',
+            token: liveToken,
+          );
+          final queued = _SyncEvent(
+            (_) => 'queued-done',
+            key: 'k',
+            policy: KeyConflictPolicy.queue,
+            token: queuedToken,
+          );
+          final liveFuture = _asFuture(manager.enqueue(live));
+          final queuedFuture = _asFuture(manager.enqueue(queued));
+
+          final deadToken = EventToken()
+            ..cancel(reason: 'stale-token-$retriable', retriable: retriable);
+          final incoming = _SyncEvent(
+            (_) {
+              incomingRuns++;
+              return 'should-not-run';
+            },
+            key: 'k',
+            policy: KeyConflictPolicy.supersede,
+            token: deadToken,
+          );
+
+          final incomingResult = manager.enqueue(incoming);
+          expect(incomingResult, isNull, reason: 'retriable=$retriable');
+          expect(incomingRuns, 0, reason: 'retriable=$retriable');
+          if (retriable) {
+            expect(
+              incoming.state,
+              isA<EventCancel>().having(
+                (s) => s.reason,
+                'reason',
+                'stale-token-true',
+              ),
+            );
+          }
+
+          // Live & queued events on the same key must remain completely intact.
+          expect(
+            liveToken.isCancelled,
+            isFalse,
+            reason: 'retriable=$retriable',
+          );
+          expect(live.isCancelled, isFalse, reason: 'retriable=$retriable');
+          expect(
+            queuedToken.isCancelled,
+            isFalse,
+            reason: 'retriable=$retriable',
+          );
+          expect(
+            manager.operations.statusOf('k').status,
+            OperationStatus.running,
+            reason: 'retriable=$retriable',
+          );
+          expect(
+            manager.operations.statusOf('k').event,
+            same(live),
+            reason: 'retriable=$retriable',
+          );
+
+          liveGate.complete('live-ok');
+          expect(await liveFuture, 'live-ok', reason: 'retriable=$retriable');
+          expect(
+            await queuedFuture,
+            'queued-done',
+            reason: 'retriable=$retriable',
+          );
+          expect(manager.ownedAdmissionCount, 0);
+        }
+      },
+    );
+
+    test(
+      'non-retriable cancelled event and overridden isCancelled event with '
+      'KeyConflictPolicy.supersede never supersede a live event, while '
+      'directly cancelled retriable event still supersedes and runs',
+      () async {
+        final manager = EventManager<void>(
+          mode: const Keyed(defaultConflict: KeyConflictPolicy.supersede),
+        );
+        addTearDown(manager.disposeAsync);
+
+        final liveToken = EventToken();
+        final liveGate = Completer<Object?>();
+        final live = _SyncEvent(
+          (_) => liveGate.future,
+          key: 'k',
+          token: liveToken,
+        );
+        final liveFuture = _asFuture(manager.enqueue(live));
+
+        // 1. Non-retriable direct cancel (!canRetry).
+        var nonRetriableRuns = 0;
+        final nonRetriable = _SyncEvent(
+          (_) {
+            nonRetriableRuns++;
+            return 'nope';
+          },
+          key: 'k',
+          policy: KeyConflictPolicy.supersede,
+        )..cancel(reason: 'permanent', retriable: false);
+
+        expect(manager.enqueue(nonRetriable), isNull);
+        expect(nonRetriableRuns, 0);
+        expect(nonRetriable.state, isA<EventCancel>());
+        expect(liveToken.isCancelled, isFalse);
+        expect(live.isCancelled, isFalse);
+        expect(manager.operations.statusOf('k').event, same(live));
+
+        // 2. Custom event overriding isCancelled => true (no terminal state).
+        final overriddenCancelled = _AlwaysCancelledSupersedeEvent('k');
+        expect(manager.enqueue(overriddenCancelled), isNull);
+        expect(overriddenCancelled.runs, 0);
+        expect(overriddenCancelled.state, isA<EventCancel>());
+        expect(liveToken.isCancelled, isFalse);
+        expect(live.isCancelled, isFalse);
+        expect(manager.operations.statusOf('k').event, same(live));
+
+        // 3. Direct retriable cancel (retriable: true) MUST auto-reset,
+        //    supersede live, and run!
+        final retriable = _SyncEvent(
+          (_) => 'retried-ok',
+          key: 'k',
+          policy: KeyConflictPolicy.supersede,
+        )..cancel(reason: 'temporary');
+
+        expect(manager.enqueue(retriable), 'retried-ok');
+        expect(retriable.state, isA<EventComplete>());
+        expect(liveToken.isCancelled, isTrue);
+        expect(live.isCancelled, isTrue);
+
+        liveGate.complete('stale');
+        expect(await liveFuture, isNull);
+        expect(manager.ownedAdmissionCount, 0);
+      },
+    );
+  });
+}
+
+final class _AlwaysCancelledSupersedeEvent extends BaseEvent<void> {
+  _AlwaysCancelledSupersedeEvent(this._key);
+
+  final Object _key;
+  int runs = 0;
+
+  @override
+  Object? get concurrencyKey => _key;
+
+  @override
+  KeyConflictPolicy get conflictPolicy => KeyConflictPolicy.supersede;
+
+  @override
+  bool get isCancelled => true;
+
+  @override
+  FutureOr<Object?> buildAction(EventManager<void> manager) {
+    runs++;
+    return 'should-not-run';
+  }
 }

@@ -3799,6 +3799,166 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    testWidgets(
+      'alwaysGlowWhen does not strip activeColor or halo non-matching active '
+      'row in MzTable',
+      (tester) async {
+        const restGray = Color(0xff94a3b8);
+        const activeBlue = Color(0xff2563eb);
+        const glowRed = Color(0xffef4444);
+        final nodes = [
+          (
+            'root',
+            const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          ),
+          (
+            'r1',
+            const MzTreeNode(depth: 1, hasChildren: false, expanded: false),
+          ),
+          (
+            'r2',
+            const MzTreeNode(depth: 1, hasChildren: false, expanded: false),
+          ),
+          (
+            'r3',
+            const MzTreeNode(
+              depth: 1,
+              hasChildren: false,
+              expanded: false,
+              isLastSibling: true,
+              ancestorLines: [false],
+            ),
+          ),
+        ];
+
+        Widget build({required double height, required MzTreeGuides guides}) =>
+            MaterialApp(
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 300,
+                    height: height,
+                    child: MzTableTheme(
+                      data: const MzTableThemeData(
+                        headerTheme: MzTableRowThemeData(height: 40),
+                        dataRowHeight: 40,
+                      ),
+                      child: MzTable.builder(
+                        rowCount: nodes.length,
+                        rowKey: (i) => nodes[i].$1,
+                        treeAt: (i) => nodes[i].$2,
+                        tree: MzTableTree(guides: guides),
+                        columns: [
+                          MzColumn(
+                            id: 'name',
+                            width: const MzColumnWidth.fixed(240),
+                            text: (i) => nodes[i].$1,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+
+        List<Paint> linePaintsOf(RenderMzTableRow row) {
+          final seen = <Paint>[];
+          final layer = ContainerLayer();
+          addTearDown(layer.dispose);
+          row.paint(
+            _RecordingPaintingContext(
+              layer,
+              _RecordingCanvas(seen),
+              Offset.zero & row.size,
+            ),
+            Offset.zero,
+          );
+          return seen;
+        }
+
+        final traceGuides = MzTreeGuides.solid(
+          color: restGray,
+          activeColor: activeBlue,
+          activeIndex: 1,
+          highlight: MzTreeGuideHighlight(
+            traceOnActive: false,
+            traceOnHover: false,
+            effect: MzTreeGlowEffect.trace,
+            glowColor: glowRed,
+            duration: const Duration(milliseconds: 400),
+            repeat: true,
+            alwaysGlowWhen: (i, _) => i == 3,
+          ),
+        );
+
+        // 1. Row 3 offscreen (height 140 = 40 header + 2.5 rows): active row 1
+        // keeps activeBlue (NOT resting restGray) and is not glowing.
+        await tester.pumpWidget(build(height: 140, guides: traceGuides));
+        final row1Off = renderRow(tester, dataRow(1));
+        expect(row1Off.inGlowingBranch, isFalse);
+        final offLines = linePaintsOf(row1Off)
+            .where((p) => p.strokeWidth > 0)
+            .toList();
+        expect(
+          offLines.any((p) => p.color.toARGB32() == activeBlue.toARGB32()),
+          isTrue,
+        );
+        expect(
+          offLines.any((p) => p.color.toARGB32() == restGray.toARGB32()),
+          isFalse,
+        );
+
+        // 2. Row 3 visible and animating: row 1 still paints activeBlue with
+        // no spurious halo/glow strokes while row 3 glows.
+        final haloGuides = MzTreeGuides.solid(
+          color: restGray,
+          activeColor: activeBlue,
+          activeIndex: 1,
+          highlight: MzTreeGuideHighlight(
+            traceOnActive: false,
+            traceOnHover: false,
+            glowColor: glowRed,
+            blurRadius: 4,
+            duration: const Duration(milliseconds: 400),
+            repeat: true,
+            alwaysGlowWhen: (i, _) => i == 3,
+          ),
+        );
+        await tester.pumpWidget(build(height: 240, guides: haloGuides));
+        await tester.pump(const Duration(milliseconds: 200));
+        final row1On = renderRow(tester, dataRow(1));
+        final row3On = renderRow(tester, dataRow(3));
+        expect(row1On.inGlowingBranch, isFalse);
+        expect(row3On.inGlowingBranch, isTrue);
+        final row1Lines = linePaintsOf(row1On);
+        expect(
+          row1Lines.any((p) => p.color.toARGB32() == activeBlue.toARGB32()),
+          isTrue,
+        );
+        expect(
+          row1Lines.any(
+            (p) =>
+                p.color.toARGB32() == glowRed.toARGB32() ||
+                p.maskFilter != null,
+          ),
+          isFalse,
+        );
+        final row3Lines = linePaintsOf(row3On);
+        expect(
+          row3Lines.any(
+            (p) =>
+                p.color.toARGB32() == glowRed.toARGB32() ||
+                p.maskFilter != null,
+          ),
+          isTrue,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 }
 
@@ -3899,7 +4059,8 @@ class _RecordingCanvas implements Canvas {
       Paint()
         ..color = paint.color
         ..shader = paint.shader
-        ..strokeWidth = paint.strokeWidth,
+        ..strokeWidth = paint.strokeWidth
+        ..maskFilter = paint.maskFilter,
     );
   }
 

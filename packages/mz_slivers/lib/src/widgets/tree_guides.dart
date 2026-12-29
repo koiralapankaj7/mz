@@ -658,6 +658,11 @@ abstract mixin class MzTreeGuideRowInput {
   Rect? get branchRect;
   int get highlightedLevelBits;
 
+  /// Whether [MzTreeGuideHighlight.alwaysGlowWhen] matches this row.
+  @internal
+  bool get alwaysGlows =>
+      guides.highlight?.alwaysGlowWhen?.call(index, info) ?? false;
+
   /// Returns `true` when [columnLevel] (`0..29`) on this item is part of the
   /// highlighted/glowing branch.
   ///

@@ -307,6 +307,179 @@ void main() {
       expect(recorded.every((s) => s == null), isTrue);
     },
   );
+
+  test(
+    'active row with traceOnActive: false and non-matching alwaysGlowWhen '
+    'keeps activeColor without spurious glow/halo and caches predicate',
+    () {
+      const infos = [
+        MzTreeItemInfo(hasChildren: true, expanded: true),
+        MzTreeItemInfo(depth: 1),
+        MzTreeItemInfo(depth: 1),
+        MzTreeItemInfo(depth: 1, isLastSibling: true),
+      ];
+      const rect1 = Rect.fromLTWH(0, 40, 200, 40);
+      const rect3 = Rect.fromLTWH(0, 120, 200, 40);
+
+      // 1. MzTreeGlowEffect.trace at progress 0.0 (no matching row visible)
+      // and 0.5 (while row 3 glows): active row 1 stays _active (never falls
+      // back to _rest) and paints no extra trace/comet strokes; predicate is
+      // evaluated only once per moveTo.
+      for (final progress in [0.0, 0.5]) {
+        var predicateCalls = 0;
+        final guides = MzTreeGuides.solid(
+          color: _rest,
+          activeColor: _active,
+          activeIndex: 1,
+          indent: 20,
+          highlight: MzTreeGuideHighlight(
+            traceOnActive: false,
+            traceOnHover: false,
+            effect: MzTreeGlowEffect.trace,
+            glowColor: _hover,
+            duration: const Duration(milliseconds: 400),
+            alwaysGlowWhen: (i, _) {
+              predicateCalls++;
+              return i == 3;
+            },
+          ),
+        );
+        final painter = MzTreeGuideRowPainter();
+        addTearDown(painter.dispose);
+        painter
+          ..start(
+            guides,
+            first: 0,
+            last: 3,
+            itemCount: 4,
+            treeInfoAt: (i) => infos[i],
+            glowProgress: progress,
+          )
+          ..moveTo(1, infos[1]);
+
+        expect(painter.isInActiveBranch, isTrue);
+        expect(painter.alwaysGlows, isFalse);
+        expect(painter.isGlowing, isFalse);
+
+        final row1Paints = <Paint>[];
+        painter.paint(_PaintCaptureCanvas(row1Paints), rect1);
+        expect(predicateCalls, 1);
+        expect(row1Paints, hasLength(2));
+        expect(
+          row1Paints.every((p) => p.color.toARGB32() == _active.toARGB32()),
+          isTrue,
+          reason:
+              'active row 1 must stay activeColor at glowProgress=$progress',
+        );
+        expect(row1Paints.every((p) => p.maskFilter == null), isTrue);
+
+        // Row 3 matches alwaysGlowWhen -> glows at progress 0.5.
+        painter.moveTo(3, infos[3]);
+        expect(painter.alwaysGlows, isTrue);
+        expect(painter.isGlowing, isTrue);
+        final row3Paints = <Paint>[];
+        painter.paint(_PaintCaptureCanvas(row3Paints), rect3);
+        expect(predicateCalls, 2);
+        if (progress > 0) {
+          expect(row3Paints.length, greaterThan(2));
+        }
+      }
+
+      // 2. .comet, .beam, .pulse, and blurRadius halo must NOT animate/halo
+      // non-glowing active row 1 while row 3 is glowing.
+      for (final highlight in [
+        MzTreeGuideHighlight(
+          traceOnActive: false,
+          traceOnHover: false,
+          glowColor: _hover,
+          duration: const Duration(milliseconds: 400),
+          alwaysGlowWhen: (i, _) => i == 3,
+        ),
+        MzTreeGuideHighlight(
+          traceOnActive: false,
+          traceOnHover: false,
+          effect: MzTreeGlowEffect.beam,
+          glowColor: _hover,
+          duration: const Duration(milliseconds: 400),
+          alwaysGlowWhen: (i, _) => i == 3,
+        ),
+        MzTreeGuideHighlight(
+          traceOnActive: false,
+          traceOnHover: false,
+          effect: MzTreeGlowEffect.pulse,
+          glowColor: _hover,
+          duration: const Duration(milliseconds: 400),
+          alwaysGlowWhen: (i, _) => i == 3,
+        ),
+        MzTreeGuideHighlight(
+          traceOnActive: false,
+          traceOnHover: false,
+          glowColor: _hover,
+          blurRadius: 4,
+          duration: const Duration(milliseconds: 400),
+          alwaysGlowWhen: (i, _) => i == 3,
+        ),
+      ]) {
+        final painter = MzTreeGuideRowPainter();
+        addTearDown(painter.dispose);
+        painter
+          ..start(
+            MzTreeGuides.solid(
+              color: _rest,
+              activeColor: _active,
+              activeIndex: 1,
+              indent: 20,
+              highlight: highlight,
+            ),
+            first: 0,
+            last: 3,
+            itemCount: 4,
+            treeInfoAt: (i) => infos[i],
+            glowProgress: 0.5,
+          )
+          ..moveTo(1, infos[1]);
+
+        final row1Paints = <Paint>[];
+        painter.paint(_PaintCaptureCanvas(row1Paints), rect1);
+        expect(row1Paints, hasLength(2));
+        expect(
+          row1Paints.every(
+            (p) =>
+                p.color.toARGB32() == _active.toARGB32() &&
+                p.maskFilter == null,
+          ),
+          isTrue,
+        );
+      }
+    },
+  );
+}
+
+class _PaintCaptureCanvas implements Canvas {
+  _PaintCaptureCanvas(this.paints);
+
+  final List<Paint> paints;
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) => paints.add(
+    Paint()
+      ..color = paint.color
+      ..strokeWidth = paint.strokeWidth
+      ..shader = paint.shader
+      ..maskFilter = paint.maskFilter,
+  );
+
+  @override
+  void drawPath(Path path, Paint paint) => paints.add(
+    Paint()
+      ..color = paint.color
+      ..strokeWidth = paint.strokeWidth
+      ..shader = paint.shader
+      ..maskFilter = paint.maskFilter,
+  );
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
 }
 
 class _ThrowingLineCanvas implements Canvas {

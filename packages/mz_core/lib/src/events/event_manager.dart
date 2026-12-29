@@ -1652,6 +1652,31 @@ class EventManager<T> {
       if ((!precheckedEnabled && !event.isEnabled(this)) || _closed) {
         return null;
       }
+      if (!event.canRetry || _closed) return null;
+      final tokenCancelled = event.token?.isCancelled ?? false;
+      if (_closed) return null;
+      final stateIsCancelled = event._stateControllerField != null
+          ? event._stateControllerField!.isCancelled
+          : (event._inlineState?.isCancelled ?? false);
+      if (tokenCancelled || (!stateIsCancelled && event.isCancelled)) {
+        if (!_closed) {
+          final cancelled = _QueuedEvent<T, BaseEvent<T>>(
+            event: event,
+            onDone: onDone,
+            onError: onError,
+          );
+          if (!cancelled.checkCancellation(this)) {
+            cancelled.terminate(
+              this,
+              state: cancelled.needsCancelState
+                  ? cancelled.cancelState(reason: 'Event cancelled')
+                  : null,
+            );
+          }
+        }
+        return null;
+      }
+      if (_closed) return null;
       if (!_resolveKeyConflict(event)) return null;
       if (!_reservePlace(event)) return null;
       try {

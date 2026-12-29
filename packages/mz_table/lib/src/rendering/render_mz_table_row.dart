@@ -552,9 +552,9 @@ class RenderMzTableRow extends RenderBox
       f |= _updateEdits(edits);
     }
     if (cursorMarks != _cursorMarks) {
-      f |= _updateCursorMarks(cursorMarks);
+      f |= _updateCursorMarks(cursorMarks, needsText: f & _fText != 0);
     } else if (f & _fSig != 0) {
-      _updateSignature();
+      f |= _refreshSignature(needsText: f & _fText != 0);
     }
     final firstTrail = isFirstTrailingPinnedRow;
     if (firstTrail != _wasFirstTrailingPinned) {
@@ -765,22 +765,38 @@ class RenderMzTableRow extends RenderBox
     return f;
   }
 
-  int _updateCursorMarks(MzCursorRangeMarks? m) {
+  int _updateCursorMarks(MzCursorRangeMarks? m, {required bool needsText}) {
     final o = _cursorMarks;
-    final (sig, rf) = (_signature, _rowFocused);
     if (attached && !identical(m?.listenable, o?.listenable)) {
       _listen(o?.listenable, _cursorMarksChanged, add: false);
       _listen(m?.listenable, _cursorMarksChanged, add: true);
     }
     _cursorMarks = m;
+    final paint = o == null || m == null || !m.paintsLike(o) ? _fPaint : 0;
+    return paint | _refreshSignature(needsText: needsText);
+  }
+
+  int _refreshSignature({bool needsText = false}) {
+    final (sig, rf) = (_signature, _rowFocused);
     _updateSignature();
-    return o == null ||
-            m == null ||
-            !m.paintsLike(o) ||
-            _signature != sig ||
-            _rowFocused != rf
-        ? _fPaint
-        : 0;
+    final (rfCh, sigCh) = (_rowFocused != rf, _signature != sig);
+    if (!rfCh && !sigCh) return 0;
+    if (_w.role == .data) {
+      if (needsText) return _fSem;
+      if (rfCh &&
+          (_scope.theme.rowTextStyle != null || _scope.style?.row != null)) {
+        return _fText | _fSem;
+      }
+      if (rfCh) {
+        _rowStates = _states(_rowStyle);
+        _text.recolor(_cells, _rowText, _rowStates);
+      }
+      if (_restyledCells() case final c?) {
+        _childManager?.restyleCells(_askedCells = c);
+      }
+      return _fSem | _fPaint;
+    }
+    return _w.role == .group || _w.role == .header ? _fSem | _fPaint : 0;
   }
 
   /// Reads the laid-out painted cells again and compares them, as
@@ -973,12 +989,44 @@ class RenderMzTableRow extends RenderBox
     _hovered = now;
     _hoveredColumn = col;
     _hoveredTableColumn = tableCol;
-    if (now != was ||
+    if (_solution == null) return;
+    final rowCh = now != was;
+    var restyledAll = false;
+    if (rowCh) {
+      final hasRowStyle =
+          _scope.theme.rowTextStyle != null || _scope.style?.row != null;
+      final style = hasRowStyle ? _rowStyle : null;
+      final states = _states(style);
+      final next = hasRowStyle ? _text.rowTextStyle(style, states) : _rowText;
+      if (next != _rowText) {
+        if (!mzSameTextMetrics(_rowText, next)) return _markNeedsTextLayout();
+        _rowStates = states;
+        _rowText = next;
+        _text.recolor(_cells, _rowText, _rowStates);
+        if (_restyledCells(all: true) case final c?) {
+          _childManager?.restyleCells(_askedCells = c);
+        }
+        restyledAll = true;
+      } else if (_rowStates.contains(WidgetState.hovered) != now) {
+        _rowStates = states;
+        _text.recolor(_cells, _rowText, _rowStates);
+      }
+    }
+    final cellHover =
+        !rowCh &&
+        col != wasCol &&
+        _cells.any((c) => c.style?.followsHover ?? false);
+    if (!restyledAll && (rowCh || cellHover)) {
+      if (_restyledCells() case final c?) {
+        _childManager?.restyleCells(_askedCells = c);
+      }
+    }
+    if (rowCh ||
+        cellHover ||
         (col != wasCol &&
-            (_cells.any((c) => c.style?.followsHover ?? false) ||
-                (_edits != null &&
-                    (_scope.theme.cellTheme.editableCellStyle?.followsHover ??
-                        false)))) ||
+            _edits != null &&
+            (_scope.theme.cellTheme.editableCellStyle?.followsHover ??
+                false)) ||
         (colCh && _cells.any((c) => c.columnStyle?.decoration != null))) {
       markNeedsPaint();
     }
@@ -1298,41 +1346,9 @@ class RenderMzTableRow extends RenderBox
   // The cursor, the range or the focus changed: a paint when what this
   // row shows of them did (a layout when the row's focus restyles it).
   void _cursorMarksChanged() {
-    if (_w.role == .group || _w.role == .header) {
-      final changed = _w.role == .group
-          ? _holdsRowFocus != _rowFocused
-          : _cursorMarks?.headerColumn != _signature;
-      if (!changed) return;
-      if (_w.role == .group) {
-        _rowFocused = !_rowFocused;
-      } else {
-        _signature = _cursorMarks?.headerColumn;
-      }
-      markNeedsPaint();
-      return markNeedsSemanticsUpdate();
-    }
-    if (_w.role != .data) return;
-    final (sig, rf) = (
-      _cursorMarks?.signatureOf(_w.index, _w.rowKey, _solution),
-      _holdsRowFocus,
-    );
-    if (rf == _rowFocused && sig == _signature) return;
-    final rfCh = rf != _rowFocused;
-    _rowFocused = rf;
-    _signature = sig;
-    if (rfCh &&
-        (_scope.theme.rowTextStyle != null || _scope.style?.row != null)) {
-      _markNeedsTextLayout();
-    } else {
-      if (rfCh) {
-        _rowStates = _states(_rowStyle);
-        _text.recolor(_cells, _rowText, _rowStates);
-      }
-      markNeedsPaint();
-      if (_restyledCells() case final c?) {
-        _childManager?.restyleCells(_askedCells = c);
-      }
-    }
+    final f = _refreshSignature();
+    if (f == 0) return;
+    f & _fText != 0 ? _markNeedsTextLayout() : markNeedsPaint();
     markNeedsSemanticsUpdate();
   }
 
