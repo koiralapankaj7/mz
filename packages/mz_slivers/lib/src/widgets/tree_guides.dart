@@ -1695,7 +1695,10 @@ class MzTreeGuides with Diagnosticable {
       final gradRect = details.gradientRect ?? gutterRect;
       restingShader = gradRect.isEmpty
           ? null
-          : gradient?.createShader(gradRect);
+          : gradient?.createShader(
+              gradRect,
+              textDirection: details.textDirection,
+            );
       final isAct = details.isBranchActive || details.isActive;
       final isHot =
           details.highlightedLevelBits != 0 ||
@@ -1722,7 +1725,7 @@ class MzTreeGuides with Diagnosticable {
             !details.isHovered;
         final activeHl = glowAct || hoverGlows || litOnly ? hl : null;
         final lineGlows = isAct ? glowAct : (hoverGlows || litOnly);
-        shaders = buildBranchShaders(
+        shaders = buildBranchShadersDirectional(
           branchBounds: details.branchRect ?? gutterRect,
           highlight: activeHl == null || lineGlows || activeHl.gradient == null
               ? activeHl
@@ -1733,6 +1736,7 @@ class MzTreeGuides with Diagnosticable {
           isReversed: details.isReversed,
           baseColor: (glowAct ? activeColor : hoverColor) ?? restingColor,
           activeGradient: isAct ? activeGradient : hoverGradient,
+          textDirection: details.textDirection,
         );
       }
       paintRowWithScratch(
@@ -1934,10 +1938,38 @@ class MzTreeGuides with Diagnosticable {
     required Color baseColor,
     Gradient? activeGradient,
     bool isReversed = false,
+  }) => buildBranchShadersDirectional(
+    branchBounds: branchBounds,
+    highlight: highlight,
+    glowProgress: glowProgress,
+    anchorRatio: anchorRatio,
+    axis: axis,
+    baseColor: baseColor,
+    activeGradient: activeGradient,
+    isReversed: isReversed,
+  );
+
+  /// Internal variant of [buildBranchShaders] that resolves directional
+  /// gradients against [textDirection].
+  @internal
+  static ({Shader? activeShader, Shader? glowShader})
+  buildBranchShadersDirectional({
+    required Rect branchBounds,
+    required MzTreeGuideHighlight? highlight,
+    required double glowProgress,
+    required double anchorRatio,
+    required Axis axis,
+    required Color baseColor,
+    Gradient? activeGradient,
+    bool isReversed = false,
+    TextDirection textDirection = TextDirection.ltr,
   }) {
     if (branchBounds.isEmpty) return (activeShader: null, glowShader: null);
     final activeGrad = activeGradient ?? highlight?.gradient;
-    final activeShader = activeGrad?.createShader(branchBounds);
+    final activeShader = activeGrad?.createShader(
+      branchBounds,
+      textDirection: textDirection,
+    );
 
     Shader? glowShader;
     try {
@@ -1963,9 +1995,12 @@ class MzTreeGuides with Diagnosticable {
               axis: axis,
               isReversed: isReversed,
             ),
-          ).createShader(branchBounds);
+          ).createShader(branchBounds, textDirection: textDirection);
         } else if (hl.glowGradient case final gg?) {
-          glowShader = gg.createShader(branchBounds);
+          glowShader = gg.createShader(
+            branchBounds,
+            textDirection: textDirection,
+          );
         } else if (isOuterHalo && hl.duration > Duration.zero) {
           final pulseBase = hl.glowColor ?? (hl.color ?? baseColor);
           final dim = pulseBase.withValues(
@@ -1982,7 +2017,7 @@ class MzTreeGuides with Diagnosticable {
             isReversed: isReversed,
             dim: dim,
             bright: bright,
-          ).createShader(branchBounds);
+          ).createShader(branchBounds, textDirection: textDirection);
         }
       }
     } catch (_) {

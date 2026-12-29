@@ -527,4 +527,281 @@ void main() {
     await tester.pump();
     expect(focusedRing(), findsOneWidget);
   });
+
+  group('deferred portal visibility during build (persistentCallbacks)', () {
+    testWidgets(
+      'Path A: removing hovered bar or toggling hoverCard off in '
+      'didUpdateWidget hides card without setState-during-build error',
+      (tester) async {
+        final timeline = MzTimelineController(
+          start: DateTime(2026),
+          end: DateTime(2026, 6),
+          today: DateTime(2026),
+          initialDate: DateTime(2026),
+        );
+        addTearDown(timeline.dispose);
+
+        var hasBar = true;
+        var hoverCard = true;
+        var version = 0;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 800,
+                    height: 200,
+                    child: MzTimeline(
+                      controller: timeline,
+                      child: MzTable.builder(
+                        controller: timeline,
+                        dataVersion: version,
+                        rowCount: 1,
+                        rowKey: (i) => i,
+                        itemExtent: 40,
+                        columns: [
+                          MzTimeline.column(
+                            controller: timeline,
+                            barOf: (_) => hasBar
+                                ? MzTimelineBar(
+                                    start: DateTime(2026, 1, 5),
+                                    end: DateTime(2026, 1, 11),
+                                    label: 'Sprint Task',
+                                  )
+                                : null,
+                            editing: MzTimelineEditing(
+                              hoverCard: hoverCard,
+                              onChanged: (_) {},
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        final barPoint = Offset(
+          timeline.xOfDate(DateTime(2026, 1, 8)) + 14,
+          92,
+        );
+        await mouse.addPointer(location: const Offset(10, 10));
+        await tester.pump();
+        await mouse.moveTo(barPoint);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Sprint Task'), findsOneWidget);
+
+        // Remove the bar during a normal build-phase rebuild (didUpdateWidget).
+        rebuild(() {
+          hasBar = false;
+          version++;
+        });
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Sprint Task'), findsNothing);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isFalse);
+
+        // Restore bar, hover until card shows, then disable hoverCard during
+        // didUpdateWidget.
+        rebuild(() {
+          hasBar = true;
+          version++;
+        });
+        await tester.pump();
+        await mouse.moveTo(const Offset(10, 10));
+        await tester.pump();
+        await mouse.moveTo(barPoint);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Sprint Task'), findsOneWidget);
+
+        rebuild(() {
+          hoverCard = false;
+          version++;
+        });
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Sprint Task'), findsNothing);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isFalse);
+      },
+    );
+
+    testWidgets(
+      'Path B: shifting keyboard cursor row or changing focus mode during '
+      'didUpdateWidget / didChangeDependencies toggles portal cleanly post-frame',
+      (tester) async {
+        final prevStrategy = FocusManager.instance.highlightStrategy;
+        addTearDown(
+          () => FocusManager.instance.highlightStrategy = prevStrategy,
+        );
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+
+        final timeline = MzTimelineController(
+          start: DateTime(2026),
+          end: DateTime(2026, 6),
+          today: DateTime(2026),
+          initialDate: DateTime(2026),
+        );
+        addTearDown(timeline.dispose);
+
+        var rows = [
+          (id: 'a', start: DateTime(2026, 1, 5), end: DateTime(2026, 1, 11)),
+          (id: 'b', start: DateTime(2026, 1, 7), end: DateTime(2026, 1, 14)),
+        ];
+        MzTableNavigation? navigation = const MzTableNavigation.rows();
+        var version = 0;
+        var mountedTable = true;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                if (!mountedTable) return const SizedBox.shrink();
+                return Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 800,
+                    height: 240,
+                    child: MzTimeline(
+                      controller: timeline,
+                      child: MzTable.builder(
+                        controller: timeline,
+                        dataVersion: version,
+                        rowCount: rows.length,
+                        rowKey: (i) => rows[i].id,
+                        itemExtent: 40,
+                        navigation: navigation,
+                        columns: [
+                          MzColumn(
+                            id: 'name',
+                            width: const MzColumnWidth.fixed(80),
+                            text: (i) => rows[i].id,
+                          ),
+                          MzTimeline.column(
+                            controller: timeline,
+                            barOf: (i) => MzTimelineBar(
+                              start: rows[i].start,
+                              end: rows[i].end,
+                              label: 'Bar ${rows[i].id}',
+                            ),
+                            editing: MzTimelineEditing(onChanged: (_) {}),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Keyboard focus row 'a' so its focus card opens.
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        for (
+          var i = 0;
+          i < 6 &&
+              timeline.effectiveTableController.cursor.value?.rowKey != 'a';
+          i++
+        ) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+        }
+        expect(find.text('Bar a'), findsOneWidget);
+
+        // Shift row 'a' out while replacing its slot with 'c' so the cell's
+        // didUpdateWidget -> _syncCursorListener -> _updateCard runs during
+        // persistentCallbacks (hide on old row, show on matching row).
+        rebuild(() {
+          rows = [
+            (id: 'c', start: DateTime(2026, 1, 3), end: DateTime(2026, 1, 9)),
+            (id: 'b', start: DateTime(2026, 1, 7), end: DateTime(2026, 1, 14)),
+          ];
+          version++;
+        });
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Bar a'), findsNothing);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Move cursor onto row 'c' (column 'name'), then switch focus mode
+        // rows -> cells in didChangeDependencies while the focus card is
+        // showing -> defers hide cleanly.
+        timeline.effectiveTableController.cursor.value = const MzCellPosition(
+          row: 0,
+          column: 'name',
+          rowKey: 'c',
+          byKeyboard: true,
+        );
+        await tester.pump();
+        expect(find.text('Bar c'), findsOneWidget);
+
+        rebuild(() {
+          navigation = const MzTableNavigation.cells();
+          version++;
+        });
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Bar c'), findsNothing);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Switch focus mode back cells -> rows while cursor still points at
+        // row 'c' -> didChangeDependencies -> _syncCursorListener ->
+        // _updateCard defers show cleanly post-frame.
+        rebuild(() {
+          navigation = const MzTableNavigation.rows();
+          version++;
+        });
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Bar c'), findsOneWidget);
+
+        // Toggle navigation off (reparenting MzTableNode) and verify zero
+        // OverlayPortal _attachTarget or persistentCallbacks errors.
+        rebuild(() {
+          navigation = null;
+          version++;
+        });
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Bar c'), findsNothing);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Trigger a deferred toggle and unmount immediately before post-frame
+        // settles -> dispose guard prevents touching _portal after unmount.
+        rebuild(() {
+          navigation = const MzTableNavigation.rows();
+          version++;
+        });
+        rebuild(() => mountedTable = false);
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
 }

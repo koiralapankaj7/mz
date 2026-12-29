@@ -54,6 +54,7 @@ final class MzTreeGuideRowPainter {
   Gradient? _restingGradient;
   Rect? _restingRect;
   bool _restingMirrored = false;
+  TextDirection? _restingTextDirection;
 
   int _first = 0;
   int _last = -1;
@@ -245,9 +246,11 @@ final class MzTreeGuideRowPainter {
       _disposeRestingShader();
       return null;
     }
+    final textDirection = _row.textDirection;
     if (_restingGradient == gradient &&
         _restingRect == rect &&
-        _restingMirrored == mirrored) {
+        _restingMirrored == mirrored &&
+        _restingTextDirection == textDirection) {
       return _restingShader;
     }
     _disposeRestingShader();
@@ -262,10 +265,11 @@ final class MzTreeGuideRowPainter {
                     transform: gradient.transform,
                   )
                 : gradient)
-            .createShader(rect);
+            .createShader(rect, textDirection: textDirection);
     _restingGradient = gradient;
     _restingRect = rect;
     _restingMirrored = mirrored;
+    _restingTextDirection = textDirection;
     return _restingShader = shader;
   }
 
@@ -342,6 +346,7 @@ final class MzTreeGuideRowPainter {
     _restingGradient = null;
     _restingRect = null;
     _restingMirrored = false;
+    _restingTextDirection = null;
   }
 
   /// Releases the kept shader. Call it when no row shows any longer.

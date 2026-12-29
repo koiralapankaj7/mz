@@ -106,9 +106,10 @@ final class MzSliverReorderPaint {
     // free when no semantics owner listens.
     sliver.markNeedsSemanticsUpdate();
     if (pd.displaceLayerOrNull?.layer case final layer?
-        when !oldZero && !newZero) {
+        when !oldZero && !newZero && layer.attached) {
       layer.offset = Offset(dx, dy);
       if (decorationsFollowDrag ||
+          sliver.treeGuidesController != null ||
           (dropIndicator != null && index == dropTargetItem)) {
         sliver.markNeedsPaint();
       }

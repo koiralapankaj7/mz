@@ -968,4 +968,229 @@ void _runSection5() {
       expect(renderSliver.needsCompositing, isFalse);
     },
   );
+
+  testWidgets(
+    'setItemDisplacement repaints MzTreeGuides on ticks 2..N of reused '
+    'OffsetLayer even without dividers or section decorations',
+    (tester) async {
+      final sliverKey = GlobalKey<MzSliverState>();
+      final paintedRects = <int, Rect>{};
+
+      Widget buildTreeSliver({MzTreeGuides? guides}) => MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 300,
+            child: CustomScrollView(
+              slivers: [
+                MzSliver(
+                  key: sliverKey,
+                  treeGuides: guides,
+                  reorder: MzReorderConfig(onReorder: (_) {}),
+                  delegate: MzSliverChildBuilderDelegate(
+                    childCount: 6,
+                    itemExtentBuilder: (_) => 50,
+                    treeInfoBuilder: (i) => i == 0
+                        ? const MzTreeItemInfo(
+                            hasChildren: true,
+                            expanded: true,
+                          )
+                        : MzTreeItemInfo(
+                            depth: 1,
+                            isLastSibling: i == 5,
+                            ancestorLines: const [true],
+                          ),
+                    builder: (_, i) => SizedBox(height: 50, child: Text('t$i')),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // 1. Custom tree guide painter (no dividers, no section decorations):
+      // verify ticks 2..N markNeedsPaint and move painted itemRect with row.
+      await tester.pumpWidget(
+        buildTreeSliver(
+          guides: MzTreeGuides.custom(
+            color: const Color(0xFF64748B),
+            indent: 24,
+            painter: (canvas, gutter, details) {
+              paintedRects[details.index] = details.itemRect;
+              details.guides.paintDefault(canvas, gutter, details);
+            },
+          ),
+        ),
+      );
+      final renderSliver = tester.renderObject<RenderMzSliver>(
+        find.byKey(sliverKey),
+      );
+      final baseTop2 = paintedRects[2]!.top;
+      expect(renderSliver.reorderPaint!.decorationsFollowDrag, isFalse);
+
+      // Tick 1: 0 -> 12 allocates and attaches the OffsetLayer.
+      paintedRects.clear();
+      renderSliver.reorderPaint!.setItemDisplacement(2, 0, 12);
+      await tester.pump();
+      final pd2 =
+          renderSliver.itemChildren[2]!.parentData! as MzSliverParentData;
+      final layer = pd2.displaceLayerOrNull?.layer;
+      expect(layer, isNotNull);
+      expect(layer!.attached, isTrue);
+      expect(paintedRects[2]!.top, closeTo(baseTop2 + 12, 0.01));
+
+      // Tick 2: 12 -> 36 reuses attached OffsetLayer and must repaint guides.
+      paintedRects.clear();
+      renderSliver.reorderPaint!.setItemDisplacement(2, 0, 36);
+      expect(renderSliver.debugNeedsPaint, isTrue);
+      await tester.pump();
+      expect(pd2.displaceLayerOrNull?.layer, same(layer));
+      expect(layer.offset, const Offset(0, 36));
+      expect(
+        paintedRects[2]!.top,
+        closeTo(baseTop2 + 36, 0.01),
+        reason: 'tree guides must follow tick 2 displacement, not freeze at 12',
+      );
+
+      // Tick 3: 36 -> 48 keeps tracking.
+      paintedRects.clear();
+      renderSliver.reorderPaint!.setItemDisplacement(2, 0, 48);
+      expect(renderSliver.debugNeedsPaint, isTrue);
+      await tester.pump();
+      expect(paintedRects[2]!.top, closeTo(baseTop2 + 48, 0.01));
+
+      // 2. Built-in tree guides (behindItems and aboveItems) also trigger
+      // markNeedsPaint on ticks 2..N.
+      for (final order in MzTreeGuidePaintOrder.values) {
+        await tester.pumpWidget(
+          buildTreeSliver(
+            guides: MzTreeGuides.solid(
+              color: const Color(0xFF64748B),
+              indent: 24,
+              paintOrder: order,
+            ),
+          ),
+        );
+        renderSliver.reorderPaint!.setItemDisplacement(3, 0, 10);
+        await tester.pump();
+        final pd3 =
+            renderSliver.itemChildren[3]!.parentData! as MzSliverParentData;
+        expect(pd3.displaceLayerOrNull?.layer?.attached, isTrue);
+        renderSliver.reorderPaint!.setItemDisplacement(3, 0, 28);
+        expect(renderSliver.debugNeedsPaint, isTrue);
+        await tester.pump();
+      }
+
+      // 3. Without treeGuides (and without dividers/decorations), ticks 2..N
+      // keep the zero-repaint layer-only fast path.
+      await tester.pumpWidget(buildTreeSliver());
+      renderSliver.reorderPaint!.setItemDisplacement(4, 0, 10);
+      await tester.pump();
+      final pd4 =
+          renderSliver.itemChildren[4]!.parentData! as MzSliverParentData;
+      expect(pd4.displaceLayerOrNull?.layer?.attached, isTrue);
+      renderSliver.reorderPaint!.setItemDisplacement(4, 0, 24);
+      expect(renderSliver.debugNeedsPaint, isFalse);
+      expect(pd4.displaceLayerOrNull!.layer!.offset, const Offset(0, 24));
+    },
+  );
+
+  testWidgets(
+    'setItemDisplacement repaints when a displaced row culled by scroll or '
+    'holding a detached OffsetLayer changes displacement',
+    (tester) async {
+      final sliverKey = GlobalKey<MzSliverState>();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              height: 200,
+              child: CustomScrollView(
+                controller: controller,
+                scrollCacheExtent: const ScrollCacheExtent.pixels(250),
+                slivers: [
+                  MzSliver(
+                    key: sliverKey,
+                    reorder: MzReorderConfig(onReorder: (_) {}),
+                    delegate: MzSliverChildBuilderDelegate(
+                      childCount: 20,
+                      itemExtentBuilder: (_) => 50,
+                      builder: (_, i) =>
+                          SizedBox(height: 50, child: Text('c$i')),
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 600)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final renderSliver = tester.renderObject<RenderMzSliver>(
+        find.byKey(sliverKey),
+      );
+
+      // 1. Displace row 0 (y = 0..50) by +10 so it paints with an attached
+      // OffsetLayer.
+      renderSliver.reorderPaint!.setItemDisplacement(0, 0, 10);
+      await tester.pump();
+      final pd0 =
+          renderSliver.itemChildren[0]!.parentData! as MzSliverParentData;
+      expect(pd0.displaceLayerOrNull?.layer, isNotNull);
+      expect(pd0.displaceLayerOrNull!.layer!.attached, isTrue);
+
+      // 2. Auto-scroll down to 100: row 0 stays mounted in cacheExtent, but
+      // main = 0 - 100 + 10 = -90 (bottom -40 <= 0), so _paintRows culls it
+      // and releases its displace layer.
+      controller.jumpTo(100);
+      await tester.pump();
+      expect(renderSliver.itemChildren[0], isNotNull);
+      expect(pd0.displaceLayerOrNull?.layer, isNull);
+
+      // 3. Subsequent displacement moves row 0 back onscreen (main = +20):
+      // setItemDisplacement must markNeedsPaint so the row paints cleanly.
+      renderSliver.reorderPaint!.setItemDisplacement(0, 0, 120);
+      expect(renderSliver.debugNeedsPaint, isTrue);
+      await tester.pump();
+      expect(pd0.displaceLayerOrNull?.layer, isNotNull);
+      expect(pd0.displaceLayerOrNull!.layer!.attached, isTrue);
+      expect(pd0.displaceLayerOrNull!.layer!.offset, const Offset(0, 120));
+
+      // 4. Detached non-null OffsetLayer (e.g., whole sliver scrolled offscreen
+      // past paintExtent == 0 so _paintRows did not run): setItemDisplacement
+      // must NOT silently mutate the detached layer and skip markNeedsPaint.
+      controller.jumpTo(800);
+      await tester.pump();
+      renderSliver.reorderPaint!.setItemDisplacement(19, 0, -10);
+      await tester.pump();
+      final pd19 =
+          renderSliver.itemChildren[19]!.parentData! as MzSliverParentData;
+      final layer19 = pd19.displaceLayerOrNull?.layer;
+      expect(layer19, isNotNull);
+      expect(layer19!.attached, isTrue);
+
+      // Scroll past the entire sliver (total extent 1000) into trailing adapter
+      // while keeping row 19 inside cacheExtent: sliver is no longer visible
+      // and layer19 becomes detached.
+      controller.jumpTo(1100);
+      await tester.pump();
+      expect(renderSliver.itemChildren[19], isNotNull);
+      expect(pd19.displaceLayerOrNull?.layer, same(layer19));
+      expect(layer19.attached, isFalse);
+
+      // Updating displacement while detached must schedule a repaint.
+      renderSliver.reorderPaint!.setItemDisplacement(19, 0, -25);
+      expect(renderSliver.debugNeedsPaint, isTrue);
+      controller.jumpTo(800);
+      await tester.pump();
+      expect(pd19.displaceLayerOrNull?.layer?.attached, isTrue);
+      expect(pd19.displaceLayerOrNull!.layer!.offset, const Offset(0, -25));
+    },
+  );
 }

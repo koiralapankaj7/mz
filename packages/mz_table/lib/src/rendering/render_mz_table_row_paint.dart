@@ -90,8 +90,8 @@ final class MzRowCellPainter {
   Shader? get debugCachedRestingShader => _resting?.$1;
   Rect? get debugCachedRestingRect => _resting?.$3;
   Shader? get debugCachedBranchShader => _branch?.$1;
-  (Shader, Gradient, Rect, bool)? _resting;
-  (Shader, Gradient, Rect)? _branch;
+  (Shader, Gradient, Rect, bool, TextDirection)? _resting;
+  (Shader, Gradient, Rect, bool, TextDirection)? _branch;
 
   /// Whether any minimized-strip clip layers are currently retained.
   bool get hasStripClips => _stripClips != null;
@@ -104,60 +104,47 @@ final class MzRowCellPainter {
 
   /// Releases cached tree-guide resting and static-branch shaders.
   void clearGuides() {
-    _disposeRestingShader();
-    _disposeBranchShader();
-  }
-
-  void _disposeRestingShader() {
     _resting?.$1.dispose();
-    _resting = null;
-  }
-
-  void _disposeBranchShader() {
     _branch?.$1.dispose();
-    _branch = null;
+    _resting = _branch = null;
   }
 
-  Shader? _restingShaderFor(
+  Shader? _guideShaderFor(
     Gradient? gradient,
     Rect rect, {
-    required bool mirrored,
+    required bool resting,
+    bool mirrored = false,
   }) {
+    final slot = resting ? _resting : _branch;
+    final dir = row.textDirection;
     if (gradient == null || rect.isEmpty) {
-      _disposeRestingShader();
+      slot?.$1.dispose();
+      resting ? _resting = null : _branch = null;
       return null;
     }
-    if (_resting case (final s, final g, final r, final m)
-        when g == gradient && r == rect && m == mirrored) {
+    if (slot case (final s, final g, final r, final m, final d)
+        when g == gradient && r == rect && m == mirrored && d == dir) {
       return s;
     }
-    _disposeRestingShader();
-    final shader =
-        (mirrored && gradient is LinearGradient
-                ? LinearGradient(
-                    begin: gradient.end,
-                    end: gradient.begin,
-                    colors: gradient.colors,
-                    stops: gradient.stops,
-                    tileMode: gradient.tileMode,
-                    transform: gradient.transform,
-                  )
-                : gradient)
-            .createShader(rect);
-    return (_resting = (shader, gradient, rect, mirrored)).$1;
-  }
-
-  Shader? _branchShaderFor(Gradient? gradient, Rect rect) {
-    if (gradient == null || rect.isEmpty) {
-      _disposeBranchShader();
-      return null;
-    }
-    if (_branch case (final s, final g, final r)
-        when g == gradient && r == rect) {
-      return s;
-    }
-    _disposeBranchShader();
-    return (_branch = (gradient.createShader(rect), gradient, rect)).$1;
+    slot?.$1.dispose();
+    final g = mirrored && gradient is LinearGradient
+        ? LinearGradient(
+            begin: gradient.end,
+            end: gradient.begin,
+            colors: gradient.colors,
+            stops: gradient.stops,
+            tileMode: gradient.tileMode,
+            transform: gradient.transform,
+          )
+        : gradient;
+    final next = (
+      g.createShader(rect, textDirection: dir),
+      gradient,
+      rect,
+      mirrored,
+      dir,
+    );
+    return (resting ? _resting = next : _branch = next).$1;
   }
 
   /// The minimized columns' strips (R17.1): one plain fill
@@ -846,9 +833,10 @@ final class MzRowCellPainter {
           ? _continuousGradientBand(place, itemCount)
           : null;
       if (!isCustom) {
-        restingShader = _restingShaderFor(
+        restingShader = _guideShaderFor(
           guides.gradient,
           band?.rect ?? .zero,
+          resting: true,
           mirrored: band?.mirrored ?? false,
         );
         final active = painter.hasActiveGuide || painter.alwaysGlows;
@@ -862,7 +850,7 @@ final class MzRowCellPainter {
           final activeGrad =
               (active ? guides.activeGradient : guides.hoverGradient) ??
               lineHl?.gradient;
-          activeShader = _branchShaderFor(activeGrad, lineRect);
+          activeShader = _guideShaderFor(activeGrad, lineRect, resting: false);
           final glowActive = painter.followsActiveBranch || painter.alwaysGlows;
           if (hl != null &&
               (glowActive || (hovered && hl.traceOnHover)) &&
@@ -882,7 +870,7 @@ final class MzRowCellPainter {
             ).glowShader;
           }
         } else {
-          _disposeBranchShader();
+          _guideShaderFor(null, .zero, resting: false);
         }
       } else {
         clearGuides();

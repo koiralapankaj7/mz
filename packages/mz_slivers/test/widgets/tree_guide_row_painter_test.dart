@@ -453,6 +453,124 @@ void main() {
       }
     },
   );
+
+  test(
+    'restingShaderFor passes textDirection for AlignmentDirectional gradients '
+    'and invalidates cached shader on LTR/RTL switch',
+    () {
+      final seenDirections = <TextDirection?>[];
+      final directionalLinear = _RecordingDirectionalGradient(
+        const LinearGradient(
+          begin: AlignmentDirectional.centerStart,
+          end: AlignmentDirectional.centerEnd,
+          colors: [_rest, _active],
+        ),
+        seenDirections,
+      );
+      const directionalRadial = RadialGradient(
+        center: AlignmentDirectional.topStart,
+        focal: AlignmentDirectional.bottomEnd,
+        colors: [_rest, _active],
+      );
+      const rect = Rect.fromLTWH(0, 0, 200, 120);
+      const infos = [MzTreeItemInfo(depth: 1)];
+
+      final painter = MzTreeGuideRowPainter();
+      addTearDown(painter.dispose);
+
+      // LTR normal and mirrored.
+      painter.start(
+        MzTreeGuides.solid(gradient: directionalLinear),
+        first: 0,
+        last: 0,
+        itemCount: 1,
+        treeInfoAt: (i) => infos[i],
+      );
+      final ltrShader = painter.restingShaderFor(rect);
+      expect(ltrShader, isNotNull);
+      expect(seenDirections, [TextDirection.ltr]);
+      // Cached hit for same rect & direction.
+      expect(painter.restingShaderFor(rect), same(ltrShader));
+      expect(seenDirections, [TextDirection.ltr]);
+
+      // Flipping to RTL must dispose old shader and rebuild with RTL.
+      painter.start(
+        MzTreeGuides.solid(gradient: directionalLinear),
+        first: 0,
+        last: 0,
+        itemCount: 1,
+        treeInfoAt: (i) => infos[i],
+        textDirection: TextDirection.rtl,
+      );
+      final rtlShader = painter.restingShaderFor(rect);
+      expect(rtlShader, isNotNull);
+      expect(rtlShader, isNot(same(ltrShader)));
+      expect(ltrShader!.debugDisposed, isTrue);
+      expect(seenDirections, [TextDirection.ltr, TextDirection.rtl]);
+
+      // Mirrored LinearGradient with AlignmentDirectional resolves in RTL/LTR.
+      const plainDirectionalLinear = LinearGradient(
+        begin: AlignmentDirectional.centerStart,
+        end: AlignmentDirectional.centerEnd,
+        colors: [_rest, _active],
+      );
+      painter.start(
+        const MzTreeGuides.solid(gradient: plainDirectionalLinear),
+        first: 0,
+        last: 0,
+        itemCount: 1,
+        treeInfoAt: (i) => infos[i],
+        textDirection: TextDirection.rtl,
+      );
+      final mirroredRtl = painter.restingShaderFor(rect, mirrored: true);
+      expect(mirroredRtl, isNotNull);
+      painter.start(
+        const MzTreeGuides.solid(gradient: plainDirectionalLinear),
+        first: 0,
+        last: 0,
+        itemCount: 1,
+        treeInfoAt: (i) => infos[i],
+      );
+      final mirroredLtr = painter.restingShaderFor(rect, mirrored: true);
+      expect(mirroredLtr, isNotNull);
+      expect(mirroredLtr, isNot(same(mirroredRtl)));
+      expect(mirroredRtl!.debugDisposed, isTrue);
+
+      // RadialGradient with AlignmentDirectional resolves in LTR and RTL.
+      painter.start(
+        const MzTreeGuides.solid(gradient: directionalRadial),
+        first: 0,
+        last: 0,
+        itemCount: 1,
+        treeInfoAt: (i) => infos[i],
+        textDirection: TextDirection.rtl,
+      );
+      final radialRtl = painter.restingShaderFor(rect);
+      expect(radialRtl, isNotNull);
+      painter.dispose();
+      expect(radialRtl!.debugDisposed, isTrue);
+    },
+  );
+}
+
+class _RecordingDirectionalGradient extends Gradient {
+  const _RecordingDirectionalGradient(this._inner, this.seenDirections)
+    : super(colors: const [_rest, _active]);
+
+  final Gradient _inner;
+  final List<TextDirection?> seenDirections;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    seenDirections.add(textDirection);
+    return _inner.createShader(rect, textDirection: textDirection);
+  }
+
+  @override
+  Gradient scale(double factor) => this;
+
+  @override
+  Gradient withOpacity(double opacity) => this;
 }
 
 class _PaintCaptureCanvas implements Canvas {

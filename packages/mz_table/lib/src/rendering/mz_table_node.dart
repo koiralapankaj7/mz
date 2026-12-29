@@ -497,11 +497,10 @@ class RenderMzTableNode extends RenderSliver
     double extent,
     void Function(RenderMzTableRow row, double top, double bottom) fn,
   ) {
-    final sliver = _sliver;
-    if (sliver == null) return;
+    if (_sliver == null) return;
     void visit(RenderObject child) {
       if (child is RenderMzTableNode) return;
-      if (child is! RenderMzTableRow) return child.visitChildren(visit);
+      if (child is! RenderMzTableRow) return mzVisitPainted(child, visit);
       if (!child.attached || !child.hasSize || child.size.isEmpty) return;
       final top = MatrixUtils.transformPoint(
         child.getTransformTo(this),
@@ -511,7 +510,7 @@ class RenderMzTableNode extends RenderSliver
       if (bottom > 0 && top < extent) fn(child, top, bottom);
     }
 
-    visit(sliver);
+    visit(_sliver!);
   }
 
   /// The visible body viewport rect of this table in [ancestor]'s coordinate
@@ -1164,7 +1163,7 @@ class RenderMzTableNode extends RenderSliver
           n.hasSize) {
         out = (height: n.size.height, bandTops: const [0]);
       } else if (n is! RenderMzHeaderBands && n is! RenderMzTableRow) {
-        n.visitChildren(visit);
+        mzVisitPainted(n, visit);
       }
     }
 
@@ -1219,7 +1218,7 @@ class RenderMzTableNode extends RenderSliver
 
     void visit(RenderObject n) {
       if (n is RenderMzTableNode) return;
-      if (n is RenderSliver) return n.visitChildren(visit);
+      if (n is RenderSliver) return mzVisitPainted(n, visit);
       if (n is! RenderBox || !n.attached || !n.hasSize || n.size.isEmpty) {
         return;
       }
@@ -1619,43 +1618,51 @@ class RenderMzTipSlot extends RenderShiftedBox
   @override
   MzTipInfo get layoutInfo => _info;
 
-  // The cell's row now, if laid out.
-  RenderMzTableRow? get _row {
-    final (at, _) = cell!;
-    final sliver = (parent! as RenderMzTableNode)._sliver;
-    if (sliver == null) return null;
-    return mzDataRowWhere(
-      sliver,
-      (row) => at < 0 || row.index == at,
-      role: at < 0 ? .header : .data,
-    );
+  RenderMzTableRow? _forRow;
+
+  /// Marks this slot dirty from [row]'s layout pass while [row]'s parent
+  /// sliver is still laying out [row] (so `paintsChild` is not yet true).
+  void markFrom(RenderMzTableRow row) {
+    _forRow = row;
+    try {
+      markNeedsLayout();
+    } finally {
+      _forRow = null;
+    }
   }
 
+  // The cell's row now, if laid out.
+  RenderMzTableRow? get _row => mzDataRowWhere(
+    (parent! as RenderMzTableNode)._sliver,
+    (row) => cell!.$1 < 0 || row.index == cell!.$1,
+    role: cell!.$1 < 0 ? .header : .data,
+  );
+
   @override
-  RenderObject? get debugLayoutParent => _row ?? parent;
+  RenderObject? get debugLayoutParent => _forRow ?? _row ?? parent;
 
   @override
   void performLayout() {
     size = constraints.biggest;
-    final (row, id) = (_row, cell!.$2);
-    row?.redepthChild(this);
-    Rect? cellRect;
-    var visible = false;
-    final node = parent! as RenderMzTableNode;
+    final (node, id) = (parent! as RenderMzTableNode, cell!.$2);
+    var (RenderMzTableRow? row, Rect? cellRect, visible) = (null, null, false);
     invokeLayoutCallback<BoxConstraints>((_) {
-      if (row?.cellRectOf(id) case final rect?) {
-        final r = cellRect = MatrixUtils.transformRect(
-          row!.getTransformTo(this),
-          rect,
-        );
-        final b =
-            (row.role == .data
-                ? node.bodyViewport(ancestor: this, rowIndex: row.index)
-                : null) ??
-            (Offset.zero & size);
-        visible = r.overlaps(b);
+      if (_row case final found?) {
+        if ((row = found).cellRectOf(id) case final rect?) {
+          final r = cellRect = MatrixUtils.transformRect(
+            found.getTransformTo(this),
+            rect,
+          );
+          final b =
+              (found.role == .data
+                  ? node.bodyViewport(ancestor: this, rowIndex: found.index)
+                  : null) ??
+              (Offset.zero & size);
+          visible = r.overlaps(b);
+        }
       }
     });
+    row?.redepthChild(this);
     _info = (
       cut: row?.isCutAt(id) ?? false,
       visible: visible,

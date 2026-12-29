@@ -217,6 +217,17 @@ const _allowed = <String, Map<String, Allowed>>{
           '(widgets/raw_tooltip.dart); the card follows a painted bar drag '
           'preview, which no RawTooltip anchors to',
     ),
+    'addPostFrameCallback': (
+      1,
+      'coalesces OverlayPortalController.show()/hide() triggered during '
+          'persistentCallbacks (didUpdateWidget / didChangeDependencies) so '
+          'toggling the hover/focus card never throws setState during build',
+    ),
+    'schedulerPhase': (
+      1,
+      'detects persistentCallbacks before deferring OverlayPortalController '
+          'visibility toggles to a coalesced post-frame callback',
+    ),
   },
   'lib/src/timeline/mz_timeline.dart': {
     'addPostFrameCallback': (

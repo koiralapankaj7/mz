@@ -1911,6 +1911,99 @@ void main() {
         );
       },
     );
+
+    test(
+      'AlignmentDirectional LinearGradient and RadialGradient resolve cleanly '
+      'in paintDefault and buildBranchShaders across LTR and RTL',
+      () {
+        const dirLinear = LinearGradient(
+          begin: AlignmentDirectional.centerStart,
+          end: AlignmentDirectional.centerEnd,
+          colors: [Color(0xFF64748B), _blue],
+        );
+        const dirRadial = RadialGradient(
+          center: AlignmentDirectional.topStart,
+          focal: AlignmentDirectional.bottomEnd,
+          colors: [_blue, Color(0xFF06B6D4)],
+        );
+        const rect = Rect.fromLTWH(0, 0, 200, 40);
+        const info = MzTreeItemInfo(depth: 1, ancestorLines: [true]);
+
+        // Public buildBranchShaders must not throw for AlignmentDirectional.
+        for (final glow in <Gradient>[dirLinear, dirRadial]) {
+          final shaders = MzTreeGuides.buildBranchShaders(
+            branchBounds: rect,
+            highlight: MzTreeGuideHighlight(
+              gradient: dirRadial,
+              glowGradient: glow,
+            ),
+            glowProgress: 0.4,
+            anchorRatio: 0.5,
+            axis: Axis.vertical,
+            baseColor: _blue,
+            activeGradient: dirLinear,
+          );
+          expect(shaders.activeShader, isNotNull);
+          expect(shaders.glowShader, isNotNull);
+          shaders.activeShader!.dispose();
+          shaders.glowShader!.dispose();
+        }
+
+        // paintDefault in both LTR and RTL across resting, active, hover, and
+        // highlight.gradient / highlight.glowGradient (linear & radial).
+        for (final direction in TextDirection.values) {
+          for (final glowGrad in <Gradient>[dirLinear, dirRadial]) {
+            for (final isActive in [true, false]) {
+              final guides = MzTreeGuides.solid(
+                indent: 24,
+                gradient: direction == TextDirection.ltr
+                    ? dirLinear
+                    : dirRadial,
+                activeGradient: dirLinear,
+                hoverGradient: dirRadial,
+                highlight: MzTreeGuideHighlight(
+                  gradient: dirLinear,
+                  glowGradient: glowGrad,
+                  blurRadius: 3,
+                ),
+              );
+              final captured = <Paint>[];
+              MzTreeGuides.paintDefaultGuides(
+                _LinePaintCanvas(
+                  captured,
+                  x: direction == TextDirection.ltr ? 12 : 188,
+                ),
+                rect,
+                MzTreeGuideDetails(
+                  index: 1,
+                  info: info,
+                  itemRect: rect,
+                  gutterRect: rect,
+                  guides: guides,
+                  textDirection: direction,
+                  glowProgress: 0.5,
+                  isActive: isActive,
+                  isBranchActive: isActive,
+                  isHovered: !isActive,
+                  isBranchHovered: !isActive,
+                  highlightedLevelBits: 1,
+                ),
+              );
+              expect(captured, isNotEmpty);
+              expect(
+                captured
+                    .where((p) => p.shader != null)
+                    .every((p) => p.shader!.debugDisposed),
+                isTrue,
+                reason:
+                    'paintDefault must dispose every directional shader '
+                    '($direction, isActive=$isActive)',
+              );
+            }
+          }
+        }
+      },
+    );
   });
 }
 

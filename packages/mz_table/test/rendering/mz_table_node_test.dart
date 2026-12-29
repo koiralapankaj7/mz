@@ -1,11 +1,13 @@
 // Consolidated tests for rendering/mz_table_node_test.dart.
 
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSliver;
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/rendering/mz_table_node.dart';
@@ -1154,5 +1156,255 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'parked rows under MzMountPacing(progressiveMounting: true) do not '
+      'leak ghost merged spans, skew bodyViewport, or match mzDataRowWhere',
+      (tester) async {
+        var region = 'Region A — Old Parked Long Label';
+        var batch = 0;
+        var rowCount = 4;
+        late StateSetter rebuild;
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return MzTableTheme(
+                data: const MzTableThemeData(
+                  cellTheme: MzTableCellThemeData(
+                    rowSpanAlignment: MzRowSpanAlignment.sticky,
+                  ),
+                ),
+                child: MzTable.builder(
+                  dataVersion: batch,
+                  rowCount: rowCount,
+                  rowKey: (i) => 'b$batch-r$i',
+                  itemExtent: 40,
+                  performance: const MzTablePerformance(
+                    pacing: MzMountPacing(
+                      progressiveMounting: true,
+                      chunkedMountBudget: 4,
+                    ),
+                  ),
+                  pinning: const MzTablePinning(leadingRowCount: 1),
+                  tooltips: const MzCellTooltips(),
+                  columns: [
+                    MzColumn(
+                      id: 'region',
+                      title: 'Region',
+                      width: const MzColumnWidth.fixed(260),
+                      spanRows: true,
+                      text: (i) => i == 0 ? 'PIN-$batch' : region,
+                      tooltip: (i) => 'tip-$batch-$i',
+                    ),
+                    MzColumn(
+                      id: 'name',
+                      title: 'Name',
+                      width: const MzColumnWidth.fixed(100),
+                      text: (i) => 'R$batch-$i',
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          size: const Size(360, 240),
+        );
+
+        List<double> spanParagraphWidths() {
+          final widths = <double>[];
+          expect(
+            find.byType(MzTableNode),
+            paints..everything((method, args) {
+              if (method == #drawParagraph && args[0] is ui.Paragraph) {
+                widths.add((args[0] as ui.Paragraph).maxIntrinsicWidth);
+              }
+              return true;
+            }),
+          );
+          return widths;
+        }
+
+        final oldWidths = spanParagraphWidths();
+        expect(oldWidths.where((w) => w > 200), hasLength(1));
+
+        // Hover row 1 to activate RenderMzTipSlot before swapping data.
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(350, 0));
+        await mouse.moveTo(
+          renderRow(tester, dataRow(1)).localToGlobal(const Offset(50, 20)),
+        );
+        await tester.pump();
+        await tester.pump(const MzCellTooltips().waitDuration);
+
+        // Replace all rows with brand-new keys and short "B" label so
+        // the old "Region A" rows are parked in RenderMzSliver._parked.
+        rebuild(() {
+          region = 'B';
+          batch = 1;
+          rowCount = 4;
+        });
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        final node = _overlay(tester);
+        final sliver = tester.renderObject<RenderSliver>(find.byType(MzSliver));
+
+        // Confirm old batch-0 rows ARE genuinely parked in RenderMzSliver
+        // while batch-1 rows are live (so this exercises the parked-skip path).
+        var parkedBatch0 = 0;
+        void countParked(RenderObject n) {
+          if (n is RenderMzTableRow &&
+              n.role == MzTableRowRole.data &&
+              '${n.rowKey}'.startsWith('b0-')) {
+            parkedBatch0++;
+          } else {
+            n.visitChildren(countParked);
+          }
+        }
+
+        sliver.visitChildren(countParked);
+        expect(parkedBatch0, greaterThan(0));
+
+        // Verify RenderMzTableNode paints ZERO ghost "Region A" paragraphs
+        // (> 200 px) while painting the new short "B" merged span (< 25 px).
+        final newWidths = spanParagraphWidths();
+        expect(newWidths.where((w) => w > 200), isEmpty);
+        expect(newWidths.where((w) => w < 25), hasLength(1));
+
+        // mzDataRowWhere must return ONLY live batch-1 rows, never parked
+        // batch-0 rows.
+        for (var i = 0; i < 4; i++) {
+          final found = mzDataRowWhere(sliver, (r) => r.index == i);
+          expect(found, isNotNull);
+          expect(found!.rowKey, 'b1-r$i');
+        }
+
+        // bodyViewport for non-pinned data row 1 excludes header (48px) +
+        // leading pinned row 0 (40px), spans to paintExtent (48 + 4*40 = 208),
+        // and is unaffected by parked rows.
+        final body = node.bodyViewport(rowIndex: 1)!;
+        expect(body.top, moreOrLessEquals(88, epsilon: 1));
+        expect(body.bottom, moreOrLessEquals(208, epsilon: 1));
+
+        // Let progressive unmount finish cleanly.
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'kept-alive offstage rows are skipped by mzDataRowWhere, bodyViewport, '
+      'and _paintRowSpans',
+      (tester) async {
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+
+        await pumpTable(
+          tester,
+          MzTableTheme(
+            data: const MzTableThemeData(
+              cellTheme: MzTableCellThemeData(
+                rowSpanAlignment: MzRowSpanAlignment.sticky,
+              ),
+            ),
+            child: MzTable.builder(
+              rowCount: 30,
+              rowKey: (i) => 'row-$i',
+              itemExtent: 40,
+              verticalDetails: ScrollableDetails.vertical(controller: scroll),
+              tooltips: const MzCellTooltips(),
+              columns: [
+                MzColumn(
+                  id: 'keep',
+                  title: 'Keep',
+                  width: const MzColumnWidth.fixed(80),
+                  cellBuilder: (_, v) => _KeepAliveCell(label: 'k${v.row}'),
+                ),
+                MzColumn(
+                  id: 'span',
+                  title: 'Span',
+                  width: const MzColumnWidth.fixed(220),
+                  spanRows: true,
+                  text: (i) =>
+                      i < 4 ? 'OFFSTAGE KEPT ALIVE LONG REGION A' : 'REG',
+                  tooltip: (i) => 'tip-$i',
+                ),
+              ],
+            ),
+          ),
+          size: const Size(300, 200),
+        );
+
+        // Scroll far past rows 0..3 so AutomaticKeepAlive moves them into
+        // RenderMzSliver._keptAlive offstage while rows 15..18 are visible.
+        scroll.jumpTo(600);
+        await tester.pumpAndSettle();
+
+        final sliver = tester.renderObject<RenderSliver>(find.byType(MzSliver));
+
+        // Confirm row 0 IS still attached in the render tree (kept alive
+        // offstage) so this test genuinely exercises the keptAlive skip path.
+        var attachedRow0 = 0;
+        void countAll(RenderObject n) {
+          if (n is RenderMzTableRow &&
+              n.role == MzTableRowRole.data &&
+              n.index == 0) {
+            attachedRow0++;
+          } else {
+            n.visitChildren(countAll);
+          }
+        }
+
+        sliver.visitChildren(countAll);
+        expect(attachedRow0, 1);
+
+        // mzDataRowWhere must skip offstage kept-alive row 0 and find live
+        // visible row 16.
+        expect(mzDataRowWhere(sliver, (r) => r.index == 0), isNull);
+        final row16 = mzDataRowWhere(sliver, (r) => r.index == 16);
+        expect(row16, isNotNull);
+        expect(row16!.rowKey, 'row-16');
+
+        // _paintRowSpans must paint ZERO offstage kept-alive long 'Region A'
+        // span paragraphs (> 200 px) while painting the visible 'REG' span.
+        final widths = <double>[];
+        expect(
+          find.byType(MzTableNode),
+          paints..everything((method, args) {
+            if (method == #drawParagraph && args[0] is ui.Paragraph) {
+              widths.add((args[0] as ui.Paragraph).maxIntrinsicWidth);
+            }
+            return true;
+          }),
+        );
+        expect(widths.where((w) => w > 200), isEmpty);
+        expect(widths.where((w) => w > 0 && w < 80), isNotEmpty);
+      },
+    );
   });
+}
+
+class _KeepAliveCell extends StatefulWidget {
+  const _KeepAliveCell({required this.label});
+
+  final String label;
+
+  @override
+  State<_KeepAliveCell> createState() => _KeepAliveCellState();
+}
+
+class _KeepAliveCellState extends State<_KeepAliveCell>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Text(widget.label);
+  }
 }

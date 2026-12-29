@@ -93,6 +93,104 @@ void _parentDataAndParkedTests() {
     },
   );
 
+  testWidgets(
+    'paintsChild returns false for offstage kept-alive, parked, and foreign '
+    'children and true for live visible rows',
+    (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final keep = ValueNotifier<Set<int>>({0});
+      addTearDown(keep.dispose);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 300,
+            height: 200,
+            child: CustomScrollView(
+              controller: controller,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+              slivers: [
+                MzSliver(
+                  itemReuse: const MzSliverItemReuse(maxPooled: 4),
+                  delegate: MzSliverChildBuilderDelegate(
+                    childCount: 11,
+                    itemExtentBuilder: (_) => 50,
+                    builder: (_, i) => _Row(index: i, keep: keep),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 400)),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+      final child0 = render.itemChildren[0]!;
+      expect(render.paintsChild(child0), isTrue);
+
+      // Scroll to 500 (only row 10 is visible in the sliver): row 0 enters
+      // _keptAlive, one leaving row is reused for row 10, and the remaining
+      // leaving rows stay parked in _parked.
+      controller.jumpTo(500);
+      await tester.pump();
+
+      expect(render.keptAliveChildren, contains(child0));
+      expect(render.isKeptAliveOffstage(child0), isTrue);
+      expect(render.paintsChild(child0), isFalse);
+
+      // Even if a kept-alive child's stale mainAxisOffset overlaps the visible
+      // viewport, paintsChild must still return false because keptAlive is true.
+      final pd0 = child0.parentData! as MzSliverParentData;
+      final savedOffset = pd0.mainAxisOffset;
+      pd0.mainAxisOffset = render.constraints.scrollOffset;
+      expect(render.paintsChild(child0), isFalse);
+      pd0.mainAxisOffset = savedOffset;
+
+      // Parked pooled children (itemIndex < 0) must return false from
+      // paintsChild, even if their stale mainAxisOffset lies in view.
+      final parked = <RenderBox>[];
+      render.visitChildren((child) {
+        final pd = child.parentData;
+        if (child is RenderBox &&
+            pd is MzSliverParentData &&
+            pd.itemIndex < 0) {
+          parked.add(child);
+        }
+      });
+      expect(parked, isNotEmpty);
+      for (final p in parked) {
+        final ppd = p.parentData! as MzSliverParentData;
+        final saved = ppd.mainAxisOffset;
+        ppd.mainAxisOffset = render.constraints.scrollOffset;
+        expect(render.paintsChild(p), isFalse);
+        ppd.mainAxisOffset = saved;
+      }
+
+      // Live visible mounted children still return true.
+      final visibleChild = render.itemChildren[10]!;
+      expect(render.paintsChild(visibleChild), isTrue);
+
+      // Foreign/detached RenderBox with MzSliverParentData returns false.
+      final foreign = RenderConstrainedBox(
+        additionalConstraints: const BoxConstraints.tightFor(
+          width: 300,
+          height: 50,
+        ),
+      )..parentData = (MzSliverParentData()..itemIndex = 0);
+      addTearDown(foreign.dispose);
+      expect(render.paintsChild(foreign), isFalse);
+
+      // Scrolling back unbuckets item 0 so paintsChild returns true again.
+      controller.jumpTo(0);
+      await tester.pump();
+      expect(render.isKeptAliveOffstage(child0), isFalse);
+      expect(render.paintsChild(child0), isTrue);
+    },
+  );
+
   testWidgets('active pinned header recovers from keep-alive bucket', (
     tester,
   ) async {

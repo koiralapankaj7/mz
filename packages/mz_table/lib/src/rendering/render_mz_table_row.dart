@@ -2261,7 +2261,7 @@ class RenderMzTableRow extends RenderBox
     // ([RenderMzTipSlot]): its rect and its cut are this layout's.
     if (_scope.tooltips != null || _w.role == .header) {
       if (table?.tipSlotOf(this) case final slot?) {
-        invokeLayoutCallback<BoxConstraints>((_) => slot.markNeedsLayout());
+        invokeLayoutCallback<BoxConstraints>((_) => slot.markFrom(this));
       }
     }
   }
@@ -3688,6 +3688,16 @@ class RenderMzTableRow extends RenderBox
   }
 }
 
+/// Visits each painted, on-stage child of [n], skipping parked and offstage
+/// kept-alive sliver children.
+@internal
+void mzVisitPainted(RenderObject n, RenderObjectVisitor visit) =>
+    n.visitChildren((c) {
+      if (!n.paintsChild(c)) return;
+      if (c.parentData case KeepAliveParentDataMixin(keptAlive: true)) return;
+      visit(c);
+    });
+
 /// The first laid-out row of [role] (a data row by default) under [root] that
 /// [test] holds for, found among the rows the list lays out (O(rows in view)),
 /// as a viewport's children are visited.
@@ -3710,16 +3720,16 @@ RenderMzTableRow? mzDataRowWhere(
     if (c is RenderMzTableNode) {
       if (entered) return;
       entered = true;
-      c.visitChildren(visit);
+      mzVisitPainted(c, visit);
       entered = false;
     } else if (c is! RenderMzTableRow) {
-      c.visitChildren(visit);
-    } else if (c.role == role && test(c)) {
+      mzVisitPainted(c, visit);
+    } else if (c.role == role && c.attached && c.hasSize && test(c)) {
       found = c;
     }
   }
 
-  root?.visitChildren(visit);
+  if (root != null) mzVisitPainted(root, visit);
   return found;
 }
 

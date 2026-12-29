@@ -2906,7 +2906,154 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      'AlignmentDirectional gradients on MzTreeGuides render cleanly in LTR '
+      'and RTL, invalidate line shader cache on direction flip, and dispose',
+      (tester) async {
+        const dirLinear = LinearGradient(
+          begin: AlignmentDirectional.centerStart,
+          end: AlignmentDirectional.centerEnd,
+          colors: [_restColor, _activeColor],
+        );
+        const dirRadial = RadialGradient(
+          center: AlignmentDirectional.topStart,
+          focal: AlignmentDirectional.bottomEnd,
+          colors: [_activeColor, _hoverColor],
+        );
+        final activeSeenDirs = <TextDirection?>[];
+        final trackedActive = _DirectionalSpyGradient(
+          dirLinear,
+          activeSeenDirs,
+        );
+        final items = <(String, MzTreeItemInfo)>[
+          ('root', const MzTreeItemInfo(hasChildren: true, expanded: true)),
+          ('childA', const MzTreeItemInfo(depth: 1, ancestorLines: [true])),
+          ('childB', const MzTreeItemInfo(depth: 1, isLastSibling: true)),
+        ];
+
+        Widget buildApp({
+          required TextDirection direction,
+          required Gradient glowGradient,
+          bool includeActiveGradient = true,
+        }) => Directionality(
+          textDirection: direction,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(400, 200)),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: 200,
+                child: CustomScrollView(
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: items.length,
+                      itemExtent: 40,
+                      itemKindBuilder: (i) => i == 0
+                          ? const MzSliverItemKind.header(level: 0)
+                          : MzSliverItemKind.item,
+                      treeInfoBuilder: (i) => items[i].$2,
+                      treeGuides: MzTreeGuides.solid(
+                        indent: 24,
+                        gradient: dirLinear,
+                        activeGradient: includeActiveGradient
+                            ? trackedActive
+                            : null,
+                        hoverGradient: dirRadial,
+                        activeIndex: 1,
+                        onGuideHover: (_, _) {},
+                        highlight: MzTreeGuideHighlight(
+                          gradient: dirRadial,
+                          glowGradient: glowGradient,
+                          duration: const Duration(milliseconds: 400),
+                          blurRadius: 3,
+                        ),
+                      ),
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 40, child: Text(items[i].$1)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // 1. Render LTR with AlignmentDirectional LinearGradient glowGradient.
+        await tester.pumpWidget(
+          buildApp(direction: TextDirection.ltr, glowGradient: dirLinear),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        expect(activeSeenDirs, contains(TextDirection.ltr));
+
+        // Hover childB (row 2, y = 80..120) so hoverGradient (dirRadial) builds
+        // its shader in LTR.
+        final mouse = await tester.createGesture(
+          kind: ui.PointerDeviceKind.mouse,
+        );
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(12, 100));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // 2. Flip to RTL with AlignmentDirectional RadialGradient glowGradient:
+        // _BranchLight.lineShaderFor must invalidate cache and rebuild for RTL.
+        activeSeenDirs.clear();
+        await tester.pumpWidget(
+          buildApp(direction: TextDirection.rtl, glowGradient: dirRadial),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        expect(activeSeenDirs, contains(TextDirection.rtl));
+
+        // Hover childB on the RTL rail edge (x = 400 - 12 = 388) so
+        // hoverGradient (dirRadial) rebuilds with RTL.
+        await mouse.moveTo(const Offset(388, 100));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // 3. Also exercise highlight.gradient directly (without activeGradient
+        // shadowing it) in both RTL and LTR.
+        for (final dir in [TextDirection.rtl, TextDirection.ltr]) {
+          await tester.pumpWidget(
+            buildApp(
+              direction: dir,
+              glowGradient: dirRadial,
+              includeActiveGradient: false,
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.takeException(), isNull);
+        }
+
+        // 4. Unmount cleanly (verifies leak/shader disposal).
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
+}
+
+class _DirectionalSpyGradient extends Gradient {
+  const _DirectionalSpyGradient(this._inner, this.seenDirections)
+    : super(colors: const [_restColor, _activeColor]);
+
+  final Gradient _inner;
+  final List<TextDirection?> seenDirections;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    seenDirections.add(textDirection);
+    return _inner.createShader(rect, textDirection: textDirection);
+  }
+
+  @override
+  Gradient scale(double factor) => this;
+
+  @override
+  Gradient withOpacity(double opacity) => this;
 }
 
 class _CountingGradient extends LinearGradient {

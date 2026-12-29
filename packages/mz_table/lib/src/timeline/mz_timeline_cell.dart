@@ -1120,6 +1120,7 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
   late final _escape = MzEscapeHandler(_onEscape);
   bool _cardHovered = false;
   bool _cardDismissed = false;
+  bool _portalSyncScheduled = false;
   bool _ownStop = true;
   bool _rowFocus = false;
   ValueListenable<MzCellPosition?>? _cursorListenable;
@@ -1227,7 +1228,9 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
   }
 
   void _syncEscapeHandler() =>
-      _dragZone != null || _portal.isShowing ? _escape.start() : _escape.stop();
+      _dragZone != null || (_portal.isShowing && _wantsCard)
+      ? _escape.start()
+      : _escape.stop();
 
   @override
   void didUpdateWidget(MzTimelineEditableCell oldWidget) {
@@ -1255,13 +1258,14 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
         updateKeepAlive();
       }
     }
-    if (_bar == null || !_editing.hoverCard) {
+    if (!_wantsCard) {
       _cardTimer?.cancel();
       _cardHovered = false;
-      if (_portal.isShowing) _portal.hide();
+      _setPortalVisible(false);
     }
     if (_bar == null || !_edits.links) _touchSelected = false;
     _syncCursorListener();
+    if (_showsCardNow && !_portal.isShowing) _setPortalVisible(true);
     _syncEscapeHandler();
   }
 
@@ -1524,12 +1528,11 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
       }
       return true;
     }
-    if (_portal.isShowing) {
+    if (_portal.isShowing && _wantsCard) {
       _cardDismissed = true;
       _cardHovered = false;
       _cardTimer?.cancel();
-      _portal.hide();
-      _syncEscapeHandler();
+      _setPortalVisible(false);
       // Let MzTimelineCancelAction also handle Escape if a cell is active
       // or a keyboard dependency link is pending.
       final hasCancelAction =
@@ -1767,30 +1770,37 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
           _zone == _MzZone.start ||
           _zone == _MzZone.end);
 
+  bool get _showsCardNow =>
+      _wantsCard &&
+      (_portal.isShowing ||
+          _dragZone != null ||
+          _hasKeyboardFocus ||
+          _cardHovered);
+
+  void _setPortalVisible(bool show) {
+    if (show != _portal.isShowing) {
+      if (SchedulerBinding.instance.schedulerPhase != .persistentCallbacks) {
+        show ? _portal.show() : _portal.hide();
+      } else if (!_portalSyncScheduled) {
+        _portalSyncScheduled = true;
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          _portalSyncScheduled = false;
+          if (mounted) _setPortalVisible(_showsCardNow);
+        });
+      }
+    }
+    _syncEscapeHandler();
+  }
+
   void _updateCard() {
     _cardTimer?.cancel();
-    if (!_wantsCard) {
-      if (_portal.isShowing) _portal.hide();
-      _syncEscapeHandler();
-      return;
-    }
-    if (_portal.isShowing ||
-        _dragZone != null ||
-        _hasKeyboardFocus ||
-        _cardHovered) {
-      _portal.show();
-      _syncEscapeHandler();
-      return;
-    }
+    if (!_wantsCard || _showsCardNow) return _setPortalVisible(_wantsCard);
     // A hover delay, as a tooltip's.
     final wait = _editing.hoverCardWaitDuration.isNegative
         ? Duration.zero
         : _editing.hoverCardWaitDuration;
     _cardTimer = Timer(wait, () {
-      if (mounted && _wantsCard) {
-        _portal.show();
-        _syncEscapeHandler();
-      }
+      if (mounted && _wantsCard) _setPortalVisible(true);
     });
   }
 
@@ -1987,31 +1997,38 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
     // editable cell is a Tab stop of its own that shows its focus.
     final ownStop = _ownStop;
     final canFocus = ownStop && _edits.canInteract(_row);
-    final body = _cellBody(
+    var body = _cellBody(
       focused: ownStop ? _ownFocus : _cursorFocused,
       focusable: canFocus,
     );
-    if (!ownStop) return body;
-    return Focus(
-      canRequestFocus: canFocus,
-      includeSemantics: false,
-      onFocusChange: (focused) {
-        if (!focused) {
-          _cardDismissed = false;
-          _touchSelected = false;
-        }
-        setState(() => _ownFocus = focused);
-        _updateCard();
-      },
-      onKeyEvent: (_, event) => _edits.key(
-        event,
-        cell,
-        rtl: Directionality.of(context) == TextDirection.rtl,
-        linkFrom: _controller.linkFrom,
-        context: context,
-        words: widget.labels,
-      ),
-      child: _ring(context, shows: _ownFocus, body),
+    if (ownStop) {
+      body = Focus(
+        canRequestFocus: canFocus,
+        includeSemantics: false,
+        onFocusChange: (focused) {
+          if (!focused) {
+            _cardDismissed = false;
+            _touchSelected = false;
+          }
+          setState(() => _ownFocus = focused);
+          _updateCard();
+        },
+        onKeyEvent: (_, event) => _edits.key(
+          event,
+          cell,
+          rtl: Directionality.of(context) == TextDirection.rtl,
+          linkFrom: _controller.linkFrom,
+          context: context,
+          words: widget.labels,
+        ),
+        child: _ring(context, shows: _ownFocus, body),
+      );
+    }
+    if (!_editing.hoverCard) return body;
+    return OverlayPortal(
+      controller: _portal,
+      overlayChildBuilder: _card,
+      child: body,
     );
   }
 
@@ -2031,47 +2048,40 @@ class _MzTimelineCellState extends State<MzTimelineEditableCell>
     );
   }
 
-  Widget _cellBody({required bool focused, required bool focusable}) {
-    final interactive = MouseRegion(
-      cursor: _cursor,
-      onHover: _hover,
-      onExit: _exit,
-      child: RawGestureDetector(
-        behavior: HitTestBehavior.translucent,
-        gestures: _gestureMap(),
-        child: MzTimelineRowCell._edited(
-          controller: _controller,
-          cell: widget.cell,
-          bar: _bar,
-          style: widget.style,
-          labels: widget.labels,
-          edits: _edits,
-          canChange: _edits.canChange(_row),
-          canCreate: _edits.canCreate(_row),
-          editable: _editing.editable(_row),
-          focused: focused,
-          focusable: focusable,
-          look: (
-            zone: _dragZone ?? _zone,
-            dragging: _dragZone != null,
+  Widget _cellBody({required bool focused, required bool focusable}) =>
+      MouseRegion(
+        cursor: _cursor,
+        onHover: _hover,
+        onExit: _exit,
+        child: RawGestureDetector(
+          behavior: HitTestBehavior.translucent,
+          gestures: _gestureMap(),
+          child: MzTimelineRowCell._edited(
+            controller: _controller,
+            cell: widget.cell,
+            bar: _bar,
+            style: widget.style,
+            labels: widget.labels,
+            edits: _edits,
+            canChange: _edits.canChange(_row),
+            canCreate: _edits.canCreate(_row),
+            editable: _editing.editable(_row),
             focused: focused,
-            touchSelected: _touchSelected,
-            preview: _preview,
-            hoverDay: _hoverDay,
-            newBarDays: _editing.newBarDays,
-            arrows: _editing.offscreenArrows,
-            links: _edits.links,
+            focusable: focusable,
+            look: (
+              zone: _dragZone ?? _zone,
+              dragging: _dragZone != null,
+              focused: focused,
+              touchSelected: _touchSelected,
+              preview: _preview,
+              hoverDay: _hoverDay,
+              newBarDays: _editing.newBarDays,
+              arrows: _editing.offscreenArrows,
+              links: _edits.links,
+            ),
           ),
         ),
-      ),
-    );
-    if (!_editing.hoverCard) return interactive;
-    return OverlayPortal(
-      controller: _portal,
-      overlayChildBuilder: _card,
-      child: interactive,
-    );
-  }
+      );
 }
 
 /// Positions a hover/focus card clamped inside the overlay viewport, flipping

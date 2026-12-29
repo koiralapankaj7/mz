@@ -570,12 +570,18 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
         }
       }
       var rrect = hasClips ? sections.cornerClipFor(pd, child.size) : null;
-      if (rrect != null && rrect.$1.isEmpty) continue;
+      if (rrect != null && rrect.$1.isEmpty) {
+        pd.releaseDisplaceLayer();
+        continue;
+      }
       if (rrect != null && rrect.$1.isRect) {
         final rect = rrect.$1.outerRect;
         clip = clip == null ? rect : clip.intersect(rect);
         rrect = null;
-        if (clip.isEmpty) continue;
+        if (clip.isEmpty) {
+          pd.releaseDisplaceLayer();
+          continue;
+        }
       }
       if (clip == null) {
         _paintWithCorner(context, offset, child, rrect, pinned: true);
@@ -680,10 +686,16 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
       if (!transition) {
         final main = pd.mainAxisOffset - scroll + scrollMainDisplacement(pd);
         final ext = isVertical ? child.size.height : child.size.width;
-        if (main + ext <= clipStart || main >= _extent) continue;
+        if (main + ext <= clipStart || main >= _extent) {
+          pd.releaseDisplaceLayer();
+          continue;
+        }
       }
       final corner = hasClips ? sections.cornerClipFor(pd, child.size) : null;
-      if (corner != null && corner.$1.isEmpty) continue;
+      if (corner != null && corner.$1.isEmpty) {
+        pd.releaseDisplaceLayer();
+        continue;
+      }
       if (corner != null && corner.$1.isRect) {
         final rect = corner.$1.outerRect;
         if (batchRect != rect) {

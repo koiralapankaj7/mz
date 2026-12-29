@@ -677,7 +677,8 @@ final class MzSliverTreeGuidesController {
     final activeGrad =
         (isActive ? _guides.activeGradient : _guides.hoverGradient) ??
         lineHl?.gradient;
-    light.lineShaderFor(activeGrad, bounds);
+    final textDirection = _sliver.textDirection;
+    light.lineShaderFor(activeGrad, bounds, textDirection);
     if (glowHl == null ||
         (glowHl.glowWidth != null && glowHl.glowWidth! <= 0) ||
         (glowHl.glowGradient == null &&
@@ -689,7 +690,7 @@ final class MzSliverTreeGuidesController {
     final color = (glowActive ?? isActive)
         ? _guides.activeColor
         : _guides.hoverColor;
-    light.glow = MzTreeGuides.buildBranchShaders(
+    light.glow = MzTreeGuides.buildBranchShadersDirectional(
       branchBounds: bounds,
       highlight: glowHl.gradient == null
           ? glowHl
@@ -699,6 +700,7 @@ final class MzSliverTreeGuidesController {
       axis: _sliver.constraints.axis,
       isReversed: axisDirectionIsReversed(axis),
       baseColor: color ?? _guides.restingColor,
+      textDirection: textDirection,
     ).glowShader;
   }
 
@@ -993,18 +995,28 @@ final class _BranchLight {
   Shader? line;
   Gradient? _lineGradient;
   Rect? _lineBounds;
+  TextDirection? _lineTextDirection;
   Shader? glow;
 
-  Shader? lineShaderFor(Gradient? gradient, Rect rect) {
+  Shader? lineShaderFor(
+    Gradient? gradient,
+    Rect rect,
+    TextDirection textDirection,
+  ) {
     if (gradient == null || rect.isEmpty) {
       clearLine();
       return null;
     }
-    if (_lineGradient == gradient && _lineBounds == rect) return line;
+    if (_lineGradient == gradient &&
+        _lineBounds == rect &&
+        _lineTextDirection == textDirection) {
+      return line;
+    }
     clearLine();
-    final shader = gradient.createShader(rect);
+    final shader = gradient.createShader(rect, textDirection: textDirection);
     _lineGradient = gradient;
     _lineBounds = rect;
+    _lineTextDirection = textDirection;
     return line = shader;
   }
 
@@ -1013,6 +1025,7 @@ final class _BranchLight {
     line = null;
     _lineGradient = null;
     _lineBounds = null;
+    _lineTextDirection = null;
   }
 
   void clearGlow() {

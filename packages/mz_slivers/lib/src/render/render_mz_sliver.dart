@@ -3313,10 +3313,15 @@ class RenderMzSliver extends RenderMzSliverBase
   @override
   bool paintsChild(covariant RenderObject child) {
     final pd = child.parentData;
-    if (pd is! MzSliverParentData || child is! RenderBox) return false;
-    // As paint: parked and not-yet-laid-out children, the hidden drag
-    // source and zero-opacity ghosts are skipped.
+    if (pd is! MzSliverParentData ||
+        child is! RenderBox ||
+        !identical(child.parent, this)) {
+      return false;
+    }
+    // As paint: parked, kept-alive offstage, and not-yet-laid-out children,
+    // the hidden drag source and zero-opacity ghosts are skipped.
     if (pd.itemIndex < 0 ||
+        pd.keptAlive ||
         !isLaidOut(child) ||
         (_reorderPaint?.hides(pd) ?? false)) {
       return false;

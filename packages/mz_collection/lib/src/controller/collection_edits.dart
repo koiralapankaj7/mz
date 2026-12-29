@@ -594,7 +594,11 @@ class CollectionEdits<T> with ChangeListenable {
   // [before]. An added or a replaced row has none: it is dirty as a whole.
   void _track(FieldChange<T> change, {required Object? before}) {
     final FieldChange(:key, :field, :value) = change;
-    if (_added.contains(key) || _replaced.containsKey(key)) return;
+    if (_added.contains(key) ||
+        _replaced.containsKey(key) ||
+        _removed.containsKey(key)) {
+      return;
+    }
     final fields = _originals[key] ??= {};
     final accepted = fields[field.id] ??= FieldChange(key, field, before);
     if (_sameValue(accepted.value, value)) {
@@ -1069,7 +1073,7 @@ class CollectionEdits<T> with ChangeListenable {
     }
     final unsettled = _unsettled.remove(key);
     final isAdded = _added.remove(key) || replaced != null || returned != null;
-    final isReturned = _returned.remove(key);
+    final isReturned = _returned.remove(key) && !isAdded;
     final isEditedByCallback = _editedByCallbacks.remove(key);
     if (isAdded && row.now != null && _removed.containsKey(newKey)) {
       _lost.remove(newKey);
@@ -1165,15 +1169,19 @@ class CollectionEdits<T> with ChangeListenable {
   void _trackInsert(String key, T item) {
     _unsettled.remove(key);
     _lost.remove(key);
-    if (_removed.containsKey(key)) {
-      final (baseline, baselineFields) = _removed.remove(key)!;
+    if (_removed.remove(key) ?? _replaced.remove(key)
+        case (final baseline, final baselineFields)?) {
+      _added.remove(key);
       _returned.add(key);
       if (baseline != item) {
         _replaced[key] = (baseline, baselineFields);
+        _originals.remove(key);
       } else if (baselineFields != null && baselineFields.isNotEmpty) {
         _originals[key] = Map.of(baselineFields);
       }
     } else {
+      _returned.remove(key);
+      _originals.remove(key);
       _added.add(key);
     }
   }
@@ -1487,9 +1495,21 @@ class CollectionEdits<T> with ChangeListenable {
         if (changes.isNotEmpty) _write(changes);
       case final _RowEdit<T> row:
         _keepAcceptedOrder();
-        // A callback may have put the row there, or taken it, already.
+        // A callback or external mutation may have put the row there, or taken
+        // it, already.
         final isThere = controller.containsKey(row.key);
-        if (isThere == (row.added == forward)) return;
+        if (isThere == (row.added == forward)) {
+          if (isThere) {
+            if (_removed.containsKey(row.key)) {
+              _trackInsert(row.key, controller[row.key] as T);
+            }
+          } else if (_added.contains(row.key) ||
+              _replaced.containsKey(row.key) ||
+              _returned.contains(row.key)) {
+            _trackRemove(row.key, row.item, fields: _originals[row.key]);
+          }
+          return;
+        }
         if (isThere) {
           final item = controller.remove(row.key) as T;
           _trackRemove(row.key, item, fields: _originals[row.key]);
@@ -1724,8 +1744,10 @@ class CollectionEdits<T> with ChangeListenable {
         previous == null ? 0 : controller.sourceIndexOf(previous) + 1;
     for (final key in order) {
       final accepted = _removed[key] ?? _replaced[key];
-      if (accepted != null ||
-          _returned.contains(key) && controller.sourceIndexOf(key) != place()) {
+      final currentIndex = accepted == null && _returned.contains(key)
+          ? controller.sourceIndexOf(key)
+          : -1;
+      if (accepted != null || (currentIndex >= 0 && currentIndex != place())) {
         _unsettled.remove(key);
         final current = controller.remove(key);
         final item = accepted == null

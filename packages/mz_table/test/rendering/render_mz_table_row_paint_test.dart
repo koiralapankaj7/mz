@@ -2204,6 +2204,183 @@ void main() {
         expect(ghostOpacityLayers(), isEmpty);
       },
     );
+
+    testWidgets(
+      'MzTreeGuides directional gradients resolve textDirection in LTR and RTL '
+      'and recreate/dispose cached shaders on direction flips',
+      (tester) async {
+        const restingLinear = LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: [Color(0xFF1565C0), Color(0xFF42A5F5)],
+        );
+        const restingRadial = RadialGradient(
+          center: AlignmentDirectional.topStart,
+          radius: 1,
+          colors: [Color(0xFF1565C0), Color(0xFF90CAF9)],
+        );
+        const activeDirectional = LinearGradient(
+          begin: AlignmentDirectional.centerStart,
+          end: AlignmentDirectional.centerEnd,
+          colors: [Color(0xFF2E7D32), Color(0xFF66BB6A)],
+        );
+        const hoverDirectional = RadialGradient(
+          center: AlignmentDirectional.topStart,
+          radius: 1,
+          colors: [Color(0xFFE65100), Color(0xFFFFB74D)],
+        );
+        const hlGradient = LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: [Color(0xFF6A1B9A), Color(0xFFCE93D8)],
+        );
+        const hlGlowRadial = RadialGradient(
+          center: AlignmentDirectional.topStart,
+          radius: 1,
+          colors: [Color(0xFF00838F), Color(0x0000838F)],
+        );
+
+        var dir = TextDirection.ltr;
+        Gradient resting = restingLinear;
+        Gradient? activeGrad = activeDirectional;
+        Gradient? hoverGrad = hoverDirectional;
+        int? activeIndex = 1;
+        late StateSetter rebuild;
+
+        // 24 rows (960px tall in a 240px viewport) also exercises mirrored
+        // resting gradient bands when scrolling into odd bands.
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return Directionality(
+                  textDirection: dir,
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: 320,
+                      height: 240,
+                      child: MzTable.builder(
+                        rowCount: 24,
+                        rowKey: (i) => i,
+                        itemExtent: 40,
+                        verticalDetails: ScrollableDetails.vertical(
+                          controller: scroll,
+                        ),
+                        treeAt: (i) => i == 0
+                            ? const MzTreeNode(
+                                depth: 0,
+                                hasChildren: true,
+                                expanded: true,
+                              )
+                            : MzTreeNode(
+                                depth: 1,
+                                hasChildren: false,
+                                expanded: false,
+                                isLastSibling: i == 23,
+                              ),
+                        tree: MzTableTree(
+                          guides: MzTreeGuides.solid(
+                            gradient: resting,
+                            activeGradient: activeGrad,
+                            hoverGradient: hoverGrad,
+                            activeIndex: activeIndex,
+                            highlight: const MzTreeGuideHighlight(
+                              gradient: hlGradient,
+                              glowGradient: hlGlowRadial,
+                              glowWidth: 4,
+                              duration: Duration.zero,
+                            ),
+                          ),
+                        ),
+                        columns: [
+                          MzColumn(
+                            id: 'name',
+                            title: 'Name',
+                            width: const MzColumnWidth.fixed(300),
+                            text: (i) => 'Item $i',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        final row1 = renderRow(tester, dataRow(1));
+        final ltrResting = row1.debugCachedRestingGuideShader;
+        final ltrBranch = row1.debugCachedBranchGuideShader;
+        expect(ltrResting, isNotNull);
+        expect(ltrBranch, isNotNull);
+
+        // Flip LTR -> RTL: cached resting and branch shaders must be recreated
+        // for the new TextDirection without assertion errors.
+        rebuild(() => dir = TextDirection.rtl);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        final rtlResting = row1.debugCachedRestingGuideShader;
+        final rtlBranch = row1.debugCachedBranchGuideShader;
+        expect(rtlResting, isNotNull);
+        expect(rtlBranch, isNotNull);
+        expect(identical(rtlResting, ltrResting), isFalse);
+        expect(identical(rtlBranch, ltrBranch), isFalse);
+
+        // Switch resting to RadialGradient(AlignmentDirectional) and exercise
+        // hoverGradient (when activeIndex is null) + highlight.gradient
+        // fallback across both RTL and LTR.
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(310, 0));
+
+        rebuild(() {
+          resting = restingRadial;
+          activeIndex = null;
+        });
+        await tester.pump();
+        await mouse.moveTo(row1.localToGlobal(const Offset(260, 20)));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Exercise MzTreeGuideHighlight.gradient fallback (hoverGradient null).
+        rebuild(() {
+          hoverGrad = null;
+          activeGrad = null;
+          dir = TextDirection.ltr;
+        });
+        await tester.pump();
+        await mouse.moveTo(row1.localToGlobal(const Offset(30, 20)));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Scroll into odd mirrored band with AlignmentDirectional
+        // LinearGradient in both LTR and RTL.
+        rebuild(() {
+          resting = restingLinear;
+          activeIndex = 10;
+        });
+        scroll.jumpTo(320);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        rebuild(() => dir = TextDirection.rtl);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Unmount cleanly to verify leak-free shader disposal.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 
