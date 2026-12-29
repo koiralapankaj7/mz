@@ -237,6 +237,124 @@ void _run0() {
     await pumpTable(tester, MzColumnPanel(columns: app.columns));
     expect(find.byType(SizedBox), findsOneWidget);
   });
+
+  testWidgets('filtered remaps move target indices back into '
+      'full column order', (tester) async {
+    late List<MzColumnNode> columns;
+    late List<MzColumnReorderEnd> events;
+    late MzColumnPanelDetails fullDetails;
+
+    List<MzColumnNode> makeColumns() => [
+      for (final id in ['a', 'b', 'c', 'd', 'e']) _column(id),
+    ];
+
+    List<Object> currentIds() => [
+      for (final c in columns) (c as MzColumn).id,
+    ];
+
+    Future<void> pumpFive() async {
+      columns = makeColumns();
+      events = [];
+      await pumpTable(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) => MzColumnPanel(
+            columns: columns,
+            reordering: MzColumnReordering(
+              onReorder: (e) {
+                if (e is MzColumnReorderEnd) {
+                  events.add(e);
+                  setState(() => columns = e.applyTo(columns));
+                }
+              },
+            ),
+            builder: (context, d) {
+              fullDetails = d;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+    }
+
+    List<MzColumn> subset(List<Object> ids) => [
+      for (final c in fullDetails.columns)
+        if (ids.contains(c.id)) c,
+    ];
+
+    // 1. Full [A, B, C, D, E], filtered [C, E]: move('c', 1) -> [A, B, D, E, C]
+    await pumpFive();
+    fullDetails.filtered(subset(['c', 'e'])).move('c', 1);
+    await tester.pump();
+    expect(currentIds(), ['a', 'b', 'd', 'e', 'c']);
+    expect(
+      (events.single.columnId, events.single.from, events.single.to),
+      (
+        'c',
+        2,
+        4,
+      ),
+    );
+
+    // 2. Full [A, B, C, D, E], filtered [B, C]: move('b', 1) -> [A, C, B, D, E]
+    await pumpFive();
+    fullDetails.filtered(subset(['b', 'c'])).move('b', 1);
+    await tester.pump();
+    expect(currentIds(), ['a', 'c', 'b', 'd', 'e']);
+    expect(
+      (events.single.columnId, events.single.from, events.single.to),
+      (
+        'b',
+        1,
+        2,
+      ),
+    );
+
+    // 3. Full [A, B, C, D, E], filtered [C, E]: move('e', 0) -> [A, B, E, C, D]
+    await pumpFive();
+    fullDetails.filtered(subset(['c', 'e'])).move('e', 0);
+    await tester.pump();
+    expect(currentIds(), ['a', 'b', 'e', 'c', 'd']);
+    expect(
+      (events.single.columnId, events.single.from, events.single.to),
+      (
+        'e',
+        4,
+        2,
+      ),
+    );
+
+    // 4. Chained .filtered(...) remaps step-by-step back into the original
+    // full column order.
+    await pumpFive();
+    final chained = fullDetails
+        .filtered(subset(['a', 'c', 'd', 'e']))
+        .filtered(subset(['c', 'e']));
+    chained.move('c', 1);
+    await tester.pump();
+    expect(currentIds(), ['a', 'b', 'd', 'e', 'c']);
+
+    await pumpFive();
+    fullDetails
+        .filtered(subset(['a', 'c', 'd', 'e']))
+        .filtered(subset(['c', 'e']))
+        .move('e', 0);
+    await tester.pump();
+    expect(currentIds(), ['a', 'b', 'e', 'c', 'd']);
+
+    // 5. Empty filtered list, unknown target column, and out-of-range clamping
+    // are safe.
+    await pumpFive();
+    fullDetails.filtered(const []).move('c', 0);
+    fullDetails.filtered([_column('unknown')]).move('c', 0);
+    await tester.pump();
+    expect(events, isEmpty);
+    expect(currentIds(), ['a', 'b', 'c', 'd', 'e']);
+
+    fullDetails.filtered(subset(['c', 'e'])).move('c', 99);
+    await tester.pump();
+    expect(currentIds(), ['a', 'b', 'd', 'e', 'c']);
+  });
 }
 
 // ---- columns/mz_column_panel_test.dart ----

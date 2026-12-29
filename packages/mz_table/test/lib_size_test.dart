@@ -182,7 +182,8 @@ const _gates = <String, (List<String>, int)>{
   // zero-alloc columnAt pin lookup, memoized stuckWidths.
   // +3: Blocker #4: MzColumnPlan.hasAnyMinimized for live chain drag previews.
   // +37: Round-9 blocker: MzColumnPanelDetails.visibleCount & filtered.
-  'columns + pinning': (['columns', 'pinning'], 8024),
+  // +9: Round-10 blocker: MzColumnPanelDetails.filtered move index remapping.
+  'columns + pinning': (['columns', 'pinning'], 8033),
   // +1: header horizontal reveal & commitOpenEdit on header taps; +6: Dart 3.13
   // formatter line wrapping after MzTableTokens rename.
   // +16: elevated rounded MzHeaderDragFeedback styling.

@@ -211,27 +211,37 @@ class MzColumnPanelDetails {
       _totalVisibleCount ?? columns.where((c) => isVisible(c.id)).length;
 
   /// Returns a copy of these details narrowed to [columns] while preserving
-  /// [visibleCount] (or [totalVisibleCount] when given) and optionally
-  /// replacing [title].
+  /// [visibleCount] (or [totalVisibleCount] when given), remapping [move]
+  /// target indices from [columns] back into this snapshot's column order, and
+  /// optionally replacing [title].
   MzColumnPanelDetails filtered(
     List<MzColumn> columns, {
     int? totalVisibleCount,
     String? title,
-  }) => MzColumnPanelDetails._(
-    title: title ?? this.title,
-    columns: List<MzColumn>.unmodifiable(columns),
-    isVisible: isVisible,
-    setVisible: setVisible,
-    pinOf: pinOf,
-    setPin: setPin,
-    canMove: canMove,
-    move: move,
-    canGroup: canGroup,
-    isGrouped: isGrouped,
-    setGrouped: setGrouped,
-    onClose: onClose,
-    totalVisibleCount: totalVisibleCount ?? visibleCount,
-  );
+  }) {
+    final next = List<MzColumn>.unmodifiable(columns);
+    final full = this.columns;
+    return MzColumnPanelDetails._(
+      title: title ?? this.title,
+      columns: next,
+      isVisible: isVisible,
+      setVisible: setVisible,
+      pinOf: pinOf,
+      setPin: setPin,
+      canMove: canMove,
+      move: (id, toIndex) {
+        if (next.isEmpty) return;
+        final targetId = next[toIndex.clamp(0, next.length - 1)].id;
+        final fullTo = full.indexWhere((c) => c.id == targetId);
+        if (fullTo >= 0) move(id, fullTo);
+      },
+      canGroup: canGroup,
+      isGrouped: isGrouped,
+      setGrouped: setGrouped,
+      onClose: onClose,
+      totalVisibleCount: totalVisibleCount ?? visibleCount,
+    );
+  }
 }
 
 /// A controlled tool panel for managing a table's column visibility, order,

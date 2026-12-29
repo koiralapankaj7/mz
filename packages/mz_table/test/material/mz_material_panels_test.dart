@@ -1009,6 +1009,151 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'MzColumnPanel + MzMaterialColumnPanel with details.filtered remaps '
+    'reorders into the full column order',
+    (tester) async {
+      late List<MzColumnNode> columns;
+      late List<MzColumnReorderEnd> events;
+      late MzColumnPanelDetails lastFiltered;
+
+      List<MzColumnNode> makeColumns() => [
+        for (final id in ['a', 'b', 'c', 'd', 'e'])
+          MzColumn(
+            id: id,
+            title: id.toUpperCase(),
+            width: const MzColumnWidth.fixed(100),
+            text: (i) => '$id$i',
+          ),
+      ];
+
+      List<Object> currentIds() => [
+        for (final c in columns) (c as MzColumn).id,
+      ];
+
+      Future<void> pumpFilteredPanel(
+        MzColumnPanelDetails Function(MzColumnPanelDetails) filter,
+      ) async {
+        columns = makeColumns();
+        events = [];
+        await _pump(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => MzColumnPanel(
+              columns: columns,
+              reordering: MzColumnReordering(
+                onReorder: (e) {
+                  if (e is MzColumnReorderEnd) {
+                    events.add(e);
+                    setState(() => columns = e.applyTo(columns));
+                  }
+                },
+              ),
+              builder: (context, details) {
+                lastFiltered = filter(details);
+                return MzMaterialColumnPanel(details: lastFiltered);
+              },
+            ),
+          ),
+        );
+      }
+
+      Future<void> dragColumn(
+        String fromTitle,
+        String overTitle, {
+        required bool down,
+      }) async {
+        final fromCenter = tester.getCenter(
+          find.byTooltip('Reorder $fromTitle'),
+        );
+        final overCenter = tester.getCenter(
+          find.byTooltip('Reorder $overTitle'),
+        );
+        final targetY = overCenter.dy + (down ? 24 : -24);
+        final midY = (fromCenter.dy + targetY) / 2;
+        final drag = await tester.startGesture(fromCenter);
+        await tester.pump(const Duration(milliseconds: 50));
+        await drag.moveTo(Offset(fromCenter.dx, midY));
+        await tester.pump(const Duration(milliseconds: 100));
+        await drag.moveTo(Offset(fromCenter.dx, targetY));
+        await tester.pump(const Duration(milliseconds: 100));
+        await drag.up();
+        await tester.pumpAndSettle();
+      }
+
+      List<MzColumn> byIds(MzColumnPanelDetails d, Set<Object> ids) => [
+        for (final c in d.columns)
+          if (ids.contains(c.id)) c,
+      ];
+
+      // 1. Full [A, B, C, D, E], filtered [C, E]: drag C down below E ->
+      // [A, B, D, E, C].
+      await pumpFilteredPanel((d) => d.filtered(byIds(d, {'c', 'e'})));
+      await dragColumn('C', 'E', down: true);
+      expect(currentIds(), ['a', 'b', 'd', 'e', 'c']);
+      expect(
+        (events.single.columnId, events.single.from, events.single.to),
+        (
+          'c',
+          2,
+          4,
+        ),
+      );
+
+      // 2. Full [A, B, C, D, E], filtered [B, C]: drag B down below C ->
+      // [A, C, B, D, E].
+      await pumpFilteredPanel((d) => d.filtered(byIds(d, {'b', 'c'})));
+      await dragColumn('B', 'C', down: true);
+      expect(currentIds(), ['a', 'c', 'b', 'd', 'e']);
+      expect(
+        (events.single.columnId, events.single.from, events.single.to),
+        (
+          'b',
+          1,
+          2,
+        ),
+      );
+
+      // 3. Full [A, B, C, D, E], filtered [C, E]: drag E up before C ->
+      // [A, B, E, C, D].
+      await pumpFilteredPanel((d) => d.filtered(byIds(d, {'c', 'e'})));
+      await dragColumn('E', 'C', down: false);
+      expect(currentIds(), ['a', 'b', 'e', 'c', 'd']);
+      expect(
+        (events.single.columnId, events.single.from, events.single.to),
+        (
+          'e',
+          4,
+          2,
+        ),
+      );
+
+      // 4. Chained .filtered(...) remaps step-by-step back into full order.
+      await pumpFilteredPanel((d) {
+        final step1 = d.filtered(byIds(d, {'a', 'c', 'd', 'e'}));
+        return step1.filtered(byIds(step1, {'c', 'e'}));
+      });
+      await dragColumn('C', 'E', down: true);
+      expect(currentIds(), ['a', 'b', 'd', 'e', 'c']);
+
+      await pumpFilteredPanel((d) {
+        final step1 = d.filtered(byIds(d, {'a', 'c', 'd', 'e'}));
+        return step1.filtered(byIds(step1, {'c', 'e'}));
+      });
+      await dragColumn('E', 'C', down: false);
+      expect(currentIds(), ['a', 'b', 'e', 'c', 'd']);
+
+      // 5. Empty filtered list renders safely and move is a safe no-op.
+      await pumpFilteredPanel((d) => d.filtered(const []));
+      expect(find.byType(ListTile), findsNothing);
+      expect(() => lastFiltered.move('c', 0), returnsNormally);
+      expect(() => lastFiltered.move('c', 1), returnsNormally);
+      await tester.pump();
+      expect(events, isEmpty);
+      expect(currentIds(), ['a', 'b', 'c', 'd', 'e']);
+    },
+  );
 }
 
 /// The app beside the panel: its columns and grouping, applying every

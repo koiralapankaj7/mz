@@ -120,6 +120,7 @@ class CellSearch<T> with ChangeListenable {
 
   // Collection change serial tracked by current matches.
   int _serial = 0;
+  bool _pendingNotify = false;
 
   String _query = '';
   bool _caseSensitive = false;
@@ -323,6 +324,7 @@ class CellSearch<T> with ChangeListenable {
     _currentField = null;
     _currentIndex = -1;
     if (same && reuse) {
+      _pendingNotify = false;
       notifyChanged();
       return;
     }
@@ -346,6 +348,7 @@ class CellSearch<T> with ChangeListenable {
     } else {
       _scan();
     }
+    _pendingNotify = false;
     notifyChanged();
   }
 
@@ -354,7 +357,21 @@ class CellSearch<T> with ChangeListenable {
   /// Preserves [current] if that cell still matches after the re-scan.
   void refresh() {
     ensureActive();
+    if (_collection case final collection?
+        when collection.changeSerial != _serial) {
+      final changes = collection.changesSince(_serial);
+      if (changes == null) {
+        _isBehind = true;
+      } else {
+        for (final item in rereadOf(changes)) {
+          if (item is! T) continue;
+          if (_rowOf[keyOf(item)] case final row?) _forgetTexts(row);
+        }
+      }
+    }
     _scan();
+    _serial = _collection?.changeSerial ?? _serial;
+    _pendingNotify = false;
     notifyChanged();
   }
 
@@ -392,6 +409,7 @@ class CellSearch<T> with ChangeListenable {
     _currentField = null;
     _currentIndex = -1;
     _clearMatches();
+    _pendingNotify = false;
     notifyChanged();
   }
 
@@ -414,6 +432,7 @@ class CellSearch<T> with ChangeListenable {
     _currentKey = match.key;
     _currentField = match.field;
     _currentIndex = index;
+    _pendingNotify = false;
     notifyChanged();
     return match;
   }
@@ -452,6 +471,7 @@ class CellSearch<T> with ChangeListenable {
     }
     if (_disposed) return;
     _disposed = true;
+    _pendingNotify = false;
     _collection?.removeChangeListener(_catchUp);
     _capacity = _rowCount = 0;
     _items = [];
@@ -806,15 +826,18 @@ class CellSearch<T> with ChangeListenable {
     if (_disposed) return;
     final collection = _collection;
     if (collection != null && collection.changeSerial != _serial) {
-      _apply(collection);
+      if (_apply(collection)) _pendingNotify = true;
     }
   }
 
   // Collection change listener applying deltas and notifying on match changes.
   void _catchUp() {
+    if (_disposed) return;
     final collection = _collection!;
-    if (collection.changeSerial == _serial) return;
-    if (_apply(collection)) notifyChanged();
+    final changed = collection.changeSerial != _serial && _apply(collection);
+    final notify = _pendingNotify || changed;
+    _pendingNotify = false;
+    if (notify) notifyChanged();
   }
 
   // Applies collection deltas since _serial; returns whether matches changed.
@@ -842,6 +865,18 @@ class CellSearch<T> with ChangeListenable {
       for (final change in changes) {
         switch (change) {
           case CollectionPagingChanged():
+            break;
+          case CollectionItemInserted(
+                :final section,
+                :final index,
+                entry: (final Object? item,),
+              )
+              when item is T &&
+                  changes.length == 1 &&
+                  !collection.root.hasChildren &&
+                  !collection.structureIsGroupedTree &&
+                  identical(section, collection.root) &&
+                  index == collection.length - 1:
             break;
           case CollectionItemUpdated(replacement: (_, final Object? item))
               when item is T:
@@ -888,6 +923,8 @@ class CellSearch<T> with ChangeListenable {
             }
           }
         case CollectionItemInserted(
+              :final section,
+              :final index,
               entry: (final Object? item,),
             )
             when item is T:
@@ -895,7 +932,13 @@ class CellSearch<T> with ChangeListenable {
             full = true;
             break;
           }
-          moved = true;
+          final appended =
+              changes.length == 1 &&
+              !collection.root.hasChildren &&
+              !collection.structureIsGroupedTree &&
+              identical(section, collection.root) &&
+              index == collection.length - 1;
+          if (!appended) moved = true;
           removed.remove(keyOf(item));
           changed = _retest(item) || changed;
         case CollectionItemUpdated(replacement: (_, final Object? item))
@@ -923,11 +966,12 @@ class CellSearch<T> with ChangeListenable {
         if (_rowOf[key] case final row?) _freeRow(row);
       }
     }
-    if (changed || moved) {
+    if (changed || (moved && _count > 0)) {
       _stale = true;
       _currentIndex = _unknownIndex;
+      return true;
     }
-    return changed || moved;
+    return false;
   }
 }
 
