@@ -1286,7 +1286,9 @@ void main() {
         expect(ctrl.debugHoveredIndex, isNull);
         expect(hovers.last, (null, null));
 
-        // Hover row 1 and unmount: detach fires onGuideHover(null, null).
+        // Hover row 1 and unmount: clears internal hover state without calling
+        // onGuideHover(null, null) after dispose (preventing setState after
+        // dispose in unmounting parents).
         scrollController.jumpTo(0);
         await tester.pump();
         await mouse.moveTo(const Offset(12, 60));
@@ -1294,7 +1296,88 @@ void main() {
         expect(hovers.last, (1, 0));
 
         await tester.pumpWidget(const SizedBox.shrink());
-        expect(hovers.last, (null, null));
+        await tester.pump();
+        expect(ctrl.debugHoveredIndex, isNull);
+        expect(ctrl.debugHoveredLevel, isNull);
+        expect(hovers.last, (1, 0));
+      },
+    );
+
+    testWidgets(
+      'unmounting a StatefulWidget calling setState in onGuideHover while '
+      'hovered does not throw or fire post-frame exit after dispose, while '
+      'mounted data shrink and hover disable still fire exit',
+      (tester) async {
+        final events = <(int?, int?)>[];
+        final hostKey = GlobalKey<_TreeGuideHoverHostState>();
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 300)),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 400,
+                  height: 300,
+                  child: _TreeGuideHoverHost(key: hostKey, events: events),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(500, 500));
+
+        // 1. Hover row 2 while mounted -> setState updates cleanly.
+        final row2Y = tester.getCenter(find.text('r2')).dy;
+        await mouse.moveTo(Offset(12, row2Y));
+        await tester.pump();
+        expect(events.last, (2, 0));
+        expect(find.text('hover:2:0'), findsOneWidget);
+
+        // 2. Shrink itemCount below hovered row while mounted -> post-frame
+        // hover exit MUST still fire cleanly.
+        hostKey.currentState!.setCount(2);
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(events.last, (null, null));
+        expect(find.text('hover:null:null'), findsOneWidget);
+
+        // 3. Restore rows, hover row 1, then disable interactive hover while
+        // mounted -> post-frame hover exit MUST still fire cleanly.
+        hostKey.currentState!.setCount(5);
+        await tester.pump();
+        final row1Y = tester.getCenter(find.text('r1')).dy;
+        await mouse.moveTo(Offset(12, row1Y));
+        await tester.pump();
+        expect(events.last, (1, 0));
+
+        hostKey.currentState!.setInteractive(interactive: false);
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(events.last, (null, null));
+
+        // 4. Re-enable hover, hover row 1, then unmount the parent
+        // StatefulWidget -> MUST NOT throw setState() called after dispose()
+        // and MUST NOT invoke onGuideHover(null, null) after disposal.
+        hostKey.currentState!.setInteractive(interactive: true);
+        await tester.pump();
+        await mouse.moveTo(Offset(14, row1Y + 2));
+        await tester.pump();
+        expect(events.last, (1, 0));
+        final countBeforeUnmount = events.length;
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(events.length, countBeforeUnmount);
+        expect(events.last, (1, 0));
       },
     );
 
@@ -2957,4 +3040,62 @@ class _MinimalDelegate extends MzSliverChildDelegate {
 
   @override
   Widget build(BuildContext context, int index) => const SizedBox.shrink();
+}
+
+class _TreeGuideHoverHost extends StatefulWidget {
+  const _TreeGuideHoverHost({required this.events, super.key});
+
+  final List<(int?, int?)> events;
+
+  @override
+  State<_TreeGuideHoverHost> createState() => _TreeGuideHoverHostState();
+}
+
+class _TreeGuideHoverHostState extends State<_TreeGuideHoverHost> {
+  int _count = 5;
+  bool _interactive = true;
+  (int?, int?) _hovered = (null, null);
+
+  void setCount(int count) => setState(() => _count = count);
+
+  void setInteractive({required bool interactive}) =>
+      setState(() => _interactive = interactive);
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Text('hover:${_hovered.$1}:${_hovered.$2}'),
+      Expanded(
+        child: CustomScrollView(
+          slivers: [
+            MzSliver.builder(
+              itemCount: _count,
+              itemExtent: 40,
+              treeInfoBuilder: (i) => MzTreeItemInfo(
+                depth: i == 0 ? 0 : 1,
+                ancestorLines: const [true],
+              ),
+              treeGuides: _interactive
+                  ? MzTreeGuides.rail(
+                      color: _restColor,
+                      hoverColor: _hoverColor,
+                      indent: 24,
+                      // Unconditional setState (no `if (mounted)` guard) so any
+                      // post-dispose callback surfaces immediately as a
+                      // FlutterError.
+                      onGuideHover: (i, l) {
+                        setState(() {
+                          _hovered = (i, l);
+                          widget.events.add((i, l));
+                        });
+                      },
+                    )
+                  : const MzTreeGuides.rail(color: _restColor, indent: 24),
+              itemBuilder: (_, i) => SizedBox(height: 40, child: Text('r$i')),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
 }

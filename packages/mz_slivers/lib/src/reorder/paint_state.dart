@@ -39,11 +39,14 @@ final class MzSliverReorderPaint {
   /// layers: reorder went off, and [sliver] drops this.
   void dispose() {
     endPreview();
+    dragSourceItem = -1;
+    companionItems = const [];
     for (final child in sliver.mountedChildren.followedBy(
       sliver.keptAliveChildren,
     )) {
       (child.parentData! as MzSliverParentData).resetDrag();
     }
+    sliver.syncReorderCompositing();
   }
 
   // ---- Reorder paint state (controller-facing API) ---------------------
@@ -92,16 +95,18 @@ final class MzSliverReorderPaint {
     if (newZero) pd.releaseDisplaceLayer();
     final (oldDx, oldDy) = (pd.displacementDx, pd.displacementDy);
     if (oldDx == dx && oldDy == dy) return;
+    final oldZero = oldDx == 0.0 && oldDy == 0.0;
     pd
       ..displacementDx = dx
       ..displacementDy = dy;
+    if (oldZero != newZero) sliver.syncReorderCompositing();
     // An item held at the viewport edge paints without its displacement.
     if (pd.isHeldByPin) return;
     // Semantics rects follow the painted position (applyPaintTransform);
     // free when no semantics owner listens.
     sliver.markNeedsSemanticsUpdate();
     if (pd.displaceLayerOrNull?.layer case final layer?
-        when (oldDx != 0.0 || oldDy != 0.0) && !newZero) {
+        when !oldZero && !newZero) {
       layer.offset = Offset(dx, dy);
       if (decorationsFollowDrag ||
           (dropIndicator != null && index == dropTargetItem)) {
@@ -153,7 +158,7 @@ final class MzSliverReorderPaint {
       this.ghostBase = null;
       (sliver.itemChildren[prev]?.parentData as MzSliverParentData?)
           ?.releaseDragLayers();
-      return sliver.markNeedsPaint();
+      return sliver.markReorderPaintDirty();
     }
     if (dragSourceItem == index &&
         dragSourceMode == mode &&
@@ -165,7 +170,7 @@ final class MzSliverReorderPaint {
     dragSourceMode = mode;
     dragSourceOpacity = opacity;
     this.ghostBase = ghostBase;
-    sliver.markNeedsPaint();
+    sliver.markReorderPaintDirty();
   }
 
   /// Moves the drag's source item and its companions to [source] and
@@ -175,7 +180,7 @@ final class MzSliverReorderPaint {
     if (dragSourceItem == -1) return;
     dragSourceItem = source;
     if (companionItems.isNotEmpty) companionItems = companions;
-    sliver.markNeedsPaint();
+    sliver.markReorderPaintDirty();
   }
 
   /// The drag set whose items besides the dragged one move with it
@@ -205,7 +210,7 @@ final class MzSliverReorderPaint {
     companionItems = items;
     companionOpacity = opacity;
     if (items.isNotEmpty) this.ghostBase = ghostBase ?? this.ghostBase;
-    sliver.markNeedsPaint();
+    sliver.markReorderPaintDirty();
   }
 
   /// The section start whose section a drag would land in, and what paints
@@ -605,6 +610,7 @@ final class MzSliverReorderPaint {
     final isGhost = opacity < 1.0;
     final (dx, dy) = (pd.paintedDisplacementDx, pd.paintedDisplacementDy);
     if (dx != 0.0 || dy != 0.0) {
+      assert(sliver.debugAssertReorderCompositing(this), 'compositing');
       final layer = (pd.displaceLayer.layer ?? OffsetLayer())
         ..offset = Offset(dx, dy);
       pd.displaceLayer.layer = layer;
@@ -650,6 +656,7 @@ final class MzSliverReorderPaint {
         }
       }
     }
+    assert(sliver.debugAssertReorderCompositing(this), 'compositing');
     pd.ghostLayer.layer = context.pushOpacity(
       offset,
       (opacity * 255).round(),

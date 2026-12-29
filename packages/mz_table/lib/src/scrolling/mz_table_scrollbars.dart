@@ -1134,11 +1134,17 @@ class _RenderMzStrip extends RenderBox
     }
   }
 
+  void _dropEdges() {
+    _edges?.clear();
+    _edges = null;
+  }
+
   void _syncHorizontalListeners() {
     final s = _state;
     final want = attached && s != null && _paintsGutterLines(s)
         ? s.horizontal
         : null;
+    if (want == null) _dropEdges();
     if (want == _listenedHorizontal) return;
     if (_listenedHorizontal case final old?) _listen(old, add: false);
     _listenedHorizontal = want;
@@ -1177,6 +1183,7 @@ class _RenderMzStrip extends RenderBox
       _listen(old, add: false);
       _listenedHorizontal = null;
     }
+    _dropEdges();
     super.detach();
   }
 
@@ -1219,6 +1226,7 @@ class _RenderMzStrip extends RenderBox
     final next = _solveIfOverflows(constraints.maxWidth);
     if (!identical(next, _solution)) {
       _solution = next;
+      if (next == null || !next.hasAnyPinning) _dropEdges();
       markNeedsPaint();
     }
     runLayoutCallback();
@@ -1369,7 +1377,7 @@ class _RenderMzStrip extends RenderBox
 
   @override
   void dispose() {
-    _edges = null;
+    _dropEdges();
     super.dispose();
   }
 
@@ -1383,8 +1391,7 @@ class _RenderMzStrip extends RenderBox
         sol == null ||
         size.height <= 0 ||
         !_paintsGutterLines(s)) {
-      _edges = null;
-      return;
+      return _dropEdges();
     }
     final border = s.theme.border;
     final top = border?.row ?? border?.footer ?? border?.header;
@@ -1396,10 +1403,7 @@ class _RenderMzStrip extends RenderBox
         top.toPaint(),
       );
     }
-    if (!sol.hasAnyPinning) {
-      _edges = null;
-      return;
-    }
+    if (!sol.hasAnyPinning) return _dropEdges();
     final h = s.horizontal;
     (_edges ??= MzPinEdgePainter()).paint(
       () => context.canvas,
@@ -2225,10 +2229,8 @@ final class _MzEdgeBarLayout extends MultiChildLayoutDelegate {
 
   @override
   void performLayout(Size size) {
-    final needed = barWidth + gap;
-    final fits = barWidth > 0 && size.width >= needed;
-    final effBar = fits ? barWidth : 0.0;
-    final effGap = fits ? gap : 0.0;
+    final fits = barWidth > 0 && size.width >= barWidth + gap;
+    final (effBar, effGap) = fits ? (barWidth, gap) : (0.0, 0.0);
     final mainW = math.max<double>(0, size.width - effBar - effGap);
     layoutChild(
       _MzHostSlot.main,
@@ -2351,10 +2353,8 @@ final class _RenderMzShrinkEdgeBar extends RenderBox
     final main = firstChild!;
     final bar = childAfter(main)!;
     final maxW = constraints.maxWidth;
-    final needed = _barWidth + _gap;
-    final fits = _barWidth > 0 && maxW >= needed;
-    final effBar = fits ? _barWidth : 0.0;
-    final effGap = fits ? _gap : 0.0;
+    final fits = _barWidth > 0 && maxW >= _barWidth + _gap;
+    final (effBar, effGap) = fits ? (_barWidth, _gap) : (0.0, 0.0);
     final mainW = math.max<double>(0, maxW - effBar - effGap);
     main.layout(
       BoxConstraints(

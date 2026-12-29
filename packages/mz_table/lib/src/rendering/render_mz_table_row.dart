@@ -512,7 +512,7 @@ class RenderMzTableRow extends RenderBox
     Object? editingColumn,
     MzRowEdits? edits,
   }) {
-    final heightBefore = _ownHeight;
+    final (heightBefore, ghostBefore) = (_ownHeight, alwaysNeedsCompositing);
     _pre = null;
     var f = identical(scope, _scope) ? 0 : _updateScope(scope);
     final old = _w;
@@ -573,6 +573,7 @@ class RenderMzTableRow extends RenderBox
       markNeedsLayoutForSizedByParentChange();
     }
     if (f & _fSem != 0) markNeedsSemanticsUpdate();
+    if (alwaysNeedsCompositing != ghostBefore) markNeedsCompositingBitsUpdate();
   }
 
   List<(Listenable?, VoidCallback)> _scopeListens(MzTableScope s) => [
@@ -1363,10 +1364,16 @@ class RenderMzTableRow extends RenderBox
 
   MzColumnPreview? _lastPreview;
 
-  void _previewChanged() {
+  MzColumnPreview? _takePreview() {
     final next = _scope.plan.preview?.value;
-    final prev = _lastPreview;
-    _lastPreview = next;
+    if ((next?.draggedId == null) != (_lastPreview?.draggedId == null)) {
+      markNeedsCompositingBitsUpdate();
+    }
+    return _lastPreview = next;
+  }
+
+  void _previewChanged() {
+    final (prev, next) = (_lastPreview, _takePreview());
     if (!MzColumnPreview.sameLayout(next, prev)) {
       markNeedsLayout();
     } else if (next?.draggedId != prev?.draggedId) {
@@ -1385,7 +1392,7 @@ class RenderMzTableRow extends RenderBox
 
   void _bindCore({required bool add}) {
     if (add) {
-      _lastPreview = _scope.plan.preview?.value;
+      _takePreview();
       _scope.textCache.rowHub.attach(this, _coreSignals);
     } else {
       _scope.textCache.rowHub.detach(this, _coreSignals);
@@ -2925,6 +2932,13 @@ class RenderMzTableRow extends RenderBox
   bool get isRepaintBoundary => false;
 
   @override
+  bool get alwaysNeedsCompositing =>
+      firstChild != null &&
+      _w.role != .header &&
+      dragSourceMode == .ghost &&
+      _scope.plan.preview?.value?.draggedId != null;
+
+  @override
   void paint(PaintingContext context, Offset offset) {
     final solution = _solution;
     if (solution == null || size.isEmpty) return _releasePaintState();
@@ -3233,16 +3247,15 @@ class RenderMzTableRow extends RenderBox
       final dragId = _w.role == .header
           ? null
           : _scope.plan.preview?.value?.draggedId;
-      final mode = _scope.table?.columnReordering?.sourceMode ?? .ghost;
       for (var i = 0; i < cells.length; i++) {
         final (rect, cell) = (paintRects[i], cells[i]);
         final child = rect == null || cell.minimized ? null : cell.child;
         if (child == null) continue;
         final dragged = dragId != null && cell.column.id == dragId;
-        if (dragged && mode == .hidden) continue;
+        if (dragged && dragSourceMode == .hidden) continue;
         final at =
             rect!.topLeft + (child.parentData! as MzCellParentData).offset;
-        if (dragged && mode == .ghost) {
+        if (dragged && dragSourceMode == .ghost) {
           _usedGhostOpacity = true;
           final h = _ghostOpacityLayer ??= LayerHandle<OpacityLayer>();
           h.layer = ctx.pushOpacity(

@@ -1032,5 +1032,127 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      '_paintRowSpans shifts horizontal clip rect by row dx when row is '
+      'horizontally translated during row swipe',
+      (tester) async {
+        await pumpApp(
+          tester,
+          MzTableTheme(
+            data: const MzTableThemeData(
+              cellTheme: MzTableCellThemeData(
+                rowSpanAlignment: MzRowSpanAlignment.center,
+              ),
+            ),
+            child: MzTable.builder(
+              rowCount: 4,
+              rowKey: (i) => i,
+              itemExtent: 40,
+              rowSwiping: MzRowSwiping(
+                start: [MzSwipeAction(label: 'Pin', onPressed: (_) {})],
+                end: [MzSwipeAction(label: 'Del', onPressed: (_) {})],
+              ),
+              columns: [
+                MzColumn(
+                  id: 'pin',
+                  title: 'Pin',
+                  width: const MzColumnWidth.fixed(80),
+                  pin: MzColumnPin.leading,
+                  text: (i) => 'P$i',
+                ),
+                MzColumn(
+                  id: 'span',
+                  title: 'Span',
+                  width: const MzColumnWidth.fixed(120),
+                  spanRows: true,
+                  text: (_) => 'MERGED',
+                ),
+                MzColumn(
+                  id: 'tail',
+                  title: 'Tail',
+                  width: const MzColumnWidth.fixed(100),
+                  spanRows: true,
+                  text: (_) => 'RIGHT_SPAN',
+                ),
+              ],
+            ),
+          ),
+          size: const Size(300, 240),
+        );
+
+        Future<void> swipeRow0(double totalDx) async {
+          final drag = await tester.startGesture(
+            tester.getRect(dataRow(0)).center,
+          );
+          for (var step = 0; step < 10; step++) {
+            await drag.moveBy(Offset(totalDx / 10, 0));
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          await drag.up();
+          await tester.pumpAndSettle();
+        }
+
+        List<Rect> nodeClips() {
+          final clips = <Rect>[];
+          expect(
+            find.byType(MzTableNode),
+            paints..everything((method, args) {
+              if (method == #clipRect && args[0] is Rect) {
+                clips.add(args[0] as Rect);
+              }
+              return true;
+            }),
+          );
+          return clips;
+        }
+
+        final node = tester.renderObject<RenderMzTableNode>(
+          find.byType(MzTableNode),
+        );
+
+        // 1. Swipe right (dx > 0): 'tail' [200, 300] shifts to [dx+200, dx+300]
+        // and must NOT be truncated at unshifted hc.right == 300.
+        await swipeRow0(120);
+        final rightDx = MatrixUtils.transformPoint(
+          renderRow(tester, dataRow(0)).getTransformTo(node),
+          Offset.zero,
+        ).dx;
+        expect(rightDx, greaterThan(0));
+        final rightClips = nodeClips();
+        expect(
+          rightClips.any(
+            (r) =>
+                (r.left - (rightDx + 200.0)).abs() < 0.01 &&
+                (r.right - (rightDx + 300.0)).abs() < 0.01,
+          ),
+          isTrue,
+          reason:
+              'expected tail clip [${rightDx + 200}, ${rightDx + 300}], '
+              'saw $rightClips',
+        );
+
+        // 2. Swipe left (dx < 0): 'span' [80, 200] shifts to [dx+80, dx+200]
+        // and must NOT be truncated on the left at unshifted hc.left == 80.
+        await swipeRow0(-240);
+        final leftDx = MatrixUtils.transformPoint(
+          renderRow(tester, dataRow(0)).getTransformTo(node),
+          Offset.zero,
+        ).dx;
+        expect(leftDx, lessThan(0));
+        final leftClips = nodeClips();
+        expect(
+          leftClips.any(
+            (r) =>
+                (r.left - (leftDx + 80.0)).abs() < 0.01 &&
+                (r.right - (leftDx + 200.0)).abs() < 0.01,
+          ),
+          isTrue,
+          reason:
+              'expected span clip [${leftDx + 80}, ${leftDx + 200}], '
+              'saw $leftClips',
+        );
+      },
+    );
   });
 }

@@ -201,6 +201,65 @@ abstract class RenderMzSliverBase extends RenderSliver
 
   // ---- Reorder ---------------------------------------------------------
 
+  bool _reorderNeedsCompositing = false;
+
+  @override
+  bool get alwaysNeedsCompositing => _reorderNeedsCompositing;
+
+  /// Recomputes whether [_reorderPaint] may push composited layers
+  /// ([OffsetLayer] or [OpacityLayer]) and marks compositing bits dirty when
+  /// that changes.
+  @internal
+  void syncReorderCompositing() {
+    final next = _computeReorderNeedsCompositing();
+    if (next == _reorderNeedsCompositing) return;
+    _reorderNeedsCompositing = next;
+    markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  /// Syncs compositing bits for [_reorderPaint] and marks this sliver dirty
+  /// for paint.
+  @internal
+  void markReorderPaintDirty() {
+    syncReorderCompositing();
+    markNeedsPaint();
+  }
+
+  /// Asserts that [caller] only pushes composited layers when
+  /// [alwaysNeedsCompositing] is true.
+  @internal
+  bool debugAssertReorderCompositing(MzSliverReorderPaint caller) {
+    assert(
+      !identical(_reorderPaint, caller) || _reorderNeedsCompositing,
+      'MzSliverReorderPaint pushed a composited layer without compositing.',
+    );
+    return true;
+  }
+
+  bool _computeReorderNeedsCompositing() {
+    final r = _reorderPaint;
+    if (r == null) return false;
+    if (r.dragSourceItem >= 0 &&
+        r.dragSourceMode == .ghost &&
+        r.dragSourceOpacity > 0.0 &&
+        r.dragSourceOpacity < 1.0) {
+      return true;
+    }
+    if (r.companionOpacity > 0.0 &&
+        r.companionOpacity < 1.0 &&
+        (r.companionItems.length > 1 ||
+            (r.companionItems.length == 1 &&
+                r.companionItems.first != r.dragSourceItem))) {
+      return true;
+    }
+    for (final child in mountedChildren) {
+      final pd = pdOf(child);
+      if (pd.displacementDx != 0.0 || pd.displacementDy != 0.0) return true;
+    }
+    return false;
+  }
+
   /// What a reorder drag paints, while the list's reorder is on: made by the
   /// list's reorder engine (`MzReorderEngine.paintOf`), null for a list that
   /// does not reorder.
@@ -210,8 +269,10 @@ abstract class RenderMzSliverBase extends RenderSliver
   MzSliverReorderPaint? _reorderPaint;
   set reorderPaint(MzSliverReorderPaint? value) {
     if (identical(_reorderPaint, value)) return;
-    _reorderPaint?.dispose();
+    final old = _reorderPaint;
     _reorderPaint = value;
+    old?.dispose();
+    syncReorderCompositing();
     markNeedsPaint();
   }
 
@@ -1208,6 +1269,9 @@ class RenderMzSliver extends RenderMzSliverBase
     pd.keptAlive = false;
     _insertMounted(child, index);
     _placeAt(pd, index);
+    if (pd.displacementDx != 0.0 || pd.displacementDy != 0.0) {
+      syncReorderCompositing();
+    }
   }
 
   // Puts [pd]'s child at item [index]'s offsets, once the item has
@@ -1227,6 +1291,7 @@ class RenderMzSliver extends RenderMzSliverBase
   void _bucket(RenderBox child) {
     final pd = pdOf(child);
     final index = pd.itemIndex;
+    final wasDisplaced = pd.displacementDx != 0.0 || pd.displacementDy != 0.0;
     _removeMounted(child);
     pd
       ..keptAlive = true
@@ -1235,6 +1300,7 @@ class RenderMzSliver extends RenderMzSliverBase
       ..releaseDragLayers();
     _keptAlive.insert(_lowerBoundByItem(_keptAlive, index), child);
     _parkedSinceLayout.add(child);
+    if (wasDisplaced) syncReorderCompositing();
   }
 
   // Takes [child] out of [_keptAlive] for a move or a drop, if there.
@@ -1953,7 +2019,11 @@ class RenderMzSliver extends RenderMzSliverBase
       ..isPinned = false
       ..pinnedAwayFromNatural = false;
     _placeAt(pd, index);
-    if (_reorderPaint != null) pd.resetDrag();
+    if (_reorderPaint != null) {
+      final wasDisplaced = pd.displacementDx != 0.0 || pd.displacementDy != 0.0;
+      pd.resetDrag();
+      if (wasDisplaced) syncReorderCompositing();
+    }
     _checkDeclared(index);
   }
 
@@ -1968,7 +2038,12 @@ class RenderMzSliver extends RenderMzSliverBase
       if (oldIndex >= 0) {
         _releaseItemChild(oldIndex, child);
         _removeMounted(child);
-        if (_reorderPaint != null) pd.resetDrag();
+        if (_reorderPaint != null) {
+          final wasDisplaced =
+              pd.displacementDx != 0.0 || pd.displacementDy != 0.0;
+          pd.resetDrag();
+          if (wasDisplaced) syncReorderCompositing();
+        }
         _parked.add(child);
         _parkedSinceLayout.add(child);
         _leaveSemantics(child);
@@ -1999,8 +2074,10 @@ class RenderMzSliver extends RenderMzSliverBase
   void dropItemChild(int index, {RenderBox? expectedChild}) {
     final child = expectedChild ?? itemChildren[index];
     if (child == null) return;
+    var wasDisplaced = false;
     if (child.parentData case final MzSliverParentData pd) {
-      pd.releaseDragLayers();
+      wasDisplaced = pd.displacementDx != 0.0 || pd.displacementDy != 0.0;
+      pd.resetDrag();
     }
     if (index < 0) {
       _parked.remove(child);
@@ -2010,6 +2087,7 @@ class RenderMzSliver extends RenderMzSliverBase
       _removeMounted(child);
     }
     dropChild(child);
+    if (wasDisplaced) syncReorderCompositing();
   }
 
   @override
@@ -2141,10 +2219,12 @@ class RenderMzSliver extends RenderMzSliverBase
     _resetTransient();
     _transition?.dispose();
     _treeGuides?.dispose();
-    _reorderPaint?.dispose();
+    final reorderPaint = _reorderPaint;
     _transition = null;
     _treeGuides = null;
     _reorderPaint = null;
+    _reorderNeedsCompositing = false;
+    reorderPaint?.dispose();
     _anchor = null;
     _clearSpacing();
     _space = null;

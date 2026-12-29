@@ -87,16 +87,11 @@ final class MzRowCellPainter {
 
   /// The shader of the gradient the row's guides last painted with, and its
   /// place, for tests.
-  Shader? get debugCachedRestingShader => _restingShader;
-  Rect? get debugCachedRestingRect => _restingRect;
-  Shader? get debugCachedBranchShader => _branchShader;
-  Shader? _restingShader;
-  Gradient? _restingGradient;
-  Rect? _restingRect;
-  bool _restingMirrored = false;
-  Shader? _branchShader;
-  Gradient? _branchGradient;
-  Rect? _branchRect;
+  Shader? get debugCachedRestingShader => _resting?.$1;
+  Rect? get debugCachedRestingRect => _resting?.$3;
+  Shader? get debugCachedBranchShader => _branch?.$1;
+  (Shader, Gradient, Rect, bool)? _resting;
+  (Shader, Gradient, Rect)? _branch;
 
   /// Whether any minimized-strip clip layers are currently retained.
   bool get hasStripClips => _stripClips != null;
@@ -114,18 +109,13 @@ final class MzRowCellPainter {
   }
 
   void _disposeRestingShader() {
-    _restingShader?.dispose();
-    _restingShader = null;
-    _restingGradient = null;
-    _restingRect = null;
-    _restingMirrored = false;
+    _resting?.$1.dispose();
+    _resting = null;
   }
 
   void _disposeBranchShader() {
-    _branchShader?.dispose();
-    _branchShader = null;
-    _branchGradient = null;
-    _branchRect = null;
+    _branch?.$1.dispose();
+    _branch = null;
   }
 
   Shader? _restingShaderFor(
@@ -137,10 +127,9 @@ final class MzRowCellPainter {
       _disposeRestingShader();
       return null;
     }
-    if (_restingGradient == gradient &&
-        _restingRect == rect &&
-        _restingMirrored == mirrored) {
-      return _restingShader;
+    if (_resting case (final s, final g, final r, final m)
+        when g == gradient && r == rect && m == mirrored) {
+      return s;
     }
     _disposeRestingShader();
     final shader =
@@ -155,10 +144,7 @@ final class MzRowCellPainter {
                   )
                 : gradient)
             .createShader(rect);
-    _restingGradient = gradient;
-    _restingRect = rect;
-    _restingMirrored = mirrored;
-    return _restingShader = shader;
+    return (_resting = (shader, gradient, rect, mirrored)).$1;
   }
 
   Shader? _branchShaderFor(Gradient? gradient, Rect rect) {
@@ -166,14 +152,12 @@ final class MzRowCellPainter {
       _disposeBranchShader();
       return null;
     }
-    if (_branchGradient == gradient && _branchRect == rect) {
-      return _branchShader;
+    if (_branch case (final s, final g, final r)
+        when g == gradient && r == rect) {
+      return s;
     }
     _disposeBranchShader();
-    final shader = gradient.createShader(rect);
-    _branchGradient = gradient;
-    _branchRect = rect;
-    return _branchShader = shader;
+    return (_branch = (gradient.createShader(rect), gradient, rect)).$1;
   }
 
   /// The minimized columns' strips (R17.1): one plain fill

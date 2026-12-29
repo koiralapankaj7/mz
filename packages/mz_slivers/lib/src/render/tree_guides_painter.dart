@@ -54,6 +54,7 @@ final class MzSliverTreeGuidesController {
   int _lastVisibleLast = -1;
 
   bool _attached = false;
+  bool _disposed = false;
   bool _inPaint = false;
   bool _isRepeating = false;
   bool _pausedOffscreen = false;
@@ -198,7 +199,7 @@ final class MzSliverTreeGuidesController {
     _hoveredIndex = null;
     _hoveredLevel = null;
     _cellHoverTarget = null;
-    if (callback == null) return;
+    if (_disposed || callback == null) return;
     final scheduled = _pendingHoverExit != null;
     _pendingHoverExit = callback;
     if (!scheduled) {
@@ -209,13 +210,16 @@ final class MzSliverTreeGuidesController {
   void _flushDeferredHoverExit(Duration _) {
     final cb = _pendingHoverExit;
     _pendingHoverExit = null;
+    if (_disposed || !_attached) return;
     if (cb != null && _hoveredIndex == null && _hoveredLevel == null) {
       cb(null, null);
     }
   }
 
   void dispose() {
+    _disposed = true;
     _attached = false;
+    _pendingHoverExit = null;
     _repaintListenable?.removeListener(_onExternalRepaint);
     _repaintListenable = null;
     _glowController?.dispose();
@@ -517,6 +521,7 @@ final class MzSliverTreeGuidesController {
   }
 
   void _onHover(int index, int? level) {
+    if (_disposed || !_attached) return;
     _pendingHoverExit = null;
     if (index < 0 || index >= _sliver.itemCount) return;
     if (_hoveredIndex == index && _hoveredLevel == level) return;
@@ -536,6 +541,7 @@ final class MzSliverTreeGuidesController {
   }
 
   void _onExit() {
+    if (_disposed || !_attached) return;
     _pendingHoverExit = null;
     if (_hoveredIndex == null && _hoveredLevel == null) return;
     _hoveredIndex = null;

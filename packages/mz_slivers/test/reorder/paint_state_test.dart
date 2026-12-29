@@ -20,6 +20,7 @@ void main() {
   group('ghost overlap', _runSection2);
   group('line indicator device pixels', _runSection3);
   group('paint state edge branches', _runSection4);
+  group('compositing during drag reorder', _runSection5);
 }
 
 // ---- paint state (from paint_state_test.dart) ----
@@ -657,6 +658,314 @@ void _runSection4() {
       paint
         ..setItemDisplacement(0, 0, 0)
         ..setItemSourceMode(1, null, 1);
+    },
+  );
+}
+
+List<Layer> _layerAncestors(Layer layer) {
+  final result = <Layer>[];
+  for (var cur = layer.parent; cur != null; cur = cur.parent) {
+    result.add(cur);
+  }
+  return result;
+}
+
+void _runSection5() {
+  testWidgets(
+    'addRepaintBoundaries: false enables compositing during drag reorder so '
+    'clip layers wrap ghost and displaced layers without escape',
+    (tester) async {
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+      final sliverKey = GlobalKey<MzSliverState>();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: 350,
+                child: CustomScrollView(
+                  controller: scrollController,
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.zero,
+                      sliver: MzSliver(
+                        key: sliverKey,
+                        addRepaintBoundaries: false,
+                        addAutomaticKeepAlives: false,
+                        sectionDecoration: MzSectionDecoration(
+                          includeHeader: false,
+                          followsPin: true,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFFFFF),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                        ),
+                        delegate: testIndexed(
+                          itemCount: 12,
+                          idAt: (i) => i == 0 ? 'h0' : 'r$i',
+                          kindAt: (i) =>
+                              i == 0 ? TestRowKind.header : TestRowKind.item,
+                          sectionIdAt: (i) => i == 0 ? null : 'h0',
+                          extentAt: (i) => i == 0 ? 40 : 50,
+                          itemBuilder: (_, i) => ColoredBox(
+                            color: i == 0
+                                ? const Color(0xFFEEEEEE)
+                                : const Color(0xFFDDDDFF),
+                            child: SizedBox(
+                              height: i == 0 ? 40 : 50,
+                              child: Center(
+                                child: Text(i == 0 ? 'h0' : 'r$i'),
+                              ),
+                            ),
+                          ),
+                        ),
+                        reorder: MzReorderConfig(
+                          onReorder: (_) {},
+                          longPressEnabled: true,
+                          dragSourceMode: MzDragSourceMode.ghost,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Scroll to 48 so header h0 is held pinned at [0..40], r2 sits at
+      // y = [42..92] (inside the top 12px rounded corner of the card), and r3
+      // sits at y = [92..142] (center 117).
+      scrollController.jumpTo(48);
+      await tester.pump();
+
+      final renderSliver = tester.renderObject<RenderMzSliver>(
+        find.byKey(sliverKey),
+      );
+      final sliverPadding = tester.renderObject<RenderSliverPadding>(
+        find.byType(SliverPadding),
+      );
+      final viewport = tester.renderObject<RenderViewport>(
+        find.byType(Viewport),
+      );
+
+      // At rest: zero compositing overhead on the sliver and its non-boundary
+      // ancestor sliver, and no self ClipRectLayer pushed.
+      expect(renderSliver.alwaysNeedsCompositing, isFalse);
+      expect(renderSliver.needsCompositing, isFalse);
+      expect(sliverPadding.needsCompositing, isFalse);
+      expect(renderSliver.debugSelfClipLayer, isNull);
+
+      // Pick up r3 (at y = 92..142 -> center y = 117) in ghost mode.
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('r3').first),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+
+      // Ghost pickup immediately turns compositing on for both the sliver and
+      // enclosing slivers/viewport, wrapping the ghost OpacityLayer in clip
+      // layers.
+      expect(renderSliver.alwaysNeedsCompositing, isTrue);
+      expect(renderSliver.needsCompositing, isTrue);
+      expect(sliverPadding.needsCompositing, isTrue);
+      expect(viewport.needsCompositing, isTrue);
+      final selfClipOnPickup = renderSliver.debugSelfClipLayer;
+      expect(selfClipOnPickup, isA<ClipRectLayer>());
+
+      final pd3 =
+          renderSliver.itemChildren[3]!.parentData! as MzSliverParentData;
+      final ghostOnPickup = pd3.ghostLayer.layer;
+      expect(ghostOnPickup, isA<OpacityLayer>());
+      final pickupAncestors = _layerAncestors(ghostOnPickup!);
+      expect(pickupAncestors, contains(selfClipOnPickup));
+      expect(
+        pickupAncestors.whereType<ClipRectLayer>().any(
+          (l) => !identical(l, selfClipOnPickup) && l.clipRect!.top == 40.0,
+        ),
+        isTrue,
+        reason: 'ghost OpacityLayer must be wrapped inside _rowsClipLayer',
+      );
+
+      // Drag r3 upward by 45px into r2's first half (proxyStart = 47 inside
+      // r2's [42..67], keeping proxy top > 40 so auto-scroll does not unwind
+      // the pinned header): r2 displaces down (OffsetLayer) and ghost r3
+      // displaces up onto y = [42..92] inside the pinned edge and top rounded
+      // section corners (OffsetLayer + OpacityLayer inside ClipRRectLayer ->
+      // _rowsClipLayer -> _selfClipLayer).
+      await gesture.moveBy(const Offset(0, -45));
+      await tester.pumpAndSettle();
+
+      expect(scrollController.offset, 48.0);
+      expect(renderSliver.alwaysNeedsCompositing, isTrue);
+      expect(renderSliver.needsCompositing, isTrue);
+      expect(sliverPadding.needsCompositing, isTrue);
+      expect(viewport.needsCompositing, isTrue);
+      final selfClip = renderSliver.debugSelfClipLayer!;
+      expect(selfClip, isA<ClipRectLayer>());
+
+      final pd2 =
+          renderSliver.itemChildren[2]!.parentData! as MzSliverParentData;
+      final displace2 = pd2.displaceLayerOrNull?.layer;
+      expect(displace2, isA<OffsetLayer>());
+      final displace2Ancestors = _layerAncestors(displace2!);
+      expect(displace2Ancestors, contains(selfClip));
+      expect(
+        displace2Ancestors.whereType<ClipRectLayer>().any(
+          (l) => !identical(l, selfClip) && l.clipRect!.top == 40.0,
+        ),
+        isTrue,
+        reason:
+            'displaced sibling OffsetLayer must be clipped under pinned header',
+      );
+
+      final displace3 = pd3.displaceLayerOrNull?.layer;
+      final ghost3 = pd3.ghostLayer.layer;
+      expect(displace3, isA<OffsetLayer>());
+      expect(ghost3, isA<OpacityLayer>());
+      final ghost3Ancestors = _layerAncestors(ghost3!);
+      expect(ghost3Ancestors, contains(displace3));
+      expect(ghost3Ancestors, contains(selfClip));
+      expect(
+        ghost3Ancestors.whereType<ClipRRectLayer>(),
+        isNotEmpty,
+        reason:
+            'ghost displaced onto section corner must stay inside '
+            'ClipRRectLayer',
+      );
+      expect(
+        ghost3Ancestors.whereType<ClipRectLayer>().any(
+          (l) => !identical(l, selfClip) && l.clipRect!.top == 40.0,
+        ),
+        isTrue,
+        reason: 'ghost displaced toward pinned header must stay inside clip',
+      );
+
+      // End drag: compositing and self clip layer return to off at rest.
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(renderSliver.alwaysNeedsCompositing, isFalse);
+      expect(renderSliver.needsCompositing, isFalse);
+      expect(sliverPadding.needsCompositing, isFalse);
+      expect(renderSliver.debugSelfClipLayer, isNull);
+    },
+  );
+
+  testWidgets(
+    'addRepaintBoundaries: false toggles compositing for hidden-mode '
+    'displacements, companion ghosts, reorder disable, and child drops',
+    (tester) async {
+      final sliverKey = GlobalKey<MzSliverState>();
+      var itemCount = 6;
+      MzReorderConfig? reorder = MzReorderConfig(
+        onReorder: (_) {},
+        longPressEnabled: true,
+      );
+
+      Widget buildApp() => MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 300,
+            child: CustomScrollView(
+              slivers: [
+                MzSliver(
+                  key: sliverKey,
+                  addRepaintBoundaries: false,
+                  addAutomaticKeepAlives: false,
+                  delegate: testIndexed(
+                    itemCount: itemCount,
+                    idAt: (i) => i == 0 ? 'h0' : 'r$i',
+                    kindAt: (i) =>
+                        i == 0 ? TestRowKind.header : TestRowKind.item,
+                    sectionIdAt: (i) => i == 0 ? null : 'h0',
+                    extentAt: (_) => 50,
+                    itemBuilder: (_, i) => SizedBox(
+                      height: 50,
+                      child: Center(child: Text(i == 0 ? 'h0' : 'r$i')),
+                    ),
+                  ),
+                  reorder: reorder,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildApp());
+      final renderSliver = tester.renderObject<RenderMzSliver>(
+        find.byKey(sliverKey),
+      );
+      expect(renderSliver.alwaysNeedsCompositing, isFalse);
+      expect(renderSliver.needsCompositing, isFalse);
+
+      // 1. Hidden mode: displacing sibling enables compositing, disabling
+      // reorder mid-drag clears it cleanly.
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('r1').first),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      for (var i = 0; i < 5; i++) {
+        await gesture.moveBy(const Offset(0, 12));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+
+      expect(renderSliver.alwaysNeedsCompositing, isTrue);
+      expect(renderSliver.needsCompositing, isTrue);
+      final pd2 =
+          renderSliver.itemChildren[2]!.parentData! as MzSliverParentData;
+      expect(pd2.displaceLayerOrNull?.layer, isA<OffsetLayer>());
+      expect(
+        _layerAncestors(pd2.displaceLayerOrNull!.layer!),
+        contains(renderSliver.debugSelfClipLayer),
+      );
+
+      reorder = null;
+      await tester.pumpWidget(buildApp());
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(renderSliver.alwaysNeedsCompositing, isFalse);
+      expect(renderSliver.needsCompositing, isFalse);
+
+      // 2. Companion items in hidden mode: translucent companions enable
+      // compositing immediately on pickup and clear on drop.
+      reorder = MzReorderConfig(
+        onReorder: (_) {},
+        longPressEnabled: true,
+        dragSetOf: (i) => i == 1 ? [1, 2] : [i],
+      );
+      await tester.pumpWidget(buildApp());
+      expect(renderSliver.needsCompositing, isFalse);
+
+      final compGesture = await tester.startGesture(
+        tester.getCenter(find.text('r1').first),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(renderSliver.alwaysNeedsCompositing, isTrue);
+      expect(renderSliver.needsCompositing, isTrue);
+      await compGesture.up();
+      await tester.pumpAndSettle();
+      expect(renderSliver.alwaysNeedsCompositing, isFalse);
+      expect(renderSliver.needsCompositing, isFalse);
+
+      // 3. Dropping a displaced child clears tracked compositing state.
+      renderSliver.reorderPaint!.setItemDisplacement(5, 0, 20);
+      await tester.pump();
+      expect(renderSliver.alwaysNeedsCompositing, isTrue);
+      expect(renderSliver.needsCompositing, isTrue);
+
+      itemCount = 4;
+      await tester.pumpWidget(buildApp());
+      await tester.pump();
+      expect(renderSliver.alwaysNeedsCompositing, isFalse);
+      expect(renderSliver.needsCompositing, isFalse);
     },
   );
 }

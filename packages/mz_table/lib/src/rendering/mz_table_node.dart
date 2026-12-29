@@ -929,8 +929,8 @@ class RenderMzTableNode extends RenderSliver
         ).dx;
         final hc = r0.visibleClipOf(sol, c0.region);
         final (l, r) = (
-          math.max(dx + place.$1, hc.left),
-          math.min(dx + place.$1 + place.$2, hc.right),
+          dx + math.max(place.$1, hc.left),
+          dx + math.min(place.$1 + place.$2, hc.right),
         );
         if (r <= l) continue;
         final shown = run

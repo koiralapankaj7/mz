@@ -178,12 +178,16 @@ const _allowed = <String, Map<String, Allowed>>{
           'that disable it across sibling and nested subtrees',
     ),
     'addPostFrameCallback': (
-      1,
-      'Flutter Web SemanticTextField calls DomElement.focusWithoutScroll '
+      2,
+      '1) Flutter Web SemanticTextField calls DomElement.focusWithoutScroll '
           'during PipelineOwner.flushSemantics(), synchronously notifying '
           'FocusManager highlight-mode listeners; deferring _marks.value++ '
           'out of persistentCallbacks avoids re-entrant '
-          'markNeedsSemanticsUpdate()',
+          'markNeedsSemanticsUpdate(); '
+          '2) shrinking rowCount below _guideHover.index in didUpdateWidget / '
+          '_rowsChanged defers onGuideHover(null, null) post-frame (guarded by '
+          'mounted && _guideHover?.index == null) so parents calling setState '
+          'inside onGuideHover do not throw setState-during-build',
     ),
     'schedulerPhase': (
       1,

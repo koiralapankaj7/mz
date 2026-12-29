@@ -2382,8 +2382,14 @@ class CollectionController<T> with ChangeListenable {
   // An item that [edit] deletes takes along its tick, but for one the app gave
   // to the selection, and what is laid over it. After an edit that throws
   // nothing is deleted.
-  R _deleting<R>(Set<String> keys, R Function() edit) {
-    if (_selection.isEmpty && overlay == null) return edit();
+  R _deleting<R>(
+    Set<String> keys,
+    R Function() edit, {
+    bool notifyOverlay = true,
+  }) {
+    if (_selection.isEmpty && (!notifyOverlay || overlay == null)) {
+      return edit();
+    }
     final tells = keys.any(_source.containsKey);
     return batch(() {
       final result = edit();
@@ -2391,7 +2397,7 @@ class CollectionController<T> with ChangeListenable {
         for (final key in keys)
           if (!_source.containsKey(key)) key,
       ], notify: !tells);
-      overlay?.removed(keys);
+      if (notifyOverlay) overlay?.removed(keys);
       return result;
     });
   }
@@ -2476,6 +2482,7 @@ class CollectionController<T> with ChangeListenable {
     final hasNew = _source.containsKey(newKey);
     batch(() {
       final parent = _places.loadedParents[key];
+      final deferOverlay = overlay != null && _keyListeners.isNotEmpty;
       final isThere = _selection.rekey(
         _heldItems,
         key,
@@ -2483,17 +2490,86 @@ class CollectionController<T> with ChangeListenable {
         item,
         hasNew: hasNew,
         () {
-          if (hasNew) remove(newKey);
-          final index = sourceIndexOf(key);
-          remove(key);
+          var index = sourceIndexOf(key);
+          if (hasNew) {
+            if (sourceIndexOf(newKey) < index) index--;
+            final removed = {newKey, key};
+            _deleting(
+              removed,
+              () => _removeAll(removed),
+              notifyOverlay: false,
+            );
+          } else {
+            _deleting({key}, () => _remove(key), notifyOverlay: false);
+          }
           if (parent != null) _places.loadedParents[newKey] = parent;
           _expansion.renameBranch(key, newKey);
-          return insert(index, item);
+          if (!deferOverlay) {
+            if (_insertLaidAt(index, newKey, item)) return true;
+            if (parent != null) _places.loadedParents.remove(newKey);
+            return false;
+          }
+          final checkpoint = _selection.rekeyDeferredCount(_heldItems);
+          _insertAt(index, item);
+          _tellNewKey(key, newKey);
+          if (_isDisposed || !_source.containsKey(newKey)) return false;
+          if (!identical(_source[newKey], item)) return true;
+          final ({T item})? laid;
+          try {
+            laid = _layOne(newKey, item);
+          } on Object {
+            if (!_isDisposed &&
+                _source.containsKey(newKey) &&
+                identical(_source[newKey], item)) {
+              _remove(newKey);
+              _selection.truncateRekeyDeferred(_heldItems, checkpoint);
+            }
+            rethrow;
+          }
+          if (laid == null) {
+            _remove(newKey);
+            _selection.truncateRekeyDeferred(_heldItems, checkpoint);
+            return false;
+          }
+          if (!identical(laid.item, item)) {
+            try {
+              _replace(_source.positionOf(newKey)!, laid.item);
+            } on Object {
+              if (!_isDisposed &&
+                  _source.containsKey(newKey) &&
+                  identical(_source[newKey], item)) {
+                _remove(newKey);
+                _selection.truncateRekeyDeferred(_heldItems, checkpoint);
+              }
+              rethrow;
+            }
+          }
+          _storeNested(item);
+          return true;
         },
       );
-      if (isThere) _tellNewKey(key, newKey);
+      if (!deferOverlay && isThere) _tellNewKey(key, newKey);
     });
     return true;
+  }
+
+  void _insertAt(int index, T item) {
+    if (_patchInsert(item, at: index)) return;
+    _commitItems([..._source.items]..insert(index, item), .added);
+  }
+
+  bool _insertLaidAt(int index, String key, T item) {
+    final laid = _layOne(key, item);
+    if (laid == null) return false;
+    _withNested(item, () => _insertAt(index, laid.item));
+    return true;
+  }
+
+  void _storeNested(T item) {
+    if (flatten == null) return;
+    final nested = _flatten([item], replaces: false).skip(1).toList();
+    if (nested.isEmpty && !_structure.isNestedAnew) return;
+    _applyDiff(_lay(_prepare(nested)), const {});
   }
 
   // Tells all, also when one of them throws: each keeps something by the key.

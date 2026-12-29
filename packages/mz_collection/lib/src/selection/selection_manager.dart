@@ -268,6 +268,33 @@ class SelectionManager with ChangeListenable {
     return null;
   }
 
+  /// Number of lifecycle callbacks currently deferred by the active rekey
+  /// guard for [held], or `0` if none is active.
+  @internal
+  int rekeyDeferredCount(HeldItems held) {
+    for (var i = _rekeyGuards.length - 1; i >= 0; i--) {
+      if (_rekeyGuards[i].held == held) {
+        return _rekeyGuards[i].deferred.length;
+      }
+    }
+    return 0;
+  }
+
+  /// Discards deferred lifecycle callbacks recorded for [held] at or after
+  /// [count] (used when rolling back a transient insert whose overlay hid it).
+  @internal
+  void truncateRekeyDeferred(HeldItems held, int count) {
+    for (var i = _rekeyGuards.length - 1; i >= 0; i--) {
+      final guard = _rekeyGuards[i];
+      if (guard.held == held) {
+        if (count < guard.deferred.length) {
+          guard.deferred.length = count;
+        }
+        return;
+      }
+    }
+  }
+
   int _version = 0;
 
   /// A number bumped once by every change to any scope's selection (also
@@ -1088,10 +1115,13 @@ class SelectionManager with ChangeListenable {
       }
     });
     if (kept != null && hasSelected) {
-      if (_items.containsKey(key) || !identical(_items[newKey]?.item, item)) {
+      final stored = held();
+      final keptItem = stored.containsKey(newKey) ? stored[newKey] : item;
+      if (_items.containsKey(key) ||
+          !identical(_items[newKey]?.item, keptItem)) {
         changed = true;
       }
-      _items[newKey] = (item: item, keeper: kept.keeper);
+      _items[newKey] = (item: keptItem, keeper: kept.keeper);
     }
     _tidy([key, newKey]);
     if (changed) _changed(null);

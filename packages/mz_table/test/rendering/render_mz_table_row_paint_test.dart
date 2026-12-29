@@ -2059,6 +2059,151 @@ void main() {
         expect(gradDraws.single.$3.debugDisposed, isTrue);
       },
     );
+
+    testWidgets(
+      'ghost-mode column drag on clipped non-composited widget cell '
+      'composites inside ClipRectLayer and resets needsCompositing at rest',
+      (tester) async {
+        final horizontal = ScrollController();
+        addTearDown(horizontal.dispose);
+        var mode = MzDragSourceMode.ghost;
+        late StateSetter rebuild;
+
+        await pumpApp(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return MzTable.builder(
+                rowCount: 3,
+                rowKey: (i) => i,
+                itemExtent: 40,
+                horizontalDetails: ScrollableDetails.horizontal(
+                  controller: horizontal,
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'pin',
+                    title: 'Pin',
+                    width: const MzColumnWidth.fixed(100),
+                    pin: MzColumnPin.leading,
+                    text: (i) => 'P$i',
+                  ),
+                  MzColumn(
+                    id: 'w1',
+                    title: 'W1',
+                    width: const MzColumnWidth.fixed(120),
+                    addRepaintBoundaries: false,
+                    cellBuilder: (_, _) =>
+                        const ColoredBox(color: Color(0xFF00AA00)),
+                  ),
+                  MzColumn(
+                    id: 'w2',
+                    title: 'W2',
+                    width: const MzColumnWidth.fixed(120),
+                    addRepaintBoundaries: false,
+                    cellBuilder: (_, _) =>
+                        const ColoredBox(color: Color(0xFF0000AA)),
+                  ),
+                  MzColumn(
+                    id: 'w3',
+                    title: 'W3',
+                    width: const MzColumnWidth.fixed(120),
+                    addRepaintBoundaries: false,
+                    cellBuilder: (_, _) =>
+                        const ColoredBox(color: Color(0xFFAA0000)),
+                  ),
+                ],
+                columnReordering: MzColumnReordering(
+                  sourceMode: mode,
+                  displaceColumns: false,
+                  onReorder: (_) {},
+                ),
+              );
+            },
+          ),
+          size: const Size(260, 200),
+        );
+
+        RenderMzTableRow row0() => rowsOf(
+          tester,
+          role: MzTableRowRole.data,
+        ).firstWhere((r) => r.index == 0);
+
+        List<OpacityLayer> ghostOpacityLayers() {
+          final found = <OpacityLayer>[];
+          void walk(Layer layer) {
+            if (layer is OpacityLayer && layer.alpha == 90) found.add(layer);
+            if (layer is ContainerLayer) {
+              for (var c = layer.firstChild; c != null; c = c.nextSibling) {
+                walk(c);
+              }
+            }
+          }
+
+          walk(tester.binding.renderViews.first.debugLayer!);
+          return found;
+        }
+
+        // At rest (unscrolled and scrolled/clipped), needsCompositing is false.
+        expect(row0().needsCompositing, isFalse);
+        horizontal.jumpTo(40);
+        await tester.pump();
+        expect(row0().needsCompositing, isFalse);
+        expect(ghostOpacityLayers(), isEmpty);
+
+        // Start ghost drag on clipped body widget column 'w1'.
+        final gesture = await tester.startGesture(
+          cellRect(tester, headerRow(), 'w1')!.center,
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.moveBy(const Offset(20, 0));
+        await tester.pump();
+
+        expect(row0().needsCompositing, isTrue);
+        final ghosts = ghostOpacityLayers();
+        expect(ghosts, hasLength(3));
+        for (final opacity in ghosts) {
+          ClipRectLayer? bodyClip;
+          for (var p = opacity.parent; p != null; p = p.parent) {
+            if (p is ClipRectLayer &&
+                p.clipRect != null &&
+                p.clipRect!.left >= 100.0 &&
+                p.clipRect!.right <= 260.0) {
+              bodyClip = p;
+              break;
+            }
+          }
+          expect(
+            bodyClip,
+            isNotNull,
+            reason:
+                'ghost OpacityLayer must stay inside body ClipRectLayer '
+                'clear of the 100px leading pinned column',
+          );
+          // Subsequent widget cell ('w2') paints as a sibling inside the same
+          // body ClipRectLayer, never escaping over the pinned column.
+          expect(opacity.nextSibling, isA<PictureLayer>());
+        }
+
+        // Switching sourceMode to hidden drops compositing; ghost restores it.
+        rebuild(() => mode = MzDragSourceMode.hidden);
+        await tester.pump();
+        expect(row0().needsCompositing, isFalse);
+        expect(ghostOpacityLayers(), isEmpty);
+
+        rebuild(() => mode = MzDragSourceMode.ghost);
+        await tester.pump();
+        expect(row0().needsCompositing, isTrue);
+        expect(ghostOpacityLayers(), hasLength(3));
+
+        // Ending the drag restores needsCompositing == false and clears layers.
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(row0().needsCompositing, isFalse);
+        expect(ghostOpacityLayers(), isEmpty);
+      },
+    );
   });
 }
 

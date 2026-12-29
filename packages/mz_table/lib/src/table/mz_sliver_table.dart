@@ -1530,11 +1530,19 @@ class _MzSliverTableState extends State<MzSliverTable>
           mzDebugCheckRowKeys(delegate, _followsData(widget)),
       'a table whose features follow data has row keys',
     );
+    _syncGuidesAfterRowChange();
+  }
+
+  void _syncGuidesAfterRowChange() {
     final guides = _resolvedTreeGuides(theme);
     if (_guideHover case final gh?) {
-      if (gh.index case final hi? when hi >= delegate.rowCount) {
-        if (gh.setHover(null, null)) {
-          guides?.onGuideHover?.call(null, null);
+      if (gh.index case final hi? when hi >= widget.delegate.rowCount) {
+        if (gh.setHover(null, null) && guides?.onGuideHover != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _guideHover?.index == null) {
+              _resolvedTreeGuides(theme)?.onGuideHover?.call(null, null);
+            }
+          });
         }
       } else {
         gh.span = _computeGuideSpan(guides, gh.index, gh.level);
@@ -1834,17 +1842,7 @@ class _MzSliverTableState extends State<MzSliverTable>
       _controller?.existingDraft,
       () => _screenStateFollows(rows: true),
     );
-    final guides = _resolvedTreeGuides(theme);
-    if (_guideHover case final gh?) {
-      if (gh.index case final hi? when hi >= widget.delegate.rowCount) {
-        if (gh.setHover(null, null)) {
-          guides?.onGuideHover?.call(null, null);
-        }
-      } else {
-        gh.span = _computeGuideSpan(guides, gh.index, gh.level);
-      }
-    }
-    _syncGuideGlow(guides, rescan: true);
+    _syncGuidesAfterRowChange();
   });
 
   // ---- Pointer input (MzRowGestureBuilder) -------------------------------

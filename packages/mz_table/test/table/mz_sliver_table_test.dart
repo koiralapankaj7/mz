@@ -2384,7 +2384,154 @@ void main() {
         expect(h2, greaterThan(h1));
       },
     );
+
+    testWidgets(
+      'shrinking rowCount below hovered tree guide defers onGuideHover(null, '
+      'null) without setState-during-build and guards dispose/re-hover',
+      (tester) async {
+        // 1. didUpdateWidget path: parent calls setState inside onGuideHover.
+        int? hovered;
+        final events = <(int?, int?)>[];
+        var rowCount = 10;
+        late StateSetter rebuildParent;
+
+        await pumpApp(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuildParent = setState;
+              return MzTable.builder(
+                rowCount: rowCount,
+                rowKey: (i) => i,
+                itemExtent: 30,
+                treeAt: (i) => MzTreeNode(
+                  depth: i == 0 ? 0 : 1,
+                  hasChildren: i == 0,
+                  expanded: i == 0,
+                ),
+                tree: MzTableTree(
+                  guides: MzTreeGuides.solid(
+                    onGuideHover: (i, l) {
+                      setState(() {
+                        hovered = i;
+                        events.add((i, l));
+                      });
+                    },
+                  ),
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'name',
+                    title: 'Name',
+                    width: const MzColumnWidth.fixed(200),
+                    text: (i) => 'Row $i',
+                  ),
+                ],
+              );
+            },
+          ),
+          size: const Size(300, 400),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getRect(dataRow(9)).center);
+        await tester.pump();
+        expect(hovered, 9);
+
+        // Shrink rowCount from 10 to 5 via setState -> didUpdateWidget must
+        // NOT invoke onGuideHover synchronously during build.
+        rebuildParent(() => rowCount = 5);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.pump();
+        expect(hovered, isNull);
+        expect(events.last, (null, null));
+
+        // 2. Unmounting before the deferred post-frame callback runs must NOT
+        // invoke onGuideHover or throw setState-after-dispose.
+        final delegate = _TreeLiveRows(10);
+        addTearDown(delegate.dispose);
+        var hostMounted = true;
+        var calledAfterDispose = false;
+        int? liveHovered;
+
+        Widget buildLiveHost() => MzTable(
+          delegate: delegate,
+          itemExtent: 30,
+          tree: MzTableTree(
+            guides: MzTreeGuides.solid(
+              onGuideHover: (i, l) {
+                if (!hostMounted) calledAfterDispose = true;
+                liveHovered = i;
+              },
+            ),
+          ),
+          columns: [
+            MzColumn(
+              id: 'name',
+              title: 'Name',
+              width: const MzColumnWidth.fixed(200),
+              text: (i) => 'Row $i',
+            ),
+          ],
+        );
+
+        await pumpApp(tester, buildLiveHost(), size: const Size(300, 400));
+        await mouse.moveTo(tester.getRect(dataRow(9)).center);
+        await tester.pump();
+        expect(liveHovered, 9);
+
+        // Shrink delegate (queues post-frame callback), then immediately
+        // unmount before the callback fires.
+        delegate.setCount(5);
+        hostMounted = false;
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+        expect(calledAfterDispose, isFalse);
+
+        // 3. Re-hovering another row before the deferred callback runs must
+        // NOT be clobbered by a stale (null, null) callback.
+        hostMounted = true;
+        delegate.setCount(10);
+        await pumpApp(tester, buildLiveHost(), size: const Size(300, 400));
+        await mouse.moveTo(tester.getRect(dataRow(9)).center);
+        await tester.pump();
+        expect(liveHovered, 9);
+
+        delegate.setCount(5);
+        await mouse.moveTo(tester.getRect(dataRow(2)).center);
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(liveHovered, 2);
+      },
+    );
   });
+}
+
+class _TreeLiveRows extends MzTableDelegate with ChangeNotifier {
+  _TreeLiveRows(this._count);
+  int _count;
+
+  void setCount(int next) {
+    _count = next;
+    notifyListeners();
+  }
+
+  @override
+  int get rowCount => _count;
+
+  @override
+  Object? rowKey(int row) => row;
+
+  @override
+  MzTreeNode? treeAt(int row) => MzTreeNode(
+    depth: row == 0 ? 0 : 1,
+    hasChildren: row == 0,
+    expanded: row == 0,
+  );
 }
 
 /// A delegate the test changes in place and that notifies, as a
