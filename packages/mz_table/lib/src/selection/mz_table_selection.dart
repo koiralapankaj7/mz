@@ -1135,7 +1135,7 @@ mixin MzCellRangePress {
     var covered = false;
     void visit(RenderObject child) {
       if (covered || child is RenderMzTableNode) return;
-      if (child is! RenderMzTableRow) return child.visitChildren(visit);
+      if (child is! RenderMzTableRow) return mzVisitPainted(child, visit);
       if (!(mzGlobalRectOf(child)?.contains(position) ?? false)) return;
       if (child.role != MzTableRowRole.data) {
         covered = true;
@@ -1150,7 +1150,7 @@ mixin MzCellRangePress {
       }
     }
 
-    _rowsBox(context)?.visitChildren(visit);
+    if (_rowsBox(context) case final box?) mzVisitPainted(box, visit);
     return covered ? null : _cellInRow(context, data, position);
   }
 
@@ -1357,14 +1357,14 @@ mixin MzCellRangePress {
     var distance = double.infinity;
     void visit(RenderObject child) {
       if (child is RenderMzTableNode) return;
-      if (child is! RenderMzTableRow) return child.visitChildren(visit);
+      if (child is! RenderMzTableRow) return mzVisitPainted(child, visit);
       final rect = mzGlobalRectOf(child);
       if (child.role != MzTableRowRole.data || rect == null) return;
       final away = math.max(rect.top - position.dy, position.dy - rect.bottom);
       if (away < distance) (nearest, distance) = (child, away);
     }
 
-    _rowsBox(context)?.visitChildren(visit);
+    if (_rowsBox(context) case final box?) mzVisitPainted(box, visit);
     return _cellInRow(context, nearest, position);
   }
 

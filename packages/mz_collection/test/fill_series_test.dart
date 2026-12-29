@@ -186,6 +186,51 @@ void main() {
     expect(fillSeries(['a,b'], 2), ['a,b', 'a,b']);
   });
 
+  test('hex-prefixed strings do not crash or parse as decimal numbers', () {
+    expect(fillSeries(['0xFE', '0xFF'], 3), ['0xFE', '0xFF', '0xFE']);
+    expect(fillSeries(['0xBEEF', '0xCAFE'], 3), ['0xBEEF', '0xCAFE', '0xBEEF']);
+    expect(fillSeries(['0x0E', '0x0F'], 3), ['0x0E', '0x0F', '0x0E']);
+    expect(fillSeries(['-0xFE', '-0xFF'], 3), ['-0xFE', '-0xFF', '-0xFE']);
+    expect(fillSeries(['0xFE'], 2), ['0xFE', '0xFE']);
+    // Trailing-digit hex strings stay prefixed text rather than decimal 48, 64.
+    expect(fillSeries(['0x10', '0x20'], 2), ['0x30', '0x40']);
+    expect(fillSeries(['0X10', '0X20'], 2), ['0X30', '0X40']);
+  });
+
+  test('extreme scientific exponents repeat cleanly without throwing', () {
+    expect(fillSeries(['1e-99999999999999999999', '2'], 3), [
+      '1e-99999999999999999999',
+      '2',
+      '1e-99999999999999999999',
+    ]);
+    expect(fillSeries(['1e+99999999999999999999', '2'], 3), [
+      '1e+99999999999999999999',
+      '2',
+      '1e+99999999999999999999',
+    ]);
+    expect(fillSeries(['0e+99999999999999999999', '2'], 3), [
+      '0e+99999999999999999999',
+      '2',
+      '0e+99999999999999999999',
+    ]);
+    expect(fillSeries(['1e-9223372036854775808', '2'], 3), [
+      '1e-9223372036854775808',
+      '2',
+      '1e-9223372036854775808',
+    ]);
+  });
+
+  test(
+    'valid scientific notation, decimals and grouped numbers still fill',
+    () {
+      expect(fillSeries(['1e-2', '2e-2'], 2), ['0.03', '0.04']);
+      expect(fillSeries(['1.5E-3', '2.0E-3'], 2), ['0.0025', '0.0030']);
+      expect(fillSeries(['.5', '1.0'], 2), ['1.5', '2.0']);
+      expect(fillSeries([' 1.5 ', ' 2.5 '], 2), ['3.5', '4.5']);
+      expect(fillSeries(['1,250.5', '1,500.5'], 2), ['1,750.5', '2,000.5']);
+    },
+  );
+
   group('values', () {
     test('integers continue their step as integers', () {
       expect(fillSeries([1, 2], 3), [3, 4, 5]);

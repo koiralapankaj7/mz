@@ -171,6 +171,70 @@ void main() {
       }
     });
 
+    test('out-of-range years, 10-digit numbers and boundary dates never throw '
+        'ArgumentError', () {
+      for (final text in [
+        '4155550199',
+        '9001230101',
+        '2757610101',
+        '999999-01-01',
+        '-999999-01-01',
+        '+275761-01-01',
+        '-271822-01-01',
+        '300000-01-01',
+        '584942-01-01',
+        '+275760-09-14',
+        '-271821-04-19',
+        '+275760-09-13T01:00:00+05:00',
+        '-271821-04-19T23:00:00-02:00',
+        '2026-02-31',
+        '2026-01-00',
+        '2026-03-07T24:00',
+        '4155550199..2026-01-01',
+        '2026-01-01..4155550199',
+        '+275761-01-01..2026-01-01',
+        '999999-01-01..2026-01-01',
+        '>4155550199',
+        '<=999999-01-01',
+      ]) {
+        expect(
+          () => ValueFilterParser.date(text),
+          throwsFormatException,
+          reason: text,
+        );
+      }
+
+      // Exact UTC min/max endpoints may or may not fit in local midnight
+      // depending on the host time zone, but must never throw ArgumentError.
+      for (final text in [
+        '+275760-09-13T00:00:00Z',
+        '-271821-04-20T00:00:00Z',
+      ]) {
+        try {
+          expect(ValueFilterParser.date(text), isNotNull, reason: text);
+        } on FormatException {
+          // Expected when local time zone shifts the endpoint out of range.
+        }
+      }
+
+      for (final (text, day) in [
+        ('2026-01-15', DateTime(2026, 1, 15)),
+        ('20260115', DateTime(2026, 1, 15)),
+        ('+002026-01-01', DateTime(2026)),
+        ('-000100-01-01', DateTime(-100)),
+        ('+275760-09-12', DateTime(275760, 9, 12)),
+        ('-271821-04-21', DateTime(-271821, 4, 21)),
+        ('2026-01-15T23:30:00Z', DateTime(2026, 1, 15)),
+        ('2026-01-15T10:30:00+02:00', DateTime(2026, 1, 15)),
+      ]) {
+        expect(
+          ValueFilterParser.date(text),
+          ValueFilter.compare(ValueOperator.equals, day),
+          reason: text,
+        );
+      }
+    });
+
     test('a date range reads in a format whose dates end in a dot', () {
       const months = ['янв.', 'февр.', 'мар.'];
       String format(Object? value) => switch (value) {

@@ -14,6 +14,10 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzLazySemanticsMixin;
 import 'package:mz_table/extension.dart';
 import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/src/rendering/mz_table_node.dart'
+    show RenderMzTableNode;
+import 'package:mz_table/src/rendering/render_mz_table_row.dart'
+    show mzVisitPainted;
 import 'package:mz_table/src/rows/mz_table_row_shape.dart' show mzHovers;
 import 'package:mz_table/src/timeline/mz_time_scale.dart';
 import 'package:mz_table/src/timeline/mz_timeline.dart';
@@ -1334,11 +1338,9 @@ class _RenderMzTimelineLinks extends RenderBox
     _lastSyncLead = _lead;
 
     final table = MzTableForeground.maybeOf(this);
-    if (table is! RenderObject) return;
-    final tableNode = table as RenderObject?;
-    if (tableNode == null) return;
+    if (table is! RenderMzTableNode) return;
     final selfInTable = MatrixUtils.transformPoint(
-      getTransformTo(tableNode),
+      getTransformTo(table),
       Offset.zero,
     ).dy;
 
@@ -1350,7 +1352,7 @@ class _RenderMzTimelineLinks extends RenderBox
     var rowChanged = false;
 
     void visit(RenderObject child) {
-      if (identical(child, this)) return;
+      if (identical(child, this) || child is RenderMzTableNode) return;
       if (child is RenderMzTimelineRowCell) {
         if (!child.attached ||
             !child.hasSize ||
@@ -1359,7 +1361,7 @@ class _RenderMzTimelineLinks extends RenderBox
         }
         final row = child.cell.row;
         final cellInTable = MatrixUtils.transformPoint(
-          child.getTransformTo(tableNode),
+          child.getTransformTo(table),
           Offset.zero,
         ).dy;
         final top = cellInTable - selfInTable - _dy;
@@ -1392,10 +1394,10 @@ class _RenderMzTimelineLinks extends RenderBox
         }
         return;
       }
-      child.visitChildren(visit);
+      mzVisitPainted(child, visit);
     }
 
-    tableNode.visitChildren(visit);
+    mzVisitPainted(table, visit);
     final hadRows = _measuredRows.isNotEmpty;
     // Swap maps so _measuredRows holds ONLY currently mounted rows.
     _measuredScratch = _measuredRows;

@@ -4,8 +4,6 @@
 /// Spreadsheet-style series extrapolation via [fillSeries].
 library;
 
-import 'dart:math' as math;
-
 import 'value_filter.dart' show readIsoDate;
 
 /// Extrapolates the next [count] values continuing the sequence in [source].
@@ -87,6 +85,12 @@ List<num>? _numbers(List<num> source, int count) {
 // A number with `,` thousands groups and an optional `.` decimal part.
 final _groupedNumber = RegExp(r'^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$');
 
+// A strict decimal or scientific-notation number (rejecting hex literals like
+// `0xFE`, `NaN`, and `Infinity` that `num.tryParse` accepts).
+final _decimalNumber = RegExp(
+  r'^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$',
+);
+
 // A whole number, of any length.
 final _wholeNumber = RegExp(r'^[+-]?\d+$');
 
@@ -100,6 +104,7 @@ List<String>? _numberTexts(List<String> source, int count) {
       grouped = true;
       text = text.replaceAll(',', '');
     } else {
+      if (!_decimalNumber.hasMatch(text)) return null;
       final parsed = num.tryParse(text);
       if (parsed == null || !parsed.isFinite) return null;
     }
@@ -140,7 +145,12 @@ List<String>? _numberTexts(List<String> source, int count) {
   }
   final values = [for (final text in texts) num.parse(text)];
   if (values.any((v) => !v.isFinite)) return null;
-  final decimals = math.max(0, texts.map(_decimalsOf).reduce(math.max));
+  var decimals = 0;
+  for (final text in texts) {
+    final d = _decimalsOf(text);
+    if (d == null) return null;
+    if (d > decimals) decimals = d;
+  }
   // More than toStringAsFixed writes out.
   if (decimals > 20) return null;
   final step = (values.last - values.first) / (values.length - 1);
@@ -178,12 +188,17 @@ String _withGroups(String number) {
 }
 
 // The digits after the decimal point of number text, written out in full
-// (1.5e-7 has eight).
-int _decimalsOf(String number) {
-  final [digits, ...exponent] = number.toLowerCase().split('e');
+// (1.5e-7 has eight), or null when the exponent cannot be represented safely.
+int? _decimalsOf(String number) {
+  final parts = number.toLowerCase().split('e');
+  if (parts.length > 2) return null;
+  final digits = parts[0];
   final point = digits.indexOf('.');
   final fraction = point < 0 ? 0 : digits.length - point - 1;
-  return fraction - (exponent.isEmpty ? 0 : int.parse(exponent.single));
+  if (parts.length == 1) return fraction;
+  final exp = int.tryParse(parts[1]);
+  if (exp == null || exp < -1000) return null;
+  return exp >= fraction ? 0 : fraction - exp;
 }
 
 // Steps in UTC, where every day has 24 hours, on the calendar and clock fields

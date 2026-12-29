@@ -32,6 +32,19 @@ const _allowed = <String, Map<String, Allowed>>{
           'hover across cells builds nothing (legacy budget 0); for ruling',
     ),
   },
+  'lib/src/columns/mz_column_reordering.dart': {
+    'addPostFrameCallback': (
+      1,
+      'defers Drag.cancel() out of persistentCallbacks (dispose / '
+          'didUpdateWidget) so sibling DragTarget.didLeave() never calls '
+          'setState while the widget tree is locked or building',
+    ),
+    'schedulerPhase': (
+      1,
+      'detects persistentCallbacks before deferring Drag.cancel() in '
+          '_dropMove to a post-frame callback',
+    ),
+  },
   'lib/src/rendering/render_mz_header_bands.dart': {
     'invokeLayoutCallback': (
       1,

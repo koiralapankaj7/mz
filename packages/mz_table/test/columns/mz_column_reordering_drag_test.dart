@@ -1323,4 +1323,197 @@ void _goneMidGesture() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'unmounting MzTable while dragging header over sibling MzTableGroupPanel '
+    'cancels post-frame without widget-tree-locked setState error',
+    (tester) async {
+      for (final reorderEnabled in [true, false]) {
+        final grouped = <List<Object>>[];
+        final events = <MzColumnReorderEvent>[];
+        final cols = [_column('a', width: 120), _column('b', width: 120)];
+        final grouping = MzTableGrouping(
+          onGroupingChanged: (c) => grouped.add(c.columnIds),
+        );
+        var showTable = true;
+        late StateSetter rebuild;
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return Column(
+                children: [
+                  MzTableGroupPanel(columns: cols, grouping: grouping),
+                  Expanded(
+                    child: showTable
+                        ? MzTable.builder(
+                            rowCount: 2,
+                            columns: cols,
+                            grouping: grouping,
+                            columnReordering: reorderEnabled
+                                ? MzColumnReordering(onReorder: events.add)
+                                : null,
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+
+        final g = await tester.startGesture(
+          cellRect(tester, headerRow(), 'a')!.center,
+          kind: PointerDeviceKind.mouse,
+        );
+        await g.moveTo(tester.getCenter(find.byType(MzTableGroupPanel)));
+        await tester.pump();
+        expect(
+          find.byType(
+            reorderEnabled ? MzHeaderDragFeedback : MzGroupChip,
+          ),
+          findsOneWidget,
+        );
+
+        // Unmount MzTable while its drag avatar is entered in the sibling
+        // MzTableGroupPanel's DragTarget (dispose() runs in finalizeTree).
+        rebuild(() => showTable = false);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Post-frame Drag.cancel() clears the drag avatar and leaves the
+        // sibling DragTarget cleanly on the next frame.
+        await tester.pump();
+        expect(find.byType(MzHeaderDragFeedback), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        await g.moveBy(const Offset(5, 0));
+        await g.up();
+        await tester.pumpAndSettle();
+        expect(grouped, isEmpty);
+        if (reorderEnabled) {
+          expect(events.whereType<MzColumnReorderEnd>().single.cancelled, true);
+        }
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'hiding/removing dragged column, collapsing its group, or clearing '
+    'columnReordering while hovering sibling MzTableGroupPanel cancels '
+    'post-frame without setState-during-build error',
+    (tester) async {
+      for (final trigger in const ['remove', 'hide', 'collapse', 'disable']) {
+        final grouped = <List<Object>>[];
+        final events = <MzColumnReorderEvent>[];
+        final grouping = MzTableGrouping(
+          onGroupingChanged: (c) => grouped.add(c.columnIds),
+        );
+        var showTarget = true;
+        var hideTarget = false;
+        var groupExpanded = true;
+        var reorderOn = true;
+        late StateSetter rebuild;
+
+        List<MzColumnNode> buildCols() => [
+          MzColumnGroup(
+            id: 'grp',
+            label: 'Group',
+            collapsible: true,
+            expanded: groupExpanded,
+            children: [
+              MzColumn(
+                id: 'sum',
+                title: 'Sum',
+                groupShow: MzColumnGroupShow.closed,
+                width: const MzColumnWidth.fixed(100),
+                text: (i) => 's$i',
+              ),
+              if (showTarget)
+                MzColumn(
+                  id: 'a',
+                  title: 'Ha',
+                  hidden: hideTarget,
+                  groupShow: MzColumnGroupShow.open,
+                  width: const MzColumnWidth.fixed(120),
+                  text: (i) => 'a$i',
+                ),
+            ],
+          ),
+          _column('b', width: 120),
+        ];
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              final cols = buildCols();
+              return Column(
+                children: [
+                  MzTableGroupPanel(columns: cols, grouping: grouping),
+                  Expanded(
+                    child: MzTable.builder(
+                      rowCount: 2,
+                      columns: cols,
+                      grouping: grouping,
+                      columnReordering: reorderOn
+                          ? MzColumnReordering(onReorder: events.add)
+                          : null,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+
+        final g = await tester.startGesture(
+          cellRect(tester, headerRow(), 'a')!.center,
+          kind: PointerDeviceKind.mouse,
+        );
+        await g.moveTo(tester.getCenter(find.byType(MzTableGroupPanel)));
+        await tester.pump();
+        expect(find.byType(MzHeaderDragFeedback), findsOneWidget);
+
+        // Mutate the table during build (didUpdateWidget -> reconcileMove ->
+        // cancelMove -> _dropMove) while hovering over sibling DragTarget.
+        rebuild(() {
+          switch (trigger) {
+            case 'remove':
+              showTarget = false;
+            case 'hide':
+              hideTarget = true;
+            case 'collapse':
+              groupExpanded = false;
+            case 'disable':
+              reorderOn = false;
+          }
+        });
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'trigger=$trigger');
+
+        await tester.pump();
+        expect(
+          find.byType(MzHeaderDragFeedback),
+          findsNothing,
+          reason: 'trigger=$trigger',
+        );
+
+        await g.moveBy(const Offset(5, 0));
+        await g.up();
+        await tester.pumpAndSettle();
+        expect(grouped, isEmpty, reason: 'trigger=$trigger');
+        expect(
+          events.whereType<MzColumnReorderEnd>().single.cancelled,
+          isTrue,
+          reason: 'trigger=$trigger',
+        );
+        expect(tester.takeException(), isNull, reason: 'trigger=$trigger');
+      }
+    },
+  );
 }

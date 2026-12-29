@@ -5,7 +5,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSliver;
 import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+import 'package:mz_table/src/scrolling/mz_edge_auto_scroller.dart'
+    show mzGlobalRectOf;
 import 'package:mz_table/timeline.dart';
 
 import '../support/timeline_harness.dart';
@@ -948,6 +952,333 @@ void main() {
       expect(find.byType(MzTimelineLinks), findsNothing);
     },
   );
+
+  testWidgets(
+    '_syncRowGeometry with variable heights ignores parked rows under '
+    'MzMountPacing and nested tables',
+    (tester) async {
+      final timeline = MzTimelineController(
+        start: DateTime(2026),
+        end: DateTime(2026, 12, 31),
+        today: DateTime(2026),
+        initialDate: DateTime(2026),
+      );
+      final nestedTimeline = MzTimelineController(
+        start: DateTime(2026),
+        end: DateTime(2026, 12, 31),
+        today: DateTime(2026),
+        initialDate: DateTime(2026),
+      );
+      addTearDown(timeline.dispose);
+      addTearDown(nestedTimeline.dispose);
+      final taps = <MzTimelineLink>[];
+      var batch = 0;
+      var expandNested = false;
+      late StateSetter rebuild;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 800,
+              height: 400,
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return MzTimeline(
+                    controller: timeline,
+                    child: MzTable.builder(
+                      controller: timeline,
+                      dataVersion: batch,
+                      rowCount: 4,
+                      rowKey: (i) => 'b$batch-$i',
+                      performance: const MzTablePerformance(
+                        pacing: MzMountPacing(
+                          progressiveMounting: true,
+                          chunkedMountBudget: 4,
+                        ),
+                      ),
+                      rowDetails: MzRowDetails(
+                        expanded: expandNested ? {'b$batch-2'} : const {},
+                        builder: (_, _) => SizedBox(
+                          height: 120,
+                          child: MzTimeline(
+                            controller: nestedTimeline,
+                            child: MzTable.builder(
+                              controller: nestedTimeline,
+                              rowCount: 2,
+                              rowKey: (i) => 'nested-$i',
+                              itemExtent: 40,
+                              columns: [
+                                MzTimeline.column(
+                                  controller: nestedTimeline,
+                                  barOf: (i) => MzTimelineBar(
+                                    start: DateTime(2026, 1, 5),
+                                    end: DateTime(2026, 1, 11),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      foregroundBuilder: (_) => MzTimelineLinks(
+                        controller: timeline,
+                        rowExtent: 40,
+                        links: const [MzTimelineLink(from: 0, to: 1)],
+                        onLinkTap: (link, _) => taps.add(link),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(100),
+                          pin: MzColumnPin.leading,
+                          cellBuilder: (_, v) => SizedBox(
+                            height: batch == 0 && v.row == 0 ? 120 : 40,
+                            child: Text('b$batch-r${v.row}'),
+                          ),
+                        ),
+                        MzTimeline.column(
+                          controller: timeline,
+                          barOf: (i) => switch (i) {
+                            0 => MzTimelineBar(
+                              start: DateTime(2026, 1, 5),
+                              end: DateTime(2026, 1, 11),
+                            ),
+                            1 => MzTimelineBar(
+                              start: DateTime(2026, 1, 14),
+                              end: DateTime(2026, 1, 20),
+                            ),
+                            _ => null,
+                          },
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final sliver = tester.renderObject<RenderSliver>(find.byType(MzSliver));
+      final oldRow1Y = mzGlobalRectOf(
+        mzDataRowWhere(sliver, (r) => r.index == 1),
+      )!.center.dy;
+      const midX = 100 + 12 * 28.0;
+
+      // Batch 0: row 0 is 120px tall, so row 1's live link endpoint is around
+      // oldRow1Y (~212).
+      await tester.tapAt(
+        Offset(midX, oldRow1Y),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(kDoubleTapTimeout);
+      expect(taps, const [MzTimelineLink(from: 0, to: 1)]);
+      taps.clear();
+
+      // Swap to batch 1 (all rows 40px tall) + open nested table in row 2
+      // detail: batch-0 rows are parked in RenderMzSliver._parked at stale y.
+      rebuild(() {
+        batch = 1;
+        expandNested = true;
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      var parkedBatch0 = 0;
+      void countParked(RenderObject n) {
+        if (n is RenderMzTableRow && '${n.rowKey}'.startsWith('b0-')) {
+          parkedBatch0++;
+        } else {
+          n.visitChildren(countParked);
+        }
+      }
+
+      sliver.visitChildren(countParked);
+      expect(parkedBatch0, greaterThan(0));
+
+      final liveRow1Y = mzGlobalRectOf(
+        mzDataRowWhere(sliver, (r) => r.index == 1),
+      )!.center.dy;
+      expect((oldRow1Y - liveRow1Y).abs(), greaterThan(60));
+
+      // Stale parked batch-0 y must miss; live batch-1 row 1 y must hit
+      // (neither parked rows nor nested RenderMzTableNode overwrote next[1]).
+      await tester.tapAt(
+        Offset(midX, oldRow1Y),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(kDoubleTapTimeout);
+      expect(taps, isEmpty, reason: 'stale parked geometry must not overwrite');
+
+      await tester.tapAt(
+        Offset(midX, liveRow1Y),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(kDoubleTapTimeout);
+      expect(taps, const [MzTimelineLink(from: 0, to: 1)]);
+
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    '_syncRowGeometry with variable heights ignores kept-alive offstage rows '
+    'so live row geometry and offscreen drift stay intact',
+    (tester) async {
+      final timeline = MzTimelineController(
+        start: DateTime(2026),
+        end: DateTime(2026, 12, 31),
+        today: DateTime(2026),
+        initialDate: DateTime(2026),
+      );
+      final scroll = ScrollController();
+      addTearDown(timeline.dispose);
+      addTearDown(scroll.dispose);
+      final taps = <MzTimelineLink>[];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 800,
+              height: 260,
+              child: MzTableTheme(
+                data: const MzTableThemeData(dataRowHeight: 20),
+                child: MzTimeline(
+                  controller: timeline,
+                  child: MzTable.builder(
+                    controller: timeline,
+                    rowCount: 40,
+                    rowKey: (i) => i,
+                    verticalDetails: ScrollableDetails.vertical(
+                      controller: scroll,
+                    ),
+                    foregroundBuilder: (_) => MzTimelineLinks(
+                      controller: timeline,
+                      rowExtent: 60,
+                      links: const [MzTimelineLink(from: 12, to: 28)],
+                      onLinkTap: (link, _) => taps.add(link),
+                    ),
+                    columns: [
+                      MzColumn(
+                        id: 'name',
+                        width: const MzColumnWidth.fixed(100),
+                        pin: MzColumnPin.leading,
+                        cellBuilder: (_, v) => _KeepAliveTimelineNameCell(
+                          label: 'Row ${v.row}',
+                          height: 20,
+                          keepAlive: v.row == 0,
+                        ),
+                      ),
+                      MzTimeline.column(
+                        controller: timeline,
+                        barOf: (i) => switch (i) {
+                          12 => MzTimelineBar(
+                            start: DateTime(2026, 1, 5),
+                            end: DateTime(2026, 1, 11),
+                          ),
+                          28 => MzTimelineBar(
+                            start: DateTime(2026, 1, 14),
+                            end: DateTime(2026, 1, 20),
+                          ),
+                          _ => null,
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Scroll to contentY=520 (rows 26..34 visible). Row 0 is offstage in
+      // RenderMzSliver._keptAlive, and row 12 (contentY=240) is unmounted
+      // above cacheExtent. With rowExtent=60, if kept-alive row 0 corrupted
+      // _minMeasuredRow to 0, _verticalSpanOf(12) would fall back to 12*60=720
+      // (BELOW row 28 at 560) instead of drifting ABOVE row 28.
+      scroll.jumpTo(520);
+      await tester.pumpAndSettle();
+
+      final sliver = tester.renderObject<RenderSliver>(find.byType(MzSliver));
+      var keptRow0 = 0;
+      void countKept(RenderObject n) {
+        if (n is RenderMzTableRow &&
+            n.role == MzTableRowRole.data &&
+            n.index == 0) {
+          keptRow0++;
+        } else {
+          n.visitChildren(countKept);
+        }
+      }
+
+      sliver.visitChildren(countKept);
+      expect(keptRow0, 1);
+
+      final row27Rect = mzGlobalRectOf(
+        mzDataRowWhere(sliver, (r) => r.index == 27),
+      )!;
+      final row30Rect = mzGlobalRectOf(
+        mzDataRowWhere(sliver, (r) => r.index == 30),
+      )!;
+      // The vertical leg drops from Jan 11's bar end (+ 8 px lead-out).
+      final legX = at(DateTime(2026, 1, 12), 0, dx: 0).dx + 8;
+
+      // Link 12 -> 28 enters row 28 from ABOVE (passes through row 27).
+      await tester.tapAt(
+        Offset(legX, row27Rect.center.dy),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(kDoubleTapTimeout);
+      expect(taps, const [MzTimelineLink(from: 12, to: 28)]);
+      taps.clear();
+
+      // Link 12 -> 28 must NOT extend below row 28 into row 30.
+      await tester.tapAt(
+        Offset(legX, row30Rect.center.dy),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(kDoubleTapTimeout);
+      expect(taps, isEmpty);
+    },
+  );
+}
+
+class _KeepAliveTimelineNameCell extends StatefulWidget {
+  const _KeepAliveTimelineNameCell({
+    required this.label,
+    required this.height,
+    required this.keepAlive,
+  });
+
+  final String label;
+  final double height;
+  final bool keepAlive;
+
+  @override
+  State<_KeepAliveTimelineNameCell> createState() =>
+      _KeepAliveTimelineNameCellState();
+}
+
+class _KeepAliveTimelineNameCellState extends State<_KeepAliveTimelineNameCell>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => widget.keepAlive;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return SizedBox(height: widget.height, child: Text(widget.label));
+  }
 }
 
 int _capturedStrokeContours(RenderBox box) {

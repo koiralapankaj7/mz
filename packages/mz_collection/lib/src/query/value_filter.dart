@@ -707,7 +707,8 @@ abstract final class ValueFilterParser {
     final date =
         (parse ?? readIsoDate)(text) ??
         (throw FormatException('Not a date: $text'));
-    return DateTime(date.year, date.month, date.day);
+    return _localCalendarDay(date) ??
+        (throw FormatException('Not a date: $text'));
   });
 
   /// Formats [filter] back into filter-box text (the inverse of [text],
@@ -853,19 +854,67 @@ final RegExp _isoDay = RegExp(
   r'^([+-]?\d{4,6})-?(\d\d)-?(\d\d)(?:[T ](\d\d))?',
 );
 
+const int _maxDateTimeDayNumber = 100000000;
+
+int _daysInMonth(int year, int month) => switch (month) {
+  4 || 6 || 9 || 11 => 30,
+  2 => year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28,
+  _ => 31,
+};
+
+// Normalizes date to local midnight, returning null when that calendar day
+// falls outside the local representable range of DateTime at the ±100,000,000
+// day endpoints.
+DateTime? _localCalendarDay(DateTime date) {
+  final dayNumber = civilDayNumber(date.year, date.month, date.day);
+  if (dayNumber.abs() < _maxDateTimeDayNumber) {
+    return DateTime(date.year, date.month, date.day);
+  }
+  if (dayNumber == _maxDateTimeDayNumber) {
+    return DateTime.tryParse('+275760-09-13');
+  }
+  if (dayNumber == -_maxDateTimeDayNumber) {
+    return DateTime.tryParse('-271821-04-20');
+  }
+  return null;
+}
+
 /// Returns the date [text] holds in ISO 8601, or `null`.
 ///
 /// Unlike [DateTime.tryParse], which counts on from a day or an hour that does
 /// not exist (2026-02-30 is 2 March to it), it reads no date in such a text.
 @internal
 DateTime? readIsoDate(String text) {
+  final parsed = DateTime.tryParse(text);
+  if (parsed == null) return null;
   final parts = _isoDay.firstMatch(text);
   if (parts == null) return null;
   int at(int group) => int.parse(parts.group(group) ?? '0');
-  final day = DateTime.utc(at(1), at(2), at(3), at(4));
-  return day.month == at(2) && day.day == at(3)
-      ? DateTime.tryParse(text)
-      : null;
+  final year = at(1);
+  final month = at(2);
+  final dayOfMonth = at(3);
+  final hour = at(4);
+  // Dart's DateTime spans -271821-04-20 to +275760-09-13 UTC (±100,000,000
+  // days). Validate calendar and range bounds explicitly so out-of-range
+  // 6-digit years (which can wrap on 64-bit VMs) and boundary offsets never
+  // pass or throw ArgumentError.
+  if (year < -271821 ||
+      year > 275760 ||
+      month < 1 ||
+      month > 12 ||
+      dayOfMonth < 1 ||
+      dayOfMonth > _daysInMonth(year, month) ||
+      hour < 0 ||
+      hour > 23) {
+    return null;
+  }
+  final dayNumber = civilDayNumber(year, month, dayOfMonth);
+  if (dayNumber < -_maxDateTimeDayNumber ||
+      dayNumber > _maxDateTimeDayNumber ||
+      (dayNumber == _maxDateTimeDayNumber && hour > 0)) {
+    return null;
+  }
+  return parsed;
 }
 
 /// Returns whether [date] has a zero time-of-day component (calendar date).

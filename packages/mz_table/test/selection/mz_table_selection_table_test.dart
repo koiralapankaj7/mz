@@ -3,8 +3,11 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSliver;
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+import 'package:mz_table/src/scrolling/mz_edge_auto_scroller.dart'
+    show mzGlobalRectOf;
 import 'package:mz_table/src/selection/mz_checkbox_column.dart'
     show MzCheckboxPainter;
 import 'package:mz_table/src/table/mz_table_scope.dart';
@@ -1995,5 +1998,239 @@ void main() {
       expect(fills.single.source, const MzCellRange(1, 'a', 1, 'a'));
       expect(fills.single.target, const MzCellRange(1, 'a', 4, 'a'));
     });
+
+    testWidgets(
+      'cell-range drag skips parked rows under MzMountPacing without dead '
+      'zones or stale trailing-pin indices',
+      (tester) async {
+        final ctrl = MzTableController();
+        addTearDown(ctrl.dispose);
+        var batch = 0;
+        late StateSetter rebuild;
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              final grouped = batch == 0;
+              return MzTable(
+                controller: ctrl,
+                delegate: MzTableBuilderDelegate(
+                  dataVersion: batch,
+                  rowCount: grouped ? 8 : 5,
+                  rowKey: (i) => 'b$batch-$i',
+                  rowKindAt: grouped
+                      ? (i) => i == 1
+                            ? const MzTableRowKind.group(level: 0)
+                            : MzTableRowKind.row
+                      : null,
+                  groupRowOf: grouped ? (i) => i >= 1 ? 1 : null : null,
+                  groupAt: grouped
+                      ? (i) => i == 1
+                            ? const MzTableGroup(
+                                key: 'g0',
+                                columnId: 'a',
+                                value: 'G0',
+                                depth: 0,
+                                count: 6,
+                                collapsed: false,
+                              )
+                            : null
+                      : null,
+                ),
+                itemExtent: 40,
+                performance: const MzTablePerformance(
+                  pacing: MzMountPacing(
+                    progressiveMounting: true,
+                    chunkedMountBudget: 4,
+                  ),
+                ),
+                pinning: const MzTablePinning(trailingRowCount: 1),
+                navigation: const MzTableNavigation.cells(),
+                selection: const MzTableSelection.cells(),
+                columns: [
+                  for (final id in const ['a', 'b'])
+                    MzColumn(
+                      id: id,
+                      width: const MzColumnWidth.fixed(120),
+                      text: (i) => '$id$batch-$i',
+                    ),
+                ],
+              );
+            },
+          ),
+          size: const Size(300, 320),
+        );
+
+        // Replace batch 0 (which has a group row at index 1 and 8 rows) with
+        // batch 1 (5 pure data rows), parking batch-0 rows in RenderMzSliver.
+        rebuild(() => batch = 1);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        final sliver = tester.renderObject<RenderSliver>(find.byType(MzSliver));
+        var parkedBatch0 = 0;
+        void countParked(RenderObject n) {
+          if (n is RenderMzTableRow && '${n.rowKey}'.startsWith('b0-')) {
+            parkedBatch0++;
+          } else {
+            n.visitChildren(countParked);
+          }
+        }
+
+        sliver.visitChildren(countParked);
+        expect(parkedBatch0, greaterThan(0));
+
+        // Drag from live row 0 col 'a' across live row 1 (where batch-0's
+        // parked group header sat) through live row 3 col 'b'.
+        final r0 = mzGlobalRectOf(mzDataRowWhere(sliver, (r) => r.index == 0))!;
+        final r1 = mzGlobalRectOf(mzDataRowWhere(sliver, (r) => r.index == 1))!;
+        final r2 = mzGlobalRectOf(mzDataRowWhere(sliver, (r) => r.index == 2))!;
+        final r3 = mzGlobalRectOf(mzDataRowWhere(sliver, (r) => r.index == 3))!;
+
+        final drag = await tester.startGesture(
+          Offset(r0.left + 40, r0.center.dy),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(0, 'a', 0, 'a')]);
+
+        await drag.moveTo(Offset(r1.left + 160, r1.center.dy));
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(0, 'a', 1, 'b')]);
+
+        await drag.moveTo(Offset(r2.left + 160, r2.center.dy));
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(0, 'a', 2, 'b')]);
+
+        await drag.moveTo(Offset(r3.left + 160, r3.center.dy));
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(0, 'a', 3, 'b')]);
+
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'cell-range drag and edge auto-scroll skip kept-alive offstage rows',
+      (tester) async {
+        final ctrl = MzTableController();
+        final scroll = ScrollController();
+        addTearDown(ctrl.dispose);
+        addTearDown(scroll.dispose);
+
+        await pumpTable(
+          tester,
+          MzTable.builder(
+            controller: ctrl,
+            rowCount: 30,
+            rowKey: (i) => 'r-$i',
+            itemExtent: 40,
+            verticalDetails: ScrollableDetails.vertical(controller: scroll),
+            navigation: const MzTableNavigation.cells(),
+            selection: const MzTableSelection.cells(),
+            columns: [
+              MzColumn(
+                id: 'a',
+                width: const MzColumnWidth.fixed(120),
+                cellBuilder: (_, v) => _KeepAliveSelectionCell(
+                  label: 'a${v.row}',
+                  keepAlive: v.row < 4,
+                ),
+              ),
+              MzColumn(
+                id: 'b',
+                width: const MzColumnWidth.fixed(120),
+                text: (i) => 'b$i',
+              ),
+            ],
+          ),
+          size: const Size(300, 200),
+        );
+
+        // Scroll far past rows 0..3 so AutomaticKeepAlive buckets them
+        // offstage in RenderMzSliver._keptAlive while rows 15..18 are live.
+        scroll.jumpTo(600);
+        await tester.pumpAndSettle();
+
+        final sliver = tester.renderObject<RenderSliver>(find.byType(MzSliver));
+        var keptAliveRow0 = 0;
+        void countKept(RenderObject n) {
+          if (n is RenderMzTableRow &&
+              n.role == MzTableRowRole.data &&
+              n.index == 0) {
+            keptAliveRow0++;
+          } else {
+            n.visitChildren(countKept);
+          }
+        }
+
+        sliver.visitChildren(countKept);
+        expect(keptAliveRow0, 1);
+
+        final r15 = mzGlobalRectOf(
+          mzDataRowWhere(sliver, (r) => r.index == 15),
+        )!;
+        final r17 = mzGlobalRectOf(
+          mzDataRowWhere(sliver, (r) => r.index == 17),
+        )!;
+
+        // Direct drag across live rows 15..17 never snaps to kept-alive rows.
+        final drag = await tester.startGesture(
+          Offset(r15.left + 40, r15.center.dy),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(15, 'a', 15, 'a')]);
+
+        await drag.moveTo(Offset(r17.left + 160, r17.center.dy));
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(15, 'a', 17, 'b')]);
+
+        // Hold near the bottom edge so _pressScrolled -> _cellNear runs while
+        // edge auto-scrolling: focus row must advance >= 17, never jump to
+        // offstage rows 0..3.
+        final startOffset = scroll.offset;
+        await drag.moveTo(const Offset(180, 196));
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          final active = ctrl.range.ranges.single;
+          expect(active.anchorRow, 15);
+          expect(active.focusRow, greaterThanOrEqualTo(15));
+        }
+        expect(scroll.offset, greaterThan(startOffset));
+        expect(ctrl.range.ranges.single.focusRow, greaterThan(17));
+
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
+}
+
+class _KeepAliveSelectionCell extends StatefulWidget {
+  const _KeepAliveSelectionCell({required this.label, required this.keepAlive});
+
+  final String label;
+  final bool keepAlive;
+
+  @override
+  State<_KeepAliveSelectionCell> createState() =>
+      _KeepAliveSelectionCellState();
+}
+
+class _KeepAliveSelectionCellState extends State<_KeepAliveSelectionCell>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => widget.keepAlive;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Text(widget.label);
+  }
 }

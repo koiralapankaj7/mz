@@ -270,9 +270,14 @@ mixin MzHeaderRowBuilder
       return;
     }
     final column = columnPlan.leavesById[columnId];
-    if (column == null ||
-        widget.header?.onColumnTap?.call(column) == .handled ||
-        !mounted) {
+    if (column == null) return;
+    final intent = widget.header?.onColumnTap?.call(column);
+    if (!mounted || intent == .handled) return;
+    if (intent == .select) {
+      if ((widget.selection?.cellSelection?.columns ?? false) &&
+          column.can(.select)) {
+        _selectHeader(keys.currentState!, columnId, false, false);
+      }
       return;
     }
     final sorting = widget.sorting;
@@ -281,6 +286,12 @@ mixin MzHeaderRowBuilder
     sorting.onSort(change);
     if (mounted) mzAnnounceHeaderSort(context, widget.header, change);
   }
+}
+
+void _selectHeader(MzTableKeysState k, Object id, bool add, bool extend) {
+  k.rangeInput.tapHeader(id, add: add, extend: extend);
+  if (k.cursorOffCell) k.widget.controller.cursor.clear();
+  k.widget.focusNode.requestFocus();
 }
 
 /// The header row's pointer input, a part of the rows' gestures
@@ -467,13 +478,9 @@ mixin MzHeaderGestures {
       case .sort:
         sorting?.onSort(sorting.changeFor(column.id, additive: shift));
       case null || .select:
-        final selection = table.selection;
-        if ((selection?.cellSelection?.columns ?? false) &&
+        if ((table.selection?.cellSelection?.columns ?? false) &&
             column.can(.select)) {
-          final keys = delegate.keys.currentState!;
-          keys.rangeInput.tapHeader(column.id, add: add, extend: shift);
-          if (keys.cursorOffCell) keys.widget.controller.cursor.clear();
-          keys.widget.focusNode.requestFocus();
+          _selectHeader(delegate.keys.currentState!, column.id, add, shift);
         } else if (table.columnResizing != null && table.navigation == null) {
           delegate.selectResizeColumn(column.id);
           delegate.keys.currentState?.widget.focusNode.requestFocus();

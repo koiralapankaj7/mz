@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart'
     show MzDragSourceMode, MzDropIndicator;
@@ -690,7 +691,10 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     _moveDrag = null;
     _movePointer = _moveOrigin = null;
     _moveCancelled = false;
-    drag?.cancel();
+    if (drag == null) return;
+    SchedulerBinding.instance.schedulerPhase == .persistentCallbacks
+        ? SchedulerBinding.instance.addPostFrameCallback((_) => drag.cancel())
+        : drag.cancel();
   }
 
   @override

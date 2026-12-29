@@ -523,4 +523,61 @@ void main() {
       }
     });
   }
+
+  testWidgets(
+    'screen-reader header tap routes MzColumnIntent.select to column selection '
+    'without sorting',
+    (tester) async {
+      await withSemantics(tester, () async {
+        final sorts = <MzSortChange>[];
+        final selected = <MzCellRangeChange>[];
+        MzColumnIntent? intent = MzColumnIntent.select;
+        await pumpTable(
+          tester,
+          MzTable.builder(
+            rowCount: 3,
+            columns: [
+              MzColumn(
+                id: 'a',
+                title: 'Alpha',
+                width: const MzColumnWidth.fixed(120),
+                text: (i) => 'a$i',
+              ),
+              MzColumn(
+                id: 'b',
+                title: 'Beta',
+                actions: MzColumnAction.defaults.difference({
+                  MzColumnAction.select,
+                }),
+                width: const MzColumnWidth.fixed(120),
+                text: (i) => 'b$i',
+              ),
+            ],
+            header: MzTableHeader(onColumnTap: (_) => intent),
+            sorting: MzTableSorting(sortKeys: const [], onSort: sorts.add),
+            selection: MzTableSelection.columns(onRangeChanged: selected.add),
+          ),
+        );
+
+        // MzColumnIntent.select selects 'a' and does not sort.
+        tester.semantics.tap(find.semantics.byLabel('Alpha'));
+        await tester.pump();
+        expect(sorts, isEmpty);
+        expect(selected.single.columns, {'a'});
+
+        // MzColumnIntent.select on a non-selectable column does not fall
+        // through to sorting.
+        tester.semantics.tap(find.semantics.byLabel('Beta'));
+        await tester.pump();
+        expect(sorts, isEmpty);
+        expect(selected, hasLength(1));
+
+        // MzColumnIntent.sort still sorts cleanly.
+        intent = MzColumnIntent.sort;
+        tester.semantics.tap(find.semantics.byLabel('Alpha'));
+        await tester.pump();
+        expect(sorts.single.columnId, 'a');
+      });
+    },
+  );
 }
