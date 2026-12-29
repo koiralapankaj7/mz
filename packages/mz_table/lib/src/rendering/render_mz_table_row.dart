@@ -1713,17 +1713,24 @@ class RenderMzTableRow extends RenderBox
   MouseCursor cursorOver(MzColumn? column) {
     final rs = _w.role == .data && _w.index >= 0 ? _rowStyle : null;
     if (column != null && _delegateRowEnabled && (rs?.enabled ?? true)) {
+      final cell = _cellById(column.id);
+      final cellOn = cell != null
+          ? cellEnabled(cell)
+          : _w.role != .data || (column.enabledOf?.call(_w.index) ?? true);
       final r = _states(rs);
       final st = MzTableStates([
-        ...r,
+        for (final s in r)
+          if (cellOn || s != WidgetState.hovered) s,
         ...r.tableStates,
-        WidgetState.hovered,
+        if (cellOn) WidgetState.hovered else WidgetState.disabled,
         MzTableState.rowHovered,
       ]);
-      final cell = _cellById(column.id);
       for (final c in [
         cell?.style?.cursor?.resolve(st),
-        if (cell != null && isEditableCell(cell) && !showsEditor(column.id))
+        if (cell != null &&
+            cellOn &&
+            isEditableCell(cell) &&
+            !showsEditor(column.id))
           _scope.theme.cellTheme.editableCellStyle?.cursor?.resolve(st),
       ]) {
         if (c != null && c != MouseCursor.defer) return c;

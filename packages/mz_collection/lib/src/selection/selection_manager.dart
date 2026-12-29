@@ -957,23 +957,32 @@ class SelectionManager with ChangeListenable {
     required bool hasNew,
   }) {
     if (isEmpty) return edit();
-    final selected = {
-      for (final MapEntry(key: scope, value: ticks) in _byScope.entries)
-        scope:
-            ticks.contains(key) ||
-            (hasNew || !ticks.isQuery) && ticks.contains(newKey),
-    };
+    final selected = <Object?, bool>{};
+    var hadExcludedOld = false;
+    for (final MapEntry(key: scope, value: ticks) in _byScope.entries) {
+      if (ticks.leavesOut && ticks.keys.contains(key)) {
+        hadExcludedOld = true;
+      }
+      selected[scope] =
+          ticks.contains(key) ||
+          (hasNew || !ticks.isQuery) && ticks.contains(newKey);
+    }
     final kept = _items[key] ?? _items[newKey];
     if (!edit()) return false;
+    var changed = hadExcludedOld;
     selected.forEach((scope, isSelected) {
       if (!isSelected && !_byScope.containsKey(scope)) return;
       final ticks = _ticksOf(scope);
-      ticks.keys.remove(key);
+      final removedOld = ticks.keys.remove(key);
+      final hadNew = ticks.keys.contains(newKey);
       ticks.set(newKey, selected: isSelected);
+      if (isSelected || removedOld || ticks.keys.contains(newKey) != hadNew) {
+        changed = true;
+      }
     });
     if (kept != null) _items[newKey] = (item: item, keeper: kept.keeper);
     _tidy([key, newKey]);
-    if (selected.values.any((isSelected) => isSelected)) _changed(null);
+    if (changed) _changed(null);
     return true;
   }
 

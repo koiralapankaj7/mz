@@ -703,7 +703,7 @@ final class MzSliverTreeGuidesController {
   void paintPinnedChild(Canvas canvas, Offset offset, RenderBox child) {
     final index = pdOf(child).itemIndex;
     final info = _sliver.data.treeInfoOf(index);
-    if (info == null) return;
+    if (info == null || !_canPaintRow(info)) return;
 
     final rows = _startRows(index, index)..moveTo(index, info);
     final itemRect = _childRect(child, offset);
@@ -944,7 +944,7 @@ final class MzSliverTreeGuidesController {
           ? _activeLight
           : rows.alwaysGlows
           ? _alwaysLight
-          : (rows.hasHoveredGuide ? _hoverLight : _alwaysLight);
+          : (rows.hasHoveredGuide ? _hoverLight : null);
       rows.paint(
         canvas,
         isPlaced
@@ -963,10 +963,10 @@ final class MzSliverTreeGuidesController {
         level: _focusedLevelOf(i),
         restingShader: restingShader,
         activeShader:
-            light.line ?? (rows.alwaysGlows ? _alwaysLight.line : null),
+            light?.line ?? (rows.alwaysGlows ? _alwaysLight.line : null),
         glowShader:
             branch?.glow ??
-            light.glow ??
+            light?.glow ??
             (rows.alwaysGlows ? _alwaysLight.glow : null),
       );
     }

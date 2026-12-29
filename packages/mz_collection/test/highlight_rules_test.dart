@@ -789,6 +789,179 @@ void main() {
       );
     });
   });
+
+  group('Round-9 Blocker 3: earlier listener reading rulesAt/barFraction', () {
+    test('listener registered before HighlightRules calling rulesAt() during '
+        'controller.add() does not suppress HighlightRules notification', () {
+      final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll([_row(1, amount: 10), _row(2, amount: 20)]);
+      late HighlightRules<_Row, String> rules;
+      var earlierRan = false;
+      List<String>? seenDuringEarlyListener;
+
+      // Register listener BEFORE HighlightRules.collection!
+      controller.addChangeListener(() {
+        earlierRan = true;
+        seenDuringEarlyListener = _styles(
+          rules,
+          controller['r2']!,
+          'amount',
+        );
+      });
+
+      rules = HighlightRules<_Row, String>.collection(
+        controller,
+        valueOf: _valueOf,
+        rules: const [
+          HighlightRule(
+            field: 'amount',
+            condition: HighlightCondition.top(1),
+            style: 'top',
+          ),
+        ],
+      );
+      addTearDown(() {
+        rules.dispose();
+        controller.dispose();
+      });
+
+      // Prime field statistics.
+      expect(_styles(rules, controller['r2']!, 'amount'), ['top']);
+
+      var rulesNotified = 0;
+      rules.addChangeListener(() => rulesNotified++);
+
+      // Adding a new maximum changes field stats. Earlier listener reads
+      // rulesAt() before HighlightRules._catchUp runs.
+      controller.add(_row(3, amount: 100));
+
+      expect(earlierRan, isTrue);
+      expect(seenDuringEarlyListener, isEmpty);
+      expect(rulesNotified, 1);
+      expect(_styles(rules, controller['r3']!, 'amount'), ['top']);
+    });
+
+    test(
+      'listener registered before HighlightRules calling barFraction() '
+      'during controller.add() does not suppress HighlightRules notification',
+      () {
+        final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+          ..addAll([_row(1, amount: 10), _row(2, amount: 20)]);
+        late HighlightRules<_Row, String> rules;
+        double? seenFraction;
+
+        controller.addChangeListener(() {
+          seenFraction = rules.barFraction(controller['r2']!, 'amount');
+        });
+
+        rules = HighlightRules<_Row, String>.collection(
+          controller,
+          valueOf: _valueOf,
+          rules: const [
+            HighlightRule(
+              field: 'amount',
+              condition: HighlightCondition.aboveAverage(),
+              style: 'above',
+            ),
+          ],
+        );
+        addTearDown(() {
+          rules.dispose();
+          controller.dispose();
+        });
+
+        // Prime field statistics via barFraction.
+        expect(rules.barFraction(controller['r2']!, 'amount'), 1.0);
+
+        var rulesNotified = 0;
+        rules.addChangeListener(() => rulesNotified++);
+
+        controller.add(_row(3, amount: 100));
+
+        expect(seenFraction, closeTo(20 / 100, 1e-9));
+        expect(rulesNotified, 1);
+      },
+    );
+
+    test('does not notify when all field-reading rules are disabled', () {
+      final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll([_row(1, amount: 10), _row(2, amount: 20)]);
+      late HighlightRules<_Row, String> rules;
+
+      controller.addChangeListener(() {
+        rules.barFraction(controller['r2']!, 'amount');
+      });
+
+      rules = HighlightRules<_Row, String>.collection(
+        controller,
+        valueOf: _valueOf,
+        rules: const [
+          HighlightRule(
+            field: 'amount',
+            condition: HighlightCondition.top(1),
+            style: 'top',
+            enabled: false,
+          ),
+          HighlightRule(
+            field: 'amount',
+            condition: HighlightCondition.value(
+              ValueFilter.compare(ValueOperator.greaterThan, 5),
+            ),
+            style: 'gt5',
+          ),
+        ],
+      );
+      addTearDown(() {
+        rules.dispose();
+        controller.dispose();
+      });
+
+      // Prime stats via barFraction.
+      expect(rules.barFraction(controller['r2']!, 'amount'), 1.0);
+
+      var rulesNotified = 0;
+      rules.addChangeListener(() => rulesNotified++);
+
+      controller.add(_row(3, amount: 100));
+      expect(rulesNotified, 0);
+    });
+
+    test('earlier listener calling rulesAt() then rules.refresh() does not '
+        'double-notify when _catchUp runs', () {
+      final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll([_row(1, amount: 10), _row(2, amount: 20)]);
+      late HighlightRules<_Row, String> rules;
+
+      controller.addChangeListener(() {
+        rules.rulesAt(controller['r2']!, 'amount');
+        rules.refresh();
+      });
+
+      rules = HighlightRules<_Row, String>.collection(
+        controller,
+        valueOf: _valueOf,
+        rules: const [
+          HighlightRule(
+            field: 'amount',
+            condition: HighlightCondition.top(1),
+            style: 'top',
+          ),
+        ],
+      );
+      addTearDown(() {
+        rules.dispose();
+        controller.dispose();
+      });
+
+      expect(_styles(rules, controller['r2']!, 'amount'), ['top']);
+
+      var rulesNotified = 0;
+      rules.addChangeListener(() => rulesNotified++);
+
+      controller.add(_row(3, amount: 100));
+      expect(rulesNotified, 1);
+    });
+  });
 }
 
 class _MutableRow {

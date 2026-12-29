@@ -624,4 +624,81 @@ void main() {
     selection.select('a', scope: 2);
     expect(selection.itemOf('a'), isNull);
   });
+
+  group('Round-9 Blocker 4: rekey notification and version tracking', () {
+    test('rekeying an excluded key in selectAllExcept bumps version and '
+        'notifies SelectionManager listeners', () {
+      final controller = CollectionController<_Row>(keyOf: (row) => row.id)
+        ..addAll([_row('r0'), _row('draft-1')]);
+      addTearDown(controller.dispose);
+
+      controller.selection.selectAllExcept(except: ['draft-1']);
+      final beforeVersion = controller.selection.version;
+      var notified = 0;
+      controller.selection.addChangeListener(() => notified++);
+
+      expect(controller.rekey('draft-1', _row('srv-1')), isTrue);
+      expect(controller.selection.version, greaterThan(beforeVersion));
+      expect(notified, 1);
+      expect(controller.selection.excludedKeys(), {'srv-1'});
+      expect(controller.selection.isSelected('draft-1'), isTrue);
+      expect(controller.selection.isSelected('srv-1'), isFalse);
+      expect(controller.selection.selectedCount(total: 2), 1);
+    });
+
+    test('rekeying an excluded key onto another excluded key in '
+        'selectAllExcept merges exclusions, bumps version and notifies', () {
+      final controller = CollectionController<_Row>(keyOf: (row) => row.id)
+        ..addAll([_row('r0'), _row('draft-1'), _row('srv-1')]);
+      addTearDown(controller.dispose);
+
+      controller.selection.selectAllExcept(except: ['draft-1', 'srv-1']);
+      final beforeVersion = controller.selection.version;
+      var notified = 0;
+      controller.selection.addChangeListener(() => notified++);
+
+      expect(controller.rekey('draft-1', _row('srv-1')), isTrue);
+      expect(controller.selection.version, greaterThan(beforeVersion));
+      expect(notified, 1);
+      expect(controller.selection.excludedKeys(), {'srv-1'});
+      expect(controller.selection.selectedCount(total: 2), 1);
+    });
+
+    test('rekeying an excluded key in held selectAll() bumps version and '
+        'notifies SelectionManager listeners', () {
+      final controller = CollectionController<_Row>(keyOf: (row) => row.id)
+        ..addAll([_row('r0'), _row('draft-1')])
+        ..selectAll();
+      addTearDown(controller.dispose);
+
+      controller.selection.select('draft-1', state: Tristate.no);
+      final beforeVersion = controller.selection.version;
+      var notified = 0;
+      controller.selection.addChangeListener(() => notified++);
+
+      expect(controller.rekey('draft-1', _row('srv-1')), isTrue);
+      expect(controller.selection.version, greaterThan(beforeVersion));
+      expect(notified, 1);
+      expect(controller.selection.isSelected('r0'), isTrue);
+      expect(controller.selection.isSelected('srv-1'), isFalse);
+      expect(controller.selection.count, 1);
+    });
+
+    test('rekeying an unselected item in normal (non-inverted) mode does not '
+        'bump version or notify SelectionManager listeners', () {
+      final controller = CollectionController<_Row>(keyOf: (row) => row.id)
+        ..addAll([_row('r0'), _row('draft-1')]);
+      addTearDown(controller.dispose);
+
+      controller.selection.select('r0');
+      final beforeVersion = controller.selection.version;
+      var notified = 0;
+      controller.selection.addChangeListener(() => notified++);
+
+      expect(controller.rekey('draft-1', _row('srv-1')), isTrue);
+      expect(controller.selection.version, beforeVersion);
+      expect(notified, 0);
+      expect(controller.selection.selectedKeys(), {'r0'});
+    });
+  });
 }

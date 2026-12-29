@@ -1432,6 +1432,137 @@ void main() {
           expect(row0, paints..rrect(color: _grey));
         },
       );
+
+      testWidgets(
+        'cursorOver resolves WidgetState.disabled without WidgetState.hovered '
+        'when MzColumn.enabledOf disables the cell',
+        (tester) async {
+          final colBoth = MzColumn(
+            id: 'both',
+            title: 'Both',
+            width: const MzColumnWidth.fixed(100),
+            text: (i) => 'b$i',
+            enabledOf: (row) => row != 0,
+            cellStyle: const MzCellStyle(
+              cursor: WidgetStateProperty<MouseCursor>.fromMap({
+                WidgetState.hovered: SystemMouseCursors.click,
+                WidgetState.disabled: SystemMouseCursors.forbidden,
+              }),
+            ),
+          );
+          final colHoverOnly = MzColumn(
+            id: 'hover',
+            title: 'Hover',
+            width: const MzColumnWidth.fixed(100),
+            text: (i) => 'h$i',
+            enabledOf: (row) => row != 0,
+            cellStyle: const MzCellStyle(
+              cursor: WidgetStateProperty<MouseCursor?>.fromMap({
+                WidgetState.hovered: SystemMouseCursors.click,
+              }),
+            ),
+          );
+          final colEditable = MzColumn(
+            id: 'edit',
+            title: 'Edit',
+            width: const MzColumnWidth.fixed(100),
+            text: (i) => 'e$i',
+            enabledOf: (row) => row != 0,
+            editor: (_, _, _) => const SizedBox.expand(),
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  width: 360,
+                  height: 200,
+                  child: MzTableTheme(
+                    data: const MzTableThemeData(
+                      dataRowHeight: 40,
+                      cellTheme: MzTableCellThemeData(
+                        editableCellStyle: MzCellStyle(
+                          cursor: WidgetStatePropertyAll(
+                            SystemMouseCursors.text,
+                          ),
+                        ),
+                      ),
+                    ),
+                    child: MzTable.builder(
+                      rowCount: 2,
+                      rowKey: (i) => i,
+                      editing: MzTableEditing(onEdit: (_) {}),
+                      columns: [colBoth, colHoverOnly, colEditable],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          addTearDown(mouse.removePointer);
+          await mouse.addPointer(location: cellCenterOf(tester, 0, 'both'));
+          await tester.pump();
+          // Row 0 is hovered, yet cell 'both' is disabled: hovered must not
+          // leak into cursor state (even when hovered precedes disabled in the
+          // map).
+          expect(
+            RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+            SystemMouseCursors.forbidden,
+          );
+          expect(
+            renderRow(tester, dataRow(0)).cursorOver(colBoth),
+            SystemMouseCursors.forbidden,
+          );
+
+          // Row 0 hover-only cell: disabled omits hovered -> defers.
+          await mouse.moveTo(cellCenterOf(tester, 0, 'hover'));
+          await tester.pump();
+          expect(
+            renderRow(tester, dataRow(0)).cursorOver(colHoverOnly),
+            MouseCursor.defer,
+          );
+          expect(
+            RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+            isNot(SystemMouseCursors.click),
+          );
+
+          // Row 0 disabled editable cell: does not show editable text cursor.
+          await mouse.moveTo(cellCenterOf(tester, 0, 'edit'));
+          await tester.pump();
+          expect(
+            renderRow(tester, dataRow(0)).cursorOver(colEditable),
+            MouseCursor.defer,
+          );
+          expect(
+            RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+            isNot(SystemMouseCursors.text),
+          );
+
+          // Row 1 enabled cells get their hovered / editable cursors.
+          await mouse.moveTo(cellCenterOf(tester, 1, 'both'));
+          await tester.pump();
+          expect(
+            RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+            SystemMouseCursors.click,
+          );
+          await mouse.moveTo(cellCenterOf(tester, 1, 'hover'));
+          await tester.pump();
+          expect(
+            RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+            SystemMouseCursors.click,
+          );
+          await mouse.moveTo(cellCenterOf(tester, 1, 'edit'));
+          await tester.pump();
+          expect(
+            RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+            SystemMouseCursors.text,
+          );
+        },
+      );
     });
   });
 }

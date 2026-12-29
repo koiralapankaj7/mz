@@ -898,6 +898,117 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'MzColumnPanelDetails.filtered preserves full-table visibleCount in '
+    'MzMaterialColumnPanel and mzMaterialColumnChooser',
+    (tester) async {
+      final colA = MzColumn(id: 'a', title: 'A', text: (i) => '');
+      final colB = MzColumn(id: 'b', title: 'B', text: (i) => '');
+      var shown = <Object>{'a', 'b'};
+
+      MzColumnPanelDetails makeBase(
+        void Function(Object, {required bool visible}) onToggle,
+      ) => MzColumnPanelDetails(
+        title: 'Columns',
+        columns: [colA, colB],
+        isVisible: shown.contains,
+        setVisible: onToggle,
+        pinOf: (_) => MzColumnPin.none,
+        setPin: null,
+        canMove: (_) => false,
+        move: (_, _) {},
+        canGroup: (_) => false,
+        isGrouped: (_) => false,
+        setGrouped: (_, {required grouped}) {},
+        onClose: () {},
+      );
+
+      // 1. Two columns visible in the full table; filtering down to [colA]
+      // preserves visibleCount == 2 and keeps colA's checkbox enabled in both
+      // MzMaterialColumnPanel and mzMaterialColumnChooser.
+      final baseTwo = makeBase((_, {required visible}) {});
+      expect(baseTwo.visibleCount, 2);
+      final filteredTwo = baseTwo.filtered([colA]);
+      expect(filteredTwo.columns, [colA]);
+      expect(filteredTwo.visibleCount, 2);
+      expect(filteredTwo.title, 'Columns');
+      expect(() => filteredTwo.columns.add(colB), throwsUnsupportedError);
+
+      final customFiltered = baseTwo.filtered(
+        [colA],
+        totalVisibleCount: 5,
+        title: 'Matches',
+      );
+      expect(customFiltered.visibleCount, 5);
+      expect(customFiltered.title, 'Matches');
+      expect(customFiltered.filtered(const []).visibleCount, 5);
+
+      final toggles = <(Object, bool)>[];
+      await _pump(
+        tester,
+        MzMaterialColumnPanel(
+          details: makeBase(
+            (id, {required visible}) => toggles.add((id, visible)),
+          ).filtered([colA]),
+        ),
+      );
+      final panelBox = tester.widget<Checkbox>(find.byType(Checkbox));
+      expect(panelBox.onChanged, isNotNull);
+      await tester.tap(find.byType(Checkbox));
+      await tester.pump();
+      expect(toggles, [('a', false)]);
+
+      toggles.clear();
+      await _pump(
+        tester,
+        Builder(
+          builder: (context) => MzMaterialTableSlots.columnChooser(
+            context,
+            makeBase(
+              (id, {required visible}) => toggles.add((id, visible)),
+            ).filtered([colA]),
+          ),
+        ),
+      );
+      final chooserTile = tester.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, 'A'),
+      );
+      expect(chooserTile.onChanged, isNotNull);
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'A'));
+      await tester.pump();
+      expect(toggles, [('a', false)]);
+
+      // 2. Only one column visible in the full table: filtering down to [colB]
+      // keeps visibleCount == 1 and disables hiding colB in both panel and
+      // chooser.
+      shown = {'b'};
+      final filteredOne = makeBase((_, {required visible}) {}).filtered([colB]);
+      expect(filteredOne.visibleCount, 1);
+
+      await _pump(tester, MzMaterialColumnPanel(details: filteredOne));
+      expect(
+        tester.widget<Checkbox>(find.byType(Checkbox)).onChanged,
+        isNull,
+      );
+
+      await _pump(
+        tester,
+        Builder(
+          builder: (context) =>
+              MzMaterialTableSlots.columnChooser(context, filteredOne),
+        ),
+      );
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.widgetWithText(CheckboxListTile, 'B'),
+            )
+            .onChanged,
+        isNull,
+      );
+    },
+  );
 }
 
 /// The app beside the panel: its columns and grouping, applying every

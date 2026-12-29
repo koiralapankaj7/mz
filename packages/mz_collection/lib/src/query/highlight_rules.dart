@@ -387,6 +387,7 @@ class HighlightRules<T, S> with ChangeListenable {
   final Iterable<T> Function() _rows;
   final CollectionController<T>? _collection;
   int _serial = 0;
+  bool _pendingNotify = false;
   final List<HighlightRule<S>> _initial;
   List<HighlightRule<S>> _rules;
 
@@ -420,6 +421,7 @@ class HighlightRules<T, S> with ChangeListenable {
     _indexRules();
     _stats.clear();
     _rowItem = _noItem;
+    _pendingNotify = false;
     notifyChanged();
   }
 
@@ -484,6 +486,7 @@ class HighlightRules<T, S> with ChangeListenable {
     ensureActive();
     _stats.clear();
     _rowItem = _noItem;
+    _pendingNotify = false;
     notifyChanged();
   }
 
@@ -600,6 +603,7 @@ class HighlightRules<T, S> with ChangeListenable {
     }
     if (_disposed) return;
     _disposed = true;
+    _pendingNotify = false;
     _collection?.removeChangeListener(_catchUp);
     _stats.clear();
     _rowItem = _noItem;
@@ -660,14 +664,17 @@ class HighlightRules<T, S> with ChangeListenable {
     if (_disposed) return;
     final collection = _collection;
     if (collection != null && collection.changeSerial != _serial) {
-      _apply(collection);
+      if (_apply(collection)) _pendingNotify = true;
     }
   }
 
   void _catchUp() {
+    if (_disposed) return;
     final collection = _collection!;
-    if (collection.changeSerial == _serial) return;
-    if (_apply(collection) && _rules.any((r) => r.condition._readsField)) {
+    final changed = collection.changeSerial != _serial && _apply(collection);
+    final notify = _pendingNotify || changed;
+    _pendingNotify = false;
+    if (notify && _rules.any((r) => r.enabled && r.condition._readsField)) {
       notifyChanged();
     }
   }

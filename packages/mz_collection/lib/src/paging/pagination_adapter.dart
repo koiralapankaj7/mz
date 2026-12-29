@@ -160,9 +160,11 @@ class CollectionPaginationAdapter<T> {
 
   Future<void> _run(_Operation<T> operation) async {
     var owned = false;
-    operation.onEnd = _startLoad?.call();
     try {
-      final response = await Future.sync(() => _loader!(operation.request));
+      operation.onEnd = _startLoad?.call();
+      if (!_current(operation)) return;
+      final future = _loader!(operation.request);
+      final response = await future;
       if (!_current(operation)) return;
       _paginator.onComplete(
         operation.request,

@@ -832,13 +832,16 @@ class _MzSliverTableState extends State<MzSliverTable>
     );
   }
 
-  bool _scanConditionalGuideGlow(MzTreeGuideHighlight hl) {
+  bool _scanConditionalGuideGlow(MzTreeGuides guides, MzTreeGuideHighlight hl) {
     final pred = hl.alwaysGlowWhen;
     if (pred == null) return false;
+    final all = guides.painter != null || guides.style == .thread;
     final count = math.min(widget.delegate.rowCount, _kMaxCondGlowScan);
     for (var i = 0; i < count; i++) {
-      final info = widget.delegate.treeAt(i)?.toTreeItemInfo();
-      if (info != null && pred(i, info)) return true;
+      final n = widget.delegate.treeAt(i)?.toTreeItemInfo();
+      if (n != null && (all || n.depth > 0 || n.connectsToNext) && pred(i, n)) {
+        return true;
+      }
     }
     return false;
   }
@@ -956,9 +959,7 @@ class _MzSliverTableState extends State<MzSliverTable>
       ctrl.duration = hl.duration;
     }
 
-    if (rescan) {
-      _hasCondGuideGlow = _scanConditionalGuideGlow(hl);
-    }
+    if (rescan) _hasCondGuideGlow = _scanConditionalGuideGlow(guides!, hl);
     if (!_guideVisible || savingReducedMotion) {
       ctrl.stop();
       _guideGlowRepeating = false;

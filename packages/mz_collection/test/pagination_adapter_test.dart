@@ -128,5 +128,90 @@ void main() {
       value.dispose();
       expect(state.getToken('group-b'), const OffsetToken(80));
     });
+
+    test(
+      'synchronous throw from startLoad fails cleanly and allows retry',
+      () async {
+        var shouldThrow = true;
+        var loaderCalls = 0;
+        final value = CollectionPaginationAdapter<Object>(
+          id: 'group-a',
+          state: state,
+          pageSize: 20,
+          startLoad: () {
+            if (shouldThrow) throw StateError('startLoad failed');
+            return (store) => store();
+          },
+          loader: (request) async {
+            loaderCalls++;
+            return const PageResponse(items: [Object()]);
+          },
+          requestBuilder: (token) => PageRequest(token: token),
+          apply: (response, mode, {required initial}) {
+            applied.addAll(response.items);
+          },
+        );
+        addTearDown(value.dispose);
+
+        final first = value.load();
+        expect(state.isLoading('group-a'), isFalse);
+        expect(state.hasError('group-a'), isTrue);
+        await expectLater(first, throwsStateError);
+        expect(loaderCalls, 0);
+
+        shouldThrow = false;
+        await value.load();
+        expect(loaderCalls, 1);
+        expect(applied, hasLength(1));
+        expect(state.hasError('group-a'), isFalse);
+      },
+    );
+
+    test('synchronous PageLoadCancelled from startLoad or loader clears '
+        'isLoading synchronously and restores prior state', () async {
+      state.complete('group-a', nextToken: const OffsetToken(20));
+      var cancelStart = true;
+      var cancelLoader = false;
+      var ended = 0;
+      final value = CollectionPaginationAdapter<Object>(
+        id: 'group-a',
+        state: state,
+        pageSize: 20,
+        startLoad: () {
+          if (cancelStart) throw const PageLoadCancelled('start');
+          return (store) {
+            store();
+            ended++;
+          };
+        },
+        loader: (request) {
+          if (cancelLoader) throw const PageLoadCancelled('loader');
+          return Future.value(const PageResponse(items: [Object()]));
+        },
+        requestBuilder: (token) => PageRequest(token: token),
+        apply: (response, mode, {required initial}) {
+          applied.addAll(response.items);
+        },
+      );
+      addTearDown(value.dispose);
+
+      final f1 = value.load();
+      expect(state.isLoading('group-a'), isFalse);
+      expect(state.getToken('group-a'), const OffsetToken(20));
+      await expectLater(f1, throwsA(isA<PageLoadCancelled>()));
+
+      cancelStart = false;
+      cancelLoader = true;
+      final f2 = value.load();
+      expect(state.isLoading('group-a'), isFalse);
+      expect(state.getToken('group-a'), const OffsetToken(20));
+      expect(ended, 1);
+      await expectLater(f2, throwsA(isA<PageLoadCancelled>()));
+
+      cancelLoader = false;
+      await value.load();
+      expect(applied, hasLength(1));
+      expect(ended, 2);
+    });
   });
 }

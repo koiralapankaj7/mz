@@ -862,10 +862,9 @@ final class MzRowCellPainter {
           band?.rect ?? .zero,
           mirrored: band?.mirrored ?? false,
         );
-        if (painter.isInActiveBranch ||
-            painter.isInHoveredBranch ||
-            painter.alwaysGlows) {
-          final active = painter.hasActiveGuide || painter.alwaysGlows;
+        final active = painter.hasActiveGuide || painter.alwaysGlows;
+        final hovered = painter.isInHoveredBranch;
+        if (active || hovered) {
           final lineHl =
               painter.alwaysGlows ||
                   ((active ? hl?.traceOnActive : hl?.traceOnHover) ?? false)
@@ -877,7 +876,7 @@ final class MzRowCellPainter {
           activeShader = _branchShaderFor(activeGrad, lineRect);
           final glowActive = painter.followsActiveBranch || painter.alwaysGlows;
           if (hl != null &&
-              (glowActive || (painter.isInHoveredBranch && hl.traceOnHover)) &&
+              (glowActive || (hovered && hl.traceOnHover)) &&
               (hl.glowWidth == null || hl.glowWidth! > 0) &&
               (hl.glowGradient != null ||
                   (painter.isGlowing &&
@@ -924,6 +923,8 @@ final class MzRowCellPainter {
   ) {
     final (span, target) = painter.followsActiveBranch
         ? (painter.activeSpan, row.treeGuides?.activeIndex)
+        : painter.alwaysGlows
+        ? (null, null)
         : painter.isInHoveredBranch
         ? (painter.hoveredSpan, row.scope.treeGuideHover?.index)
         : painter.isInActiveBranch

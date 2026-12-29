@@ -102,9 +102,7 @@ Widget mzMaterialColumnChooser(
 ) {
   final strings = MzTableLocalizations.of(context);
   final setVisible = details.setVisible;
-  final visibleCount = details.columns
-      .where((c) => details.isVisible(c.id))
-      .length;
+  final visibleCount = details.visibleCount;
   return AlertDialog(
     title: Text(details.title),
     scrollable: true,
@@ -160,7 +158,7 @@ class MzMaterialColumnPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = MzTableLocalizations.of(context);
     final cols = details.columns;
-    final visibleCount = cols.where((c) => details.isVisible(c.id)).length;
+    final visibleCount = details.visibleCount;
     return Material(
       type: .transparency,
       child: LayoutBuilder(

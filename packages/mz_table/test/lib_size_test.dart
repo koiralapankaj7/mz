@@ -151,7 +151,9 @@ const _gates = <String, (List<String>, int)>{
   // _fSig, and _cursorMarksChanged (-19); R7-5 refresh _rowText/_rowStates/
   // recolor/widget restyle on _hoverChanged with zero relayout when font
   // metrics match (+34).
-  'rendering': (['rendering'], 8128),
+  // +8: Round-9 blockers: alwaysGlows branch/activeShader guards &
+  // disabled-cell cursorOver.
+  'rendering': (['rendering'], 8136),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -179,7 +181,8 @@ const _gates = <String, (List<String>, int)>{
   // +9: P0/P1 audit: dispose overwritten/cleared shaders in MzPinEdgePainter,
   // zero-alloc columnAt pin lookup, memoized stuckWidths.
   // +3: Blocker #4: MzColumnPlan.hasAnyMinimized for live chain drag previews.
-  'columns + pinning': (['columns', 'pinning'], 7987),
+  // +37: Round-9 blocker: MzColumnPanelDetails.visibleCount & filtered.
+  'columns + pinning': (['columns', 'pinning'], 8024),
   // +1: header horizontal reveal & commitOpenEdit on header taps; +6: Dart 3.13
   // formatter line wrapping after MzTableTokens rename.
   // +16: elevated rounded MzHeaderDragFeedback styling.

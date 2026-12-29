@@ -7,6 +7,7 @@ import 'package:test/test.dart';
 
 typedef _TreeItem = ({String id, String? parent});
 typedef _GroupItem = ({String id, String team});
+typedef _NestedGroupItem = ({String id, String dept, String team});
 
 @immutable
 final class _CustomToken extends PageToken {
@@ -2000,4 +2001,720 @@ void main() {
       expect(controller.sourceItems, ['found']);
     });
   });
+
+  group('Round-9 Blocker 1: _replacing prunes wiped descendants from '
+      'rollbacks', () {
+    for (final useRefreshChildren in [false, true]) {
+      final mode = useRefreshChildren ? 'refreshChildren' : 'loadChildren';
+      test('outer refresh + concurrent $mode(A) wiping B -> cancel refresh '
+          'leaves B at empty EdgeState instead of resurrecting exhausted/stale '
+          'state', () async {
+        final calls = <(PageRequest, Completer<PageResponse<_TreeItem>>)>[];
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          dataLoader: (request) {
+            final c = Completer<PageResponse<_TreeItem>>();
+            calls.add((request, c));
+            return c.future;
+          },
+        );
+        addTearDown(controller.dispose);
+
+        final fRoot = controller.load();
+        calls
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [(id: 'A', parent: null)],
+                nextToken: CursorToken('top-2'),
+                childHints: {'A': true},
+              ),
+            );
+        await fRoot;
+
+        final fA = controller.loadChildren('A');
+        calls
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [(id: 'B', parent: 'A')],
+                nextToken: CursorToken('a-2'),
+                childHints: {'B': true},
+              ),
+            );
+        await fA;
+
+        final fB = controller.loadChildren('B');
+        calls
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [(id: 'gc1', parent: 'B')],
+                nextToken: PageToken.end,
+              ),
+            );
+        await fB;
+        expect(controller.pagination.isExhausted('B'), isTrue);
+
+        // Start outer refresh (captures B as exhausted).
+        final rTop = controller.refresh();
+        final rTopComp = calls.removeAt(0).$2;
+
+        // Concurrent replacing load on A drops gc1 and replaces B.
+        final fAConc = useRefreshChildren
+            ? controller.refreshChildren('A')
+            : controller.loadChildren('A');
+        calls
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [(id: 'B', parent: 'A')],
+                nextToken: CursorToken('a-new'),
+                childHints: {'B': true},
+              ),
+            );
+        await fAConc;
+        expect(_treeIds(controller), ['A', 'B']);
+        expect(controller.pagination.getState('B'), const EdgeState());
+
+        // Cancel outer refresh: must NOT resurrect B's exhausted state!
+        rTopComp.completeError(const PageLoadCancelled());
+        await expectLater(rTop, throwsA(isA<PageLoadCancelled>()));
+
+        expect(controller.pagination.getState('B'), const EdgeState());
+        expect(controller.pagination.isExhausted('B'), isFalse);
+        expect(controller.pagination.canLoad('B'), isTrue);
+        expect(
+          controller.pagination.getToken('A'),
+          const CursorToken('a-new'),
+        );
+        expect(
+          controller.pagination.getToken('trailing'),
+          const CursorToken('top-2'),
+        );
+
+        // Next loadChildren('B') starts cleanly from PageToken.empty.
+        final fBNext = controller.loadChildren('B');
+        expect(calls.single.$1.token, PageToken.empty);
+        calls
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [(id: 'gc2', parent: 'B')],
+                nextToken: PageToken.end,
+              ),
+            );
+        await fBNext;
+        expect(_treeIds(controller), ['A', 'B', 'gc2']);
+      });
+    }
+
+    test(
+      'outer refresh + concurrent loadChildren(A) wiping previously-stale '
+      'B does not resurrect B in _staleNodes or OffsetToken on cancel',
+      () async {
+        final calls = <(PageRequest, Completer<PageResponse<_TreeItem>>)>[];
+        final controller = CollectionController<_TreeItem>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          dataLoader: (request) {
+            final c = Completer<PageResponse<_TreeItem>>();
+            calls.add((request, c));
+            return c.future;
+          },
+        );
+        addTearDown(controller.dispose);
+
+        final fRoot = controller.load();
+        calls
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [(id: 'A', parent: null)],
+                nextToken: CursorToken('top-2'),
+                childHints: {'A': true},
+              ),
+            );
+        await fRoot;
+
+        final fA = controller.loadChildren('A');
+        calls
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [(id: 'B', parent: 'A')],
+                nextToken: CursorToken('a-2'),
+                childHints: {'B': true},
+              ),
+            );
+        await fA;
+
+        final fB = controller.loadChildren('B');
+        calls
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [(id: 'gc1', parent: 'B')],
+                nextToken: OffsetToken(5),
+              ),
+            );
+        await fB;
+
+        // Make B stale via a failed refreshChildren('B') before outer refresh.
+        final failedB = controller.refreshChildren('B');
+        calls.removeAt(0).$2.completeError(StateError('b-down'));
+        await expectLater(failedB, throwsStateError);
+        expect(controller.pagination.hasError('B'), isTrue);
+
+        // Start outer refresh (captures B's error state & staleNodes entry).
+        final rTop = controller.refresh();
+        final rTopComp = calls.removeAt(0).$2;
+
+        // Concurrent loadChildren('A') wipes B's children and adds gc_inline.
+        final fAConc = controller.loadChildren('A');
+        calls
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [
+                  (id: 'B', parent: 'A'),
+                  (id: 'gc_inline', parent: 'B'),
+                ],
+                nextToken: CursorToken('a-new'),
+                childHints: {'B': true},
+              ),
+            );
+        await fAConc;
+
+        // Cancel outer refresh: B must NOT be resurrected as error or stale!
+        rTopComp.completeError(const PageLoadCancelled());
+        await expectLater(rTop, throwsA(isA<PageLoadCancelled>()));
+
+        expect(controller.pagination.getState('B'), const EdgeState());
+        expect(controller.pagination.hasError('B'), isFalse);
+        expect(controller.pagination.canLoad('B'), isTrue);
+
+        // Loading B now appends (does NOT wipe gc_inline as a stale replace).
+        final fBNext = controller.loadChildren('B');
+        expect(calls.single.$1.token, PageToken.empty);
+        calls
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [(id: 'gc_more', parent: 'B')],
+                nextToken: PageToken.end,
+              ),
+            );
+        await fBNext;
+        expect(_treeIds(controller), ['A', 'B', 'gc_inline', 'gc_more']);
+      },
+    );
+
+    test('superseded refresh (r1 -> concurrent loadChildren(A) wipes B -> r2 '
+        'supersedes r1 -> cancel r2) keeps B at empty EdgeState', () async {
+      final calls = <(PageRequest, Completer<PageResponse<_TreeItem>>)>[];
+      final controller = CollectionController<_TreeItem>(
+        keyOf: (r) => r.id,
+        parentKeyOf: (r) => r.parent,
+        dataLoader: (request) {
+          final c = Completer<PageResponse<_TreeItem>>();
+          calls.add((request, c));
+          return c.future;
+        },
+      );
+      addTearDown(controller.dispose);
+
+      final fRoot = controller.load();
+      calls
+          .removeAt(0)
+          .$2
+          .complete(
+            const PageResponse(
+              items: [(id: 'A', parent: null)],
+              nextToken: CursorToken('top-2'),
+              childHints: {'A': true},
+            ),
+          );
+      await fRoot;
+
+      final fA = controller.loadChildren('A');
+      calls
+          .removeAt(0)
+          .$2
+          .complete(
+            const PageResponse(
+              items: [(id: 'B', parent: 'A')],
+              nextToken: CursorToken('a-2'),
+              childHints: {'B': true},
+            ),
+          );
+      await fA;
+
+      final fB = controller.loadChildren('B');
+      calls
+          .removeAt(0)
+          .$2
+          .complete(
+            const PageResponse(
+              items: [(id: 'gc1', parent: 'B')],
+              nextToken: PageToken.end,
+            ),
+          );
+      await fB;
+
+      // r1 starts; concurrent loadChildren(A) wipes B; r2 supersedes r1.
+      final r1 = controller.refresh();
+      calls.removeAt(0); // superseded by r2
+      final fAConc = controller.loadChildren('A');
+      calls
+          .removeAt(0)
+          .$2
+          .complete(
+            const PageResponse(
+              items: [(id: 'B', parent: 'A')],
+              nextToken: CursorToken('a-new'),
+              childHints: {'B': true},
+            ),
+          );
+      await fAConc;
+
+      final r2 = controller.refresh();
+      calls.removeAt(0).$2.completeError(const PageLoadCancelled());
+      await expectLater(r2, throwsA(isA<PageLoadCancelled>()));
+      await r1;
+
+      expect(controller.pagination.getState('B'), const EdgeState());
+      expect(controller.pagination.isExhausted('B'), isFalse);
+      expect(controller.pagination.canLoad('B'), isTrue);
+      expect(controller.pagination.getToken('A'), const CursorToken('a-new'));
+      expect(
+        controller.pagination.getToken('trailing'),
+        const CursorToken('top-2'),
+      );
+    });
+
+    for (final supersede in [false, true]) {
+      for (final useRefreshChildren in [false, true]) {
+        final mode = useRefreshChildren ? 'refreshChildren' : 'loadChildren';
+        final label = supersede ? 'superseded' : 'direct';
+        test('ancestor refreshChildren(A) ($label) + concurrent $mode(B) '
+            'wiping C -> cancel keeps C at empty EdgeState', () async {
+          final calls = <(PageRequest, Completer<PageResponse<_TreeItem>>)>[];
+          final controller = CollectionController<_TreeItem>(
+            keyOf: (r) => r.id,
+            parentKeyOf: (r) => r.parent,
+            dataLoader: (request) {
+              final c = Completer<PageResponse<_TreeItem>>();
+              calls.add((request, c));
+              return c.future;
+            },
+          );
+          addTearDown(controller.dispose);
+
+          final fRoot = controller.load();
+          calls
+              .removeAt(0)
+              .$2
+              .complete(
+                const PageResponse(
+                  items: [(id: 'A', parent: null)],
+                  nextToken: PageToken.end,
+                  childHints: {'A': true},
+                ),
+              );
+          await fRoot;
+
+          final fA = controller.loadChildren('A');
+          calls
+              .removeAt(0)
+              .$2
+              .complete(
+                const PageResponse(
+                  items: [(id: 'B', parent: 'A')],
+                  nextToken: CursorToken('a-2'),
+                  childHints: {'B': true},
+                ),
+              );
+          await fA;
+
+          final fB = controller.loadChildren('B');
+          calls
+              .removeAt(0)
+              .$2
+              .complete(
+                const PageResponse(
+                  items: [(id: 'C', parent: 'B')],
+                  nextToken: CursorToken('b-2'),
+                  childHints: {'C': true},
+                ),
+              );
+          await fB;
+
+          final fC = controller.loadChildren('C');
+          calls
+              .removeAt(0)
+              .$2
+              .complete(
+                const PageResponse(
+                  items: [(id: 'ggc1', parent: 'C')],
+                  nextToken: OffsetToken(7),
+                ),
+              );
+          await fC;
+
+          final rA1 = controller.refreshChildren('A');
+          final rA1Comp = calls.removeAt(0).$2;
+
+          // Concurrent replacing load on B wipes C's children.
+          final fBConc = useRefreshChildren
+              ? controller.refreshChildren('B')
+              : controller.loadChildren('B');
+          calls
+              .removeAt(0)
+              .$2
+              .complete(
+                const PageResponse(
+                  items: [(id: 'C', parent: 'B')],
+                  nextToken: CursorToken('b-new'),
+                  childHints: {'C': true},
+                ),
+              );
+          await fBConc;
+          expect(controller.pagination.getState('C'), const EdgeState());
+
+          if (supersede) {
+            final rA2 = controller.refreshChildren('A');
+            calls.removeAt(0).$2.completeError(const PageLoadCancelled());
+            await expectLater(rA2, throwsA(isA<PageLoadCancelled>()));
+            await rA1;
+          } else {
+            rA1Comp.completeError(const PageLoadCancelled());
+            await expectLater(rA1, throwsA(isA<PageLoadCancelled>()));
+          }
+
+          expect(controller.pagination.getState('C'), const EdgeState());
+          expect(controller.pagination.canLoad('C'), isTrue);
+          expect(
+            controller.pagination.getToken('B'),
+            const CursorToken('b-new'),
+          );
+          expect(
+            controller.pagination.getToken('A'),
+            const CursorToken('a-2'),
+          );
+        });
+      }
+    }
+
+    test('multi-level grouped sections: outer refresh + concurrent '
+        'refreshChildren(outerGroup) wiping outerGroup/innerGroup -> cancel '
+        'refresh keeps innerGroup at empty EdgeState', () async {
+      final group = GroupManager<_NestedGroupItem>(
+        options: [
+          GroupOption<_NestedGroupItem, String>(
+            id: 'dept',
+            valueBuilder: (r) => r.dept,
+          ),
+          GroupOption<_NestedGroupItem, String>(
+            id: 'team',
+            valueBuilder: (r) => r.team,
+          ),
+        ],
+      );
+      final calls =
+          <(PageRequest, Completer<PageResponse<_NestedGroupItem>>)>[];
+      final controller = CollectionController<_NestedGroupItem>(
+        keyOf: (r) => r.id,
+        group: group,
+        dataLoader: (request) {
+          final c = Completer<PageResponse<_NestedGroupItem>>();
+          calls.add((request, c));
+          return c.future;
+        },
+      );
+      addTearDown(() {
+        controller.dispose();
+        group.close();
+      });
+
+      final fTop = controller.load();
+      calls
+          .removeAt(0)
+          .$2
+          .complete(
+            const PageResponse(
+              items: [],
+              nextToken: CursorToken('top-2'),
+              childHints: {
+                'dept:eng': true,
+                'dept:eng/team:core': true,
+              },
+            ),
+          );
+      await fTop;
+
+      final fInner = controller.loadChildren('dept:eng/team:core');
+      calls
+          .removeAt(0)
+          .$2
+          .complete(
+            const PageResponse(
+              items: [(id: 'c1', dept: 'eng', team: 'core')],
+              nextToken: PageToken.end,
+            ),
+          );
+      await fInner;
+      expect(controller.pagination.isExhausted('dept:eng/team:core'), isTrue);
+
+      // Start outer refresh (captures dept:eng/team:core as exhausted).
+      final rTop = controller.refresh();
+      final rTopComp = calls.removeAt(0).$2;
+
+      // Concurrent refreshChildren on outer group replaces its descendants.
+      final fOuter = controller.refreshChildren('dept:eng');
+      calls
+          .removeAt(0)
+          .$2
+          .complete(
+            const PageResponse(
+              items: [(id: 'i1', dept: 'eng', team: 'infra')],
+              nextToken: CursorToken('eng-new'),
+              childHints: {'dept:eng/team:core': true},
+            ),
+          );
+      await fOuter;
+      expect(
+        controller.pagination.getState('dept:eng/team:core'),
+        const EdgeState(),
+      );
+
+      // Cancel outer refresh: inner section must stay empty EdgeState!
+      rTopComp.completeError(const PageLoadCancelled());
+      await expectLater(rTop, throwsA(isA<PageLoadCancelled>()));
+
+      expect(
+        controller.pagination.getState('dept:eng/team:core'),
+        const EdgeState(),
+      );
+      expect(controller.pagination.isExhausted('dept:eng/team:core'), isFalse);
+      expect(controller.pagination.canLoad('dept:eng/team:core'), isTrue);
+      expect(
+        controller.pagination.getToken('dept:eng'),
+        const CursorToken('eng-new'),
+      );
+      expect(
+        controller.pagination.getToken('trailing'),
+        const CursorToken('top-2'),
+      );
+
+      final fInnerNext = controller.loadChildren('dept:eng/team:core');
+      expect(calls.single.$1.token, PageToken.empty);
+      calls
+          .removeAt(0)
+          .$2
+          .complete(
+            const PageResponse(
+              items: [(id: 'c2', dept: 'eng', team: 'core')],
+              nextToken: PageToken.end,
+            ),
+          );
+      await fInnerNext;
+      expect(
+        controller.sourceItems.map((r) => r.id).toList(),
+        containsAll(['i1', 'c2']),
+      );
+    });
+  });
+
+  group('Round-9 Blocker 2: synchronous startLoad and loader throws', () {
+    test('synchronous StateError from overlay.startLoad does not deadlock '
+        'load/refresh or leak an unhandled Zone error', () async {
+      final uncaught = <Object>[];
+      var throwOnStart = true;
+      final overlay = _ThrowingStartOverlay<String>(() {
+        if (throwOnStart) throw StateError('overlay-boom');
+      });
+      final controller = CollectionController<String>(
+        keyOf: (s) => s,
+        overlay: overlay,
+        dataLoader: (request) async => const PageResponse(
+          items: ['ok'],
+          nextToken: PageToken.end,
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await runZonedGuarded(
+        () async {
+          final f = controller.load();
+          // Synchronously cleaned up on throw.
+          expect(controller.pagination.isLoading('trailing'), isFalse);
+          expect(controller.pagination.hasError('trailing'), isTrue);
+          await expectLater(f, throwsStateError);
+
+          // Subsequent load succeeds cleanly once startLoad stops throwing.
+          throwOnStart = false;
+          await controller.load();
+          expect(controller.sourceItems, ['ok']);
+          expect(controller.pagination.hasError('trailing'), isFalse);
+        },
+        (error, _) => uncaught.add(error),
+      );
+      await _flush();
+      expect(uncaught, isEmpty);
+    });
+
+    test('synchronous PageLoadCancelled from overlay.startLoad restores prior '
+        'state cleanly without deadlock or Zone leak', () async {
+      final uncaught = <Object>[];
+      var cancelOnStart = false;
+      final overlay = _ThrowingStartOverlay<String>(() {
+        if (cancelOnStart) throw const PageLoadCancelled('overlay-cancel');
+      });
+      final controller = CollectionController<String>(
+        keyOf: (s) => s,
+        overlay: overlay,
+        dataLoader: (request) async => switch (request.token) {
+          EmptyToken() => const PageResponse(
+            items: ['a'],
+            nextToken: CursorToken('p2'),
+          ),
+          CursorToken(cursor: 'p2') => const PageResponse(
+            items: ['b'],
+            nextToken: PageToken.end,
+          ),
+          _ => throw StateError('unexpected ${request.token}'),
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await runZonedGuarded(
+        () async {
+          await controller.load();
+          expect(
+            controller.pagination.getToken('trailing'),
+            const CursorToken('p2'),
+          );
+
+          cancelOnStart = true;
+          final f = controller.refresh();
+          expect(controller.pagination.isLoading('trailing'), isFalse);
+          expect(controller.pagination.hasError('trailing'), isFalse);
+          expect(
+            controller.pagination.getToken('trailing'),
+            const CursorToken('p2'),
+          );
+          await expectLater(f, throwsA(isA<PageLoadCancelled>()));
+
+          // Subsequent load continues cleanly from p2.
+          cancelOnStart = false;
+          await controller.load();
+          expect(controller.sourceItems, ['a', 'b']);
+        },
+        (error, _) => uncaught.add(error),
+      );
+      await _flush();
+      expect(uncaught, isEmpty);
+    });
+
+    test('synchronous PageLoadCancelled thrown from loader clears isLoading '
+        'and closes overlay synchronously before any microtask', () async {
+      final uncaught = <Object>[];
+      final overlay = _RecordingOverlay<String>();
+      var syncCancel = false;
+      final controller = CollectionController<String>(
+        keyOf: (s) => s,
+        overlay: overlay,
+        dataLoader: (request) {
+          if (syncCancel) throw const PageLoadCancelled('sync');
+          return Future.value(
+            switch (request.token) {
+              EmptyToken() => const PageResponse(
+                items: ['a'],
+                nextToken: CursorToken('p2'),
+              ),
+              CursorToken(cursor: 'p2') => const PageResponse(
+                items: ['b'],
+                nextToken: PageToken.end,
+              ),
+              _ => throw StateError('unexpected ${request.token}'),
+            },
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await runZonedGuarded(
+        () async {
+          await controller.load();
+          overlay.log.clear();
+
+          // Synchronous throw on load(): isLoading cleared & overlay closed
+          // immediately before awaiting.
+          syncCancel = true;
+          final loadFuture = controller.load();
+          expect(controller.pagination.isLoading('trailing'), isFalse);
+          expect(controller.pagination.hasError('trailing'), isFalse);
+          expect(
+            controller.pagination.getToken('trailing'),
+            const CursorToken('p2'),
+          );
+          expect(overlay.log, ['start', 'land', 'end']);
+          await expectLater(loadFuture, throwsA(isA<PageLoadCancelled>()));
+
+          // Synchronous throw on refresh(): rolls back synchronously too!
+          overlay.log.clear();
+          final refreshFuture = controller.refresh();
+          expect(controller.pagination.isLoading('trailing'), isFalse);
+          expect(controller.pagination.hasError('trailing'), isFalse);
+          expect(
+            controller.pagination.getToken('trailing'),
+            const CursorToken('p2'),
+          );
+          expect(overlay.log, ['start', 'land', 'end']);
+          await expectLater(refreshFuture, throwsA(isA<PageLoadCancelled>()));
+
+          // Next load resumes from p2 cleanly.
+          syncCancel = false;
+          await controller.load();
+          expect(controller.sourceItems, ['a', 'b']);
+        },
+        (error, _) => uncaught.add(error),
+      );
+      await _flush();
+      expect(uncaught, isEmpty);
+    });
+  });
+}
+
+final class _ThrowingStartOverlay<T> implements CollectionOverlay<T> {
+  _ThrowingStartOverlay(this._onStart);
+
+  final void Function() _onStart;
+
+  @override
+  bool get isEmpty => false;
+
+  @override
+  Map<String, T> lay(Map<String, T> items, {required bool replaces}) => items;
+
+  @override
+  void removed(Iterable<String> keys) {}
+
+  @override
+  void Function(void Function() store) startLoad() {
+    _onStart();
+    return (store) => store();
+  }
 }

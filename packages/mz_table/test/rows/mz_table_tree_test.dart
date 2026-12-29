@@ -3959,6 +3959,316 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      'hovering an alwaysGlowWhen row keeps row-local branchRect instead of '
+      'stretching across the hover span',
+      (tester) async {
+        const nodes = [
+          MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          MzTreeNode(depth: 1, hasChildren: false, expanded: false),
+          MzTreeNode(depth: 1, hasChildren: false, expanded: false),
+          MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            isLastSibling: true,
+            ancestorLines: [false],
+          ),
+        ];
+        final glowGrad = _RecordingNonLinearGradient(const [
+          Color(0xfff59e0b),
+          Color(0xfffef08a),
+        ]);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 300,
+                  height: 300,
+                  child: MzTableTheme(
+                    data: const MzTableThemeData(
+                      headerTheme: MzTableRowThemeData(height: 40),
+                      dataRowHeight: 40,
+                    ),
+                    child: MzTable.builder(
+                      rowCount: nodes.length,
+                      rowKey: (i) => i,
+                      itemExtent: 40,
+                      treeAt: (i) => nodes[i],
+                      tree: MzTableTree(
+                        guides: MzTreeGuides.solid(
+                          indent: 20,
+                          hoverColor: const Color(0xfff59e0b),
+                          highlight: MzTreeGuideHighlight(
+                            traceOnActive: false,
+                            glowGradient: glowGrad,
+                            blurRadius: 4,
+                            duration: const Duration(milliseconds: 400),
+                            repeat: true,
+                            alwaysGlowWhen: (i, _) => i == 2,
+                          ),
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(260),
+                          text: (i) => 'row $i',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        // Hover rail 0 on row 2 (y = 40 header + 2*40 + 20 = 140, x ~= 18).
+        await mouse.moveTo(const Offset(18, 140));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        List<Rect> paintGlowRects(RenderMzTableRow row) {
+          final seen = <Paint>[];
+          final layer = ContainerLayer();
+          addTearDown(layer.dispose);
+          glowGrad.rects.clear();
+          row.paint(
+            _RecordingPaintingContext(
+              layer,
+              _RecordingCanvas(seen),
+              Offset.zero & row.size,
+            ),
+            Offset.zero,
+          );
+          return List<Rect>.of(glowGrad.rects);
+        }
+
+        // Row 1 is in the hovered branch (not alwaysGlowWhen): spans multiple
+        // rows (> 40 px).
+        final row1Rects = paintGlowRects(renderRow(tester, dataRow(1)));
+        expect(row1Rects, isNotEmpty);
+        expect(row1Rects.single.height, greaterThan(40.0));
+
+        // Row 2 matches alwaysGlowWhen while hovered: keeps row-local bounds
+        // (40 px), never stretched to the hovered branch span.
+        final row2Rects = paintGlowRects(renderRow(tester, dataRow(2)));
+        expect(row2Rects, isNotEmpty);
+        expect(row2Rects.single.height, 40.0);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'unhovered non-tracing active rail does not leak hoverGradient or '
+      'highlight.gradient',
+      (tester) async {
+        const restGray = Color(0xff94a3b8);
+        const nodes = [
+          // Row 0 has activeIndex == 0 (isInActiveBranch == true) with
+          // connectsToNext == true (paintable stem) and activeLevel == null
+          // (hasActiveGuide == false): must not leak hoverGradient /
+          // highlight.gradient when unhovered.
+          MzTreeNode(
+            depth: 0,
+            hasChildren: true,
+            expanded: true,
+            connectsToNext: true,
+          ),
+          MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            isLastSibling: true,
+            ancestorLines: [false],
+          ),
+          MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          MzTreeNode(
+            depth: 1,
+            hasChildren: false,
+            expanded: false,
+            isLastSibling: true,
+            ancestorLines: [false],
+          ),
+        ];
+        final greenGrad = _RecordingGradient(const [
+          Color(0xff16a34a),
+          Color(0xff86efac),
+        ]);
+        final redGrad = _RecordingGradient(const [
+          Color(0xffdc2626),
+          Color(0xfffca5a5),
+        ]);
+
+        Widget build({Gradient? hoverGradient}) => MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                height: 240,
+                child: MzTableTheme(
+                  data: const MzTableThemeData(
+                    headerTheme: MzTableRowThemeData(height: 40),
+                    dataRowHeight: 40,
+                  ),
+                  child: MzTable.builder(
+                    rowCount: nodes.length,
+                    rowKey: (i) => i,
+                    itemExtent: 40,
+                    treeAt: (i) => nodes[i],
+                    tree: MzTableTree(
+                      guides: MzTreeGuides.rail(
+                        indent: 20,
+                        color: restGray,
+                        activeIndex: 0,
+                        hoverGradient: hoverGradient,
+                        highlight: MzTreeGuideHighlight(
+                          traceOnActive: false,
+                          gradient: redGrad,
+                          duration: const Duration(milliseconds: 400),
+                        ),
+                      ),
+                    ),
+                    columns: [
+                      MzColumn(
+                        id: 'name',
+                        width: const MzColumnWidth.fixed(240),
+                        text: (i) => 'row $i',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        List<Paint> paintRow(int index) {
+          final seen = <Paint>[];
+          final layer = ContainerLayer();
+          addTearDown(layer.dispose);
+          final row = renderRow(tester, dataRow(index));
+          row.paint(
+            _RecordingPaintingContext(
+              layer,
+              _RecordingCanvas(seen),
+              Offset.zero & row.size,
+            ),
+            Offset.zero,
+          );
+          return seen;
+        }
+
+        // Case 1: hoverGradient + highlight.gradient configured, no hover.
+        greenGrad.rects.clear();
+        redGrad.rects.clear();
+        await tester.pumpWidget(build(hoverGradient: greenGrad));
+        expect(greenGrad.rects, isEmpty);
+        expect(redGrad.rects, isEmpty);
+        final strokesWithHoverGrad = paintRow(0);
+        expect(greenGrad.rects, isEmpty);
+        expect(redGrad.rects, isEmpty);
+        expect(strokesWithHoverGrad.any((p) => p.shader != null), isFalse);
+
+        // Case 2: only highlight.gradient configured, no hover.
+        redGrad.rects.clear();
+        await tester.pumpWidget(build());
+        expect(redGrad.rects, isEmpty);
+        final strokesWithHlGrad = paintRow(0);
+        expect(redGrad.rects, isEmpty);
+        expect(strokesWithHlGrad.any((p) => p.shader != null), isFalse);
+
+        // Sanity: hovering rail 0 on row 3 (sibling branch) DOES apply
+        // hoverGradient.
+        greenGrad.rects.clear();
+        await tester.pumpWidget(build(hoverGradient: greenGrad));
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(const Offset(18, 180));
+        await tester.pump();
+        expect(greenGrad.rects, isNotEmpty);
+        expect(paintRow(3).any((p) => p.shader != null), isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'collapsed depth-0 root rows matching alwaysGlowWhen settle cleanly '
+      'without spinning an idle glow ticker',
+      (tester) async {
+        const collapsedRoots = [
+          MzTreeNode(depth: 0, hasChildren: true, expanded: false),
+          MzTreeNode(depth: 0, hasChildren: true, expanded: false),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 300,
+                  height: 200,
+                  child: MzTableTheme(
+                    data: const MzTableThemeData(
+                      headerTheme: MzTableRowThemeData(height: 40),
+                      dataRowHeight: 40,
+                    ),
+                    child: MzTable.builder(
+                      rowCount: collapsedRoots.length,
+                      rowKey: (i) => i,
+                      itemExtent: 40,
+                      treeAt: (i) => collapsedRoots[i],
+                      tree: MzTableTree(
+                        guides: MzTreeGuides.solid(
+                          highlight: MzTreeGuideHighlight(
+                            traceOnActive: false,
+                            traceOnHover: false,
+                            duration: const Duration(milliseconds: 400),
+                            repeat: true,
+                            alwaysGlowWhen: (i, info) => info.hasChildren,
+                          ),
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) => 'root $i',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Zero paintable guide lines -> glow ticker must stay stopped so
+        // pumpAndSettle completes immediately instead of timing out.
+        await tester.pumpAndSettle();
+        expect(renderRow(tester, dataRow(0)).inGlowingBranch, isFalse);
+        expect(renderRow(tester, dataRow(1)).inGlowingBranch, isFalse);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
   });
 }
 

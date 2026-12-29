@@ -610,6 +610,11 @@ final class CollectionPager<T> {
                       when pending.staleSeq <= staleSeqBefore) {
                     _pendingNodeRefreshRollbacks.remove(stateId);
                   }
+                  _pruneFromPendingRollbacks(
+                    stateId,
+                    maxStaleSeq: staleSeqBefore,
+                    epoch: epoch,
+                  );
                   _replacing(
                     belowIds,
                     except: stateId,
@@ -730,6 +735,25 @@ final class CollectionPager<T> {
   bool _isStaleNodeAfterReset(String id) =>
       _items.isTree || _wholeSectionIds.contains(id);
 
+  void _pruneFromPendingRollbacks(
+    String id, {
+    required int maxStaleSeq,
+    required int epoch,
+  }) {
+    if (_pendingRefreshRollback case final pending?
+        when pending.epoch == epoch && pending.staleSeq <= maxStaleSeq) {
+      pending.states.remove(id);
+      pending.staleNodes.remove(id);
+    }
+    for (final pending in _pendingNodeRefreshRollbacks.values) {
+      if (pending.epoch == epoch && pending.staleSeq <= maxStaleSeq) {
+        pending.affectedIds.remove(id);
+        pending.states.remove(id);
+        pending.staleNodes.remove(id);
+      }
+    }
+  }
+
   // A replacing page drops the children of the nodes with [ids]: none of them
   // is stale any more, and their paging starts again, since pages they
   // loaded meanwhile (after the refresh began) are gone. Only a first page
@@ -749,6 +773,7 @@ final class CollectionPager<T> {
       _staleNodes.remove(id);
       _pendingNodeRefreshRollbacks.remove(id);
       _wholeSectionIds.remove(id);
+      _pruneFromPendingRollbacks(id, maxStaleSeq: maxStaleSeq, epoch: epoch);
       if (_pagination.isLoading(id) && _pagination.getToken(id).isEmpty) {
         continue;
       }

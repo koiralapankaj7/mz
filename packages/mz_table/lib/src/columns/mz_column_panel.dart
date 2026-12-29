@@ -127,7 +127,25 @@ class MzColumnPanelDetails {
     required this.isGrouped,
     required this.setGrouped,
     this.onClose,
+  }) : _totalVisibleCount = null;
+
+  const MzColumnPanelDetails._({
+    required this.title,
+    required this.columns,
+    required this.isVisible,
+    required this.setVisible,
+    required this.pinOf,
+    required this.setPin,
+    required this.canMove,
+    required this.move,
+    required this.canGroup,
+    required this.isGrouped,
+    required this.setGrouped,
+    required this.onClose,
+    required this._totalVisibleCount,
   });
+
+  final int? _totalVisibleCount;
 
   /// The localized panel title from [MzTableLocalizations.columns].
   final String title;
@@ -186,6 +204,34 @@ class MzColumnPanelDetails {
   /// Callback that closes the enclosing side sheet, or `null` when the panel is
   /// embedded inline.
   final VoidCallback? onClose;
+
+  /// Number of visible columns across the full table, falling back to the
+  /// visible count in [columns] when not filtered.
+  int get visibleCount =>
+      _totalVisibleCount ?? columns.where((c) => isVisible(c.id)).length;
+
+  /// Returns a copy of these details narrowed to [columns] while preserving
+  /// [visibleCount] (or [totalVisibleCount] when given) and optionally
+  /// replacing [title].
+  MzColumnPanelDetails filtered(
+    List<MzColumn> columns, {
+    int? totalVisibleCount,
+    String? title,
+  }) => MzColumnPanelDetails._(
+    title: title ?? this.title,
+    columns: List<MzColumn>.unmodifiable(columns),
+    isVisible: isVisible,
+    setVisible: setVisible,
+    pinOf: pinOf,
+    setPin: setPin,
+    canMove: canMove,
+    move: move,
+    canGroup: canGroup,
+    isGrouped: isGrouped,
+    setGrouped: setGrouped,
+    onClose: onClose,
+    totalVisibleCount: totalVisibleCount ?? visibleCount,
+  );
 }
 
 /// A controlled tool panel for managing a table's column visibility, order,
