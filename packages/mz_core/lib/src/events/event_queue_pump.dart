@@ -292,6 +292,161 @@ class EventQueuePump<E extends EventQueueWork> {
       )
       .firstOrNull;
 
+  /// Moves active and queued work matching [where] out of their current keyed
+  /// lanes into private lanes keyed by [detachedKeyOf], preserving relative
+  /// ordering across split boundaries via [onCrossLaneWait] and returning
+  /// every public lane key whose lane was modified.
+  ///
+  /// Running work whose lane moves keeps running undisturbed and releases its
+  /// moved lane upon completion. Never starts queued work synchronously.
+  Set<Object> detachMatching({
+    required bool Function(E work) where,
+    required bool Function(Object key) isPublicKey,
+    required Object Function(Object key) detachedKeyOf,
+    required void Function(E work, Object newKey) onMoved,
+    required void Function(E waiter, E after) onCrossLaneWait,
+    required void Function(Object key, List<E> nonMatching) onNonMatchingKey,
+  }) {
+    final touched = <Object>{};
+    var queuedAny = false;
+    for (final oldLane in _lanes.values.toList(growable: false)) {
+      final publicKey = oldLane.key.key;
+      if (publicKey == null || !isPublicKey(publicKey)) continue;
+      final active = oldLane.isBusy ? oldLane.active : null;
+      final queued = oldLane.work.toList(growable: false);
+      final all = <E>[?active, ...queued];
+      if (all.isEmpty) continue;
+
+      final moved = <E>[];
+      final stayed = <E>[];
+      for (final w in all) {
+        if (where(w)) {
+          moved.add(w);
+        } else {
+          stayed.add(w);
+        }
+      }
+      if (stayed.isNotEmpty) {
+        onNonMatchingKey(publicKey, stayed);
+      }
+      if (moved.isEmpty) continue;
+      touched.add(publicKey);
+
+      final detachedKey = detachedKeyOf(publicKey);
+      final newLaneKey = _Key(detachedKey);
+
+      // Fast path: every admission on this lane belongs to the detached set.
+      // Rename the lane in place so running work and held/waiting queues stay
+      // completely untouched.
+      if (stayed.isEmpty && !_lanes.containsKey(newLaneKey)) {
+        _lanes.remove(oldLane.key);
+        oldLane.key = newLaneKey;
+        _lanes[newLaneKey] = oldLane;
+        for (final w in moved) {
+          onMoved(w, detachedKey);
+        }
+        continue;
+      }
+
+      // Mixed lane: record cross-lane waits for every pair whose order crossed
+      // partitions before splitting the lane.
+      final movedSet = Set<E>.identity()..addAll(moved);
+      for (var i = 0; i < all.length; i++) {
+        final w = all[i];
+        final wMoved = movedSet.contains(w);
+        for (var j = 0; j < i; j++) {
+          if (movedSet.contains(all[j]) != wMoved) {
+            onCrossLaneWait(w, all[j]);
+          }
+        }
+      }
+
+      final activeMoved = active != null && movedSet.contains(active);
+      final _Lane<E> stayLane;
+      final _Lane<E> movedLane;
+      final List<E> toTransfer;
+      final _Lane<E> targetLane;
+
+      if (activeMoved) {
+        // Keep [oldLane] bound to the running [active] admission and rename it
+        // to [newLaneKey]; move the queued non-matching work onto a fresh
+        // [stayLane] at [oldLane.key].
+        final stayKey = oldLane.key;
+        _lanes.remove(stayKey);
+        oldLane.key = newLaneKey;
+        _lanes[newLaneKey] = oldLane;
+        movedLane = oldLane;
+        stayLane = _Lane<E>(stayKey, _places);
+        _lanes[stayKey] = stayLane;
+        toTransfer = stayed;
+        targetLane = stayLane;
+      } else {
+        stayLane = oldLane;
+        movedLane = _laneFor(newLaneKey);
+        toTransfer = [
+          for (final w in moved)
+            if (!identical(w, active)) w,
+        ];
+        targetLane = movedLane;
+      }
+
+      for (final w in moved) {
+        onMoved(w, detachedKey);
+      }
+
+      final wasWaitingByWork = <E, bool>{};
+      for (final w in toTransfer) {
+        oldLane.work.remove(w);
+        wasWaitingByWork[w] = oldLane.waiting.remove(w);
+        final place = _places[w]!;
+        if (_isKeyed) {
+          place.queue?.remove(w);
+          place
+            ..queue = null
+            ..lane = targetLane;
+        }
+        place.ofKey = targetLane;
+        targetLane.work.add(w);
+      }
+
+      if (_isKeyed) {
+        for (final w in toTransfer) {
+          if (wasWaitingByWork[w]!) {
+            targetLane.waiting.add(w);
+            continue;
+          }
+          final first = targetLane.work.firstOrNull;
+          final isHeld =
+              targetLane.isBusy ||
+              (first != null && !identical(first, w) && _compare(first, w) < 0);
+          _move(w, isHeld ? targetLane.held : _queue);
+          if (!isHeld && !_setAside(w, targetLane)) {
+            queuedAny = true;
+          }
+        }
+        // Re-check the front of [oldLane] in case a moved item was ahead of
+        // remaining items.
+        if (!oldLane.isBusy && oldLane.work.isNotEmpty) {
+          final first = oldLane.work.first;
+          final place = _places[first]!;
+          if (identical(place.queue, oldLane.held)) {
+            _move(first, _queue);
+            if (!_setAside(first, oldLane)) {
+              queuedAny = true;
+            }
+          }
+        }
+      }
+
+      _dropIfUnused(stayLane);
+      _dropIfUnused(movedLane);
+    }
+    if (queuedAny && _queue.isNotEmpty && !_isPaused && !_closed) {
+      _scheduleNextBasedOnMode();
+    }
+    return touched;
+  }
+
   /// Removes and returns all queued admissions whose
   /// [EventQueueKeyedWork.concurrencyKey] equals [key], updating their queued
   /// membership flag to `false`.
@@ -330,6 +485,10 @@ class EventQueuePump<E extends EventQueueWork> {
     unawaited(turn.then((_) => _resume(work)));
     return true;
   }
+
+  /// Moves [work] that was set aside for its [EventQueueOrderedWork.turn] back
+  /// into the ready queue immediately in O(1) time.
+  void resumeWaiting(E work) => _resume(work);
 
   /// Looks at [work] again, unless it was removed.
   void _resume(E work) {
@@ -1090,10 +1249,10 @@ final class _Place<E extends EventQueueWork> {
   final int order;
 
   /// The lane of its key, whether or not that work goes one after the other.
-  final _Lane<E>? ofKey;
+  _Lane<E>? ofKey;
 
   /// The lane where it goes after other work, if any.
-  final _Lane<E>? lane;
+  _Lane<E>? lane;
 
   /// The queue it is in, or null while it waits for its turn.
   _PriorityQueue<E>? queue;
@@ -1125,7 +1284,7 @@ final class _Lane<E extends EventQueueWork> {
     : work = _PriorityQueue<E>(places),
       held = _PriorityQueue<E>(places);
 
-  final _Key key;
+  _Key key;
 
   /// All that is queued.
   final _PriorityQueue<E> work;

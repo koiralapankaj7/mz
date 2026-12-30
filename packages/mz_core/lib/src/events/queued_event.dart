@@ -137,20 +137,50 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   EventManager<T>? _owningManager;
   _UndoableEvents<T>? _undoTurn;
   bool _superseded = false;
+  bool _detached = false;
+  Object? _detachedPumpKey;
+  List<_QueuedEvent<T, BaseEvent<T>>>? _extraWaiters;
+  List<_QueuedEvent<T, BaseEvent<T>>>? _syncWakees;
   int _attemptCount;
   BaseError? _lastFailure;
   late EventError _errorState;
 
-  @override
-  late final Object? concurrencyKey =
+  late final Object? _initialPumpKey =
       _key ??
       switch (_event.keylessLane) {
         final lane? => _Lane(lane),
         null => null,
       };
 
+  @override
+  Object? get concurrencyKey => _detachedPumpKey ?? _initialPumpKey;
+
   // The key it was accepted with, which its operation has as well.
   late final Object? _key = _event.concurrencyKey;
+
+  void _addWaiter(_QueuedEvent<T, BaseEvent<T>> earlier) {
+    if (earlier.isTerminated) return;
+    final waiters = _extraWaiters ??= <_QueuedEvent<T, BaseEvent<T>>>[];
+    if (!waiters.contains(earlier)) waiters.add(earlier);
+  }
+
+  void _detachForLedger(_DetachedLedger<T> detached) {
+    _detached = true;
+    final key = _initialPumpKey;
+    if (key != null) {
+      _detachedPumpKey = _DetachedKey(detached.ledger, key);
+    }
+    if (_key case final publicKey?) {
+      if (detached.preDetachWaiters[publicKey] case final waiters?) {
+        waiters.removeWhere((w) => w.isTerminated);
+        if (waiters.isEmpty) {
+          detached.preDetachWaiters.remove(publicKey);
+        } else {
+          waiters.forEach(_addWaiter);
+        }
+      }
+    }
+  }
 
   static int _accepted = 0;
 
@@ -177,8 +207,27 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       ? Future<void>.value()
       : (_ended ??= Completer<void>()).future;
 
+  /// Registers [waiter] for an O(1) synchronous queue wake when this ends and
+  /// returns [whenEnded].
+  Future<void> waitFor(_QueuedEvent<T, BaseEvent<T>> waiter) {
+    if (!isTerminated && waiter.batch == null) {
+      final wakees = _syncWakees ??= <_QueuedEvent<T, BaseEvent<T>>>[];
+      if (!wakees.contains(waiter)) wakees.add(waiter);
+    }
+    return whenEnded;
+  }
+
   @override
-  Future<void>? get turn => _undoTurn?.turn ?? _run?.turn;
+  Future<void>? get turn {
+    if (_extraWaiters case final waiters?) {
+      while (waiters.isNotEmpty && waiters.first.isTerminated) {
+        waiters.removeAt(0);
+      }
+      if (waiters.isNotEmpty) return waiters.first.waitFor(this);
+      _extraWaiters = null;
+    }
+    return _undoTurn?.turn ?? _run?.turn;
+  }
 
   /// Whether its action has started and it has not ended.
   bool get isRunning => _attemptCount > 0 && !isTerminated;
@@ -268,6 +317,15 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       manager?._ownership.detach(this);
     } finally {
       _ended?.complete();
+      final wakees = _syncWakees;
+      _syncWakees = null;
+      if (wakees != null && manager != null) {
+        for (final waiter in wakees) {
+          if (waiter.turn == null) {
+            manager._pump.resumeWaiting(waiter);
+          }
+        }
+      }
       if (isSettled) _leaveUndoTurn();
       if (identical(_event._currentAdmissionOwner, this)) {
         _event._setAdmissionOwner(null);
@@ -313,12 +371,14 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
             _attemptCount++;
             // Who hears it can cancel this, so it is told before the action
             // starts.
-            if (_key case final key?) {
-              _owningManager!.operations._markRunning(
-                key,
-                this,
-                attempt: _attemptCount,
-              );
+            if (!_detached) {
+              if (_key case final key?) {
+                _owningManager!.operations._markRunning(
+                  key,
+                  this,
+                  attempt: _attemptCount,
+                );
+              }
             }
           }
         } on Object catch (error, stackTrace) {
@@ -328,13 +388,15 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       case EventRetry(:final attempt):
         try {
           if (!isTerminated && !isCancelled) {
-            if (_key case final key?) {
-              _owningManager!.operations._markRetrying(
-                key,
-                this,
-                attempt: attempt,
-                error: _lastFailure,
-              );
+            if (!_detached) {
+              if (_key case final key?) {
+                _owningManager!.operations._markRetrying(
+                  key,
+                  this,
+                  attempt: attempt,
+                  error: _lastFailure,
+                );
+              }
             }
           }
         } on Object catch (error, stackTrace) {
@@ -342,12 +404,14 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
           firstStack ??= stackTrace;
         }
       case EventCancel():
-        if (_key case final key?) {
-          try {
-            _owningManager?._operations?._markCancelled(key, this);
-          } on Object catch (error, stackTrace) {
-            firstError ??= error;
-            firstStack ??= stackTrace;
+        if (!_detached) {
+          if (_key case final key?) {
+            try {
+              _owningManager?._operations?._markCancelled(key, this);
+            } on Object catch (error, stackTrace) {
+              firstError ??= error;
+              firstStack ??= stackTrace;
+            }
           }
         }
         try {
@@ -382,8 +446,10 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       EventCallbackErrors()
         ..invoke(() => terminate(attachedManager))
         ..invoke(() {
-          if (_key case final key?) {
-            _owningManager?._operations?._markCancelled(key, this);
+          if (!_detached) {
+            if (_key case final key?) {
+              _owningManager?._operations?._markCancelled(key, this);
+            }
           }
         })
         ..invoke(() => _run?.ended())
@@ -406,8 +472,10 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     if (batch == null) manager.logger?.addEvent(_event);
     publishState(EventState.queue());
     if (!isTerminated && !isCancelled) {
-      if (_key case final key?) {
-        manager.operations._markQueued(key, this);
+      if (!_detached) {
+        if (_key case final key?) {
+          manager.operations._markQueued(key, this);
+        }
       }
       if (pausedBeforeAdmission) _event._stateController._onPause();
     }
@@ -501,7 +569,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   /// Tells the operations of the manager how this ended.
   void _track(void Function(OperationTracker<T> operations, Object key) mark) {
     final manager = _owningManager;
-    if (_superseded || manager == null || manager._closed) return;
+    if (_superseded || _detached || manager == null || manager._closed) return;
     if (manager._operations case final operations?) {
       if (_key case final key?) mark(operations, key);
     }

@@ -240,7 +240,13 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   bool _isRefusedBy(EventManager<T> manager) {
     if (_policyIn(manager) != KeyConflictPolicy.drop) return false;
     final key = concurrencyKey;
-    if (key != null && manager._pump.hasKey(key)) return true;
+    if (key != null) {
+      final pumpKey = manager._effectivePumpKeyForSave(ledger, key);
+      if (manager._pump.hasKey(pumpKey) ||
+          manager._hasPreDetachWaiter(ledger, key)) {
+        return true;
+      }
+    }
     try {
       return _toSave.keys.any((key) => ledger[key]?.isPending ?? false);
     } on Object {
@@ -253,10 +259,18 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
     EventManager<T> manager,
     Iterable<K> keys,
     void Function() change,
-  ) => switch (manager._operations) {
-    final operations? => operations.changeLedger(ledger, keys, change),
-    null => change(),
-  };
+  ) {
+    if (manager._isLedgerDetached(ledger)) {
+      change();
+      return;
+    }
+    switch (manager._operations) {
+      case final operations?:
+        operations.changeLedger(ledger, keys, change);
+      case null:
+        change();
+    }
+  }
 
   @override
   BaseEvent<T> _forRetry() {
@@ -443,7 +457,7 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
   Future<void>? get turn => _before
       .where((other) => !identical(other.outermost, _admission.outermost))
       .firstOrNull
-      ?.whenEnded;
+      ?.waitFor(_admission);
 
   @override
   FutureOr<Object?> inTurn(FutureOr<Object?> Function() action) =>

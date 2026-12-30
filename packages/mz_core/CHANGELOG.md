@@ -90,6 +90,11 @@
   values of those scopes only.
 - `BaseEvent.keylessLane`: an event without a key waits for the earlier events of its
   lane only, not for every other event without a key.
+- `EventManager.detachLedger`: detaches active, queued, and future
+  `OptimisticEvent`s of an `OptimisticLedger` from `operations` and frees their
+  public `concurrencyKey` lanes while keeping those saves running in their
+  original order, retry policy, timeouts, pauses, cancellations, and
+  cross-event waits.
 - `OperationTracker.changeLedger`, for an application that writes to the ledger of
   its events by itself: the operations of its failed saves stay in step with it.
 - `LogOutput.isBuffered`. An event failure that only reached a buffered output

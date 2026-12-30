@@ -334,6 +334,80 @@ class EventManager<T> {
       LinkedHashSet<_QueuedEvent<T, BaseEvent<T>>>.identity();
   OperationTracker<T>? _operations;
   BaseEvent<T>? _addedAgain;
+  final _detachedLedgers = Expando<_DetachedLedger<T>>();
+
+  bool _isLedgerDetached(OptimisticLedger<Object?, Object?> ledger) =>
+      _detachedLedgers[ledger] != null;
+
+  Object _effectivePumpKeyForSave(
+    OptimisticLedger<Object?, Object?> ledger,
+    Object key,
+  ) => _detachedLedgers[ledger] != null ? _DetachedKey(ledger, key) : key;
+
+  bool _hasPreDetachWaiter(
+    OptimisticLedger<Object?, Object?> ledger,
+    Object key,
+  ) {
+    final detached = _detachedLedgers[ledger];
+    if (detached == null) return false;
+    final waiters = detached.preDetachWaiters[key];
+    if (waiters == null) return false;
+    waiters.removeWhere((w) => w.isTerminated);
+    if (waiters.isEmpty) {
+      detached.preDetachWaiters.remove(key);
+      return false;
+    }
+    return true;
+  }
+
+  /// Detaches every active, queued, or future [OptimisticEvent] bound to
+  /// [ledger] from [operations] and frees their public
+  /// [BaseEvent.concurrencyKey] lanes for new events, while keeping those saves
+  /// running in their original order, retry policy, timeouts, pauses,
+  /// cancellations, and cross-event waits.
+  ///
+  /// Calling this more than once for the same [ledger] or after [dispose] has
+  /// no effect.
+  void detachLedger(OptimisticLedger<Object?, Object?> ledger) {
+    if (_closed || _detachedLedgers[ledger] != null) return;
+    final detached = _DetachedLedger<T>(ledger);
+    _detachedLedgers[ledger] = detached;
+
+    bool belongs(_QueuedEvent<T, BaseEvent<T>> admission) =>
+        switch (admission._event) {
+          final OptimisticEvent<T, Object?, Object?> save => identical(
+            save.ledger,
+            ledger,
+          ),
+          _ => false,
+        };
+
+    final touchedKeys = _pump.detachMatching(
+      where: belongs,
+      isPublicKey: (key) => key is! _DetachedKey && key is! _Lane,
+      detachedKeyOf: (key) => _DetachedKey(ledger, key),
+      onMoved: (admission, newKey) {
+        admission
+          .._detached = true
+          .._detachedPumpKey = newKey;
+      },
+      onCrossLaneWait: (waiter, after) => waiter._addWaiter(after),
+      onNonMatchingKey: (key, nonMatching) {
+        detached.preDetachWaiters[key] = List.of(nonMatching);
+      },
+    );
+
+    for (final admission in _ownership.admissions) {
+      if (belongs(admission)) {
+        admission._detached = true;
+        if (admission._key case final key?) {
+          touchedKeys.add(key);
+        }
+      }
+    }
+
+    _operations?._detachLedger(ledger, touchedKeys);
+  }
 
   /// Adds [event] because it, or the event it was cloned from, has failed.
   FutureOr<Object?> _addAgain(BaseEvent<T> event) {
@@ -1688,6 +1762,11 @@ class EventManager<T> {
           onDone: onDone,
           onError: onError,
         );
+        if (event case final OptimisticEvent<T, Object?, Object?> save) {
+          if (_detachedLedgers[save.ledger] case final detached?) {
+            queuedEvent._detachForLedger(detached);
+          }
+        }
         if (!queuedEvent.enqueue(this)) return null;
       } finally {
         _leavePlace();
@@ -2048,4 +2127,30 @@ void _ignoreFutureSafe(Future<Object?>? future) {
     // Custom Future implementations whose .then() throws synchronously
     // cannot leak an unhandled async rejection through ignore().
   }
+}
+
+final class _DetachedLedger<T> {
+  _DetachedLedger(this.ledger);
+
+  final OptimisticLedger<Object?, Object?> ledger;
+  final Map<Object, List<_QueuedEvent<T, BaseEvent<T>>>> preDetachWaiters =
+      <Object, List<_QueuedEvent<T, BaseEvent<T>>>>{};
+}
+
+@immutable
+final class _DetachedKey {
+  const _DetachedKey(this.ledger, this.key);
+
+  final OptimisticLedger<Object?, Object?> ledger;
+  final Object key;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _DetachedKey &&
+          identical(other.ledger, ledger) &&
+          other.key == key;
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(ledger), key);
 }

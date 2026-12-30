@@ -555,6 +555,67 @@ final class OperationTracker<T> implements Listenable {
     }
   }
 
+  void _detachLedger(
+    OptimisticLedger<Object?, Object?> ledger,
+    Set<Object> touchedKeys,
+  ) {
+    if (_disposed) return;
+    bool belongs(BaseEvent<T> event) =>
+        event is OptimisticEvent<T, Object?, Object?> &&
+        identical(event.ledger, ledger);
+
+    final notifyKeys = <Object>{...touchedKeys};
+    for (final key in [..._failures.keys]) {
+      final failure = _failures[key]!;
+      if (belongs(failure.event)) {
+        _failures.remove(key);
+        notifyKeys.add(key);
+      }
+    }
+    for (final key in [..._earlierFailures.keys]) {
+      final list = _earlierFailures[key]!;
+      final beforeLen = list.length;
+      list.removeWhere((f) => belongs(f.event));
+      if (list.isEmpty) _earlierFailures.remove(key);
+      if (list.length != beforeLen) notifyKeys.add(key);
+    }
+
+    for (final key in notifyKeys) {
+      final owner = _owners[key];
+      final active = _manager._pump.activeForKey(key);
+      if (active != null && !active._detached && !active.isTerminated) {
+        continue;
+      }
+      if (owner != null && owner._detached) {
+        _owners.remove(key);
+      }
+      final next = _manager._pump.firstQueuedForKey(
+        key,
+        where: (entry) => !entry._detached && !entry.isTerminated,
+      );
+      if (next != null) {
+        _owners[key] = next;
+        _snapshots[key] = OperationSnapshot(
+          key: key,
+          status: OperationStatus.queued,
+          event: next._event,
+        );
+        _notifyKey(key);
+      } else if (!_owners.containsKey(key)) {
+        final hadSnap = _snapshots.remove(key) != null;
+        final currentFail = _failures[key];
+        if (currentFail != null) {
+          _snapshots[key] = currentFail.snapshot;
+        } else {
+          _restoreFailure(key);
+        }
+        if (hadSnap || _snapshots.containsKey(key)) {
+          _notifyKey(key);
+        }
+      }
+    }
+  }
+
   void _dispose() {
     if (_disposed) return;
     _disposed = true;
