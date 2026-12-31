@@ -479,6 +479,7 @@ class EventManager<T> {
   bool get _closed => _pump.isClosed;
   late final _ownership = EventOwnership<_QueuedEvent<T, BaseEvent<T>>>(
     onCancelled: (admission) => admission._checkCancellation(this),
+    onPaused: (admission) => admission._onPaused(),
     onChanged: _onEventResumed,
   );
   final _streams = EventStreamPool();

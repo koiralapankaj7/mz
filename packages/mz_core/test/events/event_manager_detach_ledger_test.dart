@@ -19,7 +19,8 @@ class _TestSave extends MapSave<void> {
     this.onFail,
     this.keepFailure = false,
     this.eventPriority = 0,
-  });
+    EventToken? eventToken,
+  }) : super(token: eventToken);
 
   final FutureOr<Object?> Function(
     OptimisticWrite<Object?, Object?> write,
@@ -81,6 +82,41 @@ class _CallEvent extends BaseEvent<void> {
 
   @override
   FutureOr<Object?> buildAction(EventManager<void> manager) => _action();
+}
+
+class _UndoableCall extends UndoableEvent<void> {
+  _UndoableCall({required this.onDo, this.onUndo, this.key});
+
+  final FutureOr<Object?> Function() onDo;
+  final FutureOr<void> Function()? onUndo;
+  final Object? key;
+
+  @override
+  Object? get concurrencyKey => key;
+
+  @override
+  KeyConflictPolicy get conflictPolicy => KeyConflictPolicy.queue;
+
+  @override
+  void captureState(EventManager<void> manager) {}
+
+  @override
+  FutureOr<Object?> buildAction(EventManager<void> manager) => onDo();
+
+  @override
+  FutureOr<void> undo(EventManager<void> manager) => onUndo?.call();
+}
+
+class _KeyedBatch extends BatchEvent<void, BaseEvent<void>> {
+  _KeyedBatch(super.events, {this.key});
+
+  final Object? key;
+
+  @override
+  Object? get concurrencyKey => key;
+
+  @override
+  KeyConflictPolicy get conflictPolicy => KeyConflictPolicy.queue;
 }
 
 Future<void> _settle() async {
@@ -1148,6 +1184,254 @@ void main() {
         middleCall.resume();
         await fMiddle;
         expect(logC, ['first', 'after', 'middle']);
+      },
+    );
+
+    test(
+      'B1: _promoteLaneFront scans below a blocked high-priority held item',
+      () async {
+        final manager = EventManager<void>(mode: const ExecutionMode.keyed());
+        addTearDown(manager.dispose);
+
+        final storeA = <Object?, Object?>{'0': 'A0', '1': 'A1'};
+        final log = <String>[];
+
+        final sLow = _TestSave(
+          storeA,
+          '0',
+          'low',
+          eventKey: 'k',
+          onCommit: (_) => log.add('sLow'),
+        )..pause();
+        final sHigh1 = _TestSave(
+          storeA,
+          '0',
+          'high1',
+          eventKey: 'k',
+          eventPriority: 10,
+          onCommit: (_) => log.add('sHigh1'),
+        );
+        final sHigh2 = _TestSave(
+          storeA,
+          '1',
+          'high2',
+          eventKey: 'k',
+          eventPriority: 10,
+          onCommit: (_) => log.add('sHigh2'),
+        );
+        final eStay = _CallEvent(() => log.add('eStay'), key: 'k');
+
+        final fLow = Future<Object?>.value(manager.enqueue(sLow));
+        final fHigh1 = Future<Object?>.value(manager.enqueue(sHigh1));
+        final fHigh2 = Future<Object?>.value(manager.enqueue(sHigh2));
+        final fStay = Future<Object?>.value(manager.enqueue(eStay));
+        await _settle();
+        expect(log, isEmpty);
+
+        // Detach splits the lane; sHigh2 (p10) is blocked by waiting sHigh1
+        // (p10), so _promoteLaneFront must scan below p10 and promote sLow.
+        manager.detachLedger(ledgerOf(storeA));
+        await _settle();
+
+        sLow.resume();
+        await Future.wait([fLow, fHigh1, fHigh2, fStay]);
+        await _settle();
+        expect(log, containsAll(['sLow', 'sHigh1', 'sHigh2', 'eStay']));
+        expect(manager.operations.hasActive, isFalse);
+      },
+    );
+
+    test(
+      'B2: pausing via EventToken.pause() after detachLedger wakes cross-lane '
+      'waiters',
+      () async {
+        final manager = EventManager<void>(mode: const ExecutionMode.keyed());
+        addTearDown(manager.dispose);
+
+        final storeA = <Object?, Object?>{'0': 'A0'};
+        final s0Gate = Completer<void>();
+        final token = EventToken();
+        final log = <String>[];
+
+        final f0 = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeA,
+              '0',
+              's0',
+              eventKey: 'other',
+              onCommit: (_) {
+                log.add('s0');
+                return s0Gate.future;
+              },
+            ),
+          ),
+        );
+        final s1 = _TestSave(
+          storeA,
+          '0',
+          's1',
+          eventKey: 'k',
+          eventToken: token,
+          onCommit: (_) => log.add('s1'),
+        );
+        final f1 = Future<Object?>.value(manager.enqueue(s1));
+        final f2 = Future<Object?>.value(
+          manager.enqueue(_CallEvent(() => log.add('c2'), key: 'k')),
+        );
+        await _settle();
+
+        manager.detachLedger(ledgerOf(storeA));
+        await _settle();
+
+        token.pause();
+        s0Gate.complete();
+        await Future.wait([f0, f2]);
+        await _settle();
+        expect(log, ['s0', 'c2']);
+
+        token.resume();
+        await f1;
+        expect(log, ['s0', 'c2', 's1']);
+      },
+    );
+
+    test(
+      'B3: pausing a cross-lane blocker still subscribes secondary undo and '
+      'batch turns',
+      () async {
+        // Case A: UndoableEvent waiting behind a paused detached save AND an
+        // in-flight undo().
+        final undoManager = UndoRedoManager<void>();
+        final managerA = EventManager<void>(
+          mode: const ExecutionMode.keyed(),
+          undoManager: undoManager,
+        );
+        addTearDown(managerA.dispose);
+        final undoGate = Completer<void>();
+        final logA = <String>[];
+
+        await managerA.enqueue(
+          _UndoableCall(
+            onDo: () => logA.add('u1'),
+            onUndo: () => undoGate.future,
+          ),
+        );
+        await _settle();
+
+        final storeA = <Object?, Object?>{'0': 'A0'};
+        final activeGate = Completer<void>();
+        final fActive = Future<Object?>.value(
+          managerA.enqueue(
+            _TestSave(
+              storeA,
+              '0',
+              'a',
+              eventKey: 'uk',
+              onCommit: (_) => activeGate.future,
+            ),
+          ),
+        );
+        final blockerSave = _TestSave(
+          storeA,
+          '1',
+          'b',
+          eventKey: 'uk',
+          onCommit: (_) => logA.add('blockerSave'),
+        );
+        final fBlocker = Future<Object?>.value(managerA.enqueue(blockerSave));
+        final undoFuture = undoManager.undo(managerA);
+        final fU2 = Future<Object?>.value(
+          managerA.enqueue(
+            _UndoableCall(onDo: () => logA.add('u2'), key: 'uk'),
+          ),
+        );
+        await _settle();
+
+        managerA.detachLedger(ledgerOf(storeA));
+        await _settle();
+
+        // Pause blockerSave while u2 is waiting on both blockerSave and undo.
+        blockerSave.pause();
+        activeGate.complete();
+        await fActive;
+        await _settle();
+        undoGate.complete();
+        await Future.wait([undoFuture, fU2]);
+        await _settle();
+        expect(logA, ['u1', 'u2']);
+        blockerSave.resume();
+        await fBlocker;
+
+        // Case B: BatchEvent containing an OptimisticEvent on a second ledger
+        // waiting behind both a paused cross-lane blocker and a ledger blocker.
+        final managerB = EventManager<void>(mode: const ExecutionMode.keyed());
+        addTearDown(managerB.dispose);
+        final store1 = <Object?, Object?>{'0': '1'};
+        final store2 = <Object?, Object?>{'x': '2'};
+        final gActive = Completer<void>();
+        final gLedger2 = Completer<void>();
+        final logB = <String>[];
+
+        final fbActive = Future<Object?>.value(
+          managerB.enqueue(
+            _TestSave(
+              store1,
+              '0',
+              'v0',
+              eventKey: 'bk',
+              onCommit: (_) => gActive.future,
+            ),
+          ),
+        );
+        final fbLedger2 = Future<Object?>.value(
+          managerB.enqueue(
+            _TestSave(
+              store2,
+              'x',
+              'first',
+              onCommit: (_) {
+                logB.add('ledger2-first');
+                return gLedger2.future;
+              },
+            ),
+          ),
+        );
+        final fbPause = _TestSave(
+          store1,
+          '1',
+          'v1',
+          eventKey: 'bk',
+          onCommit: (_) => logB.add('fbPause'),
+        );
+        final fbPauseFut = Future<Object?>.value(managerB.enqueue(fbPause));
+        final fbBatch = Future<Object?>.value(
+          managerB.enqueue(
+            _KeyedBatch([
+              _TestSave(
+                store2,
+                'x',
+                'second',
+                onCommit: (_) => logB.add('batch-save'),
+              ),
+            ], key: 'bk'),
+          ),
+        );
+        await _settle();
+
+        managerB.detachLedger(ledgerOf(store1));
+        await _settle();
+
+        fbPause.pause();
+        gActive.complete();
+        await fbActive;
+        await _settle();
+        gLedger2.complete();
+        await Future.wait([fbLedger2, fbBatch]);
+        await _settle();
+        expect(logB, ['ledger2-first', 'batch-save']);
+        fbPause.resume();
+        await fbPauseFut;
       },
     );
   });

@@ -454,8 +454,15 @@ class EventQueuePump<E extends EventQueueWork> {
       }
       if (candidate == null) {
         if (lane.held.isEmpty) break;
-        final next = lane.held.first;
-        if (_isBlocked(next, lane)) break;
+        var next = lane.held.first;
+        while (_isBlocked(next, lane)) {
+          final lower = lane.held.firstBelow(
+            _places[next]!.priority,
+            orAt: false,
+          );
+          if (lower == null) return promotedAny;
+          next = lower;
+        }
         _move(next, _queue);
         candidate = next;
       }

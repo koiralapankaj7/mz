@@ -322,7 +322,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       manager?._ownership.detach(this);
     } finally {
       _ended?.complete();
-      _wakeDirectWaiters(manager, clearAll: true);
+      _wakeDirectWaiters(manager);
       if (isSettled) _leaveUndoTurn();
       if (identical(_event._currentAdmissionOwner, this)) {
         _event._setAdmissionOwner(null);
@@ -330,20 +330,12 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     }
   }
 
-  void _wakeDirectWaiters(EventManager<T>? manager, {required bool clearAll}) {
+  void _wakeDirectWaiters(EventManager<T>? manager) {
     final wakees = _syncWakees;
     if (wakees == null) return;
-    if (clearAll) _syncWakees = null;
+    _syncWakees = null;
     if (manager == null) return;
-    List<_QueuedEvent<T, BaseEvent<T>>>? remaining;
-    for (final waiter in wakees) {
-      if (waiter.turn == null) {
-        manager._pump.resumeWaiting(waiter);
-      } else if (!clearAll) {
-        (remaining ??= <_QueuedEvent<T, BaseEvent<T>>>[]).add(waiter);
-      }
-    }
-    if (!clearAll) _syncWakees = remaining;
+    wakees.forEach(manager._pump.resumeWaiting);
   }
 
   @override
@@ -472,7 +464,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
 
   void _onPaused() {
     if (!isTerminated && !isRunning) {
-      _wakeDirectWaiters(attachedManager, clearAll: false);
+      _wakeDirectWaiters(attachedManager);
     }
   }
 
