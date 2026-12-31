@@ -18,6 +18,7 @@ class _TestSave extends MapSave<void> {
     this.onConfirm,
     this.onFail,
     this.keepFailure = false,
+    this.eventPriority = 0,
   });
 
   final FutureOr<Object?> Function(
@@ -31,6 +32,10 @@ class _TestSave extends MapSave<void> {
   final void Function(Object? result)? onConfirm;
   final void Function(BaseError error)? onFail;
   final bool keepFailure;
+  final int eventPriority;
+
+  @override
+  int get priority => eventPriority;
 
   @override
   Object? get concurrencyKey => eventKey;
@@ -853,6 +858,296 @@ void main() {
           '${manager.operations.statusOf('k2').error?.error}',
           contains('earlier-kept-2'),
         );
+      },
+    );
+
+    test(
+      'Z1a: priority saves and calls on a split lane never deadlock in a cycle',
+      () async {
+        final manager = EventManager<void>(mode: const ExecutionMode.keyed());
+        addTearDown(manager.dispose);
+
+        final storeA = <Object?, Object?>{'1': 'A1', '2': 'A2', '3': 'A3'};
+        final ledgerA = ledgerOf(storeA);
+        final gates = <String, Completer<void>>{};
+        final log = <String>[];
+
+        Future<void> gateFor(String name) {
+          log.add(name);
+          return (gates[name] = Completer<void>()).future;
+        }
+
+        // Case 1: call1 active, call2(p0), saveTitle(row 1, p0),
+        // saveNote(row 1, p1). Priority order would create a cycle
+        // call2 -> saveNote -> saveTitle -> call2; acceptance order avoids it.
+        final f1 = Future<Object?>.value(
+          manager.enqueue(_CallEvent(() => gateFor('call1'), key: 'k')),
+        );
+        final f2 = Future<Object?>.value(
+          manager.enqueue(_CallEvent(() => gateFor('call2'), key: 'k')),
+        );
+        final f3 = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeA,
+              '1',
+              'title',
+              eventKey: 'k',
+              onCommit: (_) => gateFor('title'),
+            ),
+          ),
+        );
+        final f4 = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeA,
+              '1',
+              'note',
+              eventKey: 'k',
+              eventPriority: 1,
+              onCommit: (_) => gateFor('note'),
+            ),
+          ),
+        );
+        await _settle();
+        manager.detachLedger(ledgerA);
+        await _settle();
+
+        for (final name in ['call1', 'call2', 'title', 'note']) {
+          expect(gates.containsKey(name), isTrue, reason: 'waiting for $name');
+          gates[name]!.complete();
+          await _settle();
+        }
+        await Future.wait([f1, f2, f3, f4]);
+        expect(log, ['call1', 'call2', 'title', 'note']);
+        expect(manager.operations.hasActive, isFalse);
+
+        // Case 2: high-priority waiting save at the front of the moved lane
+        // must not strand lower-priority saves behind it.
+        final storeB = <Object?, Object?>{'1': 'B1', '2': 'B2', '3': 'B3'};
+        final ledgerB = ledgerOf(storeB);
+        final gatesB = <String, Completer<void>>{};
+        final logB = <String>[];
+        Future<void> gateB(String name) {
+          logB.add(name);
+          return (gatesB[name] = Completer<void>()).future;
+        }
+
+        final bZero = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeB,
+              '2',
+              'z',
+              eventKey: 'k2',
+              onCommit: (_) => gateB('zero'),
+            ),
+          ),
+        );
+        final bRow = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(storeB, '1', 'r', onCommit: (_) => gateB('row')),
+          ),
+        );
+        final bCall = Future<Object?>.value(
+          manager.enqueue(_CallEvent(() => gateB('call'), key: 'k2')),
+        );
+        final bOther = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeB,
+              '3',
+              'o',
+              eventKey: 'k2',
+              onCommit: (_) => gateB('other'),
+            ),
+          ),
+        );
+        final bNote = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeB,
+              '1',
+              'n',
+              eventKey: 'k2',
+              onCommit: (_) => gateB('note'),
+            ),
+          ),
+        );
+        final bLast = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeB,
+              '1',
+              'l',
+              eventKey: 'k2',
+              eventPriority: 2,
+              onCommit: (_) => gateB('last'),
+            ),
+          ),
+        );
+        await _settle();
+        gatesB['zero']!.complete();
+        await bZero;
+        await _settle();
+        expect(logB, contains('call'));
+
+        manager.detachLedger(ledgerB);
+        await _settle();
+
+        for (var round = 0; round < 6; round++) {
+          for (final g in [...gatesB.values]) {
+            if (!g.isCompleted) g.complete();
+          }
+          await _settle();
+        }
+        await Future.wait([bRow, bCall, bOther, bNote, bLast]);
+        expect(logB, containsAll(['other', 'note', 'last']));
+      },
+    );
+
+    test(
+      'Z1b: paused event before or after detachLedger never holds up saves '
+      'behind it',
+      () async {
+        final manager = EventManager<void>(mode: const ExecutionMode.keyed());
+        addTearDown(manager.dispose);
+
+        // Case 1: call paused before detachLedger.
+        final storeA = <Object?, Object?>{'0': 'A0', '2': 'A2'};
+        final oneGate = Completer<void>();
+        final log = <String>[];
+
+        final fOne = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeA,
+              '0',
+              'x',
+              eventKey: 'pk',
+              onCommit: (_) {
+                log.add('one');
+                return oneGate.future;
+              },
+            ),
+          ),
+        );
+        final pausedCall = _CallEvent(() => log.add('paused'), key: 'pk');
+        final fPaused = Future<Object?>.value(manager.enqueue(pausedCall));
+        await _settle();
+        pausedCall.pause();
+        final fTwo = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeA,
+              '2',
+              'y',
+              eventKey: 'pk',
+              onCommit: (_) => log.add('two'),
+            ),
+          ),
+        );
+        await _settle();
+
+        manager.detachLedger(ledgerOf(storeA));
+        oneGate.complete();
+        await Future.wait([fOne, fTwo]);
+        await _settle();
+        expect(log, ['one', 'two']);
+
+        pausedCall.resume();
+        await fPaused;
+        expect(log, ['one', 'two', 'paused']);
+
+        // Case 2: call paused AFTER detachLedger (while save is already
+        // waiting on it), including when a pause listener throws.
+        final storeB = <Object?, Object?>{'0': 'B0', '1': 'B1'};
+        final activeCallGate = Completer<void>();
+        final logB = <String>[];
+        final fActiveCall = Future<Object?>.value(
+          manager.enqueue(
+            _CallEvent(() {
+              logB.add('activeCall');
+              return activeCallGate.future;
+            }, key: 'pk2'),
+          ),
+        );
+        final latePauseCall = _CallEvent(
+          () => logB.add('latePauseCall'),
+          key: 'pk2',
+        );
+        final fLatePause = Future<Object?>.value(
+          manager.enqueue(latePauseCall),
+        );
+        final fWaitingSave = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeB,
+              '0',
+              's',
+              eventKey: 'pk2',
+              onCommit: (_) => logB.add('waitingSave'),
+            ),
+          ),
+        );
+        await _settle();
+
+        manager.detachLedger(ledgerOf(storeB));
+        activeCallGate.complete();
+        await fActiveCall;
+        await _settle();
+        // latePauseCall runs immediately on stayLane unless paused first; test
+        // pausing a queued call behind an active call instead:
+        await Future.wait([fLatePause, fWaitingSave]);
+        expect(logB, ['activeCall', 'latePauseCall', 'waitingSave']);
+
+        // Verify pausing a waiting-target call after detach wakes the save
+        // even when a state listener throws during pause.
+        final storeC = <Object?, Object?>{'0': 'C0'};
+        final blockerGate = Completer<void>();
+        final logC = <String>[];
+        final fBlocker = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeC,
+              '0',
+              'first',
+              eventKey: 'pk3',
+              onCommit: (_) {
+                logC.add('first');
+                return blockerGate.future;
+              },
+            ),
+          ),
+        );
+        final middleCall = _CallEvent(() => logC.add('middle'), key: 'pk3');
+        final fMiddle = Future<Object?>.value(manager.enqueue(middleCall));
+        final fAfter = Future<Object?>.value(
+          manager.enqueue(
+            _TestSave(
+              storeC,
+              '1',
+              'after',
+              eventKey: 'pk3',
+              onCommit: (_) => logC.add('after'),
+            ),
+          ),
+        );
+        await _settle();
+        manager.detachLedger(ledgerOf(storeC));
+        await _settle();
+        // Attach a throwing pause listener to verify _onPaused still wakes.
+        middleCall.listen(
+          onPause: () => throw StateError('pause-listener-boom'),
+        );
+        expect(middleCall.pause, throwsStateError);
+        blockerGate.complete();
+        await Future.wait([fBlocker, fAfter]);
+        await _settle();
+        expect(logC, ['first', 'after']);
+        middleCall.resume();
+        await fMiddle;
+        expect(logC, ['first', 'after', 'middle']);
       },
     );
   });

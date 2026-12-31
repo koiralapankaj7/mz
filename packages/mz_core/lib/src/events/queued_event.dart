@@ -220,11 +220,16 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   @override
   Future<void>? get turn {
     if (_extraWaiters case final waiters?) {
-      while (waiters.isNotEmpty && waiters.first.isTerminated) {
-        waiters.removeAt(0);
+      waiters.removeWhere((w) => w.isTerminated);
+      if (waiters.isEmpty) {
+        _extraWaiters = null;
+      } else {
+        for (final w in waiters) {
+          if (!w.isPaused || w.isRunning) {
+            return w.waitFor(this);
+          }
+        }
       }
-      if (waiters.isNotEmpty) return waiters.first.waitFor(this);
-      _extraWaiters = null;
     }
     return _undoTurn?.turn ?? _run?.turn;
   }
@@ -317,20 +322,28 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       manager?._ownership.detach(this);
     } finally {
       _ended?.complete();
-      final wakees = _syncWakees;
-      _syncWakees = null;
-      if (wakees != null && manager != null) {
-        for (final waiter in wakees) {
-          if (waiter.turn == null) {
-            manager._pump.resumeWaiting(waiter);
-          }
-        }
-      }
+      _wakeDirectWaiters(manager, clearAll: true);
       if (isSettled) _leaveUndoTurn();
       if (identical(_event._currentAdmissionOwner, this)) {
         _event._setAdmissionOwner(null);
       }
     }
+  }
+
+  void _wakeDirectWaiters(EventManager<T>? manager, {required bool clearAll}) {
+    final wakees = _syncWakees;
+    if (wakees == null) return;
+    if (clearAll) _syncWakees = null;
+    if (manager == null) return;
+    List<_QueuedEvent<T, BaseEvent<T>>>? remaining;
+    for (final waiter in wakees) {
+      if (waiter.turn == null) {
+        manager._pump.resumeWaiting(waiter);
+      } else if (!clearAll) {
+        (remaining ??= <_QueuedEvent<T, BaseEvent<T>>>[]).add(waiter);
+      }
+    }
+    if (!clearAll) _syncWakees = remaining;
   }
 
   @override
@@ -454,6 +467,12 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
         })
         ..invoke(() => _run?.ended())
         ..rethrowIfPresent();
+    }
+  }
+
+  void _onPaused() {
+    if (!isTerminated && !isRunning) {
+      _wakeDirectWaiters(attachedManager, clearAll: false);
     }
   }
 

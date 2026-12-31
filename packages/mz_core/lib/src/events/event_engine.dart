@@ -1276,7 +1276,28 @@ class EventController {
   // Pauses the event and notifies listeners.
   void _onPause() {
     if (isTerminal || isPaused) return;
-    value = EventState.pause();
+    final owner = _admissionOwner;
+    Object? listenerError;
+    StackTrace? listenerStack;
+    try {
+      value = EventState.pause();
+    } on Object catch (e, s) {
+      listenerError = e;
+      listenerStack = s;
+    }
+    if (owner case final _QueuedEvent<dynamic, dynamic> queued) {
+      if (listenerError != null) {
+        try {
+          queued._onPaused();
+        } on Object catch (pauseError, pauseStack) {
+          Zone.current.handleUncaughtError(pauseError, pauseStack);
+        }
+        Error.throwWithStackTrace(listenerError, listenerStack!);
+      }
+      queued._onPaused();
+    } else if (listenerError != null) {
+      Error.throwWithStackTrace(listenerError, listenerStack!);
+    }
   }
 
   // Resumes the event from paused state and notifies listeners.

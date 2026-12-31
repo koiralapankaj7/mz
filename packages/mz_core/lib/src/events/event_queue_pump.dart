@@ -348,15 +348,23 @@ class EventQueuePump<E extends EventQueueWork> {
         continue;
       }
 
-      // Mixed lane: record cross-lane waits for every pair whose order crossed
-      // partitions before splitting the lane.
+      // Mixed lane: record cross-lane waits strictly in acceptance order
+      // (active first, then ascending queue order), never priority order.
+      // Because every cross-lane wait points strictly backward in acceptance
+      // order, cross-lane waits form a DAG and cannot deadlock with ledger or
+      // undo waits.
       final movedSet = Set<E>.identity()..addAll(moved);
-      for (var i = 0; i < all.length; i++) {
-        final w = all[i];
+      final byAcceptance = <E>[
+        ?active,
+        ...queued
+          ..sort((a, b) => _places[a]!.order.compareTo(_places[b]!.order)),
+      ];
+      for (var i = 0; i < byAcceptance.length; i++) {
+        final w = byAcceptance[i];
         final wMoved = movedSet.contains(w);
         for (var j = 0; j < i; j++) {
-          if (movedSet.contains(all[j]) != wMoved) {
-            onCrossLaneWait(w, all[j]);
+          if (movedSet.contains(byAcceptance[j]) != wMoved) {
+            onCrossLaneWait(w, byAcceptance[j]);
           }
         }
       }
@@ -413,29 +421,12 @@ class EventQueuePump<E extends EventQueueWork> {
         for (final w in toTransfer) {
           if (wasWaitingByWork[w]!) {
             targetLane.waiting.add(w);
-            continue;
-          }
-          final first = targetLane.work.firstOrNull;
-          final isHeld =
-              targetLane.isBusy ||
-              (first != null && !identical(first, w) && _compare(first, w) < 0);
-          _move(w, isHeld ? targetLane.held : _queue);
-          if (!isHeld && !_setAside(w, targetLane)) {
-            queuedAny = true;
+          } else {
+            _move(w, targetLane.held);
           }
         }
-        // Re-check the front of [oldLane] in case a moved item was ahead of
-        // remaining items.
-        if (!oldLane.isBusy && oldLane.work.isNotEmpty) {
-          final first = oldLane.work.first;
-          final place = _places[first]!;
-          if (identical(place.queue, oldLane.held)) {
-            _move(first, _queue);
-            if (!_setAside(first, oldLane)) {
-              queuedAny = true;
-            }
-          }
-        }
+        if (_promoteLaneFront(targetLane)) queuedAny = true;
+        if (_promoteLaneFront(oldLane)) queuedAny = true;
       }
 
       _dropIfUnused(stayLane);
@@ -445,6 +436,44 @@ class EventQueuePump<E extends EventQueueWork> {
       _scheduleNextBasedOnMode();
     }
     return touched;
+  }
+
+  /// Ensures an idle keyed [lane] has its highest-priority unblocked item ready
+  /// in [_queue] (setting aside any item whose turn has not yet arrived, and
+  /// skipping paused items without blocking what follows).
+  bool _promoteLaneFront(_Lane<E> lane) {
+    if (lane.isBusy) return false;
+    var promotedAny = false;
+    while (!lane.isBusy) {
+      E? candidate;
+      for (final w in lane.work) {
+        if (identical(_places[w]!.queue, _queue) && !w.isPaused) {
+          candidate = w;
+          break;
+        }
+      }
+      if (candidate == null) {
+        if (lane.held.isEmpty) break;
+        final next = lane.held.first;
+        if (_isBlocked(next, lane)) break;
+        _move(next, _queue);
+        candidate = next;
+      }
+      if (_isBlocked(candidate, lane)) {
+        final priority = _places[candidate]!.priority;
+        _move(candidate, lane.held);
+        _lookAtNext(lane, below: priority);
+        continue;
+      }
+      if (_setAside(candidate, lane)) continue;
+      if (candidate.isPaused) {
+        _lookAtNext(lane, from: _places[candidate]!.priority);
+        continue;
+      }
+      promotedAny = true;
+      break;
+    }
+    return promotedAny;
   }
 
   /// Removes and returns all queued admissions whose
