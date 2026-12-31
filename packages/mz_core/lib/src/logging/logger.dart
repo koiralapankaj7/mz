@@ -9,6 +9,7 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:mz_core/src/logging/log_models.dart';
+import 'package:mz_core/src/logging/log_values.dart';
 import 'package:mz_core/src/scheduling/event_turn.dart';
 
 export 'log_models.dart';
@@ -258,6 +259,18 @@ class MZLogger {
 
   final _activeGroups = <String, LogGroup>{};
   final _groupEntries = <String, List<LogEntry>>{};
+  final _expiredGroupIds = <String>{};
+  static const int _maxExpiredGroupIds = 512;
+
+  void _markGroupExpired(String id) {
+    _expiredGroupIds
+      ..remove(id)
+      ..add(id);
+    if (_expiredGroupIds.length > _maxExpiredGroupIds) {
+      _expiredGroupIds.remove(_expiredGroupIds.first);
+    }
+  }
+
   final _groupTimers = <String, Timer>{};
   List<LogGroup>? _unarmedGroups;
   Zone? _unarmedZone;
@@ -359,8 +372,13 @@ class MZLogger {
     if (maxActiveGroups case final limit?
         when !_activeGroups.containsKey(group.id) &&
             _activeGroups.length >= limit) {
-      throw StateError('MZLogger active group limit reached: $limit');
+      handleLoggingError(
+        StateError('MZLogger active group limit reached: $limit'),
+        StackTrace.current,
+      );
+      return;
     }
+    _expiredGroupIds.remove(group.id);
     _bufferedEntryCount -= _groupEntries[group.id]?.length ?? 0;
     _groupTimers.remove(group.id)?.cancel();
 
@@ -375,11 +393,24 @@ class MZLogger {
         (_unarmedZone != null && !identical(_unarmedZone, Zone.current))) {
       _armGroupTimer(group);
     } else {
-      (_unarmedGroups ??= <LogGroup>[]).add(group);
+      final pending = (_unarmedGroups ??= <LogGroup>[])..add(group);
       if (!_timerArmScheduled) {
         _timerArmScheduled = true;
         _unarmedZone = Zone.current;
-        scheduleMicrotask(_armPendingGroupTimers);
+        try {
+          scheduleMicrotask(_armPendingGroupTimers);
+        } on Object {
+          _timerArmScheduled = false;
+          _unarmedZone = null;
+          if (pending.isNotEmpty && identical(pending.last, group)) {
+            pending.removeLast();
+          }
+          if (identical(_activeGroups[group.id], group)) {
+            _activeGroups.remove(group.id);
+            _groupEntries.remove(group.id);
+          }
+          rethrow;
+        }
       }
     }
   }
@@ -422,6 +453,7 @@ class MZLogger {
   @protected
   void expireGroup(LogGroup group) {
     if (!identical(_activeGroups[group.id], group)) return;
+    _markGroupExpired(group.id);
     if (isEnabled) {
       completeGroup(group.id);
     } else {
@@ -500,7 +532,8 @@ class MZLogger {
   /// called. If not provided, the entry is output immediately.
   ///
   /// Returns `false` if the entry was filtered out (by level, sampling, or
-  /// custom filter), `true` if it was logged.
+  /// custom filter) or [output] failed to write it, `true` if it was written
+  /// or added to its group.
   ///
   /// Log entries at different levels:
   ///
@@ -546,20 +579,37 @@ class MZLogger {
     }
     if (sampleRate != 1.0 && !_shouldSample()) return false;
     if (groupId == null) {
-      if (filter == null && observer == null) {
-        _safeWriteEntry(entry);
-        return true;
-      }
-      if (filter case final f? when f(entry, null)) return false;
+      if (filter == null && observer == null) return _safeWriteEntry(entry);
+      if (_safeRunFilter(entry, null)) return false;
       if (_isDisposed) return false;
-      if (observer case final obs?) {
-        obs(entry, null);
-        if (_isDisposed) return false;
-      }
-      _safeWriteEntry(entry);
-      return true;
+      if (!_safeRunObserver(entry, null)) return false;
+      if (_isDisposed) return false;
+      return _safeWriteEntry(entry);
     }
     return _deliverEntry(entry, groupId);
+  }
+
+  bool _safeRunFilter(LogEntry entry, LogGroup? group) {
+    final f = filter;
+    if (f == null) return false;
+    try {
+      return f(entry, group);
+    } on Object catch (e, st) {
+      handleLoggingError(e, st);
+      return true;
+    }
+  }
+
+  bool _safeRunObserver(LogEntry entry, LogGroup? group) {
+    final obs = observer;
+    if (obs == null) return true;
+    try {
+      obs(entry, group);
+      return true;
+    } on Object catch (e, st) {
+      handleLoggingError(e, st);
+      return false;
+    }
   }
 
   bool _accepts(LogEntry entry) =>
@@ -570,28 +620,42 @@ class MZLogger {
 
   bool _deliverEntry(LogEntry entry, String? groupId) {
     if (groupId == null) {
-      if (filter case final f? when f(entry, null)) return false;
+      if (_safeRunFilter(entry, null)) return false;
       if (_isDisposed) return false;
-      if (observer case final obs?) {
-        obs(entry, null);
-        if (_isDisposed) return false;
-      }
-      _safeWriteEntry(entry);
-      return true;
+      if (!_safeRunObserver(entry, null)) return false;
+      if (_isDisposed) return false;
+      return _safeWriteEntry(entry);
     }
     final group = _activeGroups[groupId];
     final entries = _groupEntries[groupId];
-    if (entries == null) return false;
-    if (filter?.call(entry, group) ?? false) return false;
+    if (entries == null) {
+      if (!_expiredGroupIds.contains(groupId)) return false;
+      // Late entry for a group that already timed out: emit ungrouped so
+      // critical logs (e.g. error/fatal) are never silently lost.
+      if (_safeRunFilter(entry, null)) return false;
+      if (_isDisposed) return false;
+      if (!_safeRunObserver(entry, null)) return false;
+      if (_isDisposed) return false;
+      return _safeWriteEntry(entry);
+    }
+    if (_safeRunFilter(entry, group)) return false;
     if (!_ownsDelivery(groupId, entries)) return false;
-    observer?.call(entry, group);
+    if (!_safeRunObserver(entry, group)) return false;
     if (!_ownsDelivery(groupId, entries)) return false;
     if (maxBufferedEntries case final limit?
         when _bufferedEntryCount >= limit) {
-      throw StateError('MZLogger buffered entry limit reached: $limit');
+      handleLoggingError(
+        StateError('MZLogger buffered entry limit reached: $limit'),
+        StackTrace.current,
+      );
+      return false;
     }
     if (maxEntriesPerGroup case final limit? when entries.length >= limit) {
-      throw StateError('MZLogger per-group entry limit reached: $limit');
+      handleLoggingError(
+        StateError('MZLogger per-group entry limit reached: $limit'),
+        StackTrace.current,
+      );
+      return false;
     }
     entries.add(entry);
     _bufferedEntryCount++;
@@ -607,9 +671,9 @@ class MZLogger {
   /// This method finalizes a log group identified by [groupId], cancels its
   /// timeout timer, and writes all buffered entries to the output.
   ///
-  /// Returns `false` if logging is disabled or the group is not found
-  /// (throws [Exception] in that case), `true` if the group was completed
-  /// successfully.
+  /// Returns `false` if logging is disabled, so the group stays, or if the
+  /// group ended but [output] failed to write it. Returns `true` if its entries
+  /// were written.
   ///
   /// If the group has no entries, nothing is written to the output.
   ///
@@ -638,13 +702,30 @@ class MZLogger {
   /// * [group], which automatically completes the group.
   bool completeGroup(String groupId) {
     if (!isEnabled || _isDisposed) return false;
-    _finishGroup(groupId);
-    return true;
+    return _finishGroup(groupId);
   }
+
+  /// Whether an entry that [logEntry] accepted can still be lost, because this
+  /// logger or its [output] writes it later. See [LogOutput.isBuffered].
+  @protected
+  bool get isBuffered => output.isBuffered;
 
   /// Returns whether a group remains registered with this logger.
   @protected
   bool hasActiveLogGroup(String groupId) => _activeGroups.containsKey(groupId);
+
+  /// Whether an entry that is logged now for the group can still join it.
+  ///
+  /// Unlike [hasActiveLogGroup] this counts a group whose start was accepted
+  /// and waits for its turn.
+  @protected
+  bool hasOpenLogGroup(String groupId) => hasActiveLogGroup(groupId);
+
+  /// Completes a [group] whose owner has ended it.
+  ///
+  /// Unlike [completeGroup] this is not refused for want of room.
+  @protected
+  bool endLogGroup(LogGroup group) => completeGroup(group.id);
 
   /// Discards a group and its timer without writing caller-owned output.
   @protected
@@ -663,7 +744,7 @@ class MZLogger {
     _bufferedEntryCount -= _groupEntries.remove(groupId)?.length ?? 0;
   }
 
-  void _finishGroup(String groupId) {
+  bool _finishGroup(String groupId) {
     if (_groupTimers.isNotEmpty) {
       _groupTimers.remove(groupId)?.cancel();
     }
@@ -679,7 +760,9 @@ class MZLogger {
     }
     _bufferedEntryCount -= entries?.length ?? 0;
     if (group == null) throw Exception('Log group not found: $groupId');
-    if (entries != null && entries.isNotEmpty) _safeWriteGroup(group, entries);
+    return entries == null ||
+        entries.isEmpty ||
+        _safeWriteGroup(group, List<LogEntry>.unmodifiable(entries));
   }
 
   /// Disposes logger resources and cancels all pending group timers.
@@ -721,22 +804,27 @@ class MZLogger {
     _unarmedZone = null;
     _activeGroups.clear();
     _groupEntries.clear();
+    _expiredGroupIds.clear();
     _bufferedEntryCount = 0;
   }
 
-  void _safeWriteEntry(LogEntry entry) {
+  bool _safeWriteEntry(LogEntry entry) {
     try {
       output.writeEntry(entry);
+      return true;
     } on Object catch (e, st) {
       handleLoggingError(e, st);
+      return false;
     }
   }
 
-  void _safeWriteGroup(LogGroup group, List<LogEntry> entries) {
+  bool _safeWriteGroup(LogGroup group, List<LogEntry> entries) {
     try {
       output.writeGroup(group, entries);
+      return true;
     } on Object catch (e, st) {
       handleLoggingError(e, st);
+      return false;
     }
   }
 
@@ -879,7 +967,12 @@ mixin AsyncLogProcessing on MZLogger {
   }
 
   final _queue = ListQueue<_LogTask>();
-  final _pendingCompletions = LinkedHashSet<LogGroup>.identity();
+
+  // The groups whose start is still in [_queue].
+  final _starting = <String>{};
+
+  // What ends a group and was not accepted in [_queue] for want of room.
+  final _pendingEnds = ListQueue<_LogTask>();
   LogTurnCanceler? _cancelProcessing;
   Completer<void>? _drained;
   Future<void>? _closeFuture;
@@ -896,6 +989,9 @@ mixin AsyncLogProcessing on MZLogger {
       rethrow;
     }
   }
+
+  @override
+  bool get isBuffered => true;
 
   /// Number of queued commands, excluding the current synchronous callback.
   ///
@@ -925,9 +1021,39 @@ mixin AsyncLogProcessing on MZLogger {
 
   @override
   void startGroup(LogGroup group) {
-    if (_canSubmit) _submit(_StartGroupTask(group));
+    if (_canSubmit) _submitStart(group);
   }
 
+  void _submitStart(LogGroup group) {
+    _submit(_StartGroupTask(group));
+    _starting.add(group.id);
+  }
+
+  @override
+  bool hasOpenLogGroup(String groupId) =>
+      _starting.contains(groupId) || super.hasOpenLogGroup(groupId);
+
+  @override
+  bool endLogGroup(LogGroup group) {
+    if (_closing) return false;
+    _submitEnd(_CompleteOwnedGroupTask(group));
+    return true;
+  }
+
+  /// Discards the group after what was accepted for it before.
+  ///
+  /// Once [close] was called it is that one's, which writes it.
+  @override
+  void discardLogGroup(String groupId) {
+    if (_closing) return;
+    if (_queue.isEmpty) {
+      super.discardLogGroup(groupId);
+    } else {
+      _submitEnd(_DiscardGroupTask(groupId));
+    }
+  }
+
+  /// Returns whether [entry] was accepted; it is written in a later turn.
   @override
   bool logEntry(LogEntry entry, {String? groupId}) {
     if (!_canSubmit || !_accepts(entry)) return false;
@@ -935,6 +1061,8 @@ mixin AsyncLogProcessing on MZLogger {
     return true;
   }
 
+  /// Returns whether the command was accepted; the group is written in a later
+  /// turn.
   @override
   bool completeGroup(String groupId) {
     if (!_canSubmit) return false;
@@ -955,11 +1083,11 @@ mixin AsyncLogProcessing on MZLogger {
   }) async {
     final group = LogGroup(id: id, title: title, description: description);
     final admitted = _canSubmit;
-    if (admitted) _submit(_StartGroupTask(group));
+    if (admitted) _submitStart(group);
     try {
       return await fn();
     } finally {
-      if (admitted) _requestOwnedCompletion(group);
+      if (admitted) endLogGroup(group);
     }
   }
 
@@ -970,14 +1098,17 @@ mixin AsyncLogProcessing on MZLogger {
     try {
       for (var i = 0; i < batchSize && _queue.isNotEmpty; i++) {
         final task = _queue.removeFirst();
-        _admitCompletions();
+        _admitEnds();
         _errorHandlerFailure = null;
         try {
           switch (task) {
             case _EntryTask(:final entry, :final groupId):
               _deliverEntry(entry, groupId);
             case _StartGroupTask(:final group):
+              _starting.remove(group.id);
               _beginGroup(group);
+            case _DiscardGroupTask(:final id):
+              super.discardLogGroup(id);
             case _CompleteGroupTask(:final id):
               _completeAcceptedGroup(id);
             case _CompleteOwnedGroupTask(:final group):
@@ -1007,28 +1138,27 @@ mixin AsyncLogProcessing on MZLogger {
 
   void _completeAcceptedGroup(String id) => _finishGroup(id);
 
-  void _admitCompletions() {
-    while (_pendingCompletions.isNotEmpty &&
+  void _admitEnds() {
+    while (_pendingEnds.isNotEmpty &&
         (maxPendingTasks == null || _queue.length < maxPendingTasks!)) {
-      final group = _pendingCompletions.first;
-      _pendingCompletions.remove(group);
-      _queue.addLast(_CompleteOwnedGroupTask(group));
+      _queue.addLast(_pendingEnds.removeFirst());
     }
   }
 
   @override
   void expireGroup(LogGroup group) {
     if (_isDisposed || !identical(_activeGroups[group.id], group)) return;
-    _requestOwnedCompletion(group);
+    _markGroupExpired(group.id);
+    endLogGroup(group);
   }
 
-  void _requestOwnedCompletion(LogGroup group) {
-    if (_isDisposed || _closing) return;
+  void _submitEnd(_LogTask task) {
+    if (_isDisposed) return;
     if (maxPendingTasks case final limit? when _queue.length >= limit) {
-      _pendingCompletions.add(group);
+      _pendingEnds.addLast(task);
       _schedule();
     } else {
-      _submit(_CompleteOwnedGroupTask(group));
+      _submit(task);
     }
   }
 
@@ -1071,7 +1201,7 @@ mixin AsyncLogProcessing on MZLogger {
   }
 
   /// Stops accepting commands, cancels scheduled processing, clears queued
-  /// commands and pending completions, and disposes base logger resources.
+  /// commands, and disposes base logger resources.
   ///
   /// Completes any pending [close] drain waiter when no batch is actively
   /// running. Caller-owned [output] is neither flushed nor disposed. Calling
@@ -1082,7 +1212,8 @@ mixin AsyncLogProcessing on MZLogger {
     _cancelProcessing?.call();
     _cancelProcessing = null;
     _queue.clear();
-    _pendingCompletions.clear();
+    _starting.clear();
+    _pendingEnds.clear();
     super.dispose();
     if (!_processing) {
       _drained?.complete();
@@ -1104,6 +1235,11 @@ final class _StartGroupTask extends _LogTask {
   final LogGroup group;
 }
 
+final class _DiscardGroupTask extends _LogTask {
+  _DiscardGroupTask(this.id);
+  final String id;
+}
+
 final class _CompleteGroupTask extends _LogTask {
   _CompleteGroupTask(this.id);
   final String id;
@@ -1122,7 +1258,7 @@ class JsonOutput extends LogOutput {
     this.prettyPrint = true,
     this.frameLength = 80,
     this.writer,
-    this.colorize = true,
+    this.colorize = false,
   });
 
   /// Whether to format JSON with indentation and newlines.
@@ -1149,12 +1285,11 @@ class JsonOutput extends LogOutput {
 
   /// Whether pretty-printed JSON includes ANSI syntax colors.
   ///
-  /// Defaults to `true`. Setting this to `false` disables ANSI escape
-  /// sequences for destinations that do not render them, such as files,
-  /// browser consoles, or log collectors. Passing
-  /// `colorize: LogFormatter.detectColorSupport()` follows terminal support
-  /// and honors `NO_COLOR`. Compact output (`prettyPrint: false`) is never
-  /// colorized.
+  /// Defaults to `false` so default output is always valid JSON parseable by
+  /// `jsonDecode` and safe for files, browser consoles, and log collectors.
+  /// Set to `true` (or pass `colorize: LogFormatter.detectColorSupport()`) to
+  /// enable ANSI syntax highlighting in terminals. Compact output
+  /// (`prettyPrint: false`) is never colorized.
   final bool colorize;
 
   /// Console port overridden by platform adapters.
@@ -1179,6 +1314,11 @@ class JsonOutput extends LogOutput {
 
   String _colorize(String text, String color) =>
       colorize ? '$color$text${_syntaxColors['reset']}' : text;
+
+  String _encode(Object? value) =>
+      (prettyPrint ? _prettyEncoder : _compactEncoder).convert(
+        logValueOf(value),
+      );
 
   static final _asciiScratch = _AsciiJsonWriter();
   static bool _asciiScratchInUse = false;
@@ -1206,9 +1346,7 @@ class JsonOutput extends LogOutput {
       }
     }
     final json = sanitizer?.sanitizeJson(entry.toJson()) ?? entry.toJson();
-    final jsonString = (prettyPrint ? _prettyEncoder : _compactEncoder).convert(
-      json,
-    );
+    final jsonString = _encode(json);
     if (!prettyPrint) {
       (writer ?? writeMessage)(jsonString);
       return;
@@ -1247,9 +1385,7 @@ class JsonOutput extends LogOutput {
       'entries': entries.map((entry) => entry.toJson()).toList(),
     };
     final sanitized = sanitizer?.sanitizeJson(json) ?? json;
-    final jsonString = (prettyPrint ? _prettyEncoder : _compactEncoder).convert(
-      sanitized,
-    );
+    final jsonString = _encode(sanitized);
 
     if (!prettyPrint) {
       (writer ?? writeMessage)(jsonString);
@@ -1344,9 +1480,8 @@ class JsonOutput extends LogOutput {
       _writeJsonString(out, value);
     } else if (value is int) {
       if (!value.isFinite) {
-        throw JsonUnsupportedObjectError(value);
-      }
-      if (_isWeb && value == 0 && value.isNegative) {
+        _writeJsonString(out, value.toString());
+      } else if (_isWeb && value == 0 && value.isNegative) {
         out.write('-0.0');
       } else {
         out.write(value);
@@ -1355,15 +1490,14 @@ class JsonOutput extends LogOutput {
       out.write(value ? 'true' : 'false');
     } else if (value is double) {
       if (!value.isFinite) {
-        throw JsonUnsupportedObjectError(value);
-      }
-      if (value == 0 && value.isNegative) {
+        _writeJsonString(out, value.toString());
+      } else if (value == 0 && value.isNegative) {
         out.write('-0.0');
       } else {
         out.write(value);
       }
     } else {
-      out.write(_compactEncoder.convert(value));
+      out.write(_compactEncoder.convert(logValueOf(value)));
     }
   }
 
@@ -1681,9 +1815,7 @@ final class _AsciiJsonWriter {
 
   bool _writeInt(int value) {
     if (_isWeb) {
-      if (!value.isFinite) {
-        throw JsonUnsupportedObjectError(value);
-      }
+      if (!value.isFinite) return false;
       if (value == 0 && value.isNegative) {
         _writeAsciiLiteral('-0.0');
         return true;
@@ -1865,16 +1997,22 @@ final class _AsciiJsonWriter {
           if (!_writeJsonString(value)) ok = false;
         } else if (value is int) {
           if (!value.isFinite) {
-            throw JsonUnsupportedObjectError(value);
+            ok = false;
+          } else if (_isWeb && value == 0 && value.isNegative) {
+            _writeAsciiLiteral('-0.0');
+          } else if (!_writeInt(value)) {
+            ok = false;
           }
-          if (!_writeInt(value)) ok = false;
         } else if (value is bool) {
           _writeAsciiLiteral(value ? 'true' : 'false');
         } else if (value is double) {
           if (!value.isFinite) {
-            throw JsonUnsupportedObjectError(value);
+            ok = false;
+          } else if (value == 0 && value.isNegative) {
+            _writeAsciiLiteral('-0.0');
+          } else {
+            _writeAsciiLiteral(value.toString());
           }
-          _writeAsciiLiteral(value.toString());
         } else {
           ok = false;
         }
@@ -1908,27 +2046,43 @@ final class _AsciiJsonWriter {
     return true;
   }
 
+  static const int _maxRetainedBufferBytes = 65536;
+
+  void _trimBuffer() {
+    if (_buf.length > _maxRetainedBufferBytes) {
+      _buf = Uint8List(1024);
+    }
+  }
+
   String? tryWriteEntry(LogEntry entry) {
     _pos = 0;
-    if (!_writeEntry(entry)) return null;
-    return String.fromCharCodes(_buf, 0, _pos);
+    try {
+      if (!_writeEntry(entry)) return null;
+      return String.fromCharCodes(_buf, 0, _pos);
+    } finally {
+      _trimBuffer();
+    }
   }
 
   String? tryWriteGroup(LogGroup group, List<LogEntry> entries) {
     _pos = 0;
-    _writeAsciiLiteral('{"id":');
-    if (!_writeJsonString(group.id)) return null;
-    _writeAsciiLiteral(',"title":');
-    if (!_writeJsonString(group.title)) return null;
-    _writeAsciiLiteral(',"description":');
-    if (!_writeJsonString(group.description)) return null;
-    _writeAsciiLiteral(',"entries":[');
-    for (var i = 0; i < entries.length; i++) {
-      if (i > 0) _writeByte(0x2C);
-      if (!_writeEntry(entries[i])) return null;
+    try {
+      _writeAsciiLiteral('{"id":');
+      if (!_writeJsonString(group.id)) return null;
+      _writeAsciiLiteral(',"title":');
+      if (!_writeJsonString(group.title)) return null;
+      _writeAsciiLiteral(',"description":');
+      if (!_writeJsonString(group.description)) return null;
+      _writeAsciiLiteral(',"entries":[');
+      for (var i = 0; i < entries.length; i++) {
+        if (i > 0) _writeByte(0x2C);
+        if (!_writeEntry(entries[i])) return null;
+      }
+      _writeAsciiLiteral(']}');
+      return String.fromCharCodes(_buf, 0, _pos);
+    } finally {
+      _trimBuffer();
     }
-    _writeAsciiLiteral(']}');
-    return String.fromCharCodes(_buf, 0, _pos);
   }
 }
 
@@ -1974,6 +2128,10 @@ class MultiOutput extends LogOutput {
   /// separately. This output does not dispose or close its destinations.
   final List<LogOutput> outputs;
 
+  /// Whether no destination has written an entry for certain.
+  @override
+  bool get isBuffered => outputs.every((output) => output.isBuffered);
+
   @override
   void writeEntry(LogEntry entry) {
     final destinations = outputs.toList(growable: false);
@@ -1995,10 +2153,11 @@ class MultiOutput extends LogOutput {
   @override
   void writeGroup(LogGroup group, List<LogEntry> entries) {
     final destinations = outputs.toList(growable: false);
+    final frozenEntries = List<LogEntry>.unmodifiable(entries);
     List<LogDestinationFailure>? failures;
     for (var index = 0; index < destinations.length; index++) {
       try {
-        destinations[index].writeGroup(group, entries);
+        destinations[index].writeGroup(group, frozenEntries);
       } on Object catch (error, stackTrace) {
         (failures ??= <LogDestinationFailure>[]).add((
           index: index,

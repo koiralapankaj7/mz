@@ -1,6 +1,6 @@
 // Consolidated reorder tests: drag_engine_core_test.dart.
 
-// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars, public_member_api_docs
+// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars, the values are the case
 
 import 'dart:collection';
 import 'dart:math' as math;
@@ -12,8 +12,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
+import 'package:mz_slivers/src/render/render_parent_data.dart';
 import 'package:mz_slivers/src/reorder/drag_engine.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/item_moves.dart';
 import '../support/test_host.dart';
 import '../support/test_pinned_section_list_view.dart';
@@ -149,7 +151,7 @@ void _runSection0() {
             builder: (ctx) {
               try {
                 MzSliver.of(ctx);
-              } catch (e) {
+              } on Object catch (e) {
                 error = e;
               }
               return const SizedBox.shrink();
@@ -251,7 +253,7 @@ void _runSection0() {
                     builder: (ctx) {
                       try {
                         MzReorderableItemInfo.of(ctx);
-                      } catch (e) {
+                      } on Object catch (e) {
                         error = e;
                       }
                       return const SizedBox(height: 40);
@@ -1158,8 +1160,13 @@ void _runSection1() {
 const int _s2Count = 20000;
 const int _columns = 3;
 const double _tile = 100;
+double _tileExtent(int index) => _tile;
 
-Widget _s2Host(ScrollController scroll, MzSliverLayout layout) => MaterialApp(
+Widget _s2Host(
+  ScrollController scroll,
+  MzSliverLayout layout, {
+  double Function(int index) extentAt = _tileExtent,
+}) => MaterialApp(
   home: Scaffold(
     body: SizedBox(
       width: 600,
@@ -1171,9 +1178,9 @@ Widget _s2Host(ScrollController scroll, MzSliverLayout layout) => MaterialApp(
             delegate: testIndexed(
               itemCount: _s2Count,
               idAt: (i) => 't$i',
-              extentAt: (_) => _tile,
+              extentAt: extentAt,
               itemBuilder: (_, i) =>
-                  SizedBox(height: _tile, child: Text('t$i')),
+                  SizedBox(height: extentAt(i), child: Text('t$i')),
             ),
             layout: layout,
             reorder: MzReorderConfig(onReorder: (_) {}),
@@ -1228,6 +1235,104 @@ void _runSection2() {
     final far = await _visitsDragging(tester, layout, 15000);
     expect(near, greaterThan(0));
     expect(far, near);
+  });
+
+  testWidgets('a jump mid-drag plans the masonry tiles it mounts at once', (
+    tester,
+  ) async {
+    const layout = MzMasonryLayout(
+      gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: _columns,
+      ),
+    );
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      _s2Host(scroll, layout, extentAt: (i) => _tile + i * 37 % 61),
+    );
+    final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+    final paint = render.reorderPaint!;
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('t1')),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveTo(tester.getCenter(find.text('t${_columns + 2}')));
+    await tester.pumpAndSettle();
+    final before = paint.debugPreviewVisits;
+    scroll.jumpTo(300000);
+    await tester.pump();
+    final visits = paint.debugPreviewVisits - before;
+    final shown = [
+      for (final tile in render.mountedChildren)
+        (tile.parentData! as MzSliverParentData).itemIndex,
+    ];
+    expect(shown.first, greaterThan(5000));
+    expect(
+      visits,
+      inInclusiveRange(1, 1.1 * shown.last),
+      reason: 'the tiles up to those shown, not once for each tile shown',
+    );
+    final gap = tester.state<MzSliverState>(find.byType(MzSliver)).insertIndex!;
+    final planned = paint.reflowShifts(1, gap, shown)!;
+    expect(planned.values.toSet(), isNot({Offset.zero}));
+    for (final i in shown) {
+      final tile = render.itemChildren[i]!;
+      final moved = render.paintedDelta(
+        tile,
+        tile.parentData! as MzSliverParentData,
+      );
+      expect(moved, planned[i], reason: 'tile $i');
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a masonry gap far from its tile places those between once', (
+    tester,
+  ) async {
+    const layout = MzMasonryLayout(
+      gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: _columns,
+      ),
+    );
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      _s2Host(scroll, layout, extentAt: (i) => _tile + i * 37 % 61),
+    );
+    final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+    final paint = render.reorderPaint!;
+    int? gap() =>
+        tester.state<MzSliverState>(find.byType(MzSliver)).insertIndex;
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('t1')),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    Future<int> visits(Future<void> Function() act) async {
+      final before = paint.debugPreviewVisits;
+      await act();
+      await tester.pump();
+      return paint.debugPreviewVisits - before;
+    }
+
+    scroll.jumpTo(300000);
+    await tester.pump();
+    final first = await visits(() => gesture.moveBy(const Offset(0, 40)));
+    expect(gap(), greaterThan(5000));
+    expect(first, inInclusiveRange(gap()! - 100, 1.1 * gap()!));
+    final gaps = <int?>{gap()};
+    for (var k = 0; k < 12; k++) {
+      final near = await visits(
+        () => k.isEven
+            ? gesture.moveBy(Offset(k % 4 == 0 ? 60 : -60, 30))
+            : (() async => scroll.jumpTo(scroll.offset + 90))(),
+      );
+      expect(near, lessThan(400), reason: 'step $k');
+      gaps.add(gap());
+    }
+    expect(gaps.length, greaterThan(2));
+    await gesture.up();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('grid drag moves cost the same deep in the list', (tester) async {
@@ -2326,6 +2431,7 @@ void _runSection9() {
   late List<String> ids;
   late GlobalKey<MzSliverState> reorder;
   late ScrollController scroll;
+  late bool anchored;
   final drops = <(int, int)>[];
 
   Future<void> pump(WidgetTester tester, {required bool longPress}) =>
@@ -2354,6 +2460,7 @@ void _runSection9() {
                       longPressEnabled: longPress,
                       onReorder: itemMoves((from, to) => drops.add((from, to))),
                     ),
+                    scrollAnchoring: anchored,
                     key: reorder,
                   ),
                 ],
@@ -2367,6 +2474,7 @@ void _runSection9() {
     ids = [for (var i = 0; i < 40; i++) 'r$i'];
     reorder = GlobalKey<MzSliverState>();
     scroll = ScrollController();
+    anchored = false;
     drops.clear();
     addTearDown(scroll.dispose);
   });
@@ -2437,6 +2545,69 @@ void _runSection9() {
       await tester.pumpAndSettle();
       expect(drops.single.$1, 2);
     });
+
+    testWidgets('$how picks up a row that stays in place as rows come in '
+        'and go above it', (tester) async {
+      anchored = true;
+      await pump(tester, longPress: longPress);
+      scroll.jumpTo(400);
+      await tester.pump();
+      for (final change in [
+        () => ids.insertAll(0, ['n0', 'n1']),
+        () => ids.removeRange(0, 4),
+      ]) {
+        final gesture = await press(tester, 'r14');
+        final place = tester.getTopLeft(find.text('r14'));
+        change();
+        await pump(tester, longPress: longPress);
+        expect(tester.getTopLeft(find.text('r14')), place);
+        await drag(tester, gesture);
+        expect(reorder.currentState!.isDragging, isTrue);
+        expect(reorder.currentState!.sourceIndex, ids.indexOf('r14'));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(drops.removeLast().$1, ids.indexOf('r14'));
+      }
+    });
+
+    testWidgets('$how picks up the pressed row while it is under the pointer, '
+        'whatever changes meanwhile', (tester) async {
+      for (final seed in fuzzSeeds(30)) {
+        final random = math.Random(seed);
+        ids = [for (var i = 0; i < 40; i++) 'r$i'];
+        anchored = random.nextInt(4) > 0;
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, longPress: longPress);
+        scroll.jumpTo(40.0 * (4 + random.nextInt(12)));
+        await tester.pump();
+        final row = 'r${scroll.offset ~/ 40 + 1 + random.nextInt(5)}';
+        final gesture = await press(tester, row);
+        final at = tester.getCenter(find.text(row));
+        for (var i = 0; i < 1 + random.nextInt(3); i++) {
+          final place = random.nextInt(ids.length);
+          switch (random.nextInt(7)) {
+            case < 3:
+              ids.insert(place, 'n$seed-$i');
+            case < 6 when ids[place] != row:
+              ids.removeAt(place);
+            default:
+              scroll.jumpTo(scroll.offset + 10 * random.nextInt(4));
+          }
+          await pump(tester, longPress: longPress);
+        }
+        final isUnder =
+            find.text(row).evaluate().isNotEmpty &&
+            tester.getRect(find.text(row)).contains(at);
+        await drag(tester, gesture);
+        expect(
+          (reorder.currentState!.isDragging, reorder.currentState!.sourceIndex),
+          (isUnder, isUnder ? ids.indexOf(row) : null),
+          reason: 'seed $seed',
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+    });
   }
 }
 
@@ -2450,8 +2621,8 @@ class _Host extends StatefulWidget {
 }
 
 class _HostState extends State<_Host> {
-  final names = [for (var i = 0; i < 8; i++) 'r$i'];
-  final firstKey = GlobalKey();
+  final List<String> names = [for (var i = 0; i < 8; i++) 'r$i'];
+  final GlobalKey<State<StatefulWidget>> firstKey = GlobalKey();
 
   Widget _row(int i) {
     final name = names[i];
@@ -2547,7 +2718,7 @@ void _runSection11() {
       final cfg = MzReorderConfig(
         // i1 (itemIndex 2) cannot drag.
         canDrag: (index) => items[index].kind == TestRowKind.item && index != 2,
-        onReorder: itemMoves((_, __) => onReorderCalls++),
+        onReorder: itemMoves((_, _) => onReorderCalls++),
       );
 
       await tester.pumpWidget(
@@ -3260,6 +3431,60 @@ void _runSection12() {
       await tester.pumpAndSettle();
       ctrl.dispose();
     });
+
+    for (final (what, view) in [
+      ('taller than the view', 300.0),
+      ('that a list grown low cannot hold', 40.0),
+    ]) {
+      testWidgets('a row $what scrolls to the edge the pointer is at', (
+        tester,
+      ) async {
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        // The same list in a room that can get lower.
+        final list = CustomScrollView(
+          controller: scroll,
+          slivers: [
+            MzSliver(
+              delegate: MzSliverChildBuilderDelegate(
+                builder: (_, i) => SizedBox(
+                  key: ValueKey(i),
+                  height: i == 1 && view > 100 ? 700 : 60,
+                  child: Text('row $i'),
+                ),
+                childCount: 40,
+              ),
+              reorder: MzReorderConfig(onReorder: (_) {}),
+            ),
+          ],
+        );
+        Widget room(double height) => MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(height: height, child: list),
+          ),
+        );
+        await tester.pumpWidget(room(300));
+        final press =
+            tester.getTopLeft(find.text('row 1')) + const Offset(9, 9);
+        final gesture = await tester.startGesture(press);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pumpWidget(room(view));
+        Future<double> hold(double y) async {
+          await gesture.moveTo(Offset(press.dx, y));
+          for (var i = 0; i < 40; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          return scroll.offset;
+        }
+
+        final down = await hold(view - 2);
+        expect(down, greaterThan(100));
+        expect(await hold(2), lessThan(down));
+        await gesture.up();
+        await tester.pumpAndSettle();
+      });
+    }
 
     testWidgets(
       'auto-scroll stops within one iteration after pointer leaves the '

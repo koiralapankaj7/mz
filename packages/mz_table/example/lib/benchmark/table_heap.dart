@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzSliver;
 import 'package:mz_table/extension.dart' show MzTextCache;
 import 'package:mz_table/mz_table.dart';
@@ -87,7 +87,7 @@ final class TableHeapFixture {
     _registrations[family] = _registrations[family]! + 1;
   }
 
-  static const _profiles = TableHeapProfile.values;
+  static const List<TableHeapProfile> _profiles = TableHeapProfile.values;
 
   Future<void> _cycle() async {
     final profile = _profiles[_cycles % _profiles.length];

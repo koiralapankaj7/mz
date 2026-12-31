@@ -26,7 +26,7 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart'
 import '../support/edit_harness.dart';
 import '../support/table_harness.dart';
 
-final _columns = [
+final List<MzColumn> _columns = [
   for (var c = 0; c < 3; c++)
     MzColumn(
       id: 'c$c',
@@ -62,7 +62,12 @@ Future<_Log> _pump(
       itemExtent: 30,
       navigation: const MzTableNavigation.cells(),
       clipboard: clipboard ? const MzTableClipboard() : null,
-      gestures: MzTableGestures(onRowTap: (tap) => log.taps.add(tap.index)),
+      gestures: MzTableGestures(
+        onRowTap: (tap) {
+          log.taps.add(tap.index);
+          return .forwarded;
+        },
+      ),
       rowSwiping: swiping
           ? MzRowSwiping(
               start: [
@@ -238,6 +243,50 @@ void main() {
       expect(log.opened, [2]);
       expect(FocusManager.instance.primaryFocus, same(before));
     });
+
+    for (final key in [
+      LogicalKeyboardKey.tab,
+      LogicalKeyboardKey.arrowDown,
+    ]) {
+      testWidgets('${key.keyLabel} goes to an entry of a menu of the '
+          "app's own", (tester) async {
+        final chosen = <String>[];
+        await pumpTable(
+          tester,
+          MzTable.builder(
+            rowCount: 10,
+            columns: _columns,
+            itemExtent: 30,
+            navigation: const MzTableNavigation.cells(),
+            contextMenuBuilder: (context, details) => Column(
+              children: [
+                for (final entry in ['Open', 'Log'])
+                  FocusableActionDetector(
+                    actions: {
+                      ActivateIntent: CallbackAction<ActivateIntent>(
+                        onInvoke: (_) {
+                          chosen.add('$entry ${details.index}');
+                          details.hide();
+                          return null;
+                        },
+                      ),
+                    },
+                    child: Text(entry),
+                  ),
+              ],
+            ),
+          ),
+        );
+        await _click(tester, _cell(tester, 2, 1));
+        final before = FocusManager.instance.primaryFocus;
+        await _shiftF10(tester);
+        await _press(tester, key);
+        await _press(tester, LogicalKeyboardKey.enter);
+        expect(chosen, ['Open 2']);
+        expect(find.text('Open'), findsNothing);
+        expect(FocusManager.instance.primaryFocus, same(before));
+      });
+    }
 
     testWidgets('Tab stays inside the menu', (tester) async {
       await _pump(tester);

@@ -136,7 +136,7 @@ void main() {
     await tester.pumpAndSettle();
     final fills = [
       for (final w in tester.widgetList<Container>(find.byType(Container)))
-        if (w.color case final color?) color,
+        ?w.color,
       for (final w in tester.widgetList<ColoredBox>(find.byType(ColoredBox)))
         w.color,
     ];

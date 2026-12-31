@@ -2,8 +2,6 @@
 // Each fixture is intentionally minimal — just enough widget complexity
 // to exercise the renderer without dragging in real-app cell weight.
 
-// ignore_for_file: public_member_api_docs
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';

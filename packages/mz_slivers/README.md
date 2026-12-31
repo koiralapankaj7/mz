@@ -11,7 +11,6 @@
 
 ![Pure widgets.dart](https://img.shields.io/badge/pure-widgets.dart-02569B?logo=flutter&logoColor=white)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20third--party-brightgreen)
-![120 FPS Web](https://img.shields.io/badge/web%20CanvasKit-120%20FPS-blueviolet)
 ![1M+ Rows](https://img.shields.io/badge/scale-1M%2B%20rows-orange)
 
 [Features](#features) • [Showcase](#showcase) • [Why mz_slivers?](#why-mz_slivers) • [Quick Start](#quick-start) • [Recipes](#recipes) • [API Overview](#api-overview) • [Example Gallery](#example-gallery) • [AI Skills](#bundled-ai-skills)
@@ -26,7 +25,7 @@
 
 ---
 
-> **`MzSliver`** drops into any `CustomScrollView` and replaces separate list, grid, masonry, sticky-header, and reorderable slivers with one virtualized engine. Built on pure `package:flutter/widgets.dart` (no Material or Cupertino imports) for **Flutter 3.41.7+ / Dart 3.11.5+**.
+> **`MzSliver`** drops into any `CustomScrollView` and replaces separate list, grid, masonry, sticky-header, and reorderable slivers with one virtualized engine. Built on pure `package:flutter/widgets.dart` (no Material or Cupertino imports) for **Flutter 3.47+ / Dart 3.13+**.
 
 ## Platform Support
 
@@ -39,7 +38,7 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>⚡ 120 FPS Virtualization (1M+ Rows)</strong><br />
+      <strong>⚡ Virtualization for 1M+ Rows</strong><br />
       <code>O(visible)</code> layout, indexing, expand/collapse, and jumps with declared extents, lazy section builders, frame-budgeted mount pacing (<code>MzMountPacing</code>), element pooling (<code>MzSliverItemReuse</code>), and extent easing (<code>MzExtentEasing</code>).
     </td>
     <td width="50%" valign="top">
@@ -70,7 +69,7 @@
   <tr>
     <td colspan="2" valign="top">
       <strong>🌿 Zero-Widget Tree &amp; Thread Guides</strong><br />
-      Paint-only <code>MzTreeGuides</code> (<code>.solid</code>, <code>.dashed</code>, <code>.rounded</code>, clickable <code>.rail</code>, avatar-center <code>.thread</code> across spacing gaps, or custom <code>MzTreeGuidePainter</code>) with gradient shaders, O(1) gutter hit-testing (<code>onGuideTap</code> / <code>onGuideHover</code>), <code>repaint</code> hooks, and bidirectional branch glow animations at 120 FPS with zero extra widgets.
+      Paint-only <code>MzTreeGuides</code> (<code>.solid</code>, <code>.dashed</code>, <code>.rounded</code>, clickable <code>.rail</code>, avatar-center <code>.thread</code> across spacing gaps, or custom <code>MzTreeGuidePainter</code>) with gradient shaders, O(1) gutter hit-testing (<code>onGuideTap</code> / <code>onGuideHover</code>), <code>repaint</code> hooks, and bidirectional branch glow animations, without extra widgets.
     </td>
   </tr>
 </table>
@@ -116,7 +115,7 @@ Or add it to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  mz_slivers: ^0.2.0
+  mz_slivers: ^0.3.0
 ```
 
 ## Quick Start
@@ -137,9 +136,6 @@ Widget openOrders(List<String> orders, Map<String, int> rowOf) =>
           itemKindBuilder: (index) => index == 0
               ? const MzSliverItemKind.header(level: 0)
               : MzSliverItemKind.item,
-          // Each row's section start: the list reads the rows it shows,
-          // not every row up front.
-          itemSectionBuilder: (index) => index == 0 ? -1 : 0,
           itemExtent: 48,
           itemBuilder: (context, index) => index == 0
               ? const ColoredBox(
@@ -197,6 +193,10 @@ CustomScrollView(
 <summary><strong>🔀 Animated FLIP layout swap (List ↔ Grid ↔ Masonry)</strong></summary>
 
 ```dart
+enum ViewMode { list, grid, masonry }
+
+ViewMode mode = ViewMode.list;
+
 MzSliver.builder(
   itemCount: items.length,
   layout: switch (mode) {
@@ -257,7 +257,6 @@ MzSliver.builder(
 MzSliver.builder(
   itemCount: rows.length,
   itemKindBuilder: (i) => rows[i].kind,
-  itemSectionBuilder: (i) => rows[i].sectionStart,
   sectionDecoration: MzSectionDecoration(
     decoration: BoxDecoration(
       color: const Color(0xFFF5F5F5),
@@ -277,9 +276,9 @@ MzSliver.builder(
 
 | Area | Key Types |
 | --- | --- |
-| **Sliver & Delegation** | `MzSliver`, `MzSliver.builder`, `MzSliver.list`, `MzSliverState`, `MzSliverChildBuilderDelegate`, `MzSliverChildListDelegate`, `MzSliverIndex`, `MzSliverItemKind` |
+| **Sliver & Delegation** | `MzSliver`, `MzSliver.builder`, `MzSliver.list`, `MzSliverState`, `MzSliverChildBuilderDelegate`, `MzSliverChildListDelegate`, `MzSliverItemKind` |
 | **Layouts** | `MzListLayout`, `MzGridLayout`, `MzMasonryLayout`, `MzSliverLayout`, `MzItemLayoutSink`, `MzSliverPaintContext`, `MzSliverDivider` |
-| **Pinning & Sections** | `MzSliverPinning`, `MzPinRelease`, `MzSliverGroup`, `MzSliverHeader`, `MzSliverFooter`, `MzSectionDecoration`, `MzSectionSpacing`, `MzSectionBackground` |
+| **Pinning & Sections** | `MzSliverPinning`, `MzPinRelease`, `MzSliverGroup`, `MzSliverHeader`, `MzSliverFooter`, `MzSectionDecoration`, `MzSectionSpacing`, `MzSectionInfo` |
 | **Tree & Thread Guides** | `MzTreeGuides`, `MzTreeItemInfo`, `MzTreeGuideStyle`, `MzTreeGuideHighlight`, `MzTreeGlowDirection`, `MzTreeGuidePaintOrder`, `MzTreeGuideDetails`, `MzTreeGuidePainter` |
 | **Drag Reorder** | `MzReorderConfig`, `MzReorderDrop`, `MzDragHandle`, `MzProxyDecorators`, `MzDropIndicator`, `MzIndexRange`, `MzDragSourceMode` |
 | **Navigation, Focus & Perf** | `MzSliverFocus`, `MzMountPacing`, `MzSliverItemReuse`, `MzExtentEasing`, `revealIndex`, `ensureVisible`, `scrollAnchoring` |
@@ -312,7 +311,7 @@ See [`example/FEATURES.md`](https://github.com/koiralapankaj7/mz/blob/main/packa
 
 | Skill | Covers |
 | --- | --- |
-| **`mz-sliver-lazy-layouts`** | Layouts, pinning, section cards, tree/thread guides, drag reorder, 120 FPS scaling, focus, and all 78 public exports |
+| **`mz-sliver-lazy-layouts`** | Layouts, pinning, section cards, tree/thread guides, drag reorder, large lists, focus, and every public name |
 | **`mz-sliver-custom-layouts`** | Authoring custom `MzSliverLayout` subclasses (invariants, RTL/axis resolution, reorder preview, painting, testing) |
 
 ```sh

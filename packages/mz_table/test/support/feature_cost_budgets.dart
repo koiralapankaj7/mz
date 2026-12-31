@@ -1,5 +1,3 @@
-// ignore_for_file: lines_longer_than_80_chars
-
 // The budgets of table/mz_table_feature_cost_test.dart: the most each
 // variant may cost, the legacy table's counts
 // (test/legacy/support/feature_cost_budgets.dart), which the new table

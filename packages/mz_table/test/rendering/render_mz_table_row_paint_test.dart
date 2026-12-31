@@ -1,6 +1,7 @@
 // Consolidated tests for rendering/render_mz_table_row_paint_test.dart.
 
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -427,13 +428,13 @@ void _orderTests() {
         renderRow(tester, dataRow(1)).debugPaintedParagraphs['a']!;
     final plain = painted();
     expect(inks, {'p': ink, 'a': ink, 'b': ink});
-    table.controller.range.selectCell(1, 'a');
+    table.controller.range.startRange(1, 'a');
     await tester.pump();
     expect(inks, {'p': ink, 'a': selectedInk, 'b': ink});
     // Its text laid out again in that style, the row's height kept.
     expect(painted(), isNot(same(plain)));
     expect(renderRow(tester, dataRow(1)).size.height, 30);
-    table.controller.range.selectCell(1, 'a', selected: false);
+    table.controller.range.clear();
     await tester.pump();
     expect(inks['a'], ink);
     expect(painted(), same(plain));
@@ -735,6 +736,52 @@ void main() {
           ..paragraph()
           ..paragraph(),
       );
+    });
+
+    testWidgets('a text and its shadow look the same in the first frame and '
+        'in later ones', (tester) async {
+      final boundary = GlobalKey();
+      await pumpApp(
+        tester,
+        RepaintBoundary(
+          key: boundary,
+          child: MzTableTheme(
+            data: const MzTableThemeData(
+              rowTextStyle: WidgetStatePropertyAll(
+                TextStyle(
+                  fontSize: 14,
+                  shadows: [
+                    Shadow(color: Color(0xFFFF0000), offset: Offset(6, 9)),
+                  ],
+                ),
+              ),
+            ),
+            child: MzTable.builder(
+              rowCount: 8,
+              itemExtent: 40,
+              columns: testColumns(more: 2, pinned: false),
+            ),
+          ),
+        ),
+      );
+      Future<Uint8List> pixels() async => (await tester.runAsync(() async {
+        final box =
+            boundary.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = await box.toImage();
+        final data = await image.toByteData();
+        image.dispose();
+        return data!.buffer.asUint8List();
+      }))!;
+
+      final first = await pixels();
+      for (var frame = 0; frame < 8; frame++) {
+        for (final row in mountedDataRows()) {
+          row.markNeedsPaint();
+        }
+        await tester.pump();
+      }
+      expect(await pixels(), first);
     });
 
     testWidgets('columns with a cell builder mount their widget', (
@@ -1364,42 +1411,44 @@ void main() {
       const hoverTint = Color(0x40aa0000);
       final hScroll = ScrollController();
       addTearDown(hScroll.dispose);
+      // Empty titles and data text so pixel samples read cell backgrounds
+      // rather than text glyphs.
       final cols = [
         MzColumn(
           id: 'a',
-          title: 'A',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (i) => '',
         ),
         MzColumn(
           id: 'stickLead',
-          title: 'SL',
+          title: '',
           pin: MzColumnPin.leadingWhenScrolledPast,
           width: const MzColumnWidth.fixed(80),
           text: (i) => '',
         ),
         MzColumn(
           id: 'mid1',
-          title: 'M1',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (i) => '',
         ),
         MzColumn(
           id: 'mid2',
-          title: 'M2',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (i) => '',
         ),
         MzColumn(
           id: 'stickTrail',
-          title: 'ST',
+          title: '',
           pin: MzColumnPin.trailingWhenScrolledPast,
           width: const MzColumnWidth.fixed(80),
           text: (i) => '',
         ),
         MzColumn(
           id: 'z',
-          title: 'Z',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (i) => '',
         ),
@@ -1511,49 +1560,51 @@ void main() {
       const pinFill = Color(0xffd0e0f0);
       final hScroll = ScrollController();
       addTearDown(hScroll.dispose);
+      // Empty titles and data text so pixel samples read cell backgrounds
+      // rather than text glyphs.
       final cols = [
         MzColumn(
           id: 'pinnedLead',
-          title: 'PL',
+          title: '',
           pin: MzColumnPin.leading,
           width: const MzColumnWidth.fixed(60),
           text: (_) => '',
         ),
         MzColumn(
           id: 'a',
-          title: 'A',
+          title: '',
           width: const MzColumnWidth.fixed(80),
           text: (_) => '',
         ),
         MzColumn(
           id: 'stickLead',
-          title: 'SL',
+          title: '',
           pin: MzColumnPin.leadingWhenScrolledPast,
           width: const MzColumnWidth.fixed(60),
           text: (_) => '',
         ),
         MzColumn(
           id: 'mid1',
-          title: 'M1',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (_) => '',
         ),
         MzColumn(
           id: 'mid2',
-          title: 'M2',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (_) => '',
         ),
         MzColumn(
           id: 'stickTrail',
-          title: 'ST',
+          title: '',
           pin: MzColumnPin.trailingWhenScrolledPast,
           width: const MzColumnWidth.fixed(60),
           text: (_) => '',
         ),
         MzColumn(
           id: 'z',
-          title: 'Z',
+          title: '',
           width: const MzColumnWidth.fixed(80),
           text: (_) => '',
         ),
@@ -1833,6 +1884,501 @@ void main() {
         expect(bodyHovered, isNot(unselectedBody));
         expect(shot.at(40, 140), bodyHovered);
         expect(shot.at(260, 140), bodyHovered);
+      },
+    );
+
+    testWidgets(
+      'row decoration gradient (_paintFill) and cell gradient (_paintGradient) '
+      'dispose one-shot shaders immediately after painting',
+      (tester) async {
+        const rowGrad = LinearGradient(
+          colors: [Color(0xff112233), Color(0xff445566)],
+        );
+        const cellGrad = LinearGradient(
+          colors: [Color(0xffaa0000), Color(0xff00aa00)],
+        );
+        await pumpApp(
+          tester,
+          SizedBox(
+            width: 300,
+            height: 120,
+            child: MzTable.builder(
+              rowCount: 1,
+              rowKey: (i) => i,
+              itemExtent: 40,
+              style: MzTableStyle(
+                row: (_) => const MzRowStyle(
+                  decoration: WidgetStatePropertyAll(
+                    MzRowDecoration(gradient: rowGrad),
+                  ),
+                ),
+              ),
+              columns: [
+                MzColumn(
+                  id: 'a',
+                  width: const MzColumnWidth.fixed(150),
+                  text: (i) => 'a$i',
+                  cellStyle: const MzCellStyle(gradient: cellGrad),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        final row = rowsOf(tester, role: MzTableRowRole.data).single;
+        final shaders = <ui.Shader>[];
+        expect(
+          row,
+          paints..everything((method, args) {
+            if ((method == #drawRect || method == #drawRRect) &&
+                args[1] is Paint) {
+              if ((args[1] as Paint).shader case final s?) shaders.add(s);
+            }
+            return true;
+          }),
+        );
+        expect(shaders, hasLength(greaterThanOrEqualTo(2)));
+        for (final s in shaders) {
+          expect(s.debugDisposed, isTrue);
+        }
+      },
+    );
+
+    testWidgets(
+      'shimmer saving and row gradient fill reset _fill.color to opaque '
+      '0xFFFFFFFF after translucent/transparent fills',
+      (tester) async {
+        const rowGrad = LinearGradient(
+          colors: [Color(0xFF112233), Color(0xFF445566)],
+        );
+        await pumpApp(
+          tester,
+          SizedBox(
+            width: 360,
+            height: 160,
+            child: MzTableTheme(
+              data: const MzTableThemeData(
+                cellTheme: MzTableCellThemeData(
+                  savingStyle: MzCellSavingStyle.shimmer,
+                  savingColor: Color(0xFF0077CC),
+                  savingPeriod: Duration(milliseconds: 600),
+                ),
+              ),
+              child: MzTable.builder(
+                rowCount: 2,
+                rowKey: (i) => i,
+                itemExtent: 40,
+                style: MzTableStyle(
+                  row: (i) => MzRowStyle(
+                    decoration: WidgetStatePropertyAll(
+                      i == 0
+                          ? const MzRowDecoration(color: Color(0x0A000000))
+                          : const MzRowDecoration(
+                              color: Color(0x10FF0000),
+                              gradient: rowGrad,
+                            ),
+                    ),
+                  ),
+                ),
+                editing: const MzTableEditing(
+                  saving: {
+                    0: {'b', 'w'},
+                  },
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'a',
+                    width: const MzColumnWidth.fixed(100),
+                    text: (i) => 'a$i',
+                    // Transparent fill immediately before saving cell 'b'
+                    // leaves _fill.color alpha at 0x00 if shimmer omits reset.
+                    cellStyle: const MzCellStyle(
+                      background: WidgetStatePropertyAll(Color(0x00FF0000)),
+                    ),
+                  ),
+                  MzColumn(
+                    id: 'b',
+                    width: const MzColumnWidth.fixed(120),
+                    text: (i) => 'b$i',
+                  ),
+                  MzColumn(
+                    id: 'w',
+                    width: const MzColumnWidth.fixed(120),
+                    cellBuilder: (_, cell) => Text('w${cell.row}'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+
+        List<(Rect, Color, ui.Shader)> shaderDraws(RenderMzTableRow row) {
+          final draws = <(Rect, Color, ui.Shader)>[];
+          expect(
+            row,
+            paints..everything((method, args) {
+              if ((method == #drawRect || method == #drawRRect) &&
+                  args[1] is Paint) {
+                final paint = args[1] as Paint;
+                if (paint.shader case final sh?) {
+                  final rect = args[0] is RRect
+                      ? (args[0] as RRect).outerRect
+                      : args[0] as Rect;
+                  draws.add((rect, paint.color, sh));
+                }
+              }
+              return true;
+            }),
+          );
+          return draws;
+        }
+
+        // Row 0: both painted cell 'b' and widget cell 'w' shimmer with full
+        // opaque _fill.color (alpha 0xFF) despite preceding transparent fill.
+        final row0 = rowsOf(
+          tester,
+          role: MzTableRowRole.data,
+        ).firstWhere((r) => r.index == 0);
+        final shimmerDraws = shaderDraws(row0);
+        expect(shimmerDraws, hasLength(2));
+        for (final (_, color, shader) in shimmerDraws) {
+          expect(color, const Color(0xFFFFFFFF));
+          expect(shader.debugDisposed, isTrue);
+        }
+
+        // Row 1: MzRowDecoration with both translucent color and gradient
+        // paints the gradient with opaque _fill.color (alpha 0xFF).
+        final row1 = rowsOf(
+          tester,
+          role: MzTableRowRole.data,
+        ).firstWhere((r) => r.index == 1);
+        final gradDraws = shaderDraws(row1);
+        expect(gradDraws, hasLength(1));
+        expect(gradDraws.single.$2, const Color(0xFFFFFFFF));
+        expect(gradDraws.single.$3.debugDisposed, isTrue);
+      },
+    );
+
+    testWidgets(
+      'ghost-mode column drag on clipped non-composited widget cell '
+      'composites inside ClipRectLayer and resets needsCompositing at rest',
+      (tester) async {
+        final horizontal = ScrollController();
+        addTearDown(horizontal.dispose);
+        var mode = MzDragSourceMode.ghost;
+        late StateSetter rebuild;
+
+        await pumpApp(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return MzTable.builder(
+                rowCount: 3,
+                rowKey: (i) => i,
+                itemExtent: 40,
+                horizontalDetails: ScrollableDetails.horizontal(
+                  controller: horizontal,
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'pin',
+                    title: 'Pin',
+                    width: const MzColumnWidth.fixed(100),
+                    pin: MzColumnPin.leading,
+                    text: (i) => 'P$i',
+                  ),
+                  MzColumn(
+                    id: 'w1',
+                    title: 'W1',
+                    width: const MzColumnWidth.fixed(120),
+                    addRepaintBoundaries: false,
+                    cellBuilder: (_, _) =>
+                        const ColoredBox(color: Color(0xFF00AA00)),
+                  ),
+                  MzColumn(
+                    id: 'w2',
+                    title: 'W2',
+                    width: const MzColumnWidth.fixed(120),
+                    addRepaintBoundaries: false,
+                    cellBuilder: (_, _) =>
+                        const ColoredBox(color: Color(0xFF0000AA)),
+                  ),
+                  MzColumn(
+                    id: 'w3',
+                    title: 'W3',
+                    width: const MzColumnWidth.fixed(120),
+                    addRepaintBoundaries: false,
+                    cellBuilder: (_, _) =>
+                        const ColoredBox(color: Color(0xFFAA0000)),
+                  ),
+                ],
+                columnReordering: MzColumnReordering(
+                  sourceMode: mode,
+                  displaceColumns: false,
+                  onReorder: (_) {},
+                ),
+              );
+            },
+          ),
+          size: const Size(260, 200),
+        );
+
+        RenderMzTableRow row0() => rowsOf(
+          tester,
+          role: MzTableRowRole.data,
+        ).firstWhere((r) => r.index == 0);
+
+        List<OpacityLayer> ghostOpacityLayers() {
+          final found = <OpacityLayer>[];
+          void walk(Layer layer) {
+            if (layer is OpacityLayer && layer.alpha == 90) found.add(layer);
+            if (layer is ContainerLayer) {
+              for (var c = layer.firstChild; c != null; c = c.nextSibling) {
+                walk(c);
+              }
+            }
+          }
+
+          walk(tester.binding.renderViews.first.debugLayer!);
+          return found;
+        }
+
+        // At rest (unscrolled and scrolled/clipped), needsCompositing is false.
+        expect(row0().needsCompositing, isFalse);
+        horizontal.jumpTo(40);
+        await tester.pump();
+        expect(row0().needsCompositing, isFalse);
+        expect(ghostOpacityLayers(), isEmpty);
+
+        // Start ghost drag on clipped body widget column 'w1'.
+        final gesture = await tester.startGesture(
+          cellRect(tester, headerRow(), 'w1')!.center,
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.moveBy(const Offset(20, 0));
+        await tester.pump();
+
+        expect(row0().needsCompositing, isTrue);
+        final ghosts = ghostOpacityLayers();
+        expect(ghosts, hasLength(3));
+        for (final opacity in ghosts) {
+          ClipRectLayer? bodyClip;
+          for (var p = opacity.parent; p != null; p = p.parent) {
+            if (p is ClipRectLayer &&
+                p.clipRect != null &&
+                p.clipRect!.left >= 100.0 &&
+                p.clipRect!.right <= 260.0) {
+              bodyClip = p;
+              break;
+            }
+          }
+          expect(
+            bodyClip,
+            isNotNull,
+            reason:
+                'ghost OpacityLayer must stay inside body ClipRectLayer '
+                'clear of the 100px leading pinned column',
+          );
+          // Subsequent widget cell ('w2') paints as a sibling inside the same
+          // body ClipRectLayer, never escaping over the pinned column.
+          expect(opacity.nextSibling, isA<PictureLayer>());
+        }
+
+        // Switching sourceMode to hidden drops compositing; ghost restores it.
+        rebuild(() => mode = MzDragSourceMode.hidden);
+        await tester.pump();
+        expect(row0().needsCompositing, isFalse);
+        expect(ghostOpacityLayers(), isEmpty);
+
+        rebuild(() => mode = MzDragSourceMode.ghost);
+        await tester.pump();
+        expect(row0().needsCompositing, isTrue);
+        expect(ghostOpacityLayers(), hasLength(3));
+
+        // Ending the drag restores needsCompositing == false and clears layers.
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(row0().needsCompositing, isFalse);
+        expect(ghostOpacityLayers(), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'MzTreeGuides directional gradients resolve textDirection in LTR and RTL '
+      'and recreate/dispose cached shaders on direction flips',
+      (tester) async {
+        const restingLinear = LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: [Color(0xFF1565C0), Color(0xFF42A5F5)],
+        );
+        const restingRadial = RadialGradient(
+          center: AlignmentDirectional.topStart,
+          radius: 1,
+          colors: [Color(0xFF1565C0), Color(0xFF90CAF9)],
+        );
+        const activeDirectional = LinearGradient(
+          begin: AlignmentDirectional.centerStart,
+          end: AlignmentDirectional.centerEnd,
+          colors: [Color(0xFF2E7D32), Color(0xFF66BB6A)],
+        );
+        const hoverDirectional = RadialGradient(
+          center: AlignmentDirectional.topStart,
+          radius: 1,
+          colors: [Color(0xFFE65100), Color(0xFFFFB74D)],
+        );
+        const hlGradient = LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: [Color(0xFF6A1B9A), Color(0xFFCE93D8)],
+        );
+        const hlGlowRadial = RadialGradient(
+          center: AlignmentDirectional.topStart,
+          radius: 1,
+          colors: [Color(0xFF00838F), Color(0x0000838F)],
+        );
+
+        var dir = TextDirection.ltr;
+        Gradient resting = restingLinear;
+        Gradient? activeGrad = activeDirectional;
+        Gradient? hoverGrad = hoverDirectional;
+        int? activeIndex = 1;
+        late StateSetter rebuild;
+
+        // 24 rows (960px tall in a 240px viewport) also exercises mirrored
+        // resting gradient bands when scrolling into odd bands.
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return Directionality(
+                  textDirection: dir,
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: 320,
+                      height: 240,
+                      child: MzTable.builder(
+                        rowCount: 24,
+                        rowKey: (i) => i,
+                        itemExtent: 40,
+                        verticalDetails: ScrollableDetails.vertical(
+                          controller: scroll,
+                        ),
+                        treeAt: (i) => i == 0
+                            ? const MzTreeNode(
+                                depth: 0,
+                                hasChildren: true,
+                                expanded: true,
+                              )
+                            : MzTreeNode(
+                                depth: 1,
+                                hasChildren: false,
+                                expanded: false,
+                                isLastSibling: i == 23,
+                              ),
+                        tree: MzTableTree(
+                          guides: MzTreeGuides.solid(
+                            gradient: resting,
+                            activeGradient: activeGrad,
+                            hoverGradient: hoverGrad,
+                            activeIndex: activeIndex,
+                            highlight: const MzTreeGuideHighlight(
+                              gradient: hlGradient,
+                              glowGradient: hlGlowRadial,
+                              glowWidth: 4,
+                              duration: Duration.zero,
+                            ),
+                          ),
+                        ),
+                        columns: [
+                          MzColumn(
+                            id: 'name',
+                            title: 'Name',
+                            width: const MzColumnWidth.fixed(300),
+                            text: (i) => 'Item $i',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        final row1 = renderRow(tester, dataRow(1));
+        final ltrResting = row1.debugCachedRestingGuideShader;
+        final ltrBranch = row1.debugCachedBranchGuideShader;
+        expect(ltrResting, isNotNull);
+        expect(ltrBranch, isNotNull);
+
+        // Flip LTR -> RTL: cached resting and branch shaders must be recreated
+        // for the new TextDirection without assertion errors.
+        rebuild(() => dir = TextDirection.rtl);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        final rtlResting = row1.debugCachedRestingGuideShader;
+        final rtlBranch = row1.debugCachedBranchGuideShader;
+        expect(rtlResting, isNotNull);
+        expect(rtlBranch, isNotNull);
+        expect(identical(rtlResting, ltrResting), isFalse);
+        expect(identical(rtlBranch, ltrBranch), isFalse);
+
+        // Switch resting to RadialGradient(AlignmentDirectional) and exercise
+        // hoverGradient (when activeIndex is null) + highlight.gradient
+        // fallback across both RTL and LTR.
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(310, 0));
+
+        rebuild(() {
+          resting = restingRadial;
+          activeIndex = null;
+        });
+        await tester.pump();
+        await mouse.moveTo(row1.localToGlobal(const Offset(260, 20)));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Exercise MzTreeGuideHighlight.gradient fallback (hoverGradient null).
+        rebuild(() {
+          hoverGrad = null;
+          activeGrad = null;
+          dir = TextDirection.ltr;
+        });
+        await tester.pump();
+        await mouse.moveTo(row1.localToGlobal(const Offset(30, 20)));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Scroll into odd mirrored band with AlignmentDirectional
+        // LinearGradient in both LTR and RTL.
+        rebuild(() {
+          resting = restingLinear;
+          activeIndex = 10;
+        });
+        scroll.jumpTo(320);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        rebuild(() => dir = TextDirection.rtl);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Unmount cleanly to verify leak-free shader disposal.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(tester.takeException(), isNull);
       },
     );
   });

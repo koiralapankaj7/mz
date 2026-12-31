@@ -3,8 +3,8 @@
 import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart'
@@ -106,7 +106,7 @@ final _tokens = MzTableTokens(
 /// The colour of the marks that must show at 3:1 (the fill handle, a
 /// checked box): the brand, darkened toward the text colour in tenths
 /// until it shows on every row fill. This teal needs it on a selected row.
-final _brandMark = () {
+final Color _brandMark = () {
   final colors = _tokens.colors;
   final selected = Color.alphaBlend(colors.selection, colors.surface);
   final focusedSelected = Color.alphaBlend(colors.focus, selected);
@@ -1053,9 +1053,9 @@ void main() {
         expect(const MzTableThemeData(dataRowHeight: 40).groupPanelHeight, 40);
       });
 
-      test(
+      testWidgets(
         'mzTableThemeWithTextScale grows explicit row theme heights at 2x',
-        () {
+        (tester) async {
           const base = MzTableThemeData(
             dataRowHeight: 40,
             headerTheme: MzTableRowThemeData(height: 44),
@@ -1065,10 +1065,17 @@ void main() {
             filterRowTheme: MzTableRowThemeData(height: 38),
             groupPanelTheme: MzTableRowThemeData(height: 32),
           );
-          final scaled = mzTableThemeWithTextScale(
-            base,
-            const TextStyle(fontSize: 14),
-            const TextScaler.linear(2),
+          late MzTableThemeData scaled;
+          await tester.pumpWidget(
+            MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+              child: Builder(
+                builder: (context) {
+                  scaled = mzTableThemeWithTextScale(base, context);
+                  return const SizedBox();
+                },
+              ),
+            ),
           );
           expect(scaled.rowHeight, greaterThan(40));
           expect(scaled.headerHeight, greaterThan(44));

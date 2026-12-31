@@ -16,7 +16,7 @@ import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/filtering/mz_value_checklist.dart'
     show mzIsBlankFilterValue;
 
-const _cities = ['Oslo', 'Oslo', 'Rome', 'Paris', null, ''];
+const List<String?> _cities = ['Oslo', 'Oslo', 'Rome', 'Paris', null, ''];
 
 /// The rows' cities, counted as an app counts them.
 Map<Object?, int> _counts(Iterable<Object?> values) {
@@ -175,6 +175,21 @@ void main() {
       const MzValueChecklist(maxValues: 3),
     );
     expect(() => MzValueChecklist(maxValues: 0), throwsAssertionError);
+  });
+
+  test('NaN is one value, however many keys the counts have for it', () {
+    final counts = _counts([1.0, double.nan, 2.0, double.nan, double.nan]);
+    expect(counts, hasLength(5));
+    final details = _details(
+      counts: counts,
+      checklist: const MzValueChecklist(maxValues: 3),
+    );
+    final entries = details.entries('(Blanks)');
+    expect(
+      [for (final e in entries) (e.label, e.count)],
+      [('1', 1), ('NaN', 3), ('2', 1)],
+    );
+    expect(MzColumnFilterDetails.kept(entries, entries, details.checked), null);
   });
 
   group('regressions & coverage', () {

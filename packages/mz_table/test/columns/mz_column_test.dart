@@ -334,9 +334,18 @@ void _run2() {
         _table(
           widgetCell: widgetCell,
           gestures: MzTableGestures(
-            onCellTap: (d) => calls.add('cell ${d.index} ${d.column}'),
-            onRowTap: (d) => calls.add('row ${d.index}'),
-            onRowLongPress: (d) => calls.add('long ${d.index}'),
+            onCellTap: (d) {
+              calls.add('cell ${d.index} ${d.column}');
+              return .forwarded;
+            },
+            onRowTap: (d) {
+              calls.add('row ${d.index}');
+              return .forwarded;
+            },
+            onRowLongPress: (d) {
+              calls.add('long ${d.index}');
+              return .forwarded;
+            },
           ),
         ),
       );
@@ -362,7 +371,10 @@ void _run2() {
           _table(
             widgetCell: widgetCell,
             gestures: MzTableGestures(
-              onCellTap: (d) => taps.add('${d.index} ${d.column}'),
+              onCellTap: (d) {
+                taps.add('${d.index} ${d.column}');
+                return .forwarded;
+              },
             ),
           ),
         );

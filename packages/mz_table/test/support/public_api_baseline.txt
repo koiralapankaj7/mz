@@ -26,6 +26,7 @@ DefaultMzTableLocalizations: get String get filterAll
 DefaultMzTableLocalizations: get String get filterBlanks
 DefaultMzTableLocalizations: get String get filterMenuItem
 DefaultMzTableLocalizations: get String get filterNo
+DefaultMzTableLocalizations: get String get filterNoMatches
 DefaultMzTableLocalizations: get String get filterSearchHint
 DefaultMzTableLocalizations: get String get filterSelectAll
 DefaultMzTableLocalizations: get String get filterYes
@@ -334,7 +335,7 @@ MzCellPosition: get bool get isHeader
 MzCellPosition: get int get hashCode
 MzCellPosition: get int get headerLevel
 MzCellPosition: get int get row
-MzCellPosition: method MzCellPosition copyWith({int? row, Object? rowKey, Object? column, bool? active, bool? byKeyboard})
+MzCellPosition: method MzCellPosition copyWith({int? row, Object? rowKey = _unset, Object? column = _unset, bool? active, bool? byKeyboard})
 MzCellPosition: method String toString()
 MzCellPosition: method bool ==(Object other)
 MzCellPosition: method bool isRow(int index, Object? key)
@@ -399,7 +400,7 @@ MzCellStyle: get WidgetStateProperty<Color?>? get background
 MzCellStyle: get WidgetStateProperty<MouseCursor?>? get cursor
 MzCellStyle: get WidgetStateProperty<TextStyle?>? get textStyle
 MzCellStyle: get int get hashCode
-MzCellStyle: method MzCellStyle copyWith({WidgetStateProperty<Color?>? background, Gradient? gradient, WidgetStateProperty<BoxBorder?>? border, BorderRadius? borderRadius, WidgetStateProperty<TextStyle?>? textStyle, WidgetStateProperty<MouseCursor?>? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})
+MzCellStyle: method MzCellStyle copyWith({Object? background = _unset, Object? gradient = _unset, Object? border = _unset, Object? borderRadius = _unset, Object? textStyle = _unset, Object? cursor = _unset, Object? padding = _unset, Object? alignment = _unset})
 MzCellStyle: method MzCellStyle merge(MzCellStyle? other)
 MzCellStyle: method MzCellStyle? lerp(MzCellStyle? a, MzCellStyle? b, double t)
 MzCellStyle: method bool ==(Object other)
@@ -448,7 +449,7 @@ MzCheckboxStyle: get double get borderWidth
 MzCheckboxStyle: get double get radius
 MzCheckboxStyle: get double get size
 MzCheckboxStyle: get int get hashCode
-MzCheckboxStyle: method MzCheckboxStyle copyWith({double? size, double? radius, double? borderWidth, Color? activeColor, Color? checkColor, Color? borderColor})
+MzCheckboxStyle: method MzCheckboxStyle copyWith({double? size, double? radius, double? borderWidth, Object? activeColor = _unset, Object? checkColor = _unset, Object? borderColor = _unset})
 MzCheckboxStyle: method MzCheckboxStyle resolveFrom(MzCheckboxStyle? defaults)
 MzCheckboxStyle: method MzCheckboxStyle? lerp(MzCheckboxStyle? a, MzCheckboxStyle? b, double t)
 MzCheckboxStyle: method bool ==(Object other)
@@ -842,7 +843,7 @@ MzColumnResizeThemeData: get MzResizeVicinity get vicinity
 MzColumnResizeThemeData: get double get handleWidth
 MzColumnResizeThemeData: get double get touchHandleWidth
 MzColumnResizeThemeData: get int get hashCode
-MzColumnResizeThemeData: method MzColumnResizeThemeData copyWith({MzResizeBehavior? behavior, MzResizeVicinity? vicinity, double? handleWidth, double? touchHandleWidth, BorderSide? hoverIndicator, BorderSide? indicator})
+MzColumnResizeThemeData: method MzColumnResizeThemeData copyWith({MzResizeBehavior? behavior, MzResizeVicinity? vicinity, double? handleWidth, double? touchHandleWidth, Object? hoverIndicator = _unset, Object? indicator = _unset})
 MzColumnResizeThemeData: method bool ==(Object other)
 MzColumnResizeThemeData: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzColumnResizeThemeData: new MzColumnResizeThemeData({MzResizeBehavior behavior = MzResizeBehavior.normal, MzResizeVicinity vicinity = MzResizeVicinity.column, double handleWidth = 12, double touchHandleWidth = 24, BorderSide? hoverIndicator, BorderSide? indicator})
@@ -1171,7 +1172,7 @@ MzHeaderCellParts: get Widget? get sortIcon
 MzHeaderCellParts: get bool get filtered
 MzHeaderCellParts: get bool get menuShown
 MzHeaderCellParts: get int? get sortIndex
-MzHeaderCellParts: method MzHeaderCellParts copyWith({Widget? label, Widget? sortIcon, Widget? filterIcon, Widget? menuButton, MzSortIconPosition? sortIconPosition, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})
+MzHeaderCellParts: method MzHeaderCellParts copyWith({Widget? label, Object? sortIcon = _unset, Object? filterIcon = _unset, Object? menuButton = _unset, MzSortIconPosition? sortIconPosition, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})
 MzHeaderCellParts: method String toString()
 MzHeaderCellParts: method Widget arrange({bool showMenuButton = false})
 MzHeaderCellParts: new MzHeaderCellParts({required MzColumn column, required Widget label, required MzSortIconPosition sortIconPosition, required EdgeInsetsGeometry padding, required AlignmentGeometry alignment, MzSortOrder? sortOrder, int? sortIndex, bool filtered = false, Widget? sortIcon, Widget? filterIcon, Widget? menuButton, bool menuShown = false})
@@ -1192,7 +1193,7 @@ MzHeaderLabelStyle: get TextStyle? get focused
 MzHeaderLabelStyle: get TextStyle? get hovered
 MzHeaderLabelStyle: get TextStyle? get sorted
 MzHeaderLabelStyle: get int get hashCode
-MzHeaderLabelStyle: method MzHeaderLabelStyle copyWith({TextStyle? sorted, TextStyle? filtered, TextStyle? hovered, TextStyle? focused})
+MzHeaderLabelStyle: method MzHeaderLabelStyle copyWith({Object? sorted = _unset, Object? filtered = _unset, Object? hovered = _unset, Object? focused = _unset})
 MzHeaderLabelStyle: method MzHeaderLabelStyle merge(MzHeaderLabelStyle? other)
 MzHeaderLabelStyle: method MzHeaderLabelStyle? lerp(MzHeaderLabelStyle? a, MzHeaderLabelStyle? b, double t)
 MzHeaderLabelStyle: method TextStyle? resolve(MzHeaderCellState state)
@@ -1236,7 +1237,7 @@ MzMountPacing: get bool get progressiveMounting
 MzMountPacing: get int get hashCode
 MzMountPacing: get int? get chunkedMountBudget
 MzMountPacing: get int? get firstLayoutFrames
-MzMountPacing: method MzMountPacing copyWith({int? chunkedMountBudget, Duration? mountTimeBudget, bool? progressiveMounting, bool? progressiveJumps, bool? mountBudgetIncludesLayout, Widget Function(BuildContext, int)? placeholderBuilder, int? firstLayoutFrames})
+MzMountPacing: method MzMountPacing copyWith({Object? chunkedMountBudget = _unset, Object? mountTimeBudget = _unset, bool? progressiveMounting, bool? progressiveJumps, bool? mountBudgetIncludesLayout, Object? placeholderBuilder = _unset, Object? firstLayoutFrames = _unset})
 MzMountPacing: method bool ==(Object other)
 MzMountPacing: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzMountPacing: new MzMountPacing({int? chunkedMountBudget, Duration? mountTimeBudget, bool progressiveMounting = false, bool progressiveJumps = false, bool mountBudgetIncludesLayout = false, Widget Function(BuildContext, int)? placeholderBuilder, int? firstLayoutFrames})
@@ -1304,7 +1305,7 @@ MzPinShadow: get double get appearDistance
 MzPinShadow: get double get width
 MzPinShadow: get int get hashCode
 MzPinShadow: get void Function(Canvas, Rect, MzPinShadowSide, double, {required bool fadeRight})? get painter
-MzPinShadow: method MzPinShadow copyWith({Color? color, double? width, double? appearDistance, MzPinShadowVisibility? visibility, bool? leading, bool? trailing, bool? scrollArea, void Function(Canvas, Rect, MzPinShadowSide, double, {required bool fadeRight})? painter})
+MzPinShadow: method MzPinShadow copyWith({Color? color, double? width, double? appearDistance, MzPinShadowVisibility? visibility, bool? leading, bool? trailing, bool? scrollArea, Object? painter = _unset})
 MzPinShadow: method MzPinShadow? lerp(MzPinShadow? a, MzPinShadow? b, double t)
 MzPinShadow: method bool ==(Object other)
 MzPinShadow: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
@@ -1372,7 +1373,7 @@ MzRowDecoration: get Gradient? get gradient
 MzRowDecoration: get MzRowDecorationScope get scope
 MzRowDecoration: get bool get hasPaint
 MzRowDecoration: get int get hashCode
-MzRowDecoration: method MzRowDecoration copyWith({Color? color, Gradient? gradient, BoxBorder? border, BorderRadiusGeometry? borderRadius, MzRowDecorationScope? scope, BlendMode? blendMode})
+MzRowDecoration: method MzRowDecoration copyWith({Object? color = _unset, Object? gradient = _unset, Object? border = _unset, Object? borderRadius = _unset, MzRowDecorationScope? scope, Object? blendMode = _unset})
 MzRowDecoration: method MzRowDecoration? lerp(MzRowDecoration? a, MzRowDecoration? b, double t)
 MzRowDecoration: method bool ==(Object other)
 MzRowDecoration: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
@@ -1545,7 +1546,7 @@ MzRowStyle: get bool get highlighted
 MzRowStyle: get int get hashCode
 MzRowStyle: get void Function(PointerEnterEvent)? get onEnter
 MzRowStyle: get void Function(PointerExitEvent)? get onExit
-MzRowStyle: method MzRowStyle copyWith({WidgetStateProperty<MzRowDecoration?>? decoration, WidgetStateProperty<MzRowDecoration?>? overlay, WidgetStateProperty<TextStyle?>? textStyle, MouseCursor? cursor, EdgeInsetsGeometry? padding, void Function(PointerEnterEvent)? onEnter, void Function(PointerExitEvent)? onExit, bool? enabled, bool? highlighted})
+MzRowStyle: method MzRowStyle copyWith({Object? decoration = _unset, Object? overlay = _unset, Object? textStyle = _unset, Object? cursor = _unset, Object? padding = _unset, Object? onEnter = _unset, Object? onExit = _unset, bool? enabled, bool? highlighted})
 MzRowStyle: method bool ==(Object other)
 MzRowStyle: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzRowStyle: new MzRowStyle({WidgetStateProperty<MzRowDecoration?>? decoration, WidgetStateProperty<MzRowDecoration?>? overlay, WidgetStateProperty<TextStyle?>? textStyle, MouseCursor? cursor, EdgeInsetsGeometry? padding, void Function(PointerEnterEvent)? onEnter, void Function(PointerExitEvent)? onExit, bool enabled = true, bool highlighted = false})
@@ -1633,7 +1634,7 @@ MzScrollbarStyle: get double? get crossAxisMargin
 MzScrollbarStyle: get double? get mainAxisMargin
 MzScrollbarStyle: get double? get minThumbLength
 MzScrollbarStyle: get int get hashCode
-MzScrollbarStyle: method MzScrollbarStyle copyWith({WidgetStateProperty<bool?>? thumbVisibility, WidgetStateProperty<double?>? thickness, WidgetStateProperty<bool?>? trackVisibility, Radius? radius, WidgetStateProperty<Color?>? thumbColor, WidgetStateProperty<Color?>? trackColor, WidgetStateProperty<Color?>? trackBorderColor, double? crossAxisMargin, double? mainAxisMargin, double? minThumbLength, bool? interactive})
+MzScrollbarStyle: method MzScrollbarStyle copyWith({Object? thumbVisibility = _unset, Object? thickness = _unset, Object? trackVisibility = _unset, Object? radius = _unset, Object? thumbColor = _unset, Object? trackColor = _unset, Object? trackBorderColor = _unset, Object? crossAxisMargin = _unset, Object? mainAxisMargin = _unset, Object? minThumbLength = _unset, Object? interactive = _unset})
 MzScrollbarStyle: method MzScrollbarStyle merge(MzScrollbarStyle? other)
 MzScrollbarStyle: method MzScrollbarStyle? lerp(MzScrollbarStyle? a, MzScrollbarStyle? b, double t)
 MzScrollbarStyle: method bool ==(Object other)
@@ -1742,12 +1743,14 @@ MzSliverTable: get MzTablePerformance get performance
 MzSliverTable: get MzTablePinning? get pinning
 MzSliverTable: get MzTablePlaceholder? get placeholder
 MzSliverTable: get MzTableSelection? get selection
+MzSliverTable: get MzTableSemanticsResolver? get semantics
 MzSliverTable: get MzTableSorting? get sorting
 MzSliverTable: get MzTableStyle? get style
 MzSliverTable: get MzTableTree? get tree
 MzSliverTable: get ScrollableDetails? get horizontalDetails
 MzSliverTable: get ScrollableDetails? get leadingAreaDetails
 MzSliverTable: get ScrollableDetails? get trailingAreaDetails
+MzSliverTable: get String? get semanticsId
 MzSliverTable: get Widget Function(BuildContext)? get emptyBuilder
 MzSliverTable: get Widget Function(BuildContext)? get foregroundBuilder
 MzSliverTable: get Widget Function(BuildContext, MzTableContextMenuDetails)? get contextMenuBuilder
@@ -1766,8 +1769,8 @@ MzSliverTable: method MzTableController? maybeControllerOf(BuildContext context)
 MzSliverTable: method ScrollPosition? horizontalPositionOf(BuildContext context)
 MzSliverTable: method State<MzSliverTable> createState()
 MzSliverTable: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
-MzSliverTable: new MzSliverTable({required MzTableDelegate delegate, required List<MzColumnNode> columns, Key? key, ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? _navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})
-MzSliverTable: new MzSliverTable.builder({required int rowCount, required List<MzColumnNode> columns, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, Iterable<int>? Function(Object)? fitRows, MzTreeNode? Function(int)? treeAt, Object? dataVersion, Key? key, ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? _navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})
+MzSliverTable: new MzSliverTable({required MzTableDelegate delegate, required List<MzColumnNode> columns, Key? key, ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? _navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering, MzTableSemanticsResolver? semantics, String? semanticsId})
+MzSliverTable: new MzSliverTable.builder({required int rowCount, required List<MzColumnNode> columns, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, Iterable<int>? Function(Object)? fitRows, MzTreeNode? Function(int)? treeAt, Object? dataVersion, Key? key, ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? _navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering, MzTableSemanticsResolver? semantics, String? semanticsId})
 MzSortChange: class MzSortChange
 MzSortChange: get List<MzSortKey> get keys
 MzSortChange: get MzSortOrder? get order
@@ -1827,7 +1830,7 @@ MzSwipeActionThemeData: get TextStyle? get textStyle
 MzSwipeActionThemeData: get double get defaultActionWidth
 MzSwipeActionThemeData: get double? get actionWidth
 MzSwipeActionThemeData: get int get hashCode
-MzSwipeActionThemeData: method MzSwipeActionThemeData copyWith({Color? color, Color? foregroundColor, Color? destructiveColor, double? actionWidth, TextStyle? textStyle})
+MzSwipeActionThemeData: method MzSwipeActionThemeData copyWith({Object? color = _unset, Object? foregroundColor = _unset, Object? destructiveColor = _unset, Object? actionWidth = _unset, Object? textStyle = _unset})
 MzSwipeActionThemeData: method MzSwipeActionThemeData merge(MzSwipeActionThemeData? other)
 MzSwipeActionThemeData: method MzSwipeActionThemeData? lerp(MzSwipeActionThemeData? a, MzSwipeActionThemeData? b, double t)
 MzSwipeActionThemeData: method bool ==(Object other)
@@ -1878,6 +1881,7 @@ MzTable: get MzTablePerformance get performance
 MzTable: get MzTablePinning? get pinning
 MzTable: get MzTablePlaceholder? get placeholder
 MzTable: get MzTableSelection? get selection
+MzTable: get MzTableSemanticsResolver? get semantics
 MzTable: get MzTableSorting? get sorting
 MzTable: get MzTableStyle? get style
 MzTable: get MzTableTree? get tree
@@ -1888,6 +1892,7 @@ MzTable: get ScrollableDetails? get horizontalDetails
 MzTable: get ScrollableDetails? get leadingAreaDetails
 MzTable: get ScrollableDetails? get trailingAreaDetails
 MzTable: get String? get restorationId
+MzTable: get String? get semanticsId
 MzTable: get Widget Function(BuildContext)? get emptyBuilder
 MzTable: get Widget Function(BuildContext)? get foregroundBuilder
 MzTable: get Widget Function(BuildContext, MzTableContextMenuDetails)? get contextMenuBuilder
@@ -1904,8 +1909,8 @@ MzTable: get double? get itemExtent
 MzTable: method Map<ShortcutActivator, Intent> defaultShortcutsFor(TargetPlatform platform)
 MzTable: method Widget build(BuildContext context)
 MzTable: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
-MzTable: new MzTable({required MzTableDelegate delegate, required List<MzColumnNode> columns, Key? key, ScrollableDetails verticalDetails = const ScrollableDetails.vertical(), ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, bool? primary, bool shrinkWrap = false, double? cacheExtent, Clip clipBehavior = Clip.hardEdge, DragStartBehavior dragStartBehavior = DragStartBehavior.start, ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior, String? restorationId, ScrollBehavior? scrollBehavior, HitTestBehavior hitTestBehavior = HitTestBehavior.opaque, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})
-MzTable: new MzTable.builder({required int rowCount, required List<MzColumnNode> columns, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, Iterable<int>? Function(Object)? fitRows, MzTreeNode? Function(int)? treeAt, Object? dataVersion, Key? key, ScrollableDetails verticalDetails = const ScrollableDetails.vertical(), ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, bool? primary, bool shrinkWrap = false, double? cacheExtent, Clip clipBehavior = Clip.hardEdge, DragStartBehavior dragStartBehavior = DragStartBehavior.start, ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior, String? restorationId, ScrollBehavior? scrollBehavior, HitTestBehavior hitTestBehavior = HitTestBehavior.opaque, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})
+MzTable: new MzTable({required MzTableDelegate delegate, required List<MzColumnNode> columns, Key? key, ScrollableDetails verticalDetails = const ScrollableDetails.vertical(), ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, bool? primary, bool shrinkWrap = false, double? cacheExtent, Clip clipBehavior = Clip.hardEdge, DragStartBehavior dragStartBehavior = DragStartBehavior.start, ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior, String? restorationId, ScrollBehavior? scrollBehavior, HitTestBehavior hitTestBehavior = HitTestBehavior.opaque, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering, MzTableSemanticsResolver? semantics, String? semanticsId})
+MzTable: new MzTable.builder({required int rowCount, required List<MzColumnNode> columns, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, Iterable<int>? Function(Object)? fitRows, MzTreeNode? Function(int)? treeAt, Object? dataVersion, Key? key, ScrollableDetails verticalDetails = const ScrollableDetails.vertical(), ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, bool? primary, bool shrinkWrap = false, double? cacheExtent, Clip clipBehavior = Clip.hardEdge, DragStartBehavior dragStartBehavior = DragStartBehavior.start, ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior, String? restorationId, ScrollBehavior? scrollBehavior, HitTestBehavior hitTestBehavior = HitTestBehavior.opaque, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering, MzTableSemanticsResolver? semantics, String? semanticsId})
 MzTableBorder: class MzTableBorder with Diagnosticable
 MzTableBorder: get BorderSide? get column
 MzTableBorder: get BorderSide? get footer
@@ -1922,7 +1927,7 @@ MzTableBorder: get bool get columnBeforeGap
 MzTableBorder: get bool get outerColumns
 MzTableBorder: get bool get skipFirst
 MzTableBorder: get int get hashCode
-MzTableBorder: method MzTableBorder copyWith({BorderSide? column, BorderSide? row, BorderSide? header, BorderSide? footer, BorderSide? pinned, bool? skipFirst, BorderSide? rowTop, BorderSide? headerTop, BorderSide? footerBottom, BorderSide? group, BorderSide? groupTop, bool? outerColumns, bool? columnAtRegionEnds, bool? columnBeforeGap})
+MzTableBorder: method MzTableBorder copyWith({Object? column = _unset, Object? row = _unset, Object? header = _unset, Object? footer = _unset, Object? pinned = _unset, bool? skipFirst, Object? rowTop = _unset, Object? headerTop = _unset, Object? footerBottom = _unset, Object? group = _unset, Object? groupTop = _unset, bool? outerColumns, bool? columnAtRegionEnds, bool? columnBeforeGap})
 MzTableBorder: method MzTableBorder? lerp(MzTableBorder? a, MzTableBorder? b, double t)
 MzTableBorder: method bool ==(Object other)
 MzTableBorder: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
@@ -1931,6 +1936,7 @@ MzTableBorder: new MzTableBorder.all(BorderSide side, {bool skipFirst = false})
 MzTableBorder: new MzTableBorder.horizontal(BorderSide side, {bool skipFirst = false})
 MzTableBorder: new MzTableBorder.vertical(BorderSide side, {bool outerColumns = false})
 MzTableBuilderDelegate: class MzTableBuilderDelegate extends MzTableDelegate
+MzTableBuilderDelegate: get MzTableRowRuns? get rowRuns
 MzTableBuilderDelegate: get Object? get dataVersion
 MzTableBuilderDelegate: get int get rowCount
 MzTableBuilderDelegate: get int? get itemRowCount
@@ -1942,10 +1948,26 @@ MzTableBuilderDelegate: method Object? rowKey(int index)
 MzTableBuilderDelegate: method String toString()
 MzTableBuilderDelegate: method Widget? buildSpecialRow(BuildContext context, int index, MzTableRowKind kind)
 MzTableBuilderDelegate: method int itemIndexOf(int index)
-MzTableBuilderDelegate: method int? groupEndOf(int index)
 MzTableBuilderDelegate: method int? groupRowOf(int index)
 MzTableBuilderDelegate: method int? indexOfRowKey(Object key)
-MzTableBuilderDelegate: new MzTableBuilderDelegate({required int rowCount, Object? Function(int)? _rowKey, int? Function(Object)? _indexOfRowKey, MzTableRowKind Function(int)? _rowKindAt, int? Function(int)? _groupRowOf, int? Function(int)? _groupEndOf, MzTableGroup? Function(int)? _groupAt, MzTreeNode? Function(int)? _treeAt, Iterable<int>? Function(Object)? _fitRows, Widget? Function(BuildContext, int, MzTableRowKind)? _specialRowBuilder, int? itemRowCount, int Function(int)? _itemIndexOf, Object? dataVersion})
+MzTableBuilderDelegate: new MzTableBuilderDelegate({required int rowCount, Object? Function(int)? _rowKey, int? Function(Object)? _indexOfRowKey, MzTableRowKind Function(int)? _rowKindAt, int? Function(int)? _groupRowOf, MzTableRowRuns? rowRuns, MzTableGroup? Function(int)? _groupAt, MzTreeNode? Function(int)? _treeAt, Iterable<int>? Function(Object)? _fitRows, Widget? Function(BuildContext, int, MzTableRowKind)? _specialRowBuilder, int? itemRowCount, int Function(int)? _itemIndexOf, Object? dataVersion})
+MzTableCellEditorTarget: final class MzTableCellEditorTarget extends MzTableSemanticTarget
+MzTableCellEditorTarget: get Object get columnId
+MzTableCellEditorTarget: get Object? get rowKey
+MzTableCellEditorTarget: get int get hashCode
+MzTableCellEditorTarget: get int get rowIndex
+MzTableCellEditorTarget: method String toString()
+MzTableCellEditorTarget: method bool ==(Object other)
+MzTableCellEditorTarget: new MzTableCellEditorTarget({required int rowIndex, required Object columnId, String? scopeId, Object? rowKey})
+MzTableCellTarget: final class MzTableCellTarget extends MzTableSemanticTarget
+MzTableCellTarget: get Object get columnId
+MzTableCellTarget: get Object? get rowKey
+MzTableCellTarget: get int get columnIndex
+MzTableCellTarget: get int get hashCode
+MzTableCellTarget: get int get rowIndex
+MzTableCellTarget: method String toString()
+MzTableCellTarget: method bool ==(Object other)
+MzTableCellTarget: new MzTableCellTarget({required int rowIndex, required Object columnId, required int columnIndex, String? scopeId, Object? rowKey})
 MzTableCellThemeData: class MzTableCellThemeData with Diagnosticable
 MzTableCellThemeData: get BorderSide? get focusedBorder
 MzTableCellThemeData: get BorderSide? get rangeBorder
@@ -1964,7 +1986,7 @@ MzTableCellThemeData: get TextStyle? get errorTextStyle
 MzTableCellThemeData: get WidgetStateProperty<Color?>? get color
 MzTableCellThemeData: get int get hashCode
 MzTableCellThemeData: method Color? colorFor(WidgetStatesConstraint state)
-MzTableCellThemeData: method MzTableCellThemeData copyWith({WidgetStateProperty<Color?>? color, BorderSide? focusedBorder, BorderSide? rangeBorder, Color? noteMarkerColor, Color? errorColor, TextStyle? errorTextStyle, Color? warningColor, Color? infoColor, Color? fillHandleColor, Color? placeholderColor, Color? flashColor, Duration? flashDuration, Color? rowSpanColor, MzRowSpanAlignment? rowSpanAlignment, MzRowDecoration? highlightedColumnDecoration})
+MzTableCellThemeData: method MzTableCellThemeData copyWith({Object? color = _unset, Object? focusedBorder = _unset, Object? rangeBorder = _unset, Object? noteMarkerColor = _unset, Object? errorColor = _unset, Object? errorTextStyle = _unset, Object? warningColor = _unset, Object? infoColor = _unset, Object? fillHandleColor = _unset, Object? placeholderColor = _unset, Object? flashColor = _unset, Object? flashDuration = _unset, Object? savingColor = _unset, Object? savingStyle = _unset, Object? savingAlignment = _unset, Object? savingThickness = _unset, Object? savingSize = _unset, Object? savingPeriod = _unset, Object? savingPainter = _unset, Object? rowSpanColor = _unset, Object? rowSpanAlignment = _unset, Object? highlightedColumnDecoration = _unset, Object? editableCellStyle = _unset, Object? editableCellInset = _unset})
 MzTableCellThemeData: method MzTableCellThemeData lerp(MzTableCellThemeData a, MzTableCellThemeData b, double t)
 MzTableCellThemeData: method MzTableCellThemeData merge(MzTableCellThemeData? other)
 MzTableCellThemeData: method bool ==(Object other)
@@ -1995,11 +2017,22 @@ MzTableColors: get Color get warning
 MzTableColors: get MzTableColors get neutral
 MzTableColors: get MzTableColors get neutralDark
 MzTableColors: get int get hashCode
-MzTableColors: method MzTableColors copyWith({Color? primary, Color? onPrimary, Color? surface, Color? onSurface, Color? surfaceVariant, Color? outline, Color? error, Color? success, Color? warning, Color? shadow, Color? selection, Color? hover, Color? focus})
+MzTableColors: method MzTableColors copyWith({Color? primary, Color? onPrimary, Color? surface, Color? onSurface, Color? surfaceVariant, Color? outline, Color? error, Color? success, Color? warning, Color? shadow, Object? selection = _unset, Object? hover = _unset, Object? focus = _unset})
 MzTableColors: method bool ==(Object other)
 MzTableColors: new MzTableColors({required Color primary, required Color onPrimary, required Color surface, required Color onSurface, required Color surfaceVariant, required Color outline, required Color error, required Color success, required Color warning, required Color shadow, Color? _selection, Color? _hover, Color? _focus})
 MzTableColors: new MzTableColors.fromColorScheme(ColorScheme scheme, {Color? success, Color? warning})
 MzTableColors: new MzTableColors.lerp(MzTableColors a, MzTableColors b, double t)
+MzTableColumnMenuTarget: final class MzTableColumnMenuTarget extends MzTableSemanticTarget
+MzTableColumnMenuTarget: get Object get columnId
+MzTableColumnMenuTarget: get int get hashCode
+MzTableColumnMenuTarget: method String toString()
+MzTableColumnMenuTarget: method bool ==(Object other)
+MzTableColumnMenuTarget: new MzTableColumnMenuTarget({required Object columnId, String? scopeId})
+MzTableColumnPanelTarget: final class MzTableColumnPanelTarget extends MzTableSemanticTarget
+MzTableColumnPanelTarget: get int get hashCode
+MzTableColumnPanelTarget: method String toString()
+MzTableColumnPanelTarget: method bool ==(Object other)
+MzTableColumnPanelTarget: new MzTableColumnPanelTarget({String? scopeId})
 MzTableContextMenu: class MzTableContextMenu extends StatelessWidget
 MzTableContextMenu: get List<List<ContextMenuButtonItem>> get sections
 MzTableContextMenu: get MzTableContextMenuDetails get details
@@ -2018,11 +2051,17 @@ MzTableContextMenuDetails: get void Function() get hide
 MzTableContextMenuDetails: get void Function()? get copy
 MzTableContextMenuDetails: method String toString()
 MzTableContextMenuDetails: new MzTableContextMenuDetails({required Offset anchor, required int index, required void Function() hide, Object? rowKey, MzTableVicinity? cell, void Function()? copy, List<MzSwipeAction> rowActions = const [], Animation<double> animation = kAlwaysCompleteAnimation})
+MzTableContextMenuTarget: final class MzTableContextMenuTarget extends MzTableSemanticTarget
+MzTableContextMenuTarget: get int get hashCode
+MzTableContextMenuTarget: method String toString()
+MzTableContextMenuTarget: method bool ==(Object other)
+MzTableContextMenuTarget: new MzTableContextMenuTarget({String? scopeId})
 MzTableController: class MzTableController
 MzTableController: get MzCellCursor get cursor
 MzTableController: get MzCellRangeController get range
 MzTableController: get MzEditDraft get draft
 MzTableController: get bool get hasClients
+MzTableController: get bool get isDisposed
 MzTableController: method Future<void> revealCell(int row, Object columnId, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})
 MzTableController: method String toString()
 MzTableController: method TextEditingController filterDraft(Object columnId)
@@ -2031,6 +2070,7 @@ MzTableController: method void didChangeRows(bool Function(MzTableVicinity) rowG
 MzTableController: method void dispose()
 MzTableController: new MzTableController()
 MzTableDelegate: abstract class MzTableDelegate
+MzTableDelegate: get MzTableRowRuns? get rowRuns
 MzTableDelegate: get Object? get dataVersion
 MzTableDelegate: get int get rowCount
 MzTableDelegate: get int? get itemRowCount
@@ -2042,7 +2082,6 @@ MzTableDelegate: method Object? rowKey(int index)
 MzTableDelegate: method String toString()
 MzTableDelegate: method Widget? buildSpecialRow(BuildContext context, int index, MzTableRowKind kind)
 MzTableDelegate: method int itemIndexOf(int index)
-MzTableDelegate: method int? groupEndOf(int index)
 MzTableDelegate: method int? groupRowOf(int index)
 MzTableDelegate: method int? indexOfRowKey(Object key)
 MzTableDelegate: new MzTableDelegate()
@@ -2067,6 +2106,17 @@ MzTableEditing: get void Function(MzEditRedo)? get onRedo
 MzTableEditing: get void Function(MzEditUndo)? get onUndo
 MzTableEditing: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTableEditing: new MzTableEditing({Widget Function(BuildContext, MzTableVicinity, MzEditDraft)? Function(MzColumn)? editorFor, MzEditMode mode = MzEditMode.cell, MzRowEditors rowEditors = MzRowEditors.active, Object? Function(MzColumn, String)? parse, Object? Function(int, MzColumn, Object?)? validate, Object? Function(int, Map<Object, Object?>)? validateRow, void Function(MzCellEditEvent)? onEdit, Map<Object, Map<Object, Object?>> pending = const {}, Map<Object, Map<Object, MzValidation>> errors = const {}, void Function(MzCellFill)? onFill, void Function(MzEditUndo)? onUndo, void Function(MzEditRedo)? onRedo})
+MzTableFilterFieldTarget: final class MzTableFilterFieldTarget extends MzTableSemanticTarget
+MzTableFilterFieldTarget: get Object get columnId
+MzTableFilterFieldTarget: get int get hashCode
+MzTableFilterFieldTarget: method String toString()
+MzTableFilterFieldTarget: method bool ==(Object other)
+MzTableFilterFieldTarget: new MzTableFilterFieldTarget({required Object columnId, String? scopeId})
+MzTableFilterRowTarget: final class MzTableFilterRowTarget extends MzTableSemanticTarget
+MzTableFilterRowTarget: get int get hashCode
+MzTableFilterRowTarget: method String toString()
+MzTableFilterRowTarget: method bool ==(Object other)
+MzTableFilterRowTarget: new MzTableFilterRowTarget({String? scopeId})
 MzTableFiltering: class MzTableFiltering with Diagnosticable
 MzTableFiltering: get List<Object?>? Function(MzColumn)? get valuesFor
 MzTableFiltering: get Map<Object, MzColumnFilterInput> get inputs
@@ -2159,6 +2209,20 @@ MzTableHeader: get void Function(MzColumnFoldChange)? get onFoldChanged
 MzTableHeader: method bool ==(Object other)
 MzTableHeader: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTableHeader: new MzTableHeader({bool pinned = true, double? height, bool autoHeight = false, Widget? Function(BuildContext, MzColumn)? cellBuilder, Widget? Function(BuildContext, MzHeaderCellParts)? partsBuilder, Widget? Function(BuildContext, MzColumnGroup)? groupCellBuilder, MzTableSemanticsLabels? semanticsLabels, void Function(MzColumnFoldChange)? onFoldChanged, MzColumnIntent? Function(MzColumn)? onColumnTap, void Function(MzColumn)? onColumnDoubleTap, void Function(MzColumn)? onColumnLongPress, void Function(MzColumn, Offset)? onColumnSecondaryTap})
+MzTableHeaderBandTarget: final class MzTableHeaderBandTarget extends MzTableSemanticTarget
+MzTableHeaderBandTarget: get Object get groupId
+MzTableHeaderBandTarget: get int get depth
+MzTableHeaderBandTarget: get int get hashCode
+MzTableHeaderBandTarget: method String toString()
+MzTableHeaderBandTarget: method bool ==(Object other)
+MzTableHeaderBandTarget: new MzTableHeaderBandTarget({required Object groupId, required int depth, String? scopeId})
+MzTableHeaderCellTarget: final class MzTableHeaderCellTarget extends MzTableSemanticTarget
+MzTableHeaderCellTarget: get Object get columnId
+MzTableHeaderCellTarget: get int get columnIndex
+MzTableHeaderCellTarget: get int get hashCode
+MzTableHeaderCellTarget: method String toString()
+MzTableHeaderCellTarget: method bool ==(Object other)
+MzTableHeaderCellTarget: new MzTableHeaderCellTarget({required Object columnId, required int columnIndex, String? scopeId})
 MzTableHeaderCellThemeData: class MzTableHeaderCellThemeData with Diagnosticable
 MzTableHeaderCellThemeData: get Color? get focusColor
 MzTableHeaderCellThemeData: get Color? get reorderShadowColor
@@ -2173,12 +2237,28 @@ MzTableHeaderCellThemeData: get double? get filterIconSize
 MzTableHeaderCellThemeData: get double? get menuIconSize
 MzTableHeaderCellThemeData: get double? get sortIconSize
 MzTableHeaderCellThemeData: get int get hashCode
-MzTableHeaderCellThemeData: method MzTableHeaderCellThemeData copyWith({MzCellStyle? style, MzHeaderLabelStyle? labelStyle, EdgeInsetsGeometry? labelPadding, Color? focusColor, bool? alignsWithCells, MzBandLayout? bandLayout, Color? sortIconColor, double? sortIconSize, MzSortIconPosition? sortIconPosition, double? filterIconSize, double? menuIconSize, Color? reorderShadowColor})
+MzTableHeaderCellThemeData: method MzTableHeaderCellThemeData copyWith({Object? style = _unset, Object? labelStyle = _unset, Object? labelPadding = _unset, Object? focusColor = _unset, Object? alignsWithCells = _unset, Object? bandLayout = _unset, Object? sortIconColor = _unset, Object? sortIconSize = _unset, Object? sortIconPosition = _unset, Object? filterIconSize = _unset, Object? menuIconSize = _unset, Object? reorderShadowColor = _unset})
 MzTableHeaderCellThemeData: method MzTableHeaderCellThemeData lerp(MzTableHeaderCellThemeData a, MzTableHeaderCellThemeData b, double t)
 MzTableHeaderCellThemeData: method MzTableHeaderCellThemeData merge(MzTableHeaderCellThemeData? other)
 MzTableHeaderCellThemeData: method bool ==(Object other)
 MzTableHeaderCellThemeData: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTableHeaderCellThemeData: new MzTableHeaderCellThemeData({MzCellStyle? style, MzHeaderLabelStyle? labelStyle, EdgeInsetsGeometry? labelPadding, Color? focusColor, bool? alignsWithCells, MzBandLayout? bandLayout, Color? sortIconColor, double? sortIconSize, MzSortIconPosition? sortIconPosition, double? filterIconSize, double? menuIconSize, Color? reorderShadowColor})
+MzTableHeaderCheckboxTarget: final class MzTableHeaderCheckboxTarget extends MzTableSemanticTarget
+MzTableHeaderCheckboxTarget: get int get hashCode
+MzTableHeaderCheckboxTarget: method String toString()
+MzTableHeaderCheckboxTarget: method bool ==(Object other)
+MzTableHeaderCheckboxTarget: new MzTableHeaderCheckboxTarget({String? scopeId})
+MzTableHeaderResizeTarget: final class MzTableHeaderResizeTarget extends MzTableSemanticTarget
+MzTableHeaderResizeTarget: get Object get columnId
+MzTableHeaderResizeTarget: get int get hashCode
+MzTableHeaderResizeTarget: method String toString()
+MzTableHeaderResizeTarget: method bool ==(Object other)
+MzTableHeaderResizeTarget: new MzTableHeaderResizeTarget({required Object columnId, String? scopeId})
+MzTableHeaderRowTarget: final class MzTableHeaderRowTarget extends MzTableSemanticTarget
+MzTableHeaderRowTarget: get int get hashCode
+MzTableHeaderRowTarget: method String toString()
+MzTableHeaderRowTarget: method bool ==(Object other)
+MzTableHeaderRowTarget: new MzTableHeaderRowTarget({String? scopeId})
 MzTableHorizontalScroll: class MzTableHorizontalScroll extends StatelessWidget
 MzTableHorizontalScroll: get DragStartBehavior get dragStartBehavior
 MzTableHorizontalScroll: get List<MzColumnPlan>? get plans
@@ -2225,7 +2305,7 @@ MzTableIcons: get IconData get sortDescending
 MzTableIcons: get Widget Function(BuildContext, MzTableIconRole, IconData, {Color? color, double? size})? get builder
 MzTableIcons: get int get hashCode
 MzTableIcons: method IconData [](MzTableIconRole role)
-MzTableIcons: method MzTableIcons copyWith({IconData? expand, IconData? collapse, IconData? sortAscending, IconData? sortDescending, IconData? filter, IconData? menu, IconData? dragHandle, IconData? firstPage, IconData? previousPage, IconData? nextPage, IconData? lastPage, IconData? search, IconData? clear, Widget Function(BuildContext, MzTableIconRole, IconData, {Color? color, double? size})? builder})
+MzTableIcons: method MzTableIcons copyWith({IconData? expand, IconData? collapse, IconData? sortAscending, IconData? sortDescending, IconData? filter, IconData? menu, IconData? dragHandle, IconData? firstPage, IconData? previousPage, IconData? nextPage, IconData? lastPage, IconData? search, IconData? clear, Object? builder = _unset})
 MzTableIcons: method Widget widget(BuildContext context, MzTableIconRole role, {IconData? data, double? size, Color? color})
 MzTableIcons: method bool ==(Object other)
 MzTableIcons: new MzTableIcons({IconData expand = Icons.chevron_right, IconData collapse = Icons.expand_more, IconData sortAscending = Icons.arrow_upward, IconData sortDescending = Icons.arrow_downward, IconData filter = Icons.filter_alt, IconData menu = Icons.more_vert, IconData dragHandle = Icons.drag_indicator, IconData firstPage = Icons.first_page, IconData previousPage = Icons.chevron_left, IconData nextPage = Icons.chevron_right, IconData lastPage = Icons.last_page, IconData search = Icons.search, IconData clear = Icons.close, Widget Function(BuildContext, MzTableIconRole, IconData, {Color? color, double? size})? builder})
@@ -2261,6 +2341,7 @@ MzTableLocalizations: get String get filterAll
 MzTableLocalizations: get String get filterBlanks
 MzTableLocalizations: get String get filterMenuItem
 MzTableLocalizations: get String get filterNo
+MzTableLocalizations: get String get filterNoMatches
 MzTableLocalizations: get String get filterSearchHint
 MzTableLocalizations: get String get filterSelectAll
 MzTableLocalizations: get String get filterYes
@@ -2373,6 +2454,23 @@ MzTableNavigation: get void Function(MzCursorPastEnd)? get onCursorPastEnd
 MzTableNavigation: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTableNavigation: new MzTableNavigation.cells({bool Function(MzTableVicinity)? canActivate, MzCellFocusMode focusMode = MzCellFocusMode.cell, bool focusOnEntry = false, bool revealFocusedCells = true, bool handsFocusOn = true, bool header = true, bool Function()? focusAfterRows, void Function(MzCursorChange)? onCursorChanged, void Function(MzCursorPastEnd)? onCursorPastEnd, void Function(MzCellActivate)? onCellActivate, Map<ShortcutActivator, Intent>? shortcuts, Map<Type, Action<Intent>>? actions})
 MzTableNavigation: new MzTableNavigation.rows({bool Function()? focusAfterRows, void Function(MzCursorChange)? onCursorChanged, void Function(MzCursorPastEnd)? onCursorPastEnd, void Function(MzCellActivate)? onCellActivate, bool focusOnEntry = false, bool handsFocusOn = true, bool header = true, Map<ShortcutActivator, Intent>? shortcuts, Map<Type, Action<Intent>>? actions})
+MzTablePagerControl: enum MzTablePagerControl
+MzTablePagerControl: get List<MzTablePagerControl> get values
+MzTablePagerControl: get MzTablePagerControl get first
+MzTablePagerControl: get MzTablePagerControl get last
+MzTablePagerControl: get MzTablePagerControl get next
+MzTablePagerControl: get MzTablePagerControl get pageJump
+MzTablePagerControl: get MzTablePagerControl get pageSize
+MzTablePagerControl: get MzTablePagerControl get pager
+MzTablePagerControl: get MzTablePagerControl get previous
+MzTablePagerControl: get MzTablePagerControl get summary
+MzTablePagerControl: new MzTablePagerControl()
+MzTablePagerTarget: final class MzTablePagerTarget extends MzTableSemanticTarget
+MzTablePagerTarget: get MzTablePagerControl get control
+MzTablePagerTarget: get int get hashCode
+MzTablePagerTarget: method String toString()
+MzTablePagerTarget: method bool ==(Object other)
+MzTablePagerTarget: new MzTablePagerTarget({required MzTablePagerControl control, String? scopeId})
 MzTablePerformance: class MzTablePerformance with Diagnosticable
 MzTablePerformance: get MzMountPacing? get pacing
 MzTablePerformance: get double get columnCacheExtent
@@ -2386,7 +2484,7 @@ MzTablePinThemeData: get Color? get fill
 MzTablePinThemeData: get Color? get minimizedFill
 MzTablePinThemeData: get MzPinShadow? get shadow
 MzTablePinThemeData: get int get hashCode
-MzTablePinThemeData: method MzTablePinThemeData copyWith({MzPinShadow? shadow, Color? fill, Color? minimizedFill})
+MzTablePinThemeData: method MzTablePinThemeData copyWith({Object? shadow = _unset, Object? fill = _unset, Object? minimizedFill = _unset})
 MzTablePinThemeData: method MzTablePinThemeData lerp(MzTablePinThemeData a, MzTablePinThemeData b, double t)
 MzTablePinThemeData: method MzTablePinThemeData merge(MzTablePinThemeData? other)
 MzTablePinThemeData: method bool ==(Object other)
@@ -2405,7 +2503,7 @@ MzTablePinning: get int get hashCode
 MzTablePinning: get int get leadingRowCount
 MzTablePinning: get int get trailingRowCount
 MzTablePinning: get void Function(MzColumnPinChange)? get onPinChanged
-MzTablePinning: method MzTablePinning copyWith({int? leadingRowCount, int? trailingRowCount, MzRowPin? Function(int)? rowPin, MzPinBudget? budget, MzScrollAreaFit? fit, MzPinExtent? leadingExtent, MzPinExtent? trailingExtent, MzScrollAreaFit? leadingFit, MzScrollAreaFit? trailingFit, double? minimizedExtent, void Function(MzColumnPinChange)? onPinChanged})
+MzTablePinning: method MzTablePinning copyWith({int? leadingRowCount, int? trailingRowCount, Object? rowPin = _unset, Object? budget = _unset, Object? fit = _unset, Object? leadingExtent = _unset, Object? trailingExtent = _unset, Object? leadingFit = _unset, Object? trailingFit = _unset, Object? minimizedExtent = _unset, Object? onPinChanged = _unset})
 MzTablePinning: method bool ==(Object other)
 MzTablePinning: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTablePinning: new MzTablePinning({int leadingRowCount = 0, int trailingRowCount = 0, MzRowPin? Function(int)? rowPin, MzPinBudget? budget, MzScrollAreaFit? fit, MzPinExtent? leadingExtent, MzPinExtent? trailingExtent, MzScrollAreaFit? leadingFit, MzScrollAreaFit? trailingFit, double? minimizedExtent, void Function(MzColumnPinChange)? onPinChanged})
@@ -2422,6 +2520,11 @@ MzTableRadii: method MzTableRadii copyWith({double? small, double? medium, doubl
 MzTableRadii: method bool ==(Object other)
 MzTableRadii: new MzTableRadii({double small = 2, double medium = 4, double large = 8})
 MzTableRadii: new MzTableRadii.lerp(MzTableRadii a, MzTableRadii b, double t)
+MzTableRootTarget: final class MzTableRootTarget extends MzTableSemanticTarget
+MzTableRootTarget: get int get hashCode
+MzTableRootTarget: method String toString()
+MzTableRootTarget: method bool ==(Object other)
+MzTableRootTarget: new MzTableRootTarget({String? scopeId})
 MzTableRow: class MzTableRow extends StatefulWidget
 MzTableRow: get MzCellSemantics? Function(MzColumn)? get cellSemantics
 MzTableRow: get MzCellStyle? Function(MzColumn)? get cellFormat
@@ -2440,6 +2543,27 @@ MzTableRow: method void debugFillProperties(DiagnosticPropertiesBuilder properti
 MzTableRow: new MzTableRow({required MzColumnPlan plan, Key? key, int index = 0, Object? rowKey, double? height})
 MzTableRow: new MzTableRow.cells({required MzColumnPlan plan, Key? key, Widget? Function(BuildContext, MzColumn)? cellBuilder, String? Function(MzColumn)? cellText, MzCellStyle? Function(MzColumn)? cellFormat, int Function(MzColumn)? columnSpan, String? semanticsLabel, MzCellSemantics? Function(MzColumn)? cellSemantics, double? height, bool autoHeight = false, MzRowDecoration? decoration})
 MzTableRow: new MzTableRow.header({required MzColumnPlan plan, Key? key, double? height, MzRowDecoration? decoration})
+MzTableRowCheckboxTarget: final class MzTableRowCheckboxTarget extends MzTableSemanticTarget
+MzTableRowCheckboxTarget: get Object? get rowKey
+MzTableRowCheckboxTarget: get int get hashCode
+MzTableRowCheckboxTarget: get int get rowIndex
+MzTableRowCheckboxTarget: method String toString()
+MzTableRowCheckboxTarget: method bool ==(Object other)
+MzTableRowCheckboxTarget: new MzTableRowCheckboxTarget({required int rowIndex, String? scopeId, Object? rowKey})
+MzTableRowDetailsTarget: final class MzTableRowDetailsTarget extends MzTableSemanticTarget
+MzTableRowDetailsTarget: get Object? get rowKey
+MzTableRowDetailsTarget: get int get hashCode
+MzTableRowDetailsTarget: get int get rowIndex
+MzTableRowDetailsTarget: method String toString()
+MzTableRowDetailsTarget: method bool ==(Object other)
+MzTableRowDetailsTarget: new MzTableRowDetailsTarget({required int rowIndex, String? scopeId, Object? rowKey})
+MzTableRowDragHandleTarget: final class MzTableRowDragHandleTarget extends MzTableSemanticTarget
+MzTableRowDragHandleTarget: get Object? get rowKey
+MzTableRowDragHandleTarget: get int get hashCode
+MzTableRowDragHandleTarget: get int get rowIndex
+MzTableRowDragHandleTarget: method String toString()
+MzTableRowDragHandleTarget: method bool ==(Object other)
+MzTableRowDragHandleTarget: new MzTableRowDragHandleTarget({required int rowIndex, String? scopeId, Object? rowKey})
 MzTableRowKind: final class MzTableRowKind
 MzTableRowKind: get MzTableRowKind get custom
 MzTableRowKind: get MzTableRowKind get placeholder
@@ -2453,13 +2577,37 @@ MzTableRowKind: method String toString()
 MzTableRowKind: method bool ==(Object other)
 MzTableRowKind: new MzTableRowKind.group({required int level})
 MzTableRowKind: new MzTableRowKind.groupFooter({required int level})
+MzTableRowRuns: class MzTableRowRuns
+MzTableRowRuns: get int get rowCount
+MzTableRowRuns: method MzTableRowKind kindAt(int index)
+MzTableRowRuns: method int? groupRowOf(int index)
+MzTableRowRuns: method void forEach(void Function(int, int, MzTableRowKind, int) visit)
+MzTableRowRuns: new MzTableRowRuns.build(void Function(void Function(int, {MzTableRowKind kind, int? level})) build)
+MzTableRowSemanticKind: enum MzTableRowSemanticKind
+MzTableRowSemanticKind: get List<MzTableRowSemanticKind> get values
+MzTableRowSemanticKind: get MzTableRowSemanticKind get custom
+MzTableRowSemanticKind: get MzTableRowSemanticKind get data
+MzTableRowSemanticKind: get MzTableRowSemanticKind get footer
+MzTableRowSemanticKind: get MzTableRowSemanticKind get group
+MzTableRowSemanticKind: get MzTableRowSemanticKind get placeholder
+MzTableRowSemanticKind: new MzTableRowSemanticKind()
+MzTableRowTarget: final class MzTableRowTarget extends MzTableSemanticTarget
+MzTableRowTarget: get MzTableRowSemanticKind get kind
+MzTableRowTarget: get Object? get groupKey
+MzTableRowTarget: get Object? get rowKey
+MzTableRowTarget: get int get depth
+MzTableRowTarget: get int get hashCode
+MzTableRowTarget: get int get rowIndex
+MzTableRowTarget: method String toString()
+MzTableRowTarget: method bool ==(Object other)
+MzTableRowTarget: new MzTableRowTarget({required MzTableRowSemanticKind kind, required int rowIndex, String? scopeId, Object? rowKey, Object? groupKey, int depth = 0})
 MzTableRowThemeData: class MzTableRowThemeData with Diagnosticable
 MzTableRowThemeData: get MzCellStyle? get cellStyle
 MzTableRowThemeData: get MzRowDecoration? get decoration
 MzTableRowThemeData: get TextStyle? get textStyle
 MzTableRowThemeData: get double? get height
 MzTableRowThemeData: get int get hashCode
-MzTableRowThemeData: method MzTableRowThemeData copyWith({double? height, MzRowDecoration? decoration, TextStyle? textStyle, MzCellStyle? cellStyle})
+MzTableRowThemeData: method MzTableRowThemeData copyWith({Object? height = _unset, Object? decoration = _unset, Object? textStyle = _unset, Object? cellStyle = _unset})
 MzTableRowThemeData: method MzTableRowThemeData merge(MzTableRowThemeData? other)
 MzTableRowThemeData: method MzTableRowThemeData? lerp(MzTableRowThemeData? a, MzTableRowThemeData? b, double t)
 MzTableRowThemeData: method bool ==(Object other)
@@ -2485,7 +2633,7 @@ MzTableScrollbars: get double get gutterSpacing
 MzTableScrollbars: get double? get gutterExtent
 MzTableScrollbars: get double? get thickness
 MzTableScrollbars: get int get hashCode
-MzTableScrollbars: method MzTableScrollbars copyWith({double? thickness, bool? thumbVisibility, bool? trackVisibility, bool? vertical, bool? horizontal, MzScrollbarPlacement? horizontalPlacement, MzScrollbarPlacement? verticalPlacement, MzScrollbarSpan? horizontalSpan, MzScrollbarSpan? verticalSpan, bool? horizontalBeforeFooter, bool? verticalClearsPinnedRows, double? gutterExtent, double? gutterSpacing, Color? gutterColor, Decoration? gutterDecoration, bool? gutterLines, MzScrollbarStyle? style, Widget Function(BuildContext, MzScrollbarDetails)? builder})
+MzTableScrollbars: method MzTableScrollbars copyWith({Object? thickness = _unset, Object? thumbVisibility = _unset, Object? trackVisibility = _unset, bool? vertical, bool? horizontal, MzScrollbarPlacement? horizontalPlacement, MzScrollbarPlacement? verticalPlacement, MzScrollbarSpan? horizontalSpan, MzScrollbarSpan? verticalSpan, bool? horizontalBeforeFooter, bool? verticalClearsPinnedRows, Object? gutterExtent = _unset, double? gutterSpacing, Object? gutterColor = _unset, Object? gutterDecoration = _unset, bool? gutterLines, Object? style = _unset, Object? builder = _unset})
 MzTableScrollbars: method MzTableScrollbars? lerp(MzTableScrollbars? a, MzTableScrollbars? b, double t)
 MzTableScrollbars: method bool ==(Object other)
 MzTableScrollbars: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
@@ -2511,6 +2659,20 @@ MzTableSelection: method void debugFillProperties(DiagnosticPropertiesBuilder pr
 MzTableSelection: new MzTableSelection.cells({bool range = true, bool columns = false, MzSelectionMode mode = MzSelectionMode.multiple, void Function(MzCellRangeChange)? onRangeChanged})
 MzTableSelection: new MzTableSelection.columns({MzSelectionMode mode = MzSelectionMode.multiple, void Function(MzCellRangeChange)? onRangeChanged})
 MzTableSelection: new MzTableSelection.rows({required MzSelectedRows selected, void Function(MzRowSelectionChange)? onChanged, MzCheckboxColumn? checkboxColumn, MzSelectionMode mode = MzSelectionMode.multiple, MzRowClickSelect? selectOnTap = MzRowClickSelect.desktop, MzSelectAllScope selectAll = MzSelectAllScope.loaded, bool checkboxShiftRange = false, int? selectableRowCount, MzTableSelection? cells})
+MzTableSemanticTarget: get String? get scopeId
+MzTableSemanticTarget: new MzTableSemanticTarget({String? scopeId})
+MzTableSemanticTarget: sealed class MzTableSemanticTarget
+MzTableSemantics: class MzTableSemantics extends InheritedTheme
+MzTableSemantics: get MzTableSemanticsResolver get resolver
+MzTableSemantics: get String? get scopeId
+MzTableSemantics: method MzTableSemanticsResolver of(BuildContext context)
+MzTableSemantics: method MzTableSemanticsResolver? maybeOf(BuildContext context)
+MzTableSemantics: method String? scopeIdOf(BuildContext context)
+MzTableSemantics: method Widget merge({required Widget child, MzTableSemanticsResolver? resolver, String? scopeId, Key? key})
+MzTableSemantics: method Widget wrap(BuildContext context, Widget child)
+MzTableSemantics: method bool updateShouldNotify(MzTableSemantics oldWidget)
+MzTableSemantics: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+MzTableSemantics: new MzTableSemantics({required MzTableSemanticsResolver resolver, required Widget child, String? scopeId, Key? key})
 MzTableSemanticsLabels: class MzTableSemanticsLabels with Diagnosticable
 MzTableSemanticsLabels: get String Function(int)? get sortPriority
 MzTableSemanticsLabels: get String Function(int, int)? get rowPosition
@@ -2521,11 +2683,21 @@ MzTableSemanticsLabels: get String? get sortHint
 MzTableSemanticsLabels: get String? get sortedAscending
 MzTableSemanticsLabels: get String? get sortedDescending
 MzTableSemanticsLabels: get int get hashCode
-MzTableSemanticsLabels: method MzTableSemanticsLabels copyWith({String? sortedAscending, String? sortedDescending, String? filtered, String? sortHint, String Function(int)? sortPriority, String Function({required int column, required int columnCount, required String header, required int row, required int rowCount})? cellPosition, String Function(int, int)? rowPosition, String Function(int, int)? tableSummary})
+MzTableSemanticsLabels: method MzTableSemanticsLabels copyWith({Object? sortedAscending = _unset, Object? sortedDescending = _unset, Object? filtered = _unset, Object? sortHint = _unset, Object? sortPriority = _unset, Object? cellPosition = _unset, Object? rowPosition = _unset, Object? tableSummary = _unset})
 MzTableSemanticsLabels: method MzTableSemanticsLabels merge(MzTableSemanticsLabels? other)
 MzTableSemanticsLabels: method bool ==(Object other)
 MzTableSemanticsLabels: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTableSemanticsLabels: new MzTableSemanticsLabels({String? sortedAscending, String? sortedDescending, String? filtered, String? sortHint, String Function(int)? sortPriority, String Function({required int column, required int columnCount, required String header, required int row, required int rowCount})? cellPosition, String Function(int, int)? rowPosition, String Function(int, int)? tableSummary})
+MzTableSemanticsResolver: class MzTableSemanticsResolver with Diagnosticable
+MzTableSemanticsResolver: get MzTableSemanticsResolver get disabled
+MzTableSemanticsResolver: get bool get isDisabled
+MzTableSemanticsResolver: get int get hashCode
+MzTableSemanticsResolver: method MzTableSemanticsResolver? merge(MzTableSemanticsResolver? parent, MzTableSemanticsResolver? child)
+MzTableSemanticsResolver: method SemanticsProperties? resolve(MzTableSemanticTarget target)
+MzTableSemanticsResolver: method bool ==(Object other)
+MzTableSemanticsResolver: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+MzTableSemanticsResolver: new MzTableSemanticsResolver(SemanticsProperties? Function(MzTableSemanticTarget) builder)
+MzTableSemanticsResolver: new MzTableSemanticsResolver.identifiers(String? Function(MzTableSemanticTarget) builder)
 MzTableSlots: class MzTableSlots extends InheritedTheme
 MzTableSlots: get Future<DateTime?> Function(BuildContext, MzDatePickerDetails)? get showDatePicker
 MzTableSlots: get Future<void> Function(BuildContext, MzColumnFilterDetails)? get showFilterDialog
@@ -2643,7 +2815,7 @@ MzTableThemeData: get double? get dataRowHeight
 MzTableThemeData: get double? get elevation
 MzTableThemeData: get int get hashCode
 MzTableThemeData: method MzRowDecoration? rowDecorationFor(WidgetStatesConstraint state)
-MzTableThemeData: method MzTableThemeData copyWith({MzTableTokens? tokens, Color? color, ShapeBorder? shape, double? elevation, Color? shadowColor, double? dataRowHeight, MzTableRowThemeData? headerTheme, MzTableRowThemeData? footerTheme, MzTableRowThemeData? bandTheme, MzTableRowThemeData? groupTheme, MzTableRowThemeData? filterRowTheme, MzTableRowThemeData? groupPanelTheme, WidgetStateProperty<MzRowDecoration?>? rowDecoration, MzRowDecoration? stripeDecoration, WidgetStateProperty<TextStyle?>? rowTextStyle, MzTableCellThemeData? cellTheme, MzTableToggleThemeData? toggleTheme, MzCheckboxStyle? selectionCheckbox, MzSwipeActionThemeData? swipeActionTheme, MzCellEditorThemeData? editorTheme, MzCellStyle? cellStyle, MzTableHeaderCellThemeData? headerCellTheme, MzTableBorder? border, MzTablePinThemeData? pinTheme, MzTableScrollbars? scrollbars})
+MzTableThemeData: method MzTableThemeData copyWith({Object? tokens = _unset, Object? color = _unset, Object? shape = _unset, Object? elevation = _unset, Object? shadowColor = _unset, Object? dataRowHeight = _unset, Object? headerTheme = _unset, Object? footerTheme = _unset, Object? bandTheme = _unset, Object? groupTheme = _unset, Object? filterRowTheme = _unset, Object? groupPanelTheme = _unset, Object? rowDecoration = _unset, Object? stripeDecoration = _unset, Object? rowTextStyle = _unset, MzTableCellThemeData? cellTheme, MzTableToggleThemeData? toggleTheme, Object? selectionCheckbox = _unset, Object? swipeActionTheme = _unset, Object? editorTheme = _unset, Object? cellStyle = _unset, MzTableHeaderCellThemeData? headerCellTheme, Object? border = _unset, MzTablePinThemeData? pinTheme, Object? scrollbars = _unset})
 MzTableThemeData: method MzTableThemeData lerp(MzTableThemeData? other, double t)
 MzTableThemeData: method MzTableThemeData merge(MzTableThemeData? other)
 MzTableThemeData: method MzTableThemeData withDensity(MzTableDensity density)
@@ -2657,7 +2829,7 @@ MzTableToggleThemeData: get EdgeInsetsGeometry? get labelPadding
 MzTableToggleThemeData: get double? get iconSize
 MzTableToggleThemeData: get double? get indent
 MzTableToggleThemeData: get int get hashCode
-MzTableToggleThemeData: method MzTableToggleThemeData copyWith({double? indent, EdgeInsetsGeometry? labelPadding, Color? iconColor, double? iconSize})
+MzTableToggleThemeData: method MzTableToggleThemeData copyWith({Object? indent = _unset, Object? labelPadding = _unset, Object? iconColor = _unset, Object? iconSize = _unset, Object? guides = _unset, Object? guideColor = _unset, Object? guideHoverColor = _unset, Object? guideActiveColor = _unset, Object? guideStrokeWidth = _unset, Object? guideHighlight = _unset})
 MzTableToggleThemeData: method MzTableToggleThemeData lerp(MzTableToggleThemeData a, MzTableToggleThemeData b, double t)
 MzTableToggleThemeData: method MzTableToggleThemeData merge(MzTableToggleThemeData? other)
 MzTableToggleThemeData: method bool ==(Object other)
@@ -2695,7 +2867,7 @@ MzTableTypography: get TextStyle? get body
 MzTableTypography: get TextStyle? get caption
 MzTableTypography: get TextStyle? get label
 MzTableTypography: get int get hashCode
-MzTableTypography: method MzTableTypography copyWith({TextStyle? body, TextStyle? label, TextStyle? caption})
+MzTableTypography: method MzTableTypography copyWith({Object? body = _unset, Object? label = _unset, Object? caption = _unset})
 MzTableTypography: method bool ==(Object other)
 MzTableTypography: new MzTableTypography({TextStyle? body, TextStyle? label, TextStyle? caption})
 MzTableTypography: new MzTableTypography.fromTextTheme(TextTheme theme)
@@ -2729,6 +2901,7 @@ MzTreeNode: get bool get expanded
 MzTreeNode: get bool get hasChildren
 MzTreeNode: get int get depth
 MzTreeNode: get int get hashCode
+MzTreeNode: method MzTreeNode copyWith({int? depth, bool? hasChildren, bool? expanded, bool? isLastSibling, Object? ancestorLines = _unset, bool? connectsToPrevious, bool? connectsToNext})
 MzTreeNode: method String toString()
 MzTreeNode: method bool ==(Object other)
 MzTreeNode: new MzTreeNode({required int depth, required bool hasChildren, required bool expanded})
@@ -2848,3 +3021,540 @@ extension.dart MzTextCache: method void dispose()
 extension.dart MzTextCache: new MzTextCache({int capacity = 4096})
 extension.dart MzTextCache: set set capacity(int value)
 extension.dart mzTableCursorRowOf: int? mzTableCursorRowOf(BuildContext context)
+timeline.dart DefaultMzTimelineLocalizations: class DefaultMzTimelineLocalizations extends MzTimelineLocalizations
+timeline.dart DefaultMzTimelineLocalizations: get String get addBar
+timeline.dart DefaultMzTimelineLocalizations: get String get barMinimumLengthAnnouncement
+timeline.dart DefaultMzTimelineLocalizations: get String get cancelLink
+timeline.dart DefaultMzTimelineLocalizations: get String get columnTitle
+timeline.dart DefaultMzTimelineLocalizations: get String get conflictLink
+timeline.dart DefaultMzTimelineLocalizations: get String get criticalLink
+timeline.dart DefaultMzTimelineLocalizations: get String get editCancelledAnnouncement
+timeline.dart DefaultMzTimelineLocalizations: get String get emptyCell
+timeline.dart DefaultMzTimelineLocalizations: get String get estimatedBar
+timeline.dart DefaultMzTimelineLocalizations: get String get extendBar
+timeline.dart DefaultMzTimelineLocalizations: get String get jumpToToday
+timeline.dart DefaultMzTimelineLocalizations: get String get linkCancelledAnnouncement
+timeline.dart DefaultMzTimelineLocalizations: get String get linksOverlayLabel
+timeline.dart DefaultMzTimelineLocalizations: get String get milestoneLabel
+timeline.dart DefaultMzTimelineLocalizations: get String get moveBarEarlier
+timeline.dart DefaultMzTimelineLocalizations: get String get moveBarLater
+timeline.dart DefaultMzTimelineLocalizations: get String get resetZoom
+timeline.dart DefaultMzTimelineLocalizations: get String get shortenBar
+timeline.dart DefaultMzTimelineLocalizations: get String get showBar
+timeline.dart DefaultMzTimelineLocalizations: get String get startBarEarlier
+timeline.dart DefaultMzTimelineLocalizations: get String get startBarLater
+timeline.dart DefaultMzTimelineLocalizations: get String get startLink
+timeline.dart DefaultMzTimelineLocalizations: get String get today
+timeline.dart DefaultMzTimelineLocalizations: get String get zoomIn
+timeline.dart DefaultMzTimelineLocalizations: get String get zoomOut
+timeline.dart DefaultMzTimelineLocalizations: method String barCreatedAnnouncement(String dates)
+timeline.dart DefaultMzTimelineLocalizations: method String barDetailsSemantics(String? label, String dates, {required bool milestone, int? progressPercent, String? baselineDates, bool striped = false, bool? offscreenForward})
+timeline.dart DefaultMzTimelineLocalizations: method String barMovedAnnouncement(String? label, String dates)
+timeline.dart DefaultMzTimelineLocalizations: method String barResizedAnnouncement(String? label, String dates)
+timeline.dart DefaultMzTimelineLocalizations: method String barSemantics(String? label, String dates, {required bool milestone})
+timeline.dart DefaultMzTimelineLocalizations: method String barSummary(String dates, String? days)
+timeline.dart DefaultMzTimelineLocalizations: method String baselineLabel(String dates)
+timeline.dart DefaultMzTimelineLocalizations: method String date(DateTime date)
+timeline.dart DefaultMzTimelineLocalizations: method String dateRange(DateTime start, DateTime end)
+timeline.dart DefaultMzTimelineLocalizations: method String dayHeaderLabel(int day)
+timeline.dart DefaultMzTimelineLocalizations: method String daySubLabel(int day)
+timeline.dart DefaultMzTimelineLocalizations: method String days(int count)
+timeline.dart DefaultMzTimelineLocalizations: method String formatCount(int count)
+timeline.dart DefaultMzTimelineLocalizations: method String halfYearLabel(int half, int year)
+timeline.dart DefaultMzTimelineLocalizations: method String headerSemantics({required String title, required String zoom, String? visibleRange, String? todayDate})
+timeline.dart DefaultMzTimelineLocalizations: method String laneSemantics(String label)
+timeline.dart DefaultMzTimelineLocalizations: method String linkCreatedAnnouncement(String? from, String? to)
+timeline.dart DefaultMzTimelineLocalizations: method String linkFrom(String? label)
+timeline.dart DefaultMzTimelineLocalizations: method String linkSemantics({required String from, required String to, required MzTimelineLinkType type, bool critical = false, bool conflict = false})
+timeline.dart DefaultMzTimelineLocalizations: method String linkStartedAnnouncement(String? label)
+timeline.dart DefaultMzTimelineLocalizations: method String linkTypeName(MzTimelineLinkType type)
+timeline.dart DefaultMzTimelineLocalizations: method String monthName(int month)
+timeline.dart DefaultMzTimelineLocalizations: method String monthShort(int month)
+timeline.dart DefaultMzTimelineLocalizations: method String offscreenBar({required bool forward})
+timeline.dart DefaultMzTimelineLocalizations: method String progressLabel(int percent)
+timeline.dart DefaultMzTimelineLocalizations: method String quarterLabel(int quarter, int? year)
+timeline.dart DefaultMzTimelineLocalizations: method String scrollToBarDirection({required bool forward})
+timeline.dart DefaultMzTimelineLocalizations: method String scrolledToDateAnnouncement(String date)
+timeline.dart DefaultMzTimelineLocalizations: method String spanSemantics(String label, String dates, {required bool singleDay})
+timeline.dart DefaultMzTimelineLocalizations: method String unitLabel(MzTimeUnit unit, int start, double width)
+timeline.dart DefaultMzTimelineLocalizations: method String weekLabel(int weekNumber)
+timeline.dart DefaultMzTimelineLocalizations: method String weekShortLabel(int weekNumber)
+timeline.dart DefaultMzTimelineLocalizations: method String weekdayShort(int weekday)
+timeline.dart DefaultMzTimelineLocalizations: method String zoomChangedAnnouncement(String zoom)
+timeline.dart DefaultMzTimelineLocalizations: method String zoomName(MzTimeZoom zoom)
+timeline.dart DefaultMzTimelineLocalizations: new DefaultMzTimelineLocalizations()
+timeline.dart MzSemanticsResolver: class MzSemanticsResolver<T> with Diagnosticable
+timeline.dart MzSemanticsResolver: get MzSemanticsResolver<Never> get disabled
+timeline.dart MzSemanticsResolver: get Object? get identity
+timeline.dart MzSemanticsResolver: get bool get isDisabled
+timeline.dart MzSemanticsResolver: get bool get isIdentifierOnly
+timeline.dart MzSemanticsResolver: get int get hashCode
+timeline.dart MzSemanticsResolver: method MzSemanticsResolver<R>? merge<R>(MzSemanticsResolver<R>? parent, MzSemanticsResolver<R>? child)
+timeline.dart MzSemanticsResolver: method SemanticsProperties? resolve(T target)
+timeline.dart MzSemanticsResolver: method bool ==(Object other)
+timeline.dart MzSemanticsResolver: method bool applyTo(SemanticsConfiguration config, T target, {TextDirection? textDirection, bool preserveRole = false, bool preserveBoundary = false})
+timeline.dart MzSemanticsResolver: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzSemanticsResolver: new MzSemanticsResolver<T>(SemanticsProperties? Function(T) builder, {Object? identity})
+timeline.dart MzSemanticsResolver: new MzSemanticsResolver<T>.identifiers(String? Function(T) builder, {Object? identity})
+timeline.dart MzTimeScale: class MzTimeScale with Diagnosticable
+timeline.dart MzTimeScale: get List<MzTimeUnit> get tiers
+timeline.dart MzTimeScale: get MzTimeUnit? get gridUnit
+timeline.dart MzTimeScale: get MzTimeZoom? get zoom
+timeline.dart MzTimeScale: get Set<int> get mondayToFriday
+timeline.dart MzTimeScale: get Set<int> get workingDays
+timeline.dart MzTimeScale: get bool get shadesDays
+timeline.dart MzTimeScale: get double get dayExtent
+timeline.dart MzTimeScale: get int get hashCode
+timeline.dart MzTimeScale: get int get weekStart
+timeline.dart MzTimeScale: method MzTimeScale copyWith({double? dayExtent, List<MzTimeUnit>? tiers, Object? zoom = _unset, int? weekStart, Set<int>? workingDays})
+timeline.dart MzTimeScale: method String toString({DiagnosticLevel minLevel = DiagnosticLevel.info})
+timeline.dart MzTimeScale: method bool ==(Object other)
+timeline.dart MzTimeScale: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimeScale: new MzTimeScale({required double dayExtent, required List<MzTimeUnit> tiers, MzTimeZoom? zoom, int weekStart = DateTime.monday, Set<int> workingDays = mondayToFriday})
+timeline.dart MzTimeScale: new MzTimeScale.forZoom(MzTimeZoom zoom, {double? dayExtent, int weekStart = DateTime.monday, Set<int>? workingDays})
+timeline.dart MzTimeUnit: enum MzTimeUnit
+timeline.dart MzTimeUnit: get List<MzTimeUnit> get values
+timeline.dart MzTimeUnit: get MzTimeUnit get day
+timeline.dart MzTimeUnit: get MzTimeUnit get half
+timeline.dart MzTimeUnit: get MzTimeUnit get month
+timeline.dart MzTimeUnit: get MzTimeUnit get quarter
+timeline.dart MzTimeUnit: get MzTimeUnit get week
+timeline.dart MzTimeUnit: get MzTimeUnit get year
+timeline.dart MzTimeUnit: get double get typicalDays
+timeline.dart MzTimeUnit: method int nextStart(int start)
+timeline.dart MzTimeUnit: method int startOf(int day, {int weekStart = DateTime.monday})
+timeline.dart MzTimeUnit: new MzTimeUnit()
+timeline.dart MzTimeZoom: enum MzTimeZoom
+timeline.dart MzTimeZoom: get List<MzTimeZoom> get values
+timeline.dart MzTimeZoom: get MzTimeZoom get days
+timeline.dart MzTimeZoom: get MzTimeZoom get months
+timeline.dart MzTimeZoom: get MzTimeZoom get quarters
+timeline.dart MzTimeZoom: get MzTimeZoom get weeks
+timeline.dart MzTimeZoom: get MzTimeZoom get years
+timeline.dart MzTimeZoom: new MzTimeZoom()
+timeline.dart MzTimeline: class MzTimeline extends StatefulWidget
+timeline.dart MzTimeline: get DateTime? get end
+timeline.dart MzTimeline: get DateTime? get initialDate
+timeline.dart MzTimeline: get DateTime? get start
+timeline.dart MzTimeline: get DateTime? get today
+timeline.dart MzTimeline: get MzSemanticsResolver<MzTimelineSemanticTarget>? get semantics
+timeline.dart MzTimeline: get MzTimeZoom get initialZoom
+timeline.dart MzTimeline: get MzTimelineController? get controller
+timeline.dart MzTimeline: get Object get columnId
+timeline.dart MzTimeline: get Set<int>? get workingDays
+timeline.dart MzTimeline: get String? get semanticsId
+timeline.dart MzTimeline: get Widget get child
+timeline.dart MzTimeline: get double get headerRowExtent
+timeline.dart MzTimeline: get int get weekStart
+timeline.dart MzTimeline: method MzColumn column({required MzTimelineController controller, required MzTimelineBar? Function(int) barOf, Object id = columnId, String? title, MzTimelineThemeData? style, MzTimelineLocalizations? labels, List<MzTimelineLane> lanes = const [], Set<MzColumnAction> actions = const {}, MzColumnPin pin = MzColumnPin.none, bool hidden = false, bool minimized = false, MzTimelineEditing? editing, MzSemanticsResolver<MzTimelineSemanticTarget>? semantics, String? semanticsId})
+timeline.dart MzTimeline: method MzTimelineController of(BuildContext context)
+timeline.dart MzTimeline: method MzTimelineController? maybeOf(BuildContext context)
+timeline.dart MzTimeline: method State<MzTimeline> createState()
+timeline.dart MzTimeline: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimeline: new MzTimeline({required Widget child, Key? key, MzTimelineController? controller, Object _columnId = MzTimeline.columnId, DateTime? start, DateTime? end, MzTimeZoom initialZoom = MzTimeZoom.weeks, DateTime? today, DateTime? initialDate, int weekStart = DateTime.monday, Set<int>? workingDays, MzSemanticsResolver<MzTimelineSemanticTarget>? semantics, String? semanticsId})
+timeline.dart MzTimelineBar: class MzTimelineBar with Diagnosticable
+timeline.dart MzTimelineBar: get Color? get color
+timeline.dart MzTimelineBar: get DateTime get end
+timeline.dart MzTimelineBar: get DateTime get start
+timeline.dart MzTimelineBar: get DateTime? get baselineEnd
+timeline.dart MzTimelineBar: get DateTime? get baselineStart
+timeline.dart MzTimelineBar: get String? get label
+timeline.dart MzTimelineBar: get bool get milestone
+timeline.dart MzTimelineBar: get bool get striped
+timeline.dart MzTimelineBar: get double? get progress
+timeline.dart MzTimelineBar: get int get hashCode
+timeline.dart MzTimelineBar: method MzTimelineBar copyWith({DateTime? start, DateTime? end, Object? label = _unset, Object? color = _unset, Object? progress = _unset, bool? milestone, bool? striped, Object? baselineStart = _unset, Object? baselineEnd = _unset})
+timeline.dart MzTimelineBar: method bool ==(Object other)
+timeline.dart MzTimelineBar: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineBar: new MzTimelineBar({required DateTime start, required DateTime end, String? label, Color? color, double? progress, bool milestone = false, bool striped = false, DateTime? baselineStart, DateTime? baselineEnd})
+timeline.dart MzTimelineBar: new MzTimelineBar.milestone(DateTime date, {String? label, Color? color})
+timeline.dart MzTimelineBarChange: final class MzTimelineBarChange
+timeline.dart MzTimelineBarChange: get DateTime get end
+timeline.dart MzTimelineBarChange: get DateTime get start
+timeline.dart MzTimelineBarChange: get MzTableVicinity get cell
+timeline.dart MzTimelineBarChange: get int get hashCode
+timeline.dart MzTimelineBarChange: method String toString()
+timeline.dart MzTimelineBarChange: method bool ==(Object other)
+timeline.dart MzTimelineBarChange: new MzTimelineBarChange(MzTableVicinity cell, DateTime start, DateTime end)
+timeline.dart MzTimelineBarTarget: final class MzTimelineBarTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineBarTarget: get Object get columnId
+timeline.dart MzTimelineBarTarget: get Object? get rowKey
+timeline.dart MzTimelineBarTarget: get String? get scopeId
+timeline.dart MzTimelineBarTarget: get bool get milestone
+timeline.dart MzTimelineBarTarget: get int get hashCode
+timeline.dart MzTimelineBarTarget: get int get rowIndex
+timeline.dart MzTimelineBarTarget: method String toString()
+timeline.dart MzTimelineBarTarget: method bool ==(Object other)
+timeline.dart MzTimelineBarTarget: new MzTimelineBarTarget({required int rowIndex, required Object columnId, required bool milestone, String? scopeId, Object? rowKey})
+timeline.dart MzTimelineCellTarget: final class MzTimelineCellTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineCellTarget: get Object get columnId
+timeline.dart MzTimelineCellTarget: get Object? get rowKey
+timeline.dart MzTimelineCellTarget: get String? get scopeId
+timeline.dart MzTimelineCellTarget: get bool get hasBar
+timeline.dart MzTimelineCellTarget: get int get hashCode
+timeline.dart MzTimelineCellTarget: get int get rowIndex
+timeline.dart MzTimelineCellTarget: method String toString()
+timeline.dart MzTimelineCellTarget: method bool ==(Object other)
+timeline.dart MzTimelineCellTarget: new MzTimelineCellTarget({required int rowIndex, required Object columnId, required bool hasBar, String? scopeId, Object? rowKey})
+timeline.dart MzTimelineController: class MzTimelineController extends MzTableController implements Listenable
+timeline.dart MzTimelineController: get ({double end, double start})? get visibleExtent
+timeline.dart MzTimelineController: get DateTime get initialDate
+timeline.dart MzTimelineController: get DateTime get today
+timeline.dart MzTimelineController: get DateTime? get centerDate
+timeline.dart MzTimelineController: get DateTime? get end
+timeline.dart MzTimelineController: get DateTime? get start
+timeline.dart MzTimelineController: get Listenable get scroll
+timeline.dart MzTimelineController: get MzCellCursor get cursor
+timeline.dart MzTimelineController: get MzCellRangeController get range
+timeline.dart MzTimelineController: get MzColumnPlan? get columnPlan
+timeline.dart MzTimelineController: get MzEditDraft get draft
+timeline.dart MzTimelineController: get MzTimeScale get scale
+timeline.dart MzTimelineController: get MzTimeZoom? get zoom
+timeline.dart MzTimelineController: get Set<int> get workingDays
+timeline.dart MzTimelineController: get bool get hasClients
+timeline.dart MzTimelineController: get bool get hasColumn
+timeline.dart MzTimelineController: get bool get isDisposed
+timeline.dart MzTimelineController: get double get contentWidth
+timeline.dart MzTimelineController: get double get dayExtent
+timeline.dart MzTimelineController: get double get maxDayExtent
+timeline.dart MzTimelineController: get double get minContentWidth
+timeline.dart MzTimelineController: get double get minDayExtent
+timeline.dart MzTimelineController: get int get endDay
+timeline.dart MzTimelineController: get int get lastAxisDay
+timeline.dart MzTimelineController: get int get startDay
+timeline.dart MzTimelineController: get int get todayDay
+timeline.dart MzTimelineController: get int get weekStart
+timeline.dart MzTimelineController: method DateTime dateAtX(double x)
+timeline.dart MzTimelineController: method Future<void> page(int pages, {Duration? duration = const Duration(milliseconds: 250), Curve curve = Curves.easeOut})
+timeline.dart MzTimelineController: method Future<void> revealCell(int row, Object columnId, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})
+timeline.dart MzTimelineController: method Future<void> scrollToDate(DateTime date, {double alignment = 0.5, Duration? duration, Curve curve = Curves.easeOutCubic})
+timeline.dart MzTimelineController: method Future<void> scrollToDay(num day, {double alignment = 0.5, Duration? duration, Curve curve = Curves.easeOutCubic})
+timeline.dart MzTimelineController: method Future<void> scrollToToday({Duration? duration, Curve curve = Curves.easeOutCubic})
+timeline.dart MzTimelineController: method String toString()
+timeline.dart MzTimelineController: method TextEditingController filterDraft(Object columnId)
+timeline.dart MzTimelineController: method bool endEdit({bool cancel = false})
+timeline.dart MzTimelineController: method double dayAtX(double x)
+timeline.dart MzTimelineController: method double scrollBy(double pixels)
+timeline.dart MzTimelineController: method double xOfDate(DateTime date)
+timeline.dart MzTimelineController: method double xOfDay(num day)
+timeline.dart MzTimelineController: method double? anchorAtTableX(double x)
+timeline.dart MzTimelineController: method void addListener(void Function() listener)
+timeline.dart MzTimelineController: method void didChangeRows(bool Function(MzTableVicinity) rowGone)
+timeline.dart MzTimelineController: method void dispose()
+timeline.dart MzTimelineController: method void fit(int rowCount, MzTimelineBar? Function(int) barOf, {List<MzTimelineLane> lanes = const []})
+timeline.dart MzTimelineController: method void removeListener(void Function() listener)
+timeline.dart MzTimelineController: method void setDayExtentBounds(double min, double max)
+timeline.dart MzTimelineController: method void setRange(DateTime? start, DateTime? end)
+timeline.dart MzTimelineController: method void setScale(MzTimeScale scale, {double anchor = 0.5})
+timeline.dart MzTimelineController: method void setWeek({int? weekStart, Set<int>? workingDays})
+timeline.dart MzTimelineController: method void zoomBy(double factor, {double anchor = 0.5})
+timeline.dart MzTimelineController: new MzTimelineController({DateTime? start, DateTime? end, MzTimeZoom zoom = MzTimeZoom.weeks, int weekStart = DateTime.monday, Set<int>? workingDays, DateTime? today, DateTime? initialDate, double minContentWidth = 2560, double minDayExtent = 0.4, double maxDayExtent = 200, MzTableController? tableController})
+timeline.dart MzTimelineController: set set minContentWidth(double value)
+timeline.dart MzTimelineController: set set today(DateTime date)
+timeline.dart MzTimelineController: set set zoom(MzTimeZoom zoom)
+timeline.dart MzTimelineEditing: class MzTimelineEditing with Diagnosticable
+timeline.dart MzTimelineEditing: get Duration get hoverCardWaitDuration
+timeline.dart MzTimelineEditing: get MzTimelineTouchDrag get touchDrag
+timeline.dart MzTimelineEditing: get Widget Function(BuildContext, int, MzTimelineBar)? get hoverCardBuilder
+timeline.dart MzTimelineEditing: get bool Function(int)? get canEdit
+timeline.dart MzTimelineEditing: get bool get hoverCard
+timeline.dart MzTimelineEditing: get bool get offscreenArrows
+timeline.dart MzTimelineEditing: get double get handleWidth
+timeline.dart MzTimelineEditing: get int get hashCode
+timeline.dart MzTimelineEditing: get int get newBarDays
+timeline.dart MzTimelineEditing: get void Function(MzTableVicinity)? get onTap
+timeline.dart MzTimelineEditing: get void Function(MzTimelineBarChange)? get onChanged
+timeline.dart MzTimelineEditing: get void Function(MzTimelineBarChange)? get onCreated
+timeline.dart MzTimelineEditing: get void Function(MzTimelineLinkChange)? get onLinkCreated
+timeline.dart MzTimelineEditing: method bool ==(Object other)
+timeline.dart MzTimelineEditing: method bool editable(int row)
+timeline.dart MzTimelineEditing: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineEditing: new MzTimelineEditing({void Function(MzTimelineBarChange)? onChanged, void Function(MzTimelineBarChange)? onCreated, void Function(MzTableVicinity)? onTap, bool Function(int)? canEdit, int newBarDays = 14, bool hoverCard = true, Widget Function(BuildContext, int, MzTimelineBar)? hoverCardBuilder, Duration hoverCardWaitDuration = const Duration(milliseconds: 350), double handleWidth = 8, bool offscreenArrows = true, void Function(MzTimelineLinkChange)? onLinkCreated, MzTimelineTouchDrag touchDrag = MzTimelineTouchDrag.longPress})
+timeline.dart MzTimelineHeader: class MzTimelineHeader extends StatefulWidget
+timeline.dart MzTimelineHeader: get List<MzTimelineLane> get lanes
+timeline.dart MzTimelineHeader: get MzTimelineController get controller
+timeline.dart MzTimelineHeader: get MzTimelineEditing? get editing
+timeline.dart MzTimelineHeader: get MzTimelineLocalizations? get labels
+timeline.dart MzTimelineHeader: get MzTimelineThemeData? get style
+timeline.dart MzTimelineHeader: get Object get columnId
+timeline.dart MzTimelineHeader: get String? get title
+timeline.dart MzTimelineHeader: method State<MzTimelineHeader> createState()
+timeline.dart MzTimelineHeader: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineHeader: new MzTimelineHeader({required MzTimelineController controller, Object columnId = MzTimeline.columnId, String? title, MzTimelineThemeData? style, MzTimelineLocalizations? labels, List<MzTimelineLane> lanes = const [], MzTimelineEditing? editing, Key? key})
+timeline.dart MzTimelineHeaderTarget: final class MzTimelineHeaderTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineHeaderTarget: get Object get columnId
+timeline.dart MzTimelineHeaderTarget: get String? get scopeId
+timeline.dart MzTimelineHeaderTarget: get int get hashCode
+timeline.dart MzTimelineHeaderTarget: method String toString()
+timeline.dart MzTimelineHeaderTarget: method bool ==(Object other)
+timeline.dart MzTimelineHeaderTarget: new MzTimelineHeaderTarget({required Object columnId, String? scopeId})
+timeline.dart MzTimelineHoverCardBuilder: typedef MzTimelineHoverCardBuilder = Widget Function(BuildContext, int, MzTimelineBar)
+timeline.dart MzTimelineHoverCardTarget: final class MzTimelineHoverCardTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineHoverCardTarget: get Object get columnId
+timeline.dart MzTimelineHoverCardTarget: get Object? get rowKey
+timeline.dart MzTimelineHoverCardTarget: get String? get scopeId
+timeline.dart MzTimelineHoverCardTarget: get int get hashCode
+timeline.dart MzTimelineHoverCardTarget: get int get rowIndex
+timeline.dart MzTimelineHoverCardTarget: method String toString()
+timeline.dart MzTimelineHoverCardTarget: method bool ==(Object other)
+timeline.dart MzTimelineHoverCardTarget: new MzTimelineHoverCardTarget({required int rowIndex, required Object columnId, String? scopeId, Object? rowKey})
+timeline.dart MzTimelineLane: class MzTimelineLane with Diagnosticable
+timeline.dart MzTimelineLane: get List<MzTimelineSpan> get spans
+timeline.dart MzTimelineLane: get String get label
+timeline.dart MzTimelineLane: get int get hashCode
+timeline.dart MzTimelineLane: method MzTimelineLane copyWith({String? label, List<MzTimelineSpan>? spans})
+timeline.dart MzTimelineLane: method bool ==(Object other)
+timeline.dart MzTimelineLane: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineLane: new MzTimelineLane({required String label, required List<MzTimelineSpan> spans})
+timeline.dart MzTimelineLaneTarget: final class MzTimelineLaneTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineLaneTarget: get Object get columnId
+timeline.dart MzTimelineLaneTarget: get String get label
+timeline.dart MzTimelineLaneTarget: get String? get scopeId
+timeline.dart MzTimelineLaneTarget: get int get hashCode
+timeline.dart MzTimelineLaneTarget: get int get laneIndex
+timeline.dart MzTimelineLaneTarget: method String toString()
+timeline.dart MzTimelineLaneTarget: method bool ==(Object other)
+timeline.dart MzTimelineLaneTarget: new MzTimelineLaneTarget({required Object columnId, required int laneIndex, required String label, String? scopeId})
+timeline.dart MzTimelineLink: class MzTimelineLink with Diagnosticable
+timeline.dart MzTimelineLink: get Color? get color
+timeline.dart MzTimelineLink: get MzTimelineLinkType get type
+timeline.dart MzTimelineLink: get Object get from
+timeline.dart MzTimelineLink: get Object get to
+timeline.dart MzTimelineLink: get bool get critical
+timeline.dart MzTimelineLink: get int get hashCode
+timeline.dart MzTimelineLink: method bool ==(Object other)
+timeline.dart MzTimelineLink: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineLink: new MzTimelineLink({required Object from, required Object to, MzTimelineLinkType type = MzTimelineLinkType.finishToStart, bool critical = false, Color? color})
+timeline.dart MzTimelineLinkCallback: typedef MzTimelineLinkCallback = void Function(MzTimelineLink, Offset)
+timeline.dart MzTimelineLinkChange: final class MzTimelineLinkChange
+timeline.dart MzTimelineLinkChange: get Object get from
+timeline.dart MzTimelineLinkChange: get Object get to
+timeline.dart MzTimelineLinkChange: get int get hashCode
+timeline.dart MzTimelineLinkChange: method String toString()
+timeline.dart MzTimelineLinkChange: method bool ==(Object other)
+timeline.dart MzTimelineLinkChange: new MzTimelineLinkChange(Object from, Object to)
+timeline.dart MzTimelineLinkTarget: final class MzTimelineLinkTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineLinkTarget: get MzTimelineLinkType get type
+timeline.dart MzTimelineLinkTarget: get Object get columnId
+timeline.dart MzTimelineLinkTarget: get Object get from
+timeline.dart MzTimelineLinkTarget: get Object get to
+timeline.dart MzTimelineLinkTarget: get String? get scopeId
+timeline.dart MzTimelineLinkTarget: get bool get conflict
+timeline.dart MzTimelineLinkTarget: get bool get critical
+timeline.dart MzTimelineLinkTarget: get int get hashCode
+timeline.dart MzTimelineLinkTarget: get int get linkIndex
+timeline.dart MzTimelineLinkTarget: method String toString()
+timeline.dart MzTimelineLinkTarget: method bool ==(Object other)
+timeline.dart MzTimelineLinkTarget: new MzTimelineLinkTarget({required Object columnId, required int linkIndex, required Object from, required Object to, required MzTimelineLinkType type, required bool critical, required bool conflict, String? scopeId})
+timeline.dart MzTimelineLinkType: enum MzTimelineLinkType
+timeline.dart MzTimelineLinkType: get List<MzTimelineLinkType> get values
+timeline.dart MzTimelineLinkType: get MzTimelineLinkType get finishToFinish
+timeline.dart MzTimelineLinkType: get MzTimelineLinkType get finishToStart
+timeline.dart MzTimelineLinkType: get MzTimelineLinkType get startToFinish
+timeline.dart MzTimelineLinkType: get MzTimelineLinkType get startToStart
+timeline.dart MzTimelineLinkType: get bool get fromEnd
+timeline.dart MzTimelineLinkType: get bool get toEnd
+timeline.dart MzTimelineLinkType: new MzTimelineLinkType()
+timeline.dart MzTimelineLinks: class MzTimelineLinks extends LeafRenderObjectWidget
+timeline.dart MzTimelineLinks: get ({DateTime end, int index, DateTime start})? Function(Object)? get rowOf
+timeline.dart MzTimelineLinks: get List<MzTimelineLink> get links
+timeline.dart MzTimelineLinks: get MzTimelineController? get controller
+timeline.dart MzTimelineLinks: get MzTimelineThemeData? get style
+timeline.dart MzTimelineLinks: get Object get columnId
+timeline.dart MzTimelineLinks: get double get rowExtent
+timeline.dart MzTimelineLinks: get void Function(MzTimelineLink, Offset)? get onLinkTap
+timeline.dart MzTimelineLinks: method LeafRenderObjectElement createElement()
+timeline.dart MzTimelineLinks: method RenderObject createRenderObject(BuildContext context)
+timeline.dart MzTimelineLinks: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineLinks: method void updateRenderObject(BuildContext context, _RenderMzTimelineLinks renderObject)
+timeline.dart MzTimelineLinks: new MzTimelineLinks({required List<MzTimelineLink> links, required double rowExtent, ({DateTime end, int index, DateTime start})? Function(Object)? rowOf, MzTimelineController? controller, Object columnId = MzTimeline.columnId, MzTimelineThemeData? style, void Function(MzTimelineLink, Offset)? onLinkTap, Key? key})
+timeline.dart MzTimelineLinksOverlayTarget: final class MzTimelineLinksOverlayTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineLinksOverlayTarget: get Object get columnId
+timeline.dart MzTimelineLinksOverlayTarget: get String? get scopeId
+timeline.dart MzTimelineLinksOverlayTarget: get int get hashCode
+timeline.dart MzTimelineLinksOverlayTarget: method String toString()
+timeline.dart MzTimelineLinksOverlayTarget: method bool ==(Object other)
+timeline.dart MzTimelineLinksOverlayTarget: new MzTimelineLinksOverlayTarget({required Object columnId, String? scopeId})
+timeline.dart MzTimelineLocalizations: abstract class MzTimelineLocalizations
+timeline.dart MzTimelineLocalizations: get LocalizationsDelegate<MzTimelineLocalizations> get delegate
+timeline.dart MzTimelineLocalizations: get String get addBar
+timeline.dart MzTimelineLocalizations: get String get barMinimumLengthAnnouncement
+timeline.dart MzTimelineLocalizations: get String get cancelLink
+timeline.dart MzTimelineLocalizations: get String get columnTitle
+timeline.dart MzTimelineLocalizations: get String get conflictLink
+timeline.dart MzTimelineLocalizations: get String get criticalLink
+timeline.dart MzTimelineLocalizations: get String get editCancelledAnnouncement
+timeline.dart MzTimelineLocalizations: get String get emptyCell
+timeline.dart MzTimelineLocalizations: get String get estimatedBar
+timeline.dart MzTimelineLocalizations: get String get extendBar
+timeline.dart MzTimelineLocalizations: get String get jumpToToday
+timeline.dart MzTimelineLocalizations: get String get linkCancelledAnnouncement
+timeline.dart MzTimelineLocalizations: get String get linksOverlayLabel
+timeline.dart MzTimelineLocalizations: get String get milestoneLabel
+timeline.dart MzTimelineLocalizations: get String get moveBarEarlier
+timeline.dart MzTimelineLocalizations: get String get moveBarLater
+timeline.dart MzTimelineLocalizations: get String get resetZoom
+timeline.dart MzTimelineLocalizations: get String get shortenBar
+timeline.dart MzTimelineLocalizations: get String get showBar
+timeline.dart MzTimelineLocalizations: get String get startBarEarlier
+timeline.dart MzTimelineLocalizations: get String get startBarLater
+timeline.dart MzTimelineLocalizations: get String get startLink
+timeline.dart MzTimelineLocalizations: get String get today
+timeline.dart MzTimelineLocalizations: get String get zoomIn
+timeline.dart MzTimelineLocalizations: get String get zoomOut
+timeline.dart MzTimelineLocalizations: method MzTimelineLocalizations of(BuildContext context)
+timeline.dart MzTimelineLocalizations: method String barCreatedAnnouncement(String dates)
+timeline.dart MzTimelineLocalizations: method String barDetailsSemantics(String? label, String dates, {required bool milestone, int? progressPercent, String? baselineDates, bool striped = false, bool? offscreenForward})
+timeline.dart MzTimelineLocalizations: method String barMovedAnnouncement(String? label, String dates)
+timeline.dart MzTimelineLocalizations: method String barResizedAnnouncement(String? label, String dates)
+timeline.dart MzTimelineLocalizations: method String barSemantics(String? label, String dates, {required bool milestone})
+timeline.dart MzTimelineLocalizations: method String barSummary(String dates, String? days)
+timeline.dart MzTimelineLocalizations: method String baselineLabel(String dates)
+timeline.dart MzTimelineLocalizations: method String date(DateTime date)
+timeline.dart MzTimelineLocalizations: method String dateRange(DateTime start, DateTime end)
+timeline.dart MzTimelineLocalizations: method String dayHeaderLabel(int day)
+timeline.dart MzTimelineLocalizations: method String daySubLabel(int day)
+timeline.dart MzTimelineLocalizations: method String days(int count)
+timeline.dart MzTimelineLocalizations: method String formatCount(int count)
+timeline.dart MzTimelineLocalizations: method String halfYearLabel(int half, int year)
+timeline.dart MzTimelineLocalizations: method String headerSemantics({required String title, required String zoom, String? visibleRange, String? todayDate})
+timeline.dart MzTimelineLocalizations: method String laneSemantics(String label)
+timeline.dart MzTimelineLocalizations: method String linkCreatedAnnouncement(String? from, String? to)
+timeline.dart MzTimelineLocalizations: method String linkFrom(String? label)
+timeline.dart MzTimelineLocalizations: method String linkSemantics({required String from, required String to, required MzTimelineLinkType type, bool critical = false, bool conflict = false})
+timeline.dart MzTimelineLocalizations: method String linkStartedAnnouncement(String? label)
+timeline.dart MzTimelineLocalizations: method String linkTypeName(MzTimelineLinkType type)
+timeline.dart MzTimelineLocalizations: method String monthName(int month)
+timeline.dart MzTimelineLocalizations: method String monthShort(int month)
+timeline.dart MzTimelineLocalizations: method String offscreenBar({required bool forward})
+timeline.dart MzTimelineLocalizations: method String progressLabel(int percent)
+timeline.dart MzTimelineLocalizations: method String quarterLabel(int quarter, int? year)
+timeline.dart MzTimelineLocalizations: method String scrollToBarDirection({required bool forward})
+timeline.dart MzTimelineLocalizations: method String scrolledToDateAnnouncement(String date)
+timeline.dart MzTimelineLocalizations: method String spanSemantics(String label, String dates, {required bool singleDay})
+timeline.dart MzTimelineLocalizations: method String unitLabel(MzTimeUnit unit, int start, double width)
+timeline.dart MzTimelineLocalizations: method String weekLabel(int weekNumber)
+timeline.dart MzTimelineLocalizations: method String weekShortLabel(int weekNumber)
+timeline.dart MzTimelineLocalizations: method String weekdayShort(int weekday)
+timeline.dart MzTimelineLocalizations: method String zoomChangedAnnouncement(String zoom)
+timeline.dart MzTimelineLocalizations: method String zoomName(MzTimeZoom zoom)
+timeline.dart MzTimelineLocalizations: new MzTimelineLocalizations()
+timeline.dart MzTimelineOffscreenArrowTarget: final class MzTimelineOffscreenArrowTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineOffscreenArrowTarget: get Object get columnId
+timeline.dart MzTimelineOffscreenArrowTarget: get Object? get rowKey
+timeline.dart MzTimelineOffscreenArrowTarget: get String? get scopeId
+timeline.dart MzTimelineOffscreenArrowTarget: get bool get forward
+timeline.dart MzTimelineOffscreenArrowTarget: get int get hashCode
+timeline.dart MzTimelineOffscreenArrowTarget: get int get rowIndex
+timeline.dart MzTimelineOffscreenArrowTarget: method String toString()
+timeline.dart MzTimelineOffscreenArrowTarget: method bool ==(Object other)
+timeline.dart MzTimelineOffscreenArrowTarget: new MzTimelineOffscreenArrowTarget({required int rowIndex, required Object columnId, required bool forward, String? scopeId, Object? rowKey})
+timeline.dart MzTimelineRootTarget: final class MzTimelineRootTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineRootTarget: get String? get scopeId
+timeline.dart MzTimelineRootTarget: get int get hashCode
+timeline.dart MzTimelineRootTarget: method String toString()
+timeline.dart MzTimelineRootTarget: method bool ==(Object other)
+timeline.dart MzTimelineRootTarget: new MzTimelineRootTarget({String? scopeId})
+timeline.dart MzTimelineRowOf: typedef MzTimelineRowOf = ({DateTime end, int index, DateTime start})? Function(Object)
+timeline.dart MzTimelineSemanticTarget: get String? get scopeId
+timeline.dart MzTimelineSemanticTarget: new MzTimelineSemanticTarget({String? scopeId})
+timeline.dart MzTimelineSemanticTarget: sealed class MzTimelineSemanticTarget
+timeline.dart MzTimelineSemantics: class MzTimelineSemantics extends InheritedTheme
+timeline.dart MzTimelineSemantics: get MzSemanticsResolver<MzTimelineSemanticTarget> get resolver
+timeline.dart MzTimelineSemantics: get String? get scopeId
+timeline.dart MzTimelineSemantics: method MzSemanticsResolver<MzTimelineSemanticTarget> of(BuildContext context)
+timeline.dart MzTimelineSemantics: method MzSemanticsResolver<MzTimelineSemanticTarget>? maybeOf(BuildContext context)
+timeline.dart MzTimelineSemantics: method String? scopeIdOf(BuildContext context)
+timeline.dart MzTimelineSemantics: method Widget merge({required Widget child, MzSemanticsResolver<MzTimelineSemanticTarget>? resolver, String? scopeId, Key? key})
+timeline.dart MzTimelineSemantics: method Widget wrap(BuildContext context, Widget child)
+timeline.dart MzTimelineSemantics: method bool updateShouldNotify(MzTimelineSemantics oldWidget)
+timeline.dart MzTimelineSemantics: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineSemantics: new MzTimelineSemantics({required MzSemanticsResolver<MzTimelineSemanticTarget> resolver, required Widget child, String? scopeId, Key? key})
+timeline.dart MzTimelineSemanticsResolver: typedef MzTimelineSemanticsResolver = MzSemanticsResolver<MzTimelineSemanticTarget>
+timeline.dart MzTimelineSpan: class MzTimelineSpan with Diagnosticable
+timeline.dart MzTimelineSpan: get Color? get color
+timeline.dart MzTimelineSpan: get DateTime get end
+timeline.dart MzTimelineSpan: get DateTime get start
+timeline.dart MzTimelineSpan: get String get label
+timeline.dart MzTimelineSpan: get int get hashCode
+timeline.dart MzTimelineSpan: method MzTimelineSpan copyWith({DateTime? start, DateTime? end, String? label, Object? color = _unset})
+timeline.dart MzTimelineSpan: method bool ==(Object other)
+timeline.dart MzTimelineSpan: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineSpan: new MzTimelineSpan({required DateTime start, required DateTime end, required String label, Color? color})
+timeline.dart MzTimelineSpanTarget: final class MzTimelineSpanTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineSpanTarget: get Object get columnId
+timeline.dart MzTimelineSpanTarget: get String get label
+timeline.dart MzTimelineSpanTarget: get String? get scopeId
+timeline.dart MzTimelineSpanTarget: get int get hashCode
+timeline.dart MzTimelineSpanTarget: get int get laneIndex
+timeline.dart MzTimelineSpanTarget: get int get spanIndex
+timeline.dart MzTimelineSpanTarget: method String toString()
+timeline.dart MzTimelineSpanTarget: method bool ==(Object other)
+timeline.dart MzTimelineSpanTarget: new MzTimelineSpanTarget({required Object columnId, required int laneIndex, required int spanIndex, required String label, String? scopeId})
+timeline.dart MzTimelineTheme: class MzTimelineTheme extends InheritedTheme
+timeline.dart MzTimelineTheme: get MzTimelineThemeData get data
+timeline.dart MzTimelineTheme: method Widget wrap(BuildContext context, Widget child)
+timeline.dart MzTimelineTheme: method bool updateShouldNotify(MzTimelineTheme oldWidget)
+timeline.dart MzTimelineTheme: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineTheme: new MzTimelineTheme({required MzTimelineThemeData data, required Widget child, Key? key})
+timeline.dart MzTimelineThemeData: class MzTimelineThemeData with Diagnosticable
+timeline.dart MzTimelineThemeData: get Color? get barColor
+timeline.dart MzTimelineThemeData: get Color? get baselineColor
+timeline.dart MzTimelineThemeData: get Color? get gridColor
+timeline.dart MzTimelineThemeData: get Color? get headerColor
+timeline.dart MzTimelineThemeData: get Color? get laneColor
+timeline.dart MzTimelineThemeData: get Color? get linkColor
+timeline.dart MzTimelineThemeData: get Color? get linkConflictColor
+timeline.dart MzTimelineThemeData: get Color? get linkCriticalColor
+timeline.dart MzTimelineThemeData: get Color? get majorGridColor
+timeline.dart MzTimelineThemeData: get Color? get progressColor
+timeline.dart MzTimelineThemeData: get Color? get progressTrackColor
+timeline.dart MzTimelineThemeData: get Color? get todayColor
+timeline.dart MzTimelineThemeData: get Color? get weekendColor
+timeline.dart MzTimelineThemeData: get TextStyle? get barTextStyle
+timeline.dart MzTimelineThemeData: get TextStyle? get headerMinorTextStyle
+timeline.dart MzTimelineThemeData: get TextStyle? get headerTextStyle
+timeline.dart MzTimelineThemeData: get TextStyle? get laneTextStyle
+timeline.dart MzTimelineThemeData: get bool get isComplete
+timeline.dart MzTimelineThemeData: get double? get barHeight
+timeline.dart MzTimelineThemeData: get double? get barRadius
+timeline.dart MzTimelineThemeData: get double? get linkWidth
+timeline.dart MzTimelineThemeData: get int get hashCode
+timeline.dart MzTimelineThemeData: method MzTimelineThemeData copyWith({Object? gridColor = _unset, Object? majorGridColor = _unset, Object? weekendColor = _unset, Object? todayColor = _unset, Object? barColor = _unset, Object? barHeight = _unset, Object? barRadius = _unset, Object? barTextStyle = _unset, Object? progressColor = _unset, Object? progressTrackColor = _unset, Object? baselineColor = _unset, Object? headerColor = _unset, Object? headerTextStyle = _unset, Object? headerMinorTextStyle = _unset, Object? laneColor = _unset, Object? laneTextStyle = _unset, Object? linkColor = _unset, Object? linkConflictColor = _unset, Object? linkCriticalColor = _unset, Object? linkWidth = _unset})
+timeline.dart MzTimelineThemeData: method MzTimelineThemeData lerp(MzTimelineThemeData? other, double t)
+timeline.dart MzTimelineThemeData: method MzTimelineThemeData merge(MzTimelineThemeData? other)
+timeline.dart MzTimelineThemeData: method MzTimelineThemeData of(BuildContext context)
+timeline.dart MzTimelineThemeData: method bool ==(Object other)
+timeline.dart MzTimelineThemeData: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineThemeData: new MzTimelineThemeData({Color? gridColor, Color? majorGridColor, Color? weekendColor, Color? todayColor, Color? barColor, double? barHeight, double? barRadius, TextStyle? barTextStyle, Color? progressColor, Color? progressTrackColor, Color? baselineColor, Color? headerColor, TextStyle? headerTextStyle, TextStyle? headerMinorTextStyle, Color? laneColor, TextStyle? laneTextStyle, Color? linkColor, Color? linkConflictColor, Color? linkCriticalColor, double? linkWidth})
+timeline.dart MzTimelineThemeData: new MzTimelineThemeData.fromTokens(MzTableTokens tokens, {bool highContrast = false})
+timeline.dart MzTimelineTouchDrag: enum MzTimelineTouchDrag
+timeline.dart MzTimelineTouchDrag: get List<MzTimelineTouchDrag> get values
+timeline.dart MzTimelineTouchDrag: get MzTimelineTouchDrag get immediate
+timeline.dart MzTimelineTouchDrag: get MzTimelineTouchDrag get longPress
+timeline.dart MzTimelineTouchDrag: new MzTimelineTouchDrag()
+timeline.dart MzTimelineWheelZoom: class MzTimelineWheelZoom extends StatefulWidget
+timeline.dart MzTimelineWheelZoom: get MzTimelineController? get controller
+timeline.dart MzTimelineWheelZoom: get MzTimelineLocalizations? get labels
+timeline.dart MzTimelineWheelZoom: get Widget get child
+timeline.dart MzTimelineWheelZoom: get double get step
+timeline.dart MzTimelineWheelZoom: method State<MzTimelineWheelZoom> createState()
+timeline.dart MzTimelineWheelZoom: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineWheelZoom: new MzTimelineWheelZoom({required Widget child, MzTimelineController? controller, double step = 1.15, MzTimelineLocalizations? labels, Key? key})
+timeline.dart mzDateOfDay: DateTime mzDateOfDay(int day)
+timeline.dart mzDayOf: int mzDayOf(DateTime date)
+timeline.dart mzIsoWeekOf: int mzIsoWeekOf(int day)
+timeline.dart mzWeekdayOf: int mzWeekdayOf(int day)
+timeline_material.dart MzMaterialTimelineTheme: class MzMaterialTimelineTheme extends StatelessWidget
+timeline_material.dart MzMaterialTimelineTheme: get Widget get child
+timeline_material.dart MzMaterialTimelineTheme: method MzTimelineThemeData fromTheme(ThemeData theme, {bool highContrast = false})
+timeline_material.dart MzMaterialTimelineTheme: method Widget build(BuildContext context)
+timeline_material.dart MzMaterialTimelineTheme: method Widget builder(BuildContext context, Widget? child)
+timeline_material.dart MzMaterialTimelineTheme: new MzMaterialTimelineTheme({required Widget child, Key? key})
+timeline_material.dart MzTimelineThemeExtension: class MzTimelineThemeExtension extends ThemeExtension<MzTimelineThemeExtension>
+timeline_material.dart MzTimelineThemeExtension: get MzTimelineThemeData get data
+timeline_material.dart MzTimelineThemeExtension: get int get hashCode
+timeline_material.dart MzTimelineThemeExtension: method MzTimelineThemeExtension copyWith({MzTimelineThemeData? data})
+timeline_material.dart MzTimelineThemeExtension: method MzTimelineThemeExtension lerp(MzTimelineThemeExtension? other, double t)
+timeline_material.dart MzTimelineThemeExtension: method bool ==(Object other)
+timeline_material.dart MzTimelineThemeExtension: new MzTimelineThemeExtension(MzTimelineThemeData data)

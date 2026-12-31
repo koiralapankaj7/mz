@@ -12,6 +12,8 @@
 // test/legacy/editing/mz_table_editing_fill_resize_test.dart and
 // test/legacy/editing/mz_table_editing_resize_zone_test.dart.
 
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -26,6 +28,7 @@ import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart'
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
 import '../support/edit_harness.dart';
+import '../support/fuzz_seeds.dart';
 import '../support/table_harness.dart';
 
 const _line = BorderSide(color: Color(0xff0000ff), width: 2);
@@ -79,7 +82,12 @@ class _App {
       navigation: navigation,
       selection: selection,
       editing: editing,
-      gestures: MzTableGestures(onRowTap: (d) => taps.add(d.index)),
+      gestures: MzTableGestures(
+        onRowTap: (d) {
+          taps.add(d.index);
+          return .forwarded;
+        },
+      ),
       columnResizing: MzColumnResizing(
         vicinity: vicinity,
         theme: theme,
@@ -177,21 +185,56 @@ void main() {
       final semantics = tester.ensureSemantics();
       final app = _App();
       await pumpTable(tester, app.build());
-      final header = find.semantics.byLabel('B');
-      var node = header.evaluate().single;
+      // The column header node says the label; its resize node, inside
+      // it, carries the accessible label, width, and resize steps.
+      final header = find.semantics.byLabel('B').evaluate().single;
+      expect(header.getSemanticsData().role, SemanticsRole.columnHeader);
+      final resize = find.semantics.byPredicate(
+        (n) => n.label == 'Alt+Left or Alt+Right resizes B',
+      );
+      var node = resize.evaluate().single;
+      expect(node.parent, same(header));
+      expect(node.label, isNotEmpty);
+      expect(node.hint, isNot(node.label));
+      expect(node.hint, isEmpty);
       expect(node.value, '100 pixels wide');
       expect(node.increasedValue, '116 pixels wide');
       expect(node.decreasedValue, '84 pixels wide');
-      expect(node.hint, 'Alt+Left or Alt+Right resizes B');
-      tester.semantics.performAction(header, SemanticsAction.increase);
+      tester.semantics.performAction(resize, SemanticsAction.increase);
       await tester.pump();
       expect(app.widthOf('b'), 116);
-      node = find.semantics.byLabel('B').evaluate().single;
+      node = resize.evaluate().single;
       expect(node.value, '116 pixels wide');
       // The zones are no nodes: the table holds the header and data rows.
       expect(find.semantics.byLabel(RegExp('^Resize')), findsNothing);
       semantics.dispose();
     });
+
+    testWidgets(
+      'every resize slider has a non-empty label distinct from hint',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          await pumpTable(tester, _App().build());
+          final sliders = find.semantics
+              .byPredicate((n) {
+                final data = n.getSemanticsData();
+                return data.hasAction(SemanticsAction.increase) ||
+                    data.hasAction(SemanticsAction.decrease);
+              })
+              .evaluate()
+              .toList();
+          expect(sliders, isNotEmpty);
+          for (final slider in sliders) {
+            final data = slider.getSemanticsData();
+            expect(data.label, isNotEmpty);
+            expect(data.hint, isNot(data.label));
+          }
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
 
     testWidgets('the strings come from MzTableLocalizations', (tester) async {
       final semantics = tester.ensureSemantics();
@@ -205,10 +248,15 @@ void main() {
           ),
         ),
       );
-      final node = find.semantics.byLabel('B').evaluate().single;
+      final header = find.semantics.byLabel('B').evaluate().single;
+      final node = find.semantics
+          .byPredicate((n) => n.label == 'Redimensionner B')
+          .evaluate()
+          .single;
+      expect(node.parent, same(header));
+      expect(node.hint, isEmpty);
       expect(node.value, 'largeur <100>');
       expect(node.increasedValue, 'largeur <116>');
-      expect(node.hint, 'Redimensionner B');
       semantics.dispose();
     });
   });
@@ -1490,47 +1538,58 @@ void main() {
       },
     );
 
-    test('mzResizeZoneAt trailing pin wins over overlapping leading pin', () {
-      final plan = MzColumnPlan(const [
-        MzColumn(
-          id: 'l',
-          width: MzColumnWidth.resizable(250),
-          pin: MzColumnPin.leading,
+    testWidgets('an edge under another pinned column takes no press', (
+      tester,
+    ) async {
+      final resizes = <MzColumnResizeEvent>[];
+      final sorted = <Object>[];
+      // The pins are wider than the table: t covers l from 150 on.
+      await pumpTable(
+        tester,
+        MzTable.builder(
+          rowCount: 4,
+          columns: [
+            for (final (id, pin) in [
+              ('l', MzColumnPin.leading),
+              ('t', MzColumnPin.trailing),
+            ])
+              MzColumn(
+                id: id,
+                title: id,
+                pin: pin,
+                width: const MzColumnWidth.resizable(250),
+                text: (i) => '$id$i',
+              ),
+          ],
+          columnResizing: MzColumnResizing(onResize: resizes.add),
+          sorting: MzTableSorting(
+            sortKeys: const [],
+            onSort: (change) => sorted.add(change.columnId),
+          ),
         ),
-        MzColumn(
-          id: 't',
-          width: MzColumnWidth.resizable(250),
-          pin: MzColumnPin.trailing,
-        ),
-      ]);
-      final sol = plan.solve(400);
-      // At x=398 (t's trailing edge 400), trailing pin t wins.
-      expect(
-        mzResizeZoneAt(
-          sol,
-          plan.leaves,
-          398,
-          400,
-          zone: 12,
-          resizes: (_) => true,
-          minimized: (_) => false,
-        ),
-        't',
+        size: const Size(400, 400),
       );
-      // At x=248 (l's trailing edge 250, overlapped by t at 150..400),
-      // l still sits under t; check l's uncovered edge is outside t.
-      expect(
-        mzResizeZoneAt(
-          sol,
-          plan.leaves,
-          248,
-          400,
-          zone: 12,
-          resizes: (_) => true,
-          minimized: (_) => false,
-        ),
-        'l',
+      await _mouseAt(tester, const Offset(248, 20));
+      expect(_cursor(), isNot(SystemMouseCursors.resizeColumn));
+      await tester.tapAt(const Offset(248, 20));
+      await tester.pump(kDoubleTapTimeout);
+      expect(sorted, ['t']);
+      for (final y in [20.0, 72.0]) {
+        await tester.dragFrom(
+          Offset(248, y),
+          const Offset(-40, 0),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(resizes, isEmpty);
+      await tester.dragFrom(
+        const Offset(398, 20),
+        const Offset(-40, 0),
+        kind: PointerDeviceKind.mouse,
       );
+      await tester.pumpAndSettle();
+      expect({for (final resize in resizes) resize.columnId}, {'t'});
     });
 
     testWidgets('headerless table paints resize hover line across full body', (
@@ -1625,6 +1684,83 @@ void main() {
       );
     });
 
+    test('the first pixel of a pinned column is its own, not that of the '
+        'column it covers', () {
+      const cols = [
+        MzColumn(id: 'a', width: MzColumnWidth.fixed(150)),
+        MzColumn(id: 'b', width: MzColumnWidth.fixed(150)),
+        MzColumn(id: 'pin', width: MzColumnWidth.fixed(8), pin: .trailing),
+      ];
+      final plan = MzColumnPlan(cols);
+      Object? at(double x, double scroll) => mzResizeZoneAt(
+        plan.solve(300),
+        plan.leavesById,
+        x,
+        300,
+        zone: 12,
+        resizes: (_) => true,
+        minimized: (_) => false,
+        scroll: scroll,
+      );
+      // Column b ends 4 px under the pinned one, which starts at 292.
+      expect(at(291.5, 4), 'b');
+      expect(at(292, 4), 'pin');
+      // At the end of the scroll its edge is there.
+      expect(at(292, 8), 'b');
+      expect(at(292.5, 8), 'pin');
+    });
+
+    test('a zone is that of the column that ends there, else of the one that '
+        'shows', () {
+      for (final seed in fuzzSeeds(200)) {
+        final random = Random(seed);
+        final plan = MzColumnPlan([
+          for (var i = 0; i < 7; i++)
+            MzColumn(
+              id: i,
+              width: MzColumnWidth.fixed(
+                (random.nextBool() ? 4 : 30) + random.nextInt(60).toDouble(),
+              ),
+              pin: MzColumnPin.values[random.nextInt(5)],
+            ),
+        ]);
+        final width = 150 + random.nextInt(150).toDouble();
+        final solution = plan.solve(width);
+        final scroll = random.nextInt(200).toDouble();
+        const zone = 12.0;
+        for (var x = 0.0; x <= width; x += 0.5) {
+          bool holds(Object id) {
+            final (start, end) = solution.shownSpanOf(id, scroll: scroll)!;
+            return end - start >= solution.widthById[id]! && x >= end - zone;
+          }
+
+          final shown = solution.shownColumnAt(x, scroll: scroll);
+          final before = solution.shownColumnAt(x - 0.25, scroll: scroll);
+          final ends =
+              before != null &&
+              solution.shownSpanOf(before, scroll: scroll)!.$2 == x;
+          expect(
+            mzResizeZoneAt(
+              solution,
+              plan.leavesById,
+              x,
+              width,
+              zone: zone,
+              resizes: (_) => true,
+              minimized: (_) => false,
+              scroll: scroll,
+            ),
+            ends && holds(before)
+                ? before
+                : shown != null && holds(shown)
+                ? shown
+                : null,
+            reason: 'seed $seed, x $x, scroll $scroll, width $width',
+          );
+        }
+      }
+    });
+
     test(
       'mzResizeZoneAt caps minimized strip handle width to stripWidth / 3',
       () {
@@ -1650,7 +1786,7 @@ void main() {
         expect(
           mzResizeZoneAt(
             sol,
-            plan.displayLeavesAt(300),
+            plan.leavesById,
             15,
             300,
             zone: 24,
@@ -1663,7 +1799,7 @@ void main() {
         expect(
           mzResizeZoneAt(
             sol,
-            plan.displayLeavesAt(300),
+            plan.leavesById,
             25,
             300,
             zone: 24,

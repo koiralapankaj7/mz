@@ -1,5 +1,5 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 
@@ -161,6 +161,13 @@ void _run0() {
   testWidgets('each control reports through the table settings; the panel '
       'and the table follow the new columns', (tester) async {
     await pump(tester);
+    // A move counts hidden columns too: hidden b to the front of a.
+    details.move('b', 1);
+    await tester.pump();
+    final end = app.events.last as MzColumnReorderEnd;
+    expect((end.columnId, end.from, end.to), ('b', 2, 1));
+    expect(ids(), ['n', 'b', 'a', 'c']);
+
     details.setVisible!('b', visible: true);
     await tester.pump();
     expect(
@@ -176,13 +183,6 @@ void _run0() {
       'a': MzColumnPin.trailing,
     });
     expect(details.pinOf('a'), MzColumnPin.trailing);
-
-    // A move counts hidden columns too: b to the front of a.
-    details.move('b', 1);
-    await tester.pump();
-    final end = app.events.last as MzColumnReorderEnd;
-    expect((end.columnId, end.from, end.to), ('b', 2, 1));
-    expect(ids(), ['n', 'b', 'a', 'c']);
 
     details.setGrouped('a', grouped: true);
     await tester.pump();
@@ -236,6 +236,376 @@ void _run0() {
   testWidgets('without a builder the panel builds nothing', (tester) async {
     await pumpTable(tester, MzColumnPanel(columns: app.columns));
     expect(find.byType(SizedBox), findsOneWidget);
+  });
+
+  testWidgets('filtered remaps move target indices back into '
+      'full column order', (tester) async {
+    late List<MzColumnNode> columns;
+    late List<MzColumnReorderEnd> events;
+    late MzColumnPanelDetails fullDetails;
+
+    List<MzColumnNode> makeColumns() => [
+      for (final id in ['a', 'b', 'c', 'd', 'e']) _column(id),
+    ];
+
+    List<Object> currentIds() => [
+      for (final c in columns) (c as MzColumn).id,
+    ];
+
+    Future<void> pumpFive() async {
+      columns = makeColumns();
+      events = [];
+      await pumpTable(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) => MzColumnPanel(
+            columns: columns,
+            reordering: MzColumnReordering(
+              onReorder: (e) {
+                if (e is MzColumnReorderEnd) {
+                  events.add(e);
+                  setState(() => columns = e.applyTo(columns));
+                }
+              },
+            ),
+            builder: (context, d) {
+              fullDetails = d;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+    }
+
+    List<MzColumn> subset(List<Object> ids) => [
+      for (final c in fullDetails.columns)
+        if (ids.contains(c.id)) c,
+    ];
+
+    // 1. Full [A, B, C, D, E], filtered [C, E]: move('c', 1) -> [A, B, D, E, C]
+    await pumpFive();
+    fullDetails.filtered(subset(['c', 'e'])).move('c', 1);
+    await tester.pump();
+    expect(currentIds(), ['a', 'b', 'd', 'e', 'c']);
+    expect(
+      (events.single.columnId, events.single.from, events.single.to),
+      (
+        'c',
+        2,
+        4,
+      ),
+    );
+
+    // 2. Full [A, B, C, D, E], filtered [B, C]: move('b', 1) -> [A, C, B, D, E]
+    await pumpFive();
+    fullDetails.filtered(subset(['b', 'c'])).move('b', 1);
+    await tester.pump();
+    expect(currentIds(), ['a', 'c', 'b', 'd', 'e']);
+    expect(
+      (events.single.columnId, events.single.from, events.single.to),
+      (
+        'b',
+        1,
+        2,
+      ),
+    );
+
+    // 3. Full [A, B, C, D, E], filtered [C, E]: move('e', 0) -> [A, B, E, C, D]
+    await pumpFive();
+    fullDetails.filtered(subset(['c', 'e'])).move('e', 0);
+    await tester.pump();
+    expect(currentIds(), ['a', 'b', 'e', 'c', 'd']);
+    expect(
+      (events.single.columnId, events.single.from, events.single.to),
+      (
+        'e',
+        4,
+        2,
+      ),
+    );
+
+    // 4. Chained .filtered(...) remaps step-by-step back into the original
+    // full column order.
+    await pumpFive();
+    final chained = fullDetails
+        .filtered(subset(['a', 'c', 'd', 'e']))
+        .filtered(subset(['c', 'e']));
+    chained.move('c', 1);
+    await tester.pump();
+    expect(currentIds(), ['a', 'b', 'd', 'e', 'c']);
+
+    await pumpFive();
+    fullDetails
+        .filtered(subset(['a', 'c', 'd', 'e']))
+        .filtered(subset(['c', 'e']))
+        .move('e', 0);
+    await tester.pump();
+    expect(currentIds(), ['a', 'b', 'e', 'c', 'd']);
+
+    // 5. Empty filtered list, unknown target column, and out-of-range clamping
+    // are safe.
+    await pumpFive();
+    fullDetails.filtered(const []).move('c', 0);
+    fullDetails.filtered([_column('unknown')]).move('c', 0);
+    await tester.pump();
+    expect(events, isEmpty);
+    expect(currentIds(), ['a', 'b', 'c', 'd', 'e']);
+
+    fullDetails.filtered(subset(['c', 'e'])).move('c', 99);
+    await tester.pump();
+    expect(currentIds(), ['a', 'b', 'd', 'e', 'c']);
+  });
+
+  group('move enforces reordering.behavior, pin updates, and groups', () {
+    MzColumn col(
+      String id, {
+      MzColumnPin pin = MzColumnPin.none,
+      bool reorderable = true,
+      bool pinnable = true,
+      bool hidden = false,
+    }) => MzColumn(
+      id: id,
+      title: id.toUpperCase(),
+      width: const MzColumnWidth.fixed(100),
+      text: (i) => '$id$i',
+      pin: pin,
+      hidden: hidden,
+      actions: {
+        if (reorderable) MzColumnAction.reorder,
+        if (pinnable) MzColumnAction.pin,
+        MzColumnAction.hide,
+      },
+    );
+
+    Future<(MzColumnPanelDetails Function(), List<MzColumnReorderEnd>)>
+    pumpPanel(
+      WidgetTester tester,
+      List<MzColumnNode> initial,
+      MzColumnReorderBehavior behavior,
+    ) async {
+      var cols = initial;
+      final events = <MzColumnReorderEnd>[];
+      late MzColumnPanelDetails latest;
+      await pumpTable(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) => MzColumnPanel(
+            columns: cols,
+            reordering: MzColumnReordering(
+              behavior: behavior,
+              onReorder: (e) {
+                if (e is MzColumnReorderEnd) {
+                  events.add(e);
+                  setState(() => cols = e.applyTo(cols));
+                }
+              },
+            ),
+            builder: (context, d) {
+              latest = d;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      return (() => latest, events);
+    }
+
+    testWidgets('sameSection rejects cross-section moves and allows '
+        'within-section moves', (tester) async {
+      final (get, events) = await pumpPanel(
+        tester,
+        [
+          col('p1', pin: MzColumnPin.leading),
+          col('p2', pin: MzColumnPin.leading),
+          col('sa', pin: MzColumnPin.leadingScrollArea),
+          col('a'),
+          col('b'),
+          col('sp', pin: MzColumnPin.leadingWhenScrolledPast),
+          col('t1', pin: MzColumnPin.trailing),
+          col('t2', pin: MzColumnPin.trailing),
+        ],
+        MzColumnReorderBehavior.sameSection,
+      );
+
+      // Cross-section moves are ignored (including scroll-area and
+      // scrolled-past sections).
+      get()
+        ..move('a', 0) // none -> leading
+        ..move('a', 2) // none -> leadingScrollArea
+        ..move('a', 5) // none -> leadingWhenScrolledPast
+        ..move('a', 6) // none -> trailing
+        ..move('p1', 2) // leading -> leadingScrollArea
+        ..move('p1', 3) // leading -> none
+        ..move('t1', 3); // trailing -> none
+      await tester.pump();
+      expect(events, isEmpty);
+
+      // Same-section moves succeed and preserve pin.
+      get().move('p1', 1);
+      await tester.pump();
+      expect(events.last.order, ['p2', 'p1', 'sa', 'a', 'b', 'sp', 't1', 't2']);
+      expect(events.last.pin, MzColumnPin.leading);
+
+      get().move('a', 4);
+      await tester.pump();
+      expect(events.last.order, ['p2', 'p1', 'sa', 'b', 'a', 'sp', 't1', 't2']);
+      expect(events.last.pin, MzColumnPin.none);
+
+      get().move('t2', 6);
+      await tester.pump();
+      expect(events.last.order, ['p2', 'p1', 'sa', 'b', 'a', 'sp', 't2', 't1']);
+      expect(events.last.pin, MzColumnPin.trailing);
+    });
+
+    testWidgets('all updates pin across sections, keeps non-pinnable in '
+        'section, rejects non-reorderable target, and never splits groups', (
+      tester,
+    ) async {
+      final (get, events) = await pumpPanel(
+        tester,
+        [
+          col('p1', pin: MzColumnPin.leading),
+          col('sa', pin: MzColumnPin.leadingScrollArea),
+          col('a'),
+          col('np', pinnable: false),
+          col('locked', reorderable: false),
+          col('t1', pin: MzColumnPin.trailing),
+        ],
+        MzColumnReorderBehavior.all,
+      );
+
+      // Non-pinnable column cannot move into a different pin section.
+      get().move('np', 0);
+      await tester.pump();
+      expect(events, isEmpty);
+
+      // Moving onto a non-reorderable target is rejected.
+      get().move('a', 4);
+      await tester.pump();
+      expect(events, isEmpty);
+
+      // Non-pinnable column can still move within its own section.
+      get().move('np', 2);
+      await tester.pump();
+      expect(events.last.order, ['p1', 'sa', 'np', 'a', 'locked', 't1']);
+      expect(events.last.pin, MzColumnPin.none);
+
+      // Pinnable body column moving onto leading adopts MzColumnPin.leading.
+      get().move('a', 0);
+      await tester.pump();
+      expect(
+        (events.last.columnId, events.last.from, events.last.to),
+        ('a', 3, 0),
+      );
+      expect(events.last.pin, MzColumnPin.leading);
+      expect(get().pinOf('a'), MzColumnPin.leading);
+
+      // Moving onto leadingScrollArea adopts MzColumnPin.leadingScrollArea.
+      get().move('a', 2);
+      await tester.pump();
+      expect(events.last.pin, MzColumnPin.leadingScrollArea);
+      expect(get().pinOf('a'), MzColumnPin.leadingScrollArea);
+
+      // Moving onto trailing adopts MzColumnPin.trailing.
+      get().move('a', 5);
+      await tester.pump();
+      expect(events.last.pin, MzColumnPin.trailing);
+      expect(get().pinOf('a'), MzColumnPin.trailing);
+
+      // Moving leading column onto body unpins to MzColumnPin.none.
+      get().move('p1', 2);
+      await tester.pump();
+      expect(events.last.pin, MzColumnPin.none);
+      expect(get().pinOf('p1'), MzColumnPin.none);
+
+      // Foreign MzColumnGroup boundaries are never split (even with a hidden
+      // leaf inside the group).
+      final (getG, eventsG) = await pumpPanel(
+        tester,
+        [
+          col('a'),
+          MzColumnGroup(
+            id: 'g1',
+            label: 'G1',
+            children: [col('b'), col('c', hidden: true)],
+          ),
+          col('d'),
+        ],
+        MzColumnReorderBehavior.all,
+      );
+      getG().move('a', 1); // onto 'b' inside foreign group g1
+      await tester.pump();
+      expect(eventsG.last.order, ['b', 'c', 'a', 'd']);
+      expect((eventsG.last.from, eventsG.last.to), (0, 2));
+
+      getG().move('d', 1); // onto 'c' inside foreign group g1 (moving left)
+      await tester.pump();
+      expect(eventsG.last.order, ['d', 'b', 'c', 'a']);
+      expect((eventsG.last.from, eventsG.last.to), (3, 0));
+    });
+
+    testWidgets('sameGroup restricts moves to siblings in the same group '
+        'and section', (tester) async {
+      final (get, events) = await pumpPanel(
+        tester,
+        [
+          col('a'),
+          MzColumnGroup(id: 'g1', label: 'G1', children: [col('b'), col('c')]),
+          MzColumnGroup(id: 'g2', label: 'G2', children: [col('d'), col('e')]),
+          col('f'),
+          col('p', pin: MzColumnPin.leading),
+        ],
+        MzColumnReorderBehavior.sameGroup,
+      );
+
+      // Disallowed: top-level -> group, group -> other group, group -> top,
+      // top-level -> different pin section.
+      get()
+        ..move('a', 1) // null -> g1
+        ..move('b', 3) // g1 -> g2
+        ..move('b', 0) // g1 -> null
+        ..move('a', 6); // none -> leading
+      await tester.pump();
+      expect(events, isEmpty);
+
+      // Allowed: within same group g1.
+      get().move('b', 2);
+      await tester.pump();
+      expect(events.last.order, ['a', 'c', 'b', 'd', 'e', 'f', 'p']);
+      expect((events.last.from, events.last.to), (1, 2));
+
+      // Allowed: top-level to top-level in same section.
+      get().move('a', 5);
+      await tester.pump();
+      expect(events.last.order, ['c', 'b', 'd', 'e', 'f', 'a', 'p']);
+      expect((events.last.from, events.last.to), (0, 5));
+    });
+
+    testWidgets('filtered preserves behavior and pin enforcement', (
+      tester,
+    ) async {
+      final (getSame, eventsSame) = await pumpPanel(
+        tester,
+        [col('p', pin: MzColumnPin.leading), col('a'), col('b')],
+        MzColumnReorderBehavior.sameSection,
+      );
+      final subsetSame = [getSame().columns[0], getSame().columns[1]];
+      getSame().filtered(subsetSame).move('a', 0);
+      await tester.pump();
+      expect(eventsSame, isEmpty);
+
+      final (getAll, eventsAll) = await pumpPanel(
+        tester,
+        [col('p', pin: MzColumnPin.leading), col('a'), col('b')],
+        MzColumnReorderBehavior.all,
+      );
+      final subsetAll = [getAll().columns[0], getAll().columns[1]];
+      getAll().filtered(subsetAll).move('a', 0);
+      await tester.pump();
+      expect(eventsAll.single.order, ['a', 'p', 'b']);
+      expect(eventsAll.single.pin, MzColumnPin.leading);
+      expect(getAll().pinOf('a'), MzColumnPin.leading);
+    });
   });
 }
 

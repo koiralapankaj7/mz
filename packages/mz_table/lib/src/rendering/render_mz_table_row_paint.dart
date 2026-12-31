@@ -1,18 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/rendering.dart' show ClipRectLayer, LayerHandle;
+import 'package:flutter/rendering.dart'
+    show ClipRectLayer, LayerHandle, RenderSliver;
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart'
-    show
-        MzDragSourceMode,
-        MzTreeGuideDetails,
-        MzTreeGuidePaintOrder,
-        MzTreeGuideStyle,
-        MzTreeGuides,
-        MzTreeItemInfo;
-import 'package:mz_table/src/cells/mz_cell_geometry.dart'
-    show MzRowSpanAlignment;
+    show MzTreeGuideRowPainter, MzTreeGuides, MzTreeItemInfo;
+import 'package:mz_table/src/cells/mz_cell_style.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
@@ -42,19 +36,10 @@ final class MzRowCellPainter {
   final RenderMzTableRow row;
 
   // Shared paints and path reused across cells to avoid per-cell allocations.
-  final Paint _fill = Paint();
-  final Paint _stroke = Paint()..style = .stroke;
-  final Paint _ghostLayer = Paint()..color = const Color(0x59FFFFFF);
-  final Path _notePath = Path();
-  Paint? _guideLinePaint;
-  Paint? _guideGlowPaint;
-  double _cachedGlowRadius = -1;
-  Gradient? _cachedRestingGrad;
-  Rect? _cachedRestingRect;
-  bool _cachedRestingMirrored = false;
-  Shader? _cachedRestingShader;
-  List<int>? _guideHoverBits;
-  List<int>? _guideActiveBits;
+  late final Paint _fill = Paint();
+  late final Paint _stroke = Paint()..style = .stroke;
+  late final Paint _ghostLayer = Paint()..color = const Color(0x59FFFFFF);
+  late final Path _notePath = Path();
   List<LayerHandle<ClipRectLayer>>? _stripClips;
   List<MzColumn>? _passLeaves;
   Map<Object, int>? _passIndex;
@@ -64,20 +49,17 @@ final class MzRowCellPainter {
 
   /// Pre-resolves mark lookups once for the current row paint pass.
   void beginMarksPass(MzColumnSolution s) {
-    final leaves = _passLeaves = row.markLeaves;
-    final marks = row.cursorMarks;
-    if (leaves == null || marks == null) {
-      _passIndex = _passRects = _passFill = _passFillPreview = null;
-      return;
-    }
+    final (leaves, marks) = (_passLeaves = row.markLeaves, row.cursorMarks);
+    if (leaves == null || marks == null) return endMarksPass();
     final idx = _passIndex = row.leafIndexOf(leaves);
     final rects = _passRects = marks.resolveRects(
       leaves,
       marks.shownRangesFor(s),
       idx,
+      s,
     );
     _passFill = marks.fillHandleFromRects(rects);
-    _passFillPreview = marks.resolveFillPreview(leaves, idx);
+    _passFillPreview = marks.resolveFillPreview(leaves, idx, s);
   }
 
   /// Clears transient per-paint mark pass references.
@@ -90,7 +72,6 @@ final class MzRowCellPainter {
   /// Whether the current paint pass has resolved marks to draw.
   bool get hasMarksPass => _passRects != null;
 
-  // Releases retained minimized-strip clip layers from [keep] onward.
   void _trimStripClips(int keep) {
     final clips = _stripClips;
     if (clips == null) return;
@@ -104,93 +85,124 @@ final class MzRowCellPainter {
     }
   }
 
-  Shader? get debugCachedRestingShader => _cachedRestingShader;
+  /// The shader of the gradient the row's guides last painted with, and its
+  /// place, for tests.
+  Shader? get debugCachedRestingShader => _resting?.$1;
+  Rect? get debugCachedRestingRect => _resting?.$3;
+  Shader? get debugCachedBranchShader => _branch?.$1;
+  (Shader, Gradient, Rect, bool, TextDirection)? _resting;
+  (Shader, Gradient, Rect, bool, TextDirection)? _branch;
 
-  Rect? get debugCachedRestingRect => _cachedRestingRect;
+  /// Whether any minimized-strip clip layers are currently retained.
+  bool get hasStripClips => _stripClips != null;
 
   /// Releases retained minimized-strip clip layers and cached guide shaders.
   void clearStripClips() {
     _trimStripClips(0);
-    _disposeRestingShader();
-    _guideLinePaint?.shader = null;
-    _guideGlowPaint?.shader = null;
+    clearGuides();
   }
 
-  void _disposeRestingShader() {
-    _cachedRestingShader?.dispose();
-    _cachedRestingShader = null;
-    _cachedRestingGrad = null;
-    _cachedRestingRect = null;
-    _cachedRestingMirrored = false;
+  /// Releases cached tree-guide resting and static-branch shaders.
+  void clearGuides() {
+    _resting?.$1.dispose();
+    _branch?.$1.dispose();
+    _resting = _branch = null;
+  }
+
+  Shader? _guideShaderFor(
+    Gradient? gradient,
+    Rect rect, {
+    required bool resting,
+    bool mirrored = false,
+  }) {
+    final slot = resting ? _resting : _branch;
+    final dir = row.textDirection;
+    if (gradient == null || rect.isEmpty) {
+      slot?.$1.dispose();
+      resting ? _resting = null : _branch = null;
+      return null;
+    }
+    if (slot case (final s, final g, final r, final m, final d)
+        when g == gradient && r == rect && m == mirrored && d == dir) {
+      return s;
+    }
+    slot?.$1.dispose();
+    final g = mirrored && gradient is LinearGradient
+        ? LinearGradient(
+            begin: gradient.end,
+            end: gradient.begin,
+            colors: gradient.colors,
+            stops: gradient.stops,
+            tileMode: gradient.tileMode,
+            transform: gradient.transform,
+          )
+        : gradient;
+    final next = (
+      g.createShader(rect, textDirection: dir),
+      gradient,
+      rect,
+      mirrored,
+      dir,
+    );
+    return (resting ? _resting = next : _branch = next).$1;
   }
 
   /// The minimized columns' strips (R17.1): one plain fill
   /// (`MzTablePinThemeData.minimizedFill`) over the row's stripes, lines and
   /// cells, leaving the column line at the strip's end showing, as a `Flex`
   /// paints over its overflow.
-  ///
-  /// A strip shows only where its column does: a body strip not under a pinned
-  /// column, nor under a scrolled-past one stuck at the body's edge. A header
-  /// strip's widget (its expand marker) paints over the fill.
-  void paintStrips(
-    PaintingContext context,
-    Offset offset,
-    MzColumnSolution solution,
-  ) {
-    if (!row.hasMinimized) {
-      _trimStripClips(0);
-      return;
-    }
+  void paintStrips(PaintingContext ctx, Offset off, MzColumnSolution s) {
+    if (!row.hasMinimized) return _trimStripClips(0);
     final fill = row.theme.pinTheme.minimizedFill;
-    final divider = row.theme.border?.column;
-    final line = divider == null || divider.style == .none
-        ? 0.0
-        : divider.width;
+    final div = row.theme.border?.column;
+    final line = div == null || div.style == .none ? 0.0 : div.width;
     final (w, h) = (row.size.width, row.size.height);
-    // The part of the body the plain body columns show in, logical.
-    final (stuckLead, stuckTrail) = solution.stuckWidths(row.bodyPixels);
-    final plainStart = solution.leadingPinnedWidth + stuckLead;
-    final plainEnd = w - solution.trailingPinnedWidth - stuckTrail;
-    Rect physical(double start, double end) => row.rtl
-        ? .fromLTRB(w - end, 0, w - start, h)
-        : .fromLTRB(start, 0, end, h);
-    var clipIndex = 0;
+    final (sL, sT) = s.stuckWidths(row.bodyPixels);
+    final (pS, pE) = (
+      s.leadingPinnedWidth + sL,
+      w - s.trailingPinnedWidth - sT,
+    );
+    var ci = 0;
     for (final cell in row.windowCells) {
-      if (!cell.minimized) continue;
-      final place = row.cellPlaceOf(cell);
+      final place = cell.minimized ? row.cellPlaceOf(cell) : null;
       if (place == null) continue;
       final clip = switch (cell.region) {
         .leading || .trailing => Offset.zero & row.size,
         .leadingScrollArea ||
-        .trailingScrollArea => row.regionRect(solution, cell.region),
-        .none => physical(plainStart, plainEnd),
-        _ => row.regionRect(solution, .none),
+        .trailingScrollArea => row.regionRect(s, cell.region),
+        .none =>
+          row.rtl
+              ? Rect.fromLTRB(w - pE, 0, w - pS, h)
+              : Rect.fromLTRB(pS, 0, pE, h),
+        _ => row.regionRect(s, .none),
       };
-      final cellRect = Rect.fromLTWH(place.$1, 0, place.$2, h);
-      final strip = row.rtl
-          ? Rect.fromLTRB(cellRect.left + line, 0, cellRect.right, h)
-          : Rect.fromLTRB(cellRect.left, 0, cellRect.right - line, h);
+      final cr = Rect.fromLTWH(place.$1, 0, place.$2, h);
+      final strip = Rect.fromLTRB(
+        cr.left + (row.rtl ? line : 0),
+        0,
+        cr.right - (row.rtl ? 0 : line),
+        h,
+      );
       final shown = strip.intersect(clip);
       if (shown.isEmpty) continue;
       if (fill != null) {
-        context.canvas.drawRect(shown.shift(offset), _fill..color = fill);
+        ctx.canvas.drawRect(shown.shift(off), _fill..color = fill);
       }
       if (cell.child case final child?) {
         final clips = _stripClips ??= [];
-        if (clipIndex == clips.length) clips.add(LayerHandle<ClipRectLayer>());
-        final hnd = clips[clipIndex++];
-        final childAt =
-            cellRect.topLeft + (child.parentData! as MzCellParentData).offset;
-        hnd.layer = context.pushClipRect(
+        if (ci == clips.length) clips.add(LayerHandle<ClipRectLayer>());
+        final hnd = clips[ci++];
+        final at = cr.topLeft + (child.parentData! as MzCellParentData).offset;
+        hnd.layer = ctx.pushClipRect(
           row.needsCompositing,
-          offset,
-          cellRect.intersect(clip),
-          (ctx, off) => ctx.paintChild(child, off + childAt),
+          off,
+          cr.intersect(clip),
+          (c, o) => c.paintChild(child, o + at),
           oldLayer: hnd.layer,
         );
       }
     }
-    _trimStripClips(clipIndex);
+    _trimStripClips(ci);
   }
 
   static void _forEachState(
@@ -201,6 +213,26 @@ final class MzRowCellPainter {
     if (states is MzTableStates) states.tableStates.forEach(fn);
   }
 
+  MzRowDecoration? _baseDecoration(
+    MzRowStyle? rowStyle,
+    Set<WidgetState> states,
+  ) {
+    final (t, dec) = (row.theme, row.raw.decoration);
+    return switch (row.role) {
+      .data || .placeholder =>
+        rowStyle?.decoration?.resolve(states) ??
+            (row.index.isOdd ? t.stripeDecoration : null) ??
+            t.rowBase,
+      .header => dec ?? t.headerTheme?.decoration,
+      .band => dec ?? t.bandTheme?.decoration ?? t.headerTheme?.decoration,
+      .footer => dec ?? t.footerTheme?.decoration,
+      .group => dec ?? t.groupTheme?.decoration,
+      .filter =>
+        dec ?? t.filterRowTheme?.decoration ?? t.headerTheme?.decoration,
+      .custom => dec ?? t.rowBase,
+    };
+  }
+
   /// Paints the row's decorations in paint order without allocating a list.
   void paintDecorations(
     MzCanvasOf canvas,
@@ -209,18 +241,7 @@ final class MzRowCellPainter {
     MzTableStates states,
   ) {
     assert((offset & row.size).isFinite, 'paint rect');
-    void paintOne(MzRowDecoration? dec) {
-      if (dec == null) return;
-      final r = _scopeRect(offset, dec.scope);
-      _paintDecorationIn(
-        canvas,
-        row.decorationInset == null ? r : r.intersect(row.ownRect(offset)),
-        dec,
-      );
-    }
-
-    final role = row.role;
-    final t = row.theme;
+    final (role, t) = (row.role, row.theme);
     final isData = role == .data || role == .placeholder;
     if (isData &&
         rowStyle == null &&
@@ -230,30 +251,32 @@ final class MzRowCellPainter {
         states.tableStates.isEmpty) {
       return;
     }
-    paintOne(switch (role) {
-      .data || .placeholder =>
-        rowStyle?.decoration?.resolve(states) ??
-            (row.index.isOdd ? t.stripeDecoration : null) ??
-            t.rowBase,
-      .header => row.decoration ?? t.headerTheme?.decoration,
-      .band =>
-        row.decoration ?? t.bandTheme?.decoration ?? t.headerTheme?.decoration,
-      .footer => row.decoration ?? t.footerTheme?.decoration,
-      .group => row.decoration ?? t.groupTheme?.decoration,
-      .filter =>
-        row.decoration ??
-            t.filterRowTheme?.decoration ??
-            t.headerTheme?.decoration,
-      .custom => row.decoration ?? t.rowBase,
-    });
+    void paintOne(MzRowDecoration? dec) {
+      if (dec == null) return;
+      final r = _scopeRect(offset, dec.scope);
+      _paintDecorationIn(
+        canvas,
+        row.raw.decorationInset == null ? r : r.intersect(row.ownRect(offset)),
+        dec,
+      );
+    }
+
+    paintOne(_baseDecoration(rowStyle, states));
     if (isData) {
       _forEachState(states, (s) => paintOne(t.rowDecorationFor(s)));
       paintOne(rowStyle?.overlay?.resolve(states));
-    } else if (role == .group && row.rowFocused) {
-      paintOne(t.rowDecorationFor(WidgetState.focused));
-    } else if (role == .custom && row.mouseOver) {
-      paintOne(t.rowDecorationFor(WidgetState.hovered));
+    } else {
+      paintOne(_nonDataState(role));
     }
+  }
+
+  MzRowDecoration? _nonDataState(MzTableRowRole role) {
+    final t = row.theme;
+    return role == .group && row.rowFocused
+        ? t.rowDecorationFor(WidgetState.focused)
+        : role == .custom && row.mouseOver
+        ? t.rowDecorationFor(WidgetState.hovered)
+        : null;
   }
 
   static void _drawRect(
@@ -265,38 +288,41 @@ final class MzRowCellPainter {
       ? canvas.drawRect(rect, paint)
       : canvas.drawRRect(radius.toRRect(rect), paint);
 
-  void _paintDecorationIn(MzCanvasOf canvas, Rect rect, MzRowDecoration dec) {
-    if (rect.isEmpty) return;
-    final radius = dec.borderRadius?.resolve(row.textDirection);
-    if (dec.gradient != null || dec.color != null) {
+  void _paintFill(
+    MzCanvasOf canvas,
+    Rect rect,
+    MzRowDecoration dec, [
+    BorderRadius? radius,
+  ]) {
+    if (dec.gradient case final g?) {
+      _paintShader(canvas(), rect, g, radius, dec.blendMode);
+    } else if (dec.color case final c?) {
       final p = _fill
         ..blendMode = dec.blendMode ?? .srcOver
-        ..color = dec.color ?? const Color(0xff000000)
-        ..shader = dec.gradient?.createShader(
-          rect,
-          textDirection: row.textDirection,
-        );
+        ..color = c;
       _drawRect(canvas(), rect, p, radius);
-      p
-        ..shader = null
-        ..blendMode = .srcOver;
+      p.blendMode = .srcOver;
     }
+  }
+
+  void _paintDecorationIn(MzCanvasOf canvas, Rect rect, MzRowDecoration dec) {
+    if (rect.isEmpty) return;
+    final r = dec.borderRadius?.resolve(row.textDirection);
+    _paintFill(canvas, rect, dec, r);
     dec.border?.paint(
       canvas(),
       rect,
       textDirection: row.textDirection,
-      borderRadius: radius,
+      borderRadius: dec.border!.isUniform ? r : null,
     );
   }
 
   Rect _scopeRect(Offset offset, MzRowDecorationScope scope) {
     final s = row.solution!;
-    switch (scope) {
-      case MzScopeFull():
-        return offset & row.size;
-      case MzScopeBodyOnly():
-        return row.regionRect(s, .none).shift(offset);
-      case MzScopeCellRange(:final start, :final end):
+    return switch (scope) {
+      MzScopeFull() => offset & row.size,
+      MzScopeBodyOnly() => row.regionRect(s, .none).shift(offset),
+      MzScopeCellRange(:final start, :final end) => () {
         var (left, right) = (double.infinity, double.negativeInfinity);
         final leaves = row.plan.displayLeavesAt(row.size.width);
         for (var i = start; i <= end && i < leaves.length; i++) {
@@ -313,15 +339,16 @@ final class MzRowCellPainter {
           }
         }
         return left > right
-            ? .zero
+            ? Rect.zero
             : Rect.fromLTRB(left, 0, right, row.size.height).shift(offset);
-    }
+      }(),
+    };
   }
 
   /// The pinned regions' fill (`MzTablePinThemeData.fill`) over the row's
   /// decoration, so the body slides under the pins.
   void paintPinnedFill(
-    MzCanvasOf canvas,
+    Canvas c,
     Offset offset,
     MzColumnSolution s,
     MzTableStates rowStates,
@@ -331,22 +358,19 @@ final class MzRowCellPainter {
       _ => row.theme.pinTheme.fill,
     };
     if (color == null) return;
-    final paint = _fill..color = color;
-    final w = row.size.width;
-    final h = row.size.height;
-    void band(double x, double width) {
-      if (width > 0) {
-        final rect = Rect.fromLTWH(offset.dx + x, offset.dy, width, h);
-        canvas().drawRect(rect, paint);
-        if (row.role == .data &&
-            (rowStates.isNotEmpty || rowStates.tableStates.isNotEmpty)) {
-          _paintRowStateTints(canvas(), rect, rowStates);
-        }
-      }
+    final (p, w, h) = (_fill..color = color, row.size.width, row.size.height);
+    final tints =
+        row.role == .data &&
+        (rowStates.isNotEmpty || rowStates.tableStates.isNotEmpty);
+    for (final (x, bw) in [
+      (row.rtl ? w - s.leadingPinnedWidth : 0.0, s.leadingPinnedWidth),
+      (row.rtl ? 0.0 : w - s.trailingPinnedWidth, s.trailingPinnedWidth),
+    ]) {
+      if (bw <= 0) continue;
+      final r = Rect.fromLTWH(offset.dx + x, offset.dy, bw, h);
+      c.drawRect(r, p);
+      if (tints) _paintRowStateTints(c, r, rowStates);
     }
-
-    band(row.rtl ? w - s.leadingPinnedWidth : 0, s.leadingPinnedWidth);
-    band(row.rtl ? 0 : w - s.trailingPinnedWidth, s.trailingPinnedWidth);
   }
 
   /// What the row draws of [cell] in [rect]: its fills, border, column
@@ -360,13 +384,58 @@ final class MzRowCellPainter {
     Set<WidgetState> rowStates,
   ) {
     final at = _passIndex?[cell.column.id] ?? -1;
-    final marks = at < 0 ? null : row.cursorMarks;
-    final m = marks == null
+    final marks = at < 0 || row.cursorMarks == null
         ? null
         : row.marksOn(cell, rowStates, _passLeaves, _passRects, at: at);
-    final cursorHere = m?.cursorHere ?? false;
-    final selectedHere = m?.selectedHere ?? false;
-    final states = m?.states ?? row.cellStatesOf(cell, rowStates);
+    final states = marks?.states ?? row.cellStatesOf(cell, rowStates);
+    final dragged =
+        row.plan.preview?.value?.draggedId == cell.column.id &&
+        (row.role == .data || row.role == .header);
+    final dragMode = dragged ? row.dragSourceMode : null;
+    _paintBehindCell(canvas, offset, rect, cell, rowStates);
+    if (dragMode == .ghost) {
+      final accent =
+          row.theme.tokens?.colors.primary ?? const Color(0xff1565c0);
+      canvas().drawRect(rect, _fill..color = accent.withValues(alpha: 0.06));
+    }
+    _paintCellFills(
+      canvas,
+      rect,
+      cell,
+      states,
+      mark: marks == null
+          ? null
+          : marks.cursorHere
+          ? row.cursorMarks?.focusColor
+          : marks.selectedHere
+          ? row.cursorMarks?.selectedColor
+          : null,
+    );
+    if (cell.style case final style?) {
+      _paintCellBorder(canvas, rect, style, states);
+    }
+    if (row.theme.border?.column != null ||
+        cell.column.divider != null ||
+        cell.ids.isNotEmpty) {
+      _paintColLineAt(canvas(), rect, offset, cell);
+    }
+    _paintEditableBox(canvas, rect, cell, states);
+    _paintBar(canvas, rect, cell);
+    if (dragMode == .hidden) return;
+    final ghosting = dragMode == .ghost;
+    if (ghosting) canvas().saveLayer(rect, _ghostLayer);
+    _paintContent(canvas, offset, rect, cell, states);
+    if (ghosting) canvas().restore();
+  }
+
+  // What lies under the cell's own fill.
+  void _paintBehindCell(
+    MzCanvasOf canvas,
+    Offset offset,
+    Rect rect,
+    MzRowCell cell,
+    Set<WidgetState> rowStates,
+  ) {
     // A scrolled-past cell stuck over the body covers what slides under it
     // (at its own place it is a body cell like the others), while preserving
     // header/band/filter/footer decorations, zebra stripes, and row state
@@ -387,30 +456,23 @@ final class MzRowCellPainter {
     // Column highlight paints under cell backgrounds, borders, selection, and
     // custom painters so cell-level styling remains visible over it.
     if (row.role == .data) _paintColumnHighlight(canvas, rect, cell);
-    final isDragged =
-        row.plan.preview?.value?.draggedId == cell.column.id &&
-        (row.role == .data || row.role == .header);
-    final dragMode = isDragged ? row.dragSourceMode : null;
-    if (dragMode == MzDragSourceMode.ghost) {
-      final accent =
-          row.theme.tokens?.colors.primary ?? const Color(0xff1565c0);
-      canvas().drawRect(rect, _fill..color = accent.withValues(alpha: 0.06));
-    }
+  }
+
+  // The fills of the cell: its style's, its flash, and [mark], the one of
+  // the table's focus or selection on it.
+  void _paintCellFills(
+    MzCanvasOf canvas,
+    Rect rect,
+    MzRowCell cell,
+    Set<WidgetState> states, {
+    required Color? mark,
+  }) {
     var flash = row.flashing;
     final style = cell.style;
+    final background = style?.background;
     if (style != null && style.paints) {
-      final radius = style.borderRadius;
-      if (style.gradient case final gradient?) {
-        final paint = _fill
-          ..color = const Color(0xff000000)
-          ..shader = gradient.createShader(
-            rect,
-            textDirection: row.textDirection,
-          );
-        _drawRect(canvas(), rect, paint, radius);
-        paint.shader = null;
-      }
-      if (style.background case final background?) {
+      _paintGradient(canvas, rect, style);
+      if (background != null) {
         final color = background.resolve(states);
         // The flash goes over the cell's resting fill (a format, a dirty
         // mark) and under its state look (hover, focus, selection).
@@ -419,100 +481,163 @@ final class MzRowCellPainter {
           flash = false;
         }
         if (color != null) {
-          _drawRect(canvas(), rect, _fill..color = color, radius);
+          _drawRect(canvas(), rect, _fill..color = color, style.borderRadius);
         }
       }
     }
     if (flash) _paintFlash(canvas(), rect, cell);
-    // The table's focus and selection fills, unless the cell's style
-    // answers for that state (resolves a background there), as
-    // `DataRow.color` hides `DataTable`'s.
-    if (marks != null && (cursorHere || selectedHere)) {
-      final fill = cursorHere ? marks.focusColor : marks.selectedColor;
-      final own = style?.background?.resolve(states) != null;
-      if (fill != null && !own) canvas().drawRect(rect, _fill..color = fill);
+    // The mark's fill, unless the cell's style answers for that state
+    // (resolves a background there), as `DataRow.color` hides `DataTable`'s.
+    if (mark != null && background?.resolve(states) == null) {
+      canvas().drawRect(rect, _fill..color = mark);
     }
-    // The cell's border with its fill, then the column line over them,
-    // as on a widget cell (a band cell's line under it meets the column
-    // line at the cell's end).
-    if (style?.border?.resolve(states) case final border?) {
-      border.paint(
+  }
+
+  void _paintGradient(MzCanvasOf canvas, Rect rect, MzCellStyle style) {
+    if (style.gradient case final g?) {
+      _paintShader(canvas(), rect, g, style.borderRadius);
+    }
+  }
+
+  void _paintShader(
+    Canvas canvas,
+    Rect rect,
+    Gradient gradient, [
+    BorderRadius? radius,
+    BlendMode? blendMode,
+  ]) {
+    final sh = gradient.createShader(rect, textDirection: row.textDirection);
+    final p = _fill
+      ..blendMode = blendMode ?? .srcOver
+      ..color = const Color(0xFFFFFFFF)
+      ..shader = sh;
+    try {
+      _drawRect(canvas, rect, p, radius);
+    } finally {
+      p
+        ..shader = null
+        ..blendMode = .srcOver;
+      sh.dispose();
+    }
+  }
+
+  void _paintCellBorder(
+    MzCanvasOf canvas,
+    Rect rect,
+    MzCellStyle style,
+    Set<WidgetState> states,
+  ) {
+    if (style.border?.resolve(states) case final b?) {
+      b.paint(
         canvas(),
         rect,
-        borderRadius: style!.borderRadius,
+        borderRadius: b.isUniform ? style.borderRadius : null,
         textDirection: row.textDirection,
       );
     }
-    _paintColumnLine(canvas, rect, offset, cell);
-    if (row.theme.cellTheme.editableCellStyle case final editStyle?
-        when editStyle.paints &&
-            row.isEditableCell(cell) &&
-            !row.showsEditor(cell.column.id)) {
-      final inset =
-          (row.theme.cellTheme.editableCellInset ??
-                  const EdgeInsets.symmetric(horizontal: 4, vertical: 4))
-              .resolve(row.textDirection);
-      final box = inset.deflateRect(rect);
-      if (box.width > 0 && box.height > 0) {
-        final radius = editStyle.borderRadius;
-        if (editStyle.gradient case final gradient?) {
-          final paint = _fill
-            ..color = const Color(0xff000000)
-            ..shader = gradient.createShader(
-              box,
-              textDirection: row.textDirection,
-            );
-          _drawRect(canvas(), box, paint, radius);
-          paint.shader = null;
-        }
-        if (editStyle.background?.resolve(states) case final color?) {
-          _drawRect(canvas(), box, _fill..color = color, radius);
-        }
-        if (editStyle.border?.resolve(states) case final border?) {
-          border.paint(
-            canvas(),
-            box,
-            borderRadius: border.isUniform ? radius : null,
-            textDirection: row.textDirection,
-          );
-        }
-      }
+  }
+
+  void _paintEditableBox(
+    MzCanvasOf canvas,
+    Rect rect,
+    MzRowCell cell,
+    Set<WidgetState> states,
+  ) {
+    final (theme, id) = (row.theme.cellTheme, cell.column.id);
+    final style = theme.editableCellStyle;
+    if (style == null ||
+        !style.paints ||
+        !row.isEditableCell(cell) ||
+        row.showsEditor(id)) {
+      return;
     }
-    if (cell.bar case final bar? when bar.fraction > 0) {
-      final inner = kMzCellBarInset.deflateRect(rect);
-      if (inner.width > 0 && inner.height > 0) {
-        final width = inner.width * bar.fraction.clamp(0, 1);
-        final x = row.rtl ? inner.right - width : inner.left;
-        canvas().drawRect(
-          Rect.fromLTWH(x, inner.top, width, inner.height),
-          _fill..color = bar.color,
-        );
-      }
+    final box = (theme.editableCellInset ?? const EdgeInsets.all(4))
+        .resolve(row.textDirection)
+        .deflateRect(rect);
+    if (box.isEmpty) return;
+    _paintGradient(canvas, box, style);
+    if (style.background?.resolve(states) case final color?) {
+      _drawRect(canvas(), box, _fill..color = color, style.borderRadius);
     }
-    // The text style of the cell's own states (as `MzRowText.layoutText`
-    // resolves the row's): the text is laid out again for it.
+    _paintCellBorder(canvas, box, style, states);
+  }
+
+  void _paintBar(MzCanvasOf canvas, Rect rect, MzRowCell cell) {
+    final bar = cell.bar;
+    if (bar == null || bar.fraction <= 0) return;
+    final inner = kMzCellBarInset.deflateRect(rect);
+    if (inner.isEmpty) return;
+    final w = inner.width * bar.fraction.clamp(0, 1);
+    canvas().drawRect(
+      .fromLTWH(
+        row.rtl ? inner.right - w : inner.left,
+        inner.top,
+        w,
+        inner.height,
+      ),
+      _fill..color = bar.color,
+    );
+  }
+
+  // What the cell holds: the app's paint, its text, and the glyphs and marks
+  // beside it.
+  void _paintContent(
+    MzCanvasOf canvas,
+    Offset offset,
+    Rect rect,
+    MzRowCell cell,
+    Set<WidgetState> states,
+  ) {
+    // The text style of the cell's own states (as `MzRowText.show` resolves
+    // the row's): the text is laid out again for it.
     final textStyle =
         identical(states, row.laidOutStates) || cell.style?.textStyle == null
         ? cell.textStyle
         : row.texts.widgetTextStyle(cell, row.baseTextStyle, states);
-    if (dragMode == MzDragSourceMode.hidden) return;
-    final ghosting = dragMode == MzDragSourceMode.ghost;
-    if (ghosting) canvas().saveLayer(rect, _ghostLayer);
-    var painted = false;
-    final guides = row.treeGuides;
-    if (guides != null &&
-        guides.paintOrder == MzTreeGuidePaintOrder.behindItems &&
-        row.disclosesIn(cell)) {
+    final guides = row.disclosesIn(cell) ? row.treeGuides?.paintOrder : null;
+    if (guides == .behindItems) paintTreeGuides(canvas(), offset, rect, cell);
+    if (row.role == .placeholder) _paintSkeleton(canvas(), rect, cell);
+    if (!_paintCustom(canvas, rect, cell, states, textStyle)) {
+      _paintText(canvas, offset, rect, cell, textStyle);
+    }
+    if (cell.icon case final icon?) {
+      _paintGlyph(canvas(), rect, icon, cell.iconX, cell.iconMirror);
+    }
+    final isPainted = cell.child == null;
+    if (guides == .aboveItems && isPainted) {
       paintTreeGuides(canvas(), offset, rect, cell);
     }
-    if (row.role == .placeholder) _paintSkeleton(canvas(), rect, cell);
-    if (row.role == .group && cell.column.id == row.checkboxColumn) {
+    // Guides above a widget cell are painted after it, and its toggle after
+    // them ([paintToggleGlyph]).
+    if (cell.toggle case final toggle?
+        when guides != .aboveItems || isPainted) {
+      _paintGlyph(canvas(), rect, toggle, cell.toggleX, cell.toggleMirror);
+    }
+    if (!isPainted) return;
+    if (cell.note != null && !cell.joinsUp) paintNoteMarker(canvas, rect);
+    if (row.edits?.errors?[cell.column.id] case final result?) {
+      paintValidation(canvas(), rect, result);
+    }
+    if (cell.saving && !row.showsEditor(cell.column.id)) {
+      paintSaving(canvas(), rect);
+    }
+  }
+
+  // The app's own paint of the cell. True when it stands for the text.
+  bool _paintCustom(
+    MzCanvasOf canvas,
+    Rect rect,
+    MzRowCell cell,
+    Set<WidgetState> states,
+    TextStyle? textStyle,
+  ) {
+    if (row.role == .data ||
+        row.role == .group && cell.column.id == row.raw.checkboxColumn) {
       cell.column.paint?.call(canvas(), rect, row.index);
     }
-    if (row.role == .data) {
-      cell.column.paint?.call(canvas(), rect, row.index);
-      if (row.style?.painter case final painter?) {
-        painted = painter(
+    final painter = row.role == .data ? row.scope.style?.painter : null;
+    return painter != null &&
+        painter(
           canvas(),
           rect,
           MzCellPaintDetails(
@@ -520,95 +645,89 @@ final class MzRowCellPainter {
             column: cell.column,
             states: states,
             textDirection: row.textDirection,
-            textScaler: row.textScaler,
-            textStyle: textStyle ?? row.textStyle,
+            textScaler: row.scope.textScaler,
+            textStyle: textStyle ?? row.scope.textStyle,
           ),
         );
-      }
-    }
+  }
+
+  void _paintText(
+    MzCanvasOf canvas,
+    Offset offset,
+    Rect rect,
+    MzRowCell cell,
+    TextStyle? textStyle,
+  ) {
     // A cell continuing the one above shows its run's value once, above.
     // For sticky/center row-span alignments, RenderMzTableNode paints one
     // unified label across the full visible merged span height.
-    final spanOverlay =
-        (cell.joinsUp || cell.joinsDown) &&
-        (row.theme.cellTheme.rowSpanAlignment ?? MzRowSpanAlignment.sticky) !=
-            MzRowSpanAlignment.top;
-    if (!painted &&
-        cell.child == null &&
-        cell.text != null &&
-        !cell.joinsUp &&
-        !spanOverlay) {
-      final text = textStyle == null || identical(textStyle, cell.textStyle)
-          ? cell.text!
-          : row.texts.paintedText(cell, textStyle)!;
-      final paragraph = text.paragraph;
-      var at = rect.topLeft + text.at(rect.height);
-      if (row.role == .band && cell.group != null && row.solution != null) {
-        final clip = row.regionRect(row.solution!, cell.region).shift(offset);
-        if (clip.width > 0 && rect.width > clip.width) {
-          final shift = (clip.left - rect.left).clamp(
-            0.0,
-            rect.width - clip.width,
-          );
-          final boxW = paragraph.boxed
-              ? math.min(paragraph.width, paragraph.paragraph.maxIntrinsicWidth)
-              : paragraph.layoutWidth;
-          at = Offset(rect.left + shift + (clip.width - boxW) / 2, at.dy);
-        }
-      }
-      final clips =
-          at.dx < rect.left ||
-          at.dx + paragraph.width > rect.right + 0.5 ||
-          at.dy < rect.top ||
-          at.dy + paragraph.height > rect.bottom + 0.5;
-      if (clips) {
-        canvas()
-          ..save()
-          ..clipRect(rect);
-      }
-      paragraph.paint(canvas(), at);
-      if (clips) canvas().restore();
-    }
-    if (cell.icon case final icon?) {
-      _paintGlyph(canvas(), rect, icon, cell.iconX, cell.iconMirror);
-    }
-    final deferredToggle =
-        cell.child != null &&
-        guides?.paintOrder == MzTreeGuidePaintOrder.aboveItems &&
-        row.disclosesIn(cell);
-    if (guides != null &&
-        guides.paintOrder == MzTreeGuidePaintOrder.aboveItems &&
-        cell.child == null &&
-        row.disclosesIn(cell)) {
-      paintTreeGuides(canvas(), offset, rect, cell);
-    }
-    if (!deferredToggle) {
-      if (cell.toggle case final toggle?) {
-        _paintGlyph(canvas(), rect, toggle, cell.toggleX, cell.toggleMirror);
+    if (cell.child != null || cell.joinsUp) return;
+    if (cell.joinsDown && row.theme.cellTheme.rowSpanAlignment != .top) return;
+    final text = textStyle == null || identical(textStyle, cell.textStyle)
+        ? row.texts.laidOut(cell)
+        : row.texts.paintedText(cell, textStyle);
+    if (text == null) return;
+    final paragraph = text.paragraph;
+    var at = rect.topLeft + text.at(rect.height);
+    if (row.role == .band && cell.group != null && row.solution != null) {
+      // The title of a group wider than its region stays in the middle of
+      // the part that shows.
+      final clip = row.regionRect(row.solution!, cell.region).shift(offset);
+      if (clip.width > 0 && rect.width > clip.width) {
+        final shift = (clip.left - rect.left).clamp(
+          0.0,
+          rect.width - clip.width,
+        );
+        final width = paragraph.boxed
+            ? math.min(paragraph.width, paragraph.paragraph.maxIntrinsicWidth)
+            : paragraph.layoutWidth;
+        at = Offset(rect.left + shift + (clip.width - width) / 2, at.dy);
       }
     }
-    if (cell.note != null && cell.child == null && !cell.joinsUp) {
-      _paintNoteMarker(canvas, rect);
-    }
-    if (cell.child == null) {
-      if (row.edits?.errors?[cell.column.id] case final result?) {
-        _paintValidation(canvas(), rect, result);
-      }
-      if (cell.saving && !row.showsEditor(cell.column.id)) {
-        paintSaving(canvas(), rect);
-      }
-    }
-    if (ghosting) canvas().restore();
+    paintParagraph(
+      canvas(),
+      paragraph,
+      rect.left,
+      rect.top,
+      rect.width,
+      rect.height,
+      at.dx,
+      at.dy,
+    );
   }
 
-  /// Paints [toggle] above widget-cell tree guides so disclosure chevrons
-  /// keep the same z-order across painted and widget cells.
+  /// Paints [p] at `(ax, ay)`, clipping to `(l, t, w, h)` only when it spills.
+  static void paintParagraph(
+    Canvas c,
+    MzCachedParagraph p,
+    double l,
+    double t,
+    double w,
+    double h,
+    double ax,
+    double ay,
+  ) {
+    final clips =
+        ax < l ||
+        ax + p.width > l + w + 0.5 ||
+        ay < t ||
+        ay + p.height > t + h + 0.5;
+    if (clips) {
+      c
+        ..save()
+        ..clipRect(.fromLTWH(l, t, w, h));
+    }
+    p.paint(c, Offset(ax, ay));
+    if (clips) c.restore();
+  }
+
+  /// Paints [toggle] above widget-cell tree guides.
   void paintToggleGlyph(
-    Canvas canvas,
-    Rect rect,
+    Canvas c,
+    Rect r,
     MzCachedParagraph toggle,
     MzRowCell cell,
-  ) => _paintGlyph(canvas, rect, toggle, cell.toggleX, cell.toggleMirror);
+  ) => _paintGlyph(c, r, toggle, cell.toggleX, cell.toggleMirror);
 
   /// Paints tree connector lines inside [cell]'s clipped bounds when
   /// [RenderMzTableRow.treeGuides] is active and [cell] holds disclosure.
@@ -621,24 +740,18 @@ final class MzRowCellPainter {
     final guides = row.treeGuides;
     if (guides == null || row.role != .data || !row.disclosesIn(cell)) {
       row.inGlowingBranch = false;
-      _disposeRestingShader();
-      return;
+      return clearGuides();
     }
+    final isCustom = guides.painter != null;
     final info = row.treeInfoAt(row.index);
-    if (info == null) {
+    if (info == null ||
+        (!isCustom &&
+            guides.style != .thread &&
+            info.depth <= 0 &&
+            !info.connectsToNext)) {
       row.inGlowingBranch = false;
-      return;
+      return clearGuides();
     }
-    final custom = guides.painter;
-    final isThread = guides.style == MzTreeGuideStyle.thread;
-    if (custom == null &&
-        !isThread &&
-        info.depth <= 0 &&
-        !info.connectsToNext) {
-      row.inGlowingBranch = false;
-      return;
-    }
-
     final pad = row.texts.paddingOf(cell);
     final gutter = Rect.fromLTRB(
       rect.left + (row.rtl ? 0 : pad.left),
@@ -647,616 +760,420 @@ final class MzRowCellPainter {
       rect.bottom,
     );
     if (gutter.isEmpty) return;
-
-    final itemCount = row.treeItemCount;
-    final indent = row.resolvedTreeIndent;
+    final (indent, hl) = (row.resolvedTreeIndent, guides.highlight);
+    final progress = hl == null
+        ? 0.0
+        : row.scope.savingReducedMotion
+        ? 1.0
+        : hl.curve.transform(row.scope.treeGuideGlow?.value ?? 0);
+    final hover = row.scope.treeGuideHover;
+    final table = row.scope.table;
+    final itemCount = table?.delegate.rowCount ?? (row.index + 1);
     final anchorX = guides.anchorX ?? row.texts.toggleSize * 0.5;
-    final hoverState = row.treeGuideHover;
-    final hoveredIdx = hoverState?.index;
-    final hoveredLvl = hoverState?.level;
-    final glowVal = row.treeGuideGlow?.value ?? 0.0;
-    final hl = guides.highlight;
-    final glowProgress = hl == null ? 0.0 : hl.curve.transform(glowVal);
-
-    final useHover =
-        hl == null ||
-        hl.traceOnHover ||
-        guides.hoverColor != null ||
-        guides.hoverGradient != null ||
-        guides.hoverStrokeWidth != null;
-    final useActive =
-        hl == null ||
-        hl.traceOnActive ||
-        guides.activeColor != null ||
-        guides.activeGradient != null ||
-        guides.activeStrokeWidth != null;
-
-    var hoverBits = 0;
-    (int, int)? hoverSpan;
-    if (useHover && hoveredIdx != null) {
-      final preSpan = hoverState?.span;
-      if (preSpan == null ||
-          (row.index >= preSpan.$1 && row.index <= preSpan.$2)) {
-        final buf = _guideHoverBits ??= <int>[0];
-        buf[0] = 0;
-        hoverSpan = MzTreeGuides.computeBranchBits(
-          itemCount: itemCount,
-          rangeStart: row.index,
-          rangeEnd: row.index,
-          treeInfoAt: row.treeInfoAt,
-          targetIndex: hoveredIdx,
-          targetLevel: hoveredLvl,
-          style: guides.style,
-          outBits: buf,
-        );
-        hoverBits = buf[0];
-      }
-    }
-
-    var activeBits = 0;
-    (int, int)? activeSpan;
-    if (useActive && guides.activeIndex != null) {
-      final preSpan = row.activeGuideSpan;
-      if (preSpan == null ||
-          (row.index >= preSpan.$1 && row.index <= preSpan.$2)) {
-        final buf = _guideActiveBits ??= <int>[0];
-        buf[0] = 0;
-        activeSpan = MzTreeGuides.computeBranchBits(
-          itemCount: itemCount,
-          rangeStart: row.index,
-          rangeEnd: row.index,
-          treeInfoAt: row.treeInfoAt,
-          targetIndex: guides.activeIndex,
-          targetLevel: guides.activeLevel,
-          style: guides.style,
-          outBits: buf,
-        );
-        activeBits = buf[0];
-      }
-    }
-
-    final condGlow = hl?.alwaysGlowWhen?.call(row.index, info) ?? false;
-    if (condGlow) row.notifyConditionalGuideGlow();
-    final condBits = condGlow ? _selfLevelBits(info, guides.style) : 0;
-    final bits = hoverBits | activeBits | condBits;
-
-    final isItemActive = activeBits != 0 || guides.activeIndex == row.index;
-    final isItemHovered = hoverBits != 0 || hoveredIdx == row.index;
-    row.inGlowingBranch =
-        hl != null &&
-        hl.duration > Duration.zero &&
-        (condGlow ||
-            (isItemActive && hl.traceOnActive) ||
-            (isItemHovered && hl.traceOnHover));
-    final targetSpan = isItemActive && (hl?.traceOnActive ?? false)
-        ? activeSpan
-        : (isItemHovered ? hoverSpan : null);
-    final targetIndex = isItemActive ? guides.activeIndex : hoveredIdx;
-    var anchorRatio = 0.5;
-    if (targetSpan != null &&
-        targetIndex != null &&
-        targetSpan.$2 > targetSpan.$1) {
-      anchorRatio =
-          ((targetIndex - targetSpan.$1) + 0.5) /
-          (targetSpan.$2 - targetSpan.$1 + 1);
-    }
-
-    final needNext = custom != null || isThread;
-    final prevInfo = custom != null && row.index > 0
-        ? row.treeInfoAt(row.index - 1)
+    final cache = table != null
+        ? (row.scope.textCache.treeGuides ??= MzTableGuideCache())
         : null;
-    final nextInfo = needNext && row.index + 1 < itemCount
-        ? row.treeInfoAt(row.index + 1)
-        : null;
+    final MzTreeGuideRowPainter painter;
+    MzTreeGuideRowPainter? oneShot;
+    if (cache != null) {
+      MzTreeItemInfo? delegateTreeInfoAt(int rowIndex) {
+        final d = table!.delegate;
+        return rowIndex >= 0 && rowIndex < d.rowCount
+            ? d.treeAt(rowIndex)?.toTreeItemInfo()
+            : null;
+      }
 
-    if (custom != null) {
-      final band = _continuousGradientBand(rect, itemCount);
-      final branchBounds = targetSpan == null
-          ? rect
-          : row.guideSpanBounds(targetSpan, rect);
-      final details = MzTreeGuideDetails(
-        index: row.index,
-        info: info,
-        itemRect: rect,
-        gutterRect: gutter,
+      painter = cache.prepare(
         guides: guides,
-        previousInfo: prevInfo,
-        nextInfo: nextInfo,
-        hoveredIndex: hoveredIdx,
-        hoveredLevel: hoveredLvl,
-        activeIndex: guides.activeIndex,
-        activeLevel: guides.activeLevel,
-        glowProgress: glowProgress,
-        glowDirection: hl?.direction,
-        glowAnchorRatio: anchorRatio,
-        isHovered: hoveredIdx == row.index,
-        isActive: guides.activeIndex == row.index,
-        isBranchHovered: isItemHovered,
-        isBranchActive: isItemActive || condGlow,
-        textDirection: row.textDirection,
+        rowIndex: row.index,
+        itemCount: itemCount,
+        treeInfoAt: delegateTreeInfoAt,
+        hoveredIndex: hover?.index,
+        hoveredLevel: hover?.level,
+        hoveredSpan: hover?.span,
+        activeSpan: row.scope.activeGuideSpan,
+        glowProgress: progress,
         indent: indent,
-        startIndent: guides.startIndent,
         anchorX: anchorX,
-        anchorY: guides.anchorY,
-        anchorGap: guides.anchorGap,
-        branchRect: branchBounds,
-        gradientRect: band.rect,
-        highlightedLevelBits: bits,
-      );
-      canvas
-        ..save()
-        ..clipRect(rect);
-      try {
-        custom(canvas, gutter, details);
-      } finally {
-        canvas.restore();
-      }
-      return;
+        textDirection: row.textDirection,
+      )..moveTo(row.index, info);
+    } else {
+      oneShot = painter = MzTreeGuideRowPainter()
+        ..start(
+          guides,
+          first: row.index,
+          last: row.index,
+          itemCount: itemCount,
+          treeInfoAt: row.treeInfoAt,
+          hoveredIndex: hover?.index,
+          hoveredLevel: hover?.level,
+          hoveredSpan: hover?.span,
+          activeSpan: row.scope.activeGuideSpan,
+          glowProgress: progress,
+          indent: indent,
+          anchorX: anchorX,
+          textDirection: row.textDirection,
+        )
+        ..moveTo(row.index, info);
     }
-
-    // Paint built-in guides in cell-local coordinates so the cached resting
-    // gradient shader rect stays invariant across vertical and horizontal
-    // scroll frames (RenderMzTableRow is not a RepaintBoundary).
-    final localRect = Offset.zero & rect.size;
-    final localGutter = gutter.shift(-rect.topLeft);
-    final localBand = _continuousGradientBand(localRect, itemCount);
-    final localBranchBounds = targetSpan == null
-        ? localRect
-        : row.guideSpanBounds(targetSpan, localRect);
-
-    final details = MzTreeGuideDetails(
-      index: row.index,
-      info: info,
-      itemRect: localRect,
-      gutterRect: localGutter,
-      guides: guides,
-      previousInfo: prevInfo,
-      nextInfo: nextInfo,
-      hoveredIndex: hoveredIdx,
-      hoveredLevel: hoveredLvl,
-      activeIndex: guides.activeIndex,
-      activeLevel: guides.activeLevel,
-      glowProgress: glowProgress,
-      glowDirection: hl?.direction,
-      glowAnchorRatio: anchorRatio,
-      isHovered: hoveredIdx == row.index,
-      isActive: guides.activeIndex == row.index,
-      isBranchHovered: isItemHovered,
-      isBranchActive: isItemActive || condGlow,
-      textDirection: row.textDirection,
-      indent: indent,
-      startIndent: guides.startIndent,
-      anchorX: anchorX,
-      anchorY: guides.anchorY,
-      anchorGap: guides.anchorGap,
-      branchRect: localBranchBounds,
-      gradientRect: localBand.rect,
-      highlightedLevelBits: bits,
-    );
-
-    final needsClip =
-        guides.startIndent + info.depth * indent > localGutter.width;
-    canvas
-      ..save()
-      ..translate(rect.left, rect.top);
-    if (needsClip) canvas.clipRect(localRect);
-
+    if (painter.alwaysGlows) row.scope.onConditionalGuideGlow?.call();
+    row.inGlowingBranch = painter.isGlowing;
+    final place = isCustom ? rect : Offset.zero & rect.size;
+    final (branch, lineRect, anchorRatio) = _branchOf(painter, place, cache);
+    canvas.save();
+    if (!isCustom) canvas.translate(rect.left, rect.top);
+    if (isCustom || guides.startIndent + info.depth * indent > gutter.width) {
+      canvas.clipRect(place);
+    }
     Shader? activeShader;
     Shader? glowShader;
-    final linePaint = _guideLinePaint ??= Paint()..style = .stroke;
-    final glowPaint = _guideGlowPaint ??= Paint();
+    Shader? restingShader;
     try {
-      Shader? restingShader;
-      if (guides.gradient case final grad?) {
-        if (_cachedRestingGrad == grad &&
-            _cachedRestingRect == localBand.rect &&
-            _cachedRestingMirrored == localBand.mirrored) {
-          restingShader = _cachedRestingShader;
-        } else {
-          _cachedRestingShader?.dispose();
-          _cachedRestingGrad = grad;
-          _cachedRestingRect = localBand.rect;
-          _cachedRestingMirrored = localBand.mirrored;
-          final effectiveGrad = localBand.mirrored && grad is LinearGradient
-              ? LinearGradient(
-                  begin: grad.end,
-                  end: grad.begin,
-                  colors: grad.colors,
-                  stops: grad.stops,
-                  tileMode: grad.tileMode,
-                  transform: grad.transform,
-                )
-              : grad;
-          restingShader = _cachedRestingShader = effectiveGrad.createShader(
-            localBand.rect,
-          );
-        }
-      } else if (_cachedRestingShader != null) {
-        _disposeRestingShader();
-      }
-      final activeGrad = activeBits != 0 || condGlow
-          ? guides.activeGradient
-          : guides.hoverGradient;
-      final shaders = (bits != 0 || isItemHovered || isItemActive || condGlow)
-          ? MzTreeGuides.buildBranchShaders(
-              branchBounds: localBranchBounds,
-              highlight: hl,
-              glowProgress: glowProgress,
+      final band = isCustom || guides.gradient != null
+          ? _continuousGradientBand(place, itemCount)
+          : null;
+      if (!isCustom) {
+        restingShader = _guideShaderFor(
+          guides.gradient,
+          band?.rect ?? .zero,
+          resting: true,
+          mirrored: band?.mirrored ?? false,
+        );
+        final active = painter.hasActiveGuide || painter.alwaysGlows;
+        final hovered = painter.isInHoveredBranch;
+        if (active || hovered) {
+          final lineHl =
+              painter.alwaysGlows ||
+                  ((active ? hl?.traceOnActive : hl?.traceOnHover) ?? false)
+              ? hl
+              : null;
+          final activeGrad =
+              (active ? guides.activeGradient : guides.hoverGradient) ??
+              lineHl?.gradient;
+          activeShader = _guideShaderFor(activeGrad, lineRect, resting: false);
+          final glowActive = painter.followsActiveBranch || painter.alwaysGlows;
+          if (hl != null &&
+              (glowActive || (hovered && hl.traceOnHover)) &&
+              (hl.glowWidth == null || hl.glowWidth! > 0) &&
+              (hl.glowGradient != null ||
+                  (painter.isGlowing &&
+                      (hl.blurRadius > 0 || hl.glowWidth != null)))) {
+            glowShader = MzTreeGuides.buildBranchShaders(
+              branchBounds: branch,
+              highlight: hl.gradient == null ? hl : hl.copyWith(gradient: null),
+              glowProgress: progress,
               anchorRatio: anchorRatio,
-              axis: Axis.vertical,
-              baseColor: activeBits != 0 || condGlow
-                  ? (guides.activeColor ?? guides.color)
-                  : (guides.hoverColor ?? guides.color),
-              activeGradient: activeGrad,
-            )
-          : (activeShader: null, glowShader: null);
-      activeShader = shaders.activeShader;
-      glowShader = shaders.glowShader;
-
-      final nextBlur = hl?.blurRadius ?? -1;
-      if (_cachedGlowRadius != nextBlur) {
-        _cachedGlowRadius = nextBlur;
-        glowPaint.maskFilter = null;
+              axis: .vertical,
+              baseColor:
+                  (glowActive ? guides.activeColor : guides.hoverColor) ??
+                  guides.restingColor,
+            ).glowShader;
+          }
+        } else {
+          _guideShaderFor(null, .zero, resting: false);
+        }
+      } else {
+        clearGuides();
       }
-      guides.paintRowWithScratch(
-        canvas: canvas,
-        gutterRect: localGutter,
-        details: details,
-        linePaint: linePaint,
-        glowPaint: glowPaint,
-        scratchPath: _notePath,
+      painter.paint(
+        canvas,
+        place,
+        gutterRect: gutter.shift(place.topLeft - rect.topLeft),
+        branchRect: branch,
+        gradientRect: band?.rect ?? place,
+        glowAnchorRatio: anchorRatio,
         restingShader: restingShader,
-        glowShader: glowShader,
         activeShader: activeShader,
+        glowShader: glowShader,
       );
     } finally {
-      linePaint.shader = null;
-      glowPaint.shader = null;
-      activeShader?.dispose();
       glowShader?.dispose();
+      oneShot?.dispose();
       canvas.restore();
     }
   }
 
-  // Bitmask of guide levels belonging directly to this row (`0 .. 29`).
-  //
-  // Clamped to 30 levels (`1 << 0 .. 1 << 29`) so bit shifts stay unsigned
-  // and overflow-free across both Dart VM and JS/Web 32-bit integers; depths
-  // >= 30 paint resting guides without per-level highlight bitmasking.
-  static int _selfLevelBits(MzTreeItemInfo info, MzTreeGuideStyle style) {
-    if (style == MzTreeGuideStyle.thread) {
-      return info.depth < 30 ? (1 << info.depth) : 0;
+  (Rect, Rect, double) _branchOf(
+    MzTreeGuideRowPainter painter,
+    Rect place,
+    MzTableGuideCache? cache,
+  ) {
+    final (span, target) = painter.followsActiveBranch
+        ? (painter.activeSpan, row.treeGuides?.activeIndex)
+        : painter.alwaysGlows
+        ? (null, null)
+        : painter.isInHoveredBranch
+        ? (painter.hoveredSpan, row.scope.treeGuideHover?.index)
+        : painter.isInActiveBranch
+        ? (painter.activeSpan, row.treeGuides?.activeIndex)
+        : (null, null);
+    final lineSpan = painter.hasActiveGuide
+        ? painter.activeSpan
+        : !painter.alwaysGlows && painter.isInHoveredBranch
+        ? painter.hoveredSpan
+        : null;
+    Rect bounds((int, int)? s) {
+      if (s == null) return place;
+      final (ext, h) = (row.scope.table?.itemExtentBuilder, place.height);
+      double sum(int a, int b) => cache != null
+          ? cache.extentSum(ext: ext, span: s, from: a, to: b, fallback: h)
+          : (b <= a ? 0 : (b - a) * h);
+      return .fromLTRB(
+        place.left,
+        place.top - sum(s.$1, row.index),
+        place.right,
+        place.bottom + sum(row.index + 1, s.$2 + 1),
+      );
     }
-    if (info.depth <= 0) {
-      return info.connectsToNext ? 1 : 0;
-    }
-    if (style == MzTreeGuideStyle.rail) {
-      var bits = 0;
-      final limit = math.min(info.depth, 30);
-      for (var l = 0; l < limit; l++) {
-        bits |= 1 << l;
-      }
-      return bits;
-    }
-    final branchLevel = info.depth - 1;
-    return branchLevel < 30 ? (1 << branchLevel) : 0;
+
+    final branch = bounds(span);
+    return (
+      branch,
+      lineSpan == span ? branch : bounds(lineSpan),
+      span == null || target == null || span.$2 <= span.$1
+          ? 0.5
+          : (target - span.$1 + 0.5) / (span.$2 - span.$1 + 1),
+    );
   }
 
-  // Continuous positive-height content-space rect for resting
-  // [MzTreeGuides.gradient] so vertical gradients flow seamlessly across
-  // adjacent rows without per-row banding or invalidating row
-  // `RepaintBoundary` caches during scroll.
-  ({Rect rect, bool mirrored}) _continuousGradientBand(
-    Rect rect,
-    int itemCount,
-  ) {
-    final vctx = row.guideVerticalContext;
-    if (vctx == null || rect.height <= 0) {
-      return (rect: rect, mirrored: false);
+  ({Rect rect, bool mirrored}) _continuousGradientBand(Rect r, int itemCount) {
+    double? band;
+    for (
+      var (n, up) = (row as RenderObject, row.parent);
+      up != null;
+      n = up, up = up.parent
+    ) {
+      if (up is! RenderSliver) continue;
+      if (up.childScrollOffset(n) != null) {
+        final p = up.constraints.viewportMainAxisExtent;
+        band = p.isFinite && p > 0 ? p : 600.0;
+      }
+      break;
     }
-    final total = itemCount * rect.height;
-    final band = vctx.viewportExtent;
+    if (band == null || r.height <= 0) return (rect: r, mirrored: false);
+    final total = itemCount * r.height;
     if (total <= band && total > 0) {
-      final top = rect.top - row.index * rect.height;
+      final top = r.top - row.index * r.height;
       return (
-        rect: Rect.fromLTRB(rect.left, top, rect.right, top + total),
+        rect: .fromLTRB(r.left, top, r.right, top + total),
         mirrored: false,
       );
     }
-    final rowPos = math.max<double>(0, row.index * rect.height);
-    final tile = rowPos ~/ band;
-    final inTile = rowPos - tile * band;
-    final top = rect.top - inTile;
+    final pos = math.max<double>(0, row.index * r.height);
+    final tile = pos ~/ band;
+    final top = r.top - (pos - tile * band);
     return (
-      rect: Rect.fromLTRB(rect.left, top, rect.right, top + band),
+      rect: .fromLTRB(r.left, top, r.right, top + band),
       mirrored: tile.isOdd,
     );
   }
 
   void _paintGlyph(
-    Canvas canvas,
+    Canvas c,
     Rect clip,
-    MzCachedParagraph glyph,
+    MzCachedParagraph g,
     double dx,
     bool mirror,
   ) {
-    final at = Offset(clip.left + dx, clip.center.dy - glyph.height / 2);
-    final overflows =
+    final at = Offset(clip.left + dx, clip.center.dy - g.height / 2);
+    final over =
         at.dx < clip.left ||
-        at.dx + glyph.width > clip.right + 0.5 ||
+        at.dx + g.width > clip.right + 0.5 ||
         at.dy < clip.top ||
-        at.dy + glyph.height > clip.bottom + 0.5;
-    if (!mirror && !overflows) return glyph.paint(canvas, at);
-    canvas.save();
-    if (overflows) canvas.clipRect(clip);
+        at.dy + g.height > clip.bottom + 0.5;
+    if (!mirror && !over) return g.paint(c, at);
+    c.save();
+    if (over) c.clipRect(clip);
     if (mirror) {
-      canvas
-        ..translate(at.dx + glyph.width, at.dy)
+      c
+        ..translate(at.dx + g.width, at.dy)
         ..scale(-1, 1);
-      glyph.paint(canvas, Offset.zero);
+      g.paint(c, .zero);
     } else {
-      glyph.paint(canvas, at);
+      g.paint(c, at);
     }
-    canvas.restore();
+    c.restore();
   }
 
-  // A placeholder row's skeleton bar in [cell]: a rounded bar inside its
-  // text padding, placed as the column aligns its text, of a length
-  // that varies by row and column but stays the same for each
-  // (`MzTableCellThemeData.placeholderColor`).
-  void _paintSkeleton(Canvas canvas, Rect rect, MzRowCell cell) {
+  void _paintSkeleton(Canvas c, Rect rect, MzRowCell cell) {
     final color = row.theme.cellTheme.placeholderColor;
     final inner = row.texts.paddingOf(cell).deflateRect(rect);
-    if (color == null || inner.width <= 0 || inner.height <= 0) return;
-    final id = cell.column.id;
-    final fraction = 0.45 + (row.index * 31 + id.hashCode).abs() % 40 / 100;
-    final alignX = cell.column.textAlignment.resolve(row.textDirection).x;
-    final height = math.min(10, inner.height * 0.4).toDouble();
-    final width = inner.width * fraction;
-    final left = inner.left + (inner.width - width) * (alignX + 1) / 2;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(left, inner.center.dy - height / 2, width, height),
-        Radius.circular(height / 2),
+    if (color == null || inner.isEmpty) return;
+    final frac =
+        0.45 + (row.index * 31 + cell.column.id.hashCode).abs() % 40 / 100;
+    final ax = row.texts.alignOf(cell.column.textAlignment).$1;
+    final (h, w) = (
+      math.min<double>(10, inner.height * 0.4),
+      inner.width * frac,
+    );
+    c.drawRRect(
+      .fromRectAndRadius(
+        .fromLTWH(
+          inner.left + (inner.width - w) * (ax + 1) / 2,
+          inner.center.dy - h / 2,
+          w,
+          h,
+        ),
+        .circular(h / 2),
       ),
       _fill..color = color,
     );
   }
 
-  // The frame of a cell's validation [result], in the color of its
-  // severity (`MzTableCellThemeData.errorColor`, `warningColor`,
-  // `infoColor`).
-  void _paintValidation(Canvas canvas, Rect rect, MzValidation result) {
+  /// Paints the validation severity border around [rect] for [result].
+  void paintValidation(Canvas c, Rect rect, MzValidation result) {
     final cells = row.theme.cellTheme;
     final color = switch (result.severity) {
       .error => cells.errorColor,
       .warning => cells.warningColor,
       .info => cells.infoColor,
     };
-    if (color == null || rect.width < 2 || rect.height < 2) return;
-    canvas.drawRect(
-      rect.deflate(1),
-      _stroke
-        ..color = color
-        ..strokeWidth = 1.5,
-    );
+    if (color != null && rect.width >= 2 && rect.height >= 2) {
+      c.drawRect(
+        rect.deflate(1),
+        _stroke
+          ..color = color
+          ..strokeWidth = 1.5,
+      );
+    }
   }
 
   /// Paints the non-blocking saving indicator inside [rect] according to the
   /// active `MzTableEditing` / `MzTableCellThemeData` saving configuration.
   void paintSaving(Canvas canvas, Rect rect) {
     if (rect.width <= 2 || rect.height <= 2) return;
-    final cells = row.theme.cellTheme;
-    final customPainter = row.edits?.savingPainter ?? cells.savingPainter;
-    final style =
-        row.edits?.savingStyle ?? cells.savingStyle ?? MzCellSavingStyle.line;
+    final (cells, edits) = (row.theme.cellTheme, row.edits);
+    final custom = edits?.savingPainter ?? cells.savingPainter;
+    final style = edits?.savingStyle ?? cells.savingStyle ?? .line;
     final color = cells.savingColor ?? const Color(0xFF000000);
-    final reducedMotion = row.savingReducedMotion;
-    final progress = reducedMotion ? 0.0 : (row.saving?.value ?? 0.0);
-    if (customPainter != null) {
-      customPainter(canvas, rect, progress, color, row.textDirection);
-      return;
+    final rm = row.scope.savingReducedMotion;
+    final p = rm ? 0.0 : (row.scope.saving?.value ?? 0.0);
+    if (custom != null) {
+      return custom(canvas, rect, p, color, row.textDirection);
     }
+    Rect box(double fb) {
+      final r = rect.deflate(
+        math.min<double>(4, math.min(rect.width, rect.height) * 0.15),
+      );
+      final d = math.min(cells.savingSize ?? fb, math.min(r.width, r.height));
+      return (cells.savingAlignment ?? AlignmentDirectional.topEnd)
+          .resolve(row.textDirection)
+          .inscribe(.square(d), r);
+    }
+
     switch (style) {
-      case MzCellSavingStyle.none:
+      case .none:
         return;
-      case MzCellSavingStyle.line:
-        final thickness = math.min(cells.savingThickness ?? 2.0, rect.height);
-        final resolved = (cells.savingAlignment ?? Alignment.bottomCenter)
-            .resolve(row.textDirection);
-        final y = resolved.y < 0 ? rect.top : rect.bottom - thickness;
-        if (reducedMotion) {
-          canvas.drawRect(
-            Rect.fromLTWH(rect.left, y, rect.width, thickness),
-            _fill..color = color.withValues(alpha: 0.45),
-          );
-          return;
-        }
+      case .line:
+        final t = math.min(cells.savingThickness ?? 2.0, rect.height);
+        final y =
+            (cells.savingAlignment ?? Alignment.bottomCenter)
+                    .resolve(row.textDirection)
+                    .y <
+                0
+            ? rect.top
+            : rect.bottom - t;
         canvas.drawRect(
-          Rect.fromLTWH(rect.left, y, rect.width, thickness),
-          _fill..color = color.withValues(alpha: 0.16),
+          .fromLTWH(rect.left, y, rect.width, t),
+          _fill..color = color.withValues(alpha: rm ? 0.45 : 0.16),
         );
-        final barWidth = rect.width * 0.35;
-        final travel = rect.width + barWidth;
-        final start = row.rtl
-            ? rect.right - progress * travel
-            : rect.left - barWidth + progress * travel;
-        final barLeft = start.clamp(rect.left, rect.right);
-        final barRight = (start + barWidth).clamp(rect.left, rect.right);
-        if (barRight > barLeft) {
-          canvas.drawRect(
-            Rect.fromLTRB(barLeft, y, barRight, y + thickness),
-            _fill..color = color,
+        if (rm) return;
+        final bw = rect.width * 0.35;
+        final s = row.rtl
+            ? rect.right - p * (rect.width + bw)
+            : rect.left - bw + p * (rect.width + bw);
+        final (l, r) = (
+          s.clamp(rect.left, rect.right),
+          (s + bw).clamp(rect.left, rect.right),
+        );
+        if (r > l) {
+          canvas.drawRect(.fromLTRB(l, y, r, y + t), _fill..color = color);
+        }
+      case .shimmer:
+        if (rm) {
+          return canvas.drawRect(
+            rect,
+            _fill..color = color.withValues(alpha: 0.10),
           );
         }
-      case MzCellSavingStyle.shimmer:
-        if (reducedMotion) {
-          canvas.drawRect(rect, _fill..color = color.withValues(alpha: 0.10));
-          return;
-        }
-        final center = row.rtl ? 1.5 - progress * 2.0 : -0.5 + progress * 2.0;
-        final shader = LinearGradient(
-          begin: Alignment(center - 0.5, 0),
-          end: Alignment(center + 0.5, 0),
-          colors: [
-            color.withValues(alpha: 0),
-            color.withValues(alpha: 0.18),
-            color.withValues(alpha: 0),
-          ],
-        ).createShader(rect);
-        final paint = _fill..shader = shader;
-        canvas.drawRect(rect, paint);
-        paint.shader = null;
-        shader.dispose();
-      case MzCellSavingStyle.spinner:
-        final insetPad = math.min<double>(
-          4,
-          math.min(rect.width, rect.height) * 0.15,
+        final c = row.rtl ? 1.5 - p * 2.0 : -0.5 + p * 2.0;
+        final z = color.withValues(alpha: 0);
+        _paintShader(
+          canvas,
+          rect,
+          LinearGradient(
+            begin: Alignment(c - 0.5, 0),
+            end: Alignment(c + 0.5, 0),
+            colors: [z, color.withValues(alpha: 0.18), z],
+          ),
         );
-        final inset = rect.deflate(insetPad);
-        final diameter = math.min(
-          cells.savingSize ?? 12.0,
-          math.min(inset.width, inset.height),
-        );
-        final box = (cells.savingAlignment ?? AlignmentDirectional.topEnd)
-            .resolve(row.textDirection)
-            .inscribe(Size.square(diameter), inset);
-        final strokeW = math.min(cells.savingThickness ?? 2.0, diameter * 0.4);
-        final track = _stroke
+      case .spinner:
+        final b = box(12);
+        final tr = _stroke
           ..color = color.withValues(alpha: 0.2)
-          ..strokeWidth = strokeW
-          ..strokeCap = StrokeCap.round;
-        canvas.drawOval(box, track);
-        final startAngle = reducedMotion
-            ? -math.pi / 2
-            : progress * math.pi * 2 - math.pi / 2;
-        canvas.drawArc(
-          box,
-          startAngle,
-          math.pi * 1.35,
-          false,
-          _stroke
-            ..color = color
-            ..strokeWidth = strokeW
-            ..strokeCap = StrokeCap.round,
-        );
-        _stroke.strokeCap = StrokeCap.butt;
-      case MzCellSavingStyle.dot:
-        final insetPad = math.min<double>(
-          4,
-          math.min(rect.width, rect.height) * 0.15,
-        );
-        final inset = rect.deflate(insetPad);
-        final diameter = math.min(
-          cells.savingSize ?? 6.0,
-          math.min(inset.width, inset.height),
-        );
-        final box = (cells.savingAlignment ?? AlignmentDirectional.topEnd)
-            .resolve(row.textDirection)
-            .inscribe(Size.square(diameter), inset);
-        final alpha = reducedMotion
+          ..strokeWidth = math.min(cells.savingThickness ?? 2.0, b.width * 0.4)
+          ..strokeCap = .round;
+        canvas
+          ..drawOval(b, tr)
+          ..drawArc(
+            b,
+            (rm ? 0 : p * math.pi * 2) - math.pi / 2,
+            math.pi * 1.35,
+            false,
+            tr..color = color,
+          );
+        _stroke.strokeCap = .butt;
+      case .dot:
+        final a = rm
             ? 0.75
-            : 0.35 + 0.65 * (0.5 - 0.5 * math.cos(progress * math.pi * 2));
-        canvas.drawOval(box, _fill..color = color.withValues(alpha: alpha));
+            : 0.35 + 0.65 * (0.5 - 0.5 * math.cos(p * math.pi * 2));
+        canvas.drawOval(box(6), _fill..color = color.withValues(alpha: a));
     }
   }
 
-  void _paintSideEdges(
-    Canvas canvas,
-    Rect rect,
-    BorderSide side, {
+  void _paintEdges(
+    Canvas c,
+    Rect r,
+    BorderSide s, {
     bool top = true,
     bool bottom = true,
     bool left = true,
     bool right = true,
+    bool dashed = false,
   }) {
-    if (side.style == .none || side.width <= 0) return;
+    if (s.style == .none || s.width <= 0) return;
     final p = _stroke
-      ..color = side.color
-      ..strokeWidth = side.width;
-    final out = side.strokeOutset;
-    final m = (side.strokeInset - out) / 2;
-    if (top && bottom && left && right) {
-      return canvas.drawRect(rect.deflate(m), p);
+      ..color = s.color
+      ..strokeWidth = s.width;
+    final (out, m) = (s.strokeOutset, (s.strokeInset - s.strokeOutset) / 2);
+    if (!dashed && top && bottom && left && right) {
+      return c.drawRect(r.deflate(m), p);
     }
-    final (l, t, r, b) = (
-      rect.left - out,
-      rect.top - out,
-      rect.right + out,
-      rect.bottom + out,
+    final (l, t, ri, b) = (
+      r.left - out,
+      r.top - out,
+      r.right + out,
+      r.bottom + out,
     );
-    void seg(double x1, double y1, double x2, double y2) =>
-        canvas.drawLine(Offset(x1, y1), Offset(x2, y2), p);
-    if (top) seg(l, rect.top + m, r, rect.top + m);
-    if (bottom) seg(l, rect.bottom - m, r, rect.bottom - m);
-    if (left) seg(rect.left + m, t, rect.left + m, b);
-    if (right) seg(rect.right - m, t, rect.right - m, b);
-  }
+    void seg(double x1, double y1, double x2, double y2) {
+      if (!dashed) return c.drawLine(Offset(x1, y1), Offset(x2, y2), p);
+      final (dx, dy) = (x2 - x1, y2 - y1);
+      final tot = math.sqrt(dx * dx + dy * dy);
+      if (tot <= 0) return;
+      for (var d = 0.0; d < tot; d += 7) {
+        final e = math.min(d + 4, tot);
+        c.drawLine(
+          Offset(x1 + dx * d / tot, y1 + dy * d / tot),
+          Offset(x1 + dx * e / tot, y1 + dy * e / tot),
+          p,
+        );
+      }
+    }
 
-  void _drawDashedLine(Canvas canvas, Offset a, Offset b, Paint paint) {
-    const dash = 4.0;
-    const gap = 3.0;
-    final dx = b.dx - a.dx;
-    final dy = b.dy - a.dy;
-    final total = math.sqrt(dx * dx + dy * dy);
-    if (total <= 0) return;
-    final (ux, uy) = (dx / total, dy / total);
-    for (var d = 0.0; d < total; d += dash + gap) {
-      final end = math.min(d + dash, total);
-      canvas.drawLine(
-        Offset(a.dx + ux * d, a.dy + uy * d),
-        Offset(a.dx + ux * end, a.dy + uy * end),
-        paint,
-      );
-    }
-  }
-
-  void _paintDashedEdges(
-    Canvas canvas,
-    Rect rect,
-    Color color, {
-    required bool top,
-    required bool bottom,
-    required bool left,
-    required bool right,
-  }) {
-    const w = 1.5;
-    const m = w / 2;
-    final paint = _stroke
-      ..color = color
-      ..strokeWidth = w;
-    if (top) {
-      _drawDashedLine(
-        canvas,
-        Offset(rect.left, rect.top + m),
-        Offset(rect.right, rect.top + m),
-        paint,
-      );
-    }
-    if (bottom) {
-      _drawDashedLine(
-        canvas,
-        Offset(rect.left, rect.bottom - m),
-        Offset(rect.right, rect.bottom - m),
-        paint,
-      );
-    }
-    if (left) {
-      _drawDashedLine(
-        canvas,
-        Offset(rect.left + m, rect.top),
-        Offset(rect.left + m, rect.bottom),
-        paint,
-      );
-    }
-    if (right) {
-      _drawDashedLine(
-        canvas,
-        Offset(rect.right - m, rect.top),
-        Offset(rect.right - m, rect.bottom),
-        paint,
-      );
-    }
+    if (top) seg(l, r.top + m, ri, r.top + m);
+    if (bottom) seg(l, r.bottom - m, ri, r.bottom - m);
+    if (left) seg(r.left + m, t, r.left + m, b);
+    if (right) seg(r.right - m, t, r.right - m, b);
   }
 
   /// The range's outline along the edges of the cell at place [at] in
@@ -1271,50 +1188,49 @@ final class MzRowCellPainter {
   }) {
     final ring = marks.focusRing;
     if (row.role == .header) {
-      if (cursorHere && ring != null) _paintSideEdges(canvas, rect, ring);
+      if (cursorHere && ring != null) _paintEdges(canvas, rect, ring);
       return;
     }
     if (_passFillPreview case (final r0, final r1, final c0, final c1)
         when row.index >= r0 && row.index <= r1 && end >= c0 && at <= c1) {
-      final accent = marks.fillHandleColor ?? marks.rangeBorder?.color;
-      if (accent != null) {
-        if (!marks.isSelectedIn(
-          row.index,
-          at,
-          _passLeaves!,
-          _passRects!,
-          end: end,
-        )) {
-          final tint = marks.selectedColor ?? accent.withValues(alpha: 0.14);
-          canvas.drawRect(rect, _fill..color = tint);
+      if (marks.fillHandleColor ?? marks.rangeBorder?.color case final acc?) {
+        if (!row.isRowEnabled ||
+            !marks.isSelectedIn(
+              row.index,
+              at,
+              _passLeaves!,
+              _passRects!,
+              end: end,
+            )) {
+          canvas.drawRect(
+            rect,
+            _fill..color = marks.selectedColor ?? acc.withValues(alpha: 0.14),
+          );
         }
-        final top = row.index == r0;
-        final bottom = row.index == r1;
-        final lead = at <= c0;
-        final trail = end >= c1;
-        if (top || bottom || lead || trail) {
-          _paintDashedEdges(
+        final (t, b, ld, tr) = (
+          row.index == r0,
+          row.index == r1,
+          at <= c0,
+          end >= c1,
+        );
+        if (t || b || ld || tr) {
+          _paintEdges(
             canvas,
             rect,
-            accent,
-            top: top,
-            bottom: bottom,
-            left: row.rtl ? trail : lead,
-            right: row.rtl ? lead : trail,
+            BorderSide(color: acc, width: 1.5),
+            top: t,
+            bottom: b,
+            left: row.rtl ? tr : ld,
+            right: row.rtl ? ld : tr,
+            dashed: true,
           );
         }
       }
     }
     if (marks.rangeBorder case final side? when side.width > 0) {
-      final e = marks.rangeEdgesIn(
-        row.index,
-        at,
-        _passLeaves!,
-        _passRects!,
-        end: end,
-      );
+      final e = marks.rangeEdgesIn(row.index, at, _passRects!, end: end);
       if (e.top || e.bottom || e.left || e.right) {
-        _paintSideEdges(
+        _paintEdges(
           canvas,
           rect,
           side,
@@ -1325,14 +1241,18 @@ final class MzRowCellPainter {
         );
       }
     }
-    if (cursorHere && ring != null) _paintSideEdges(canvas, rect, ring);
+    if (cursorHere && ring != null) _paintEdges(canvas, rect, ring);
     if (marks.fillHandleColor case final color?) {
       if (_passFill case (final hRow, final place)
           when hRow == row.index && place >= at && place <= end) {
         const s = MzCursorRangeMarks.fillHandleSize;
-        final x = row.rtl ? rect.left : rect.right - s;
         canvas.drawRect(
-          Rect.fromLTWH(x, rect.bottom - s, s, s),
+          .fromLTWH(
+            row.rtl ? rect.left : rect.right - s,
+            rect.bottom - s,
+            s,
+            s,
+          ),
           _fill..color = color,
         );
       }
@@ -1345,119 +1265,111 @@ final class MzRowCellPainter {
   void _paintColumnHighlight(MzCanvasOf canvas, Rect rect, MzRowCell cell) {
     final style = cell.columnStyle;
     if (style == null) return;
-    final hovered = row.hoveredTableColumn == cell.column.id;
-    final resolved = style.decoration?.resolve(
-      hovered ? const {WidgetState.hovered} : const <WidgetState>{},
+    final res = style.decoration?.resolve(
+      row.hoveredTableColumn == cell.column.id
+          ? const {WidgetState.hovered}
+          : const {},
     );
-    if (!style.highlighted && resolved == null) return;
-    final decoration =
-        resolved ??
+    if (!style.highlighted && res == null) return;
+    final dec =
+        res ??
         row.theme.cellTheme.highlightedColumnDecoration ??
         MzRowDecoration(
           color:
-              ((cell.textStyle ?? row.textStyle).color ??
+              ((cell.textStyle ?? row.scope.textStyle).color ??
                       const Color(0xff000000))
                   .withValues(alpha: 0.08),
         );
-    var target = rect;
-    if (cell.ids.length > 1) {
-      final w = row.solution?.widthById[cell.column.id];
-      if (w != null && w < rect.width) {
-        final x = row.rtl ? rect.right - w : rect.left;
-        target = Rect.fromLTWH(x, rect.top, w, rect.height);
-      }
-    }
-    _paintDecorationIn(canvas, target, decoration);
+    final w = cell.ids.length > 1
+        ? row.solution?.widthById[cell.column.id]
+        : null;
+    _paintDecorationIn(
+      canvas,
+      w != null && w < rect.width
+          ? .fromLTWH(
+              row.rtl ? rect.right - w : rect.left,
+              rect.top,
+              w,
+              rect.height,
+            )
+          : rect,
+      dec,
+    );
   }
 
-  // The marker of a cell with a note: a small triangle in its top end
-  // corner, in the theme's note colour.
-  void _paintNoteMarker(MzCanvasOf canvas, Rect rect) {
+  /// Paints a cell's note corner triangle inside [rect].
+  void paintNoteMarker(MzCanvasOf canvas, Rect rect) {
     final color = row.theme.cellTheme.noteMarkerColor;
-    if (color == null) return;
-    final side = math.min<double>(6, math.min(rect.width, rect.height));
+    final side = color == null
+        ? 0.0
+        : math.min<double>(6, math.min(rect.width, rect.height));
     if (side <= 0) return;
     final x = row.rtl ? rect.left : rect.right;
-    final inward = row.rtl ? side : -side;
     _notePath
       ..reset()
       ..moveTo(x, rect.top)
-      ..lineTo(x + inward, rect.top)
+      ..lineTo(x + (row.rtl ? side : -side), rect.top)
       ..lineTo(x, rect.top + side)
       ..close();
-    canvas().drawPath(_notePath, _fill..color = color);
+    canvas().drawPath(_notePath, _fill..color = color!);
   }
 
-  // The flash of [cell], faded by the table's flash, over the cell's
-  // background and under its text.
   void _paintFlash(Canvas canvas, Rect rect, MzRowCell cell) {
-    final t = row.flash?.value ?? 1;
-    final key = row.markKey;
-    final id = cell.column.id;
+    final (t, key, id) = (
+      row.scope.flash?.value ?? 1,
+      row.markKey,
+      cell.column.id,
+    );
     if (t >= 1 ||
         key == null ||
-        !row.marks!.markedColumns.contains(id) ||
-        !row.marks!.flashesAt(key, id)) {
+        !row.scope.marks!.markedColumns.contains(id) ||
+        !row.scope.marks!.flashesAt(key, id)) {
       return;
     }
-    final color = row.theme.cellTheme.flashColor ?? const Color(0x3D2196F3);
-    canvas.drawRect(
-      rect,
-      _fill..color = color.withValues(alpha: color.a * (1 - t)),
-    );
+    final c = row.theme.cellTheme.flashColor ?? const Color(0x3D2196F3);
+    canvas.drawRect(rect, _fill..color = c.withValues(alpha: c.a * (1 - t)));
   }
 
-  void _drawVLine(Canvas c, double x, double top, double bottom, BorderSide s) {
-    c.drawLine(
-      Offset(x, top),
-      Offset(x, bottom),
-      _stroke
-        ..color = s.color
-        ..strokeWidth = s.width,
-    );
-  }
+  void _drawVLine(Canvas c, double x, double top, double bot, BorderSide s) =>
+      c.drawLine(
+        Offset(x, top),
+        Offset(x, bot),
+        _stroke
+          ..color = s.color
+          ..strokeWidth = s.width,
+      );
 
-  // The line at the trailing edge of [cell] (`MzTableBorder.column`, or
-  // the own [MzColumn.divider] of the last column the cell covers).
-  void _paintColumnLine(
-    MzCanvasOf canvas,
-    Rect rect,
-    Offset offset,
-    MzRowCell cell,
-  ) {
-    final border = row.theme.border;
+  void _paintColLineAt(Canvas c, Rect r, Offset offset, MzRowCell cell) {
+    final b = row.theme.border;
     final last = cell.ids.isEmpty
         ? cell.column
         : row.plan.columnById(cell.ids.last) ?? cell.column;
-    final side = last.divider ?? border?.column;
-    if (side == null || side.style == .none || rect.width <= 0) {
-      return;
-    }
-    final solution = row.solution!;
-    if (!(border?.columnAtRegionEnds ?? true) &&
-        solution.regionEndIds.contains(last.id)) {
+    final side = last.divider ?? b?.column;
+    if (side == null || side.style == .none || r.width <= 0) return;
+    final (s, rtl) = (row.solution!, row.rtl);
+    final half = side.width / 2;
+    if (!(b?.columnAtRegionEnds ?? true) && s.regionEndIds.contains(last.id)) {
       if (cell.region == .trailingScrollArea &&
-          solution.trailingPinnedWidth > solution.trailingScrollAreaWidth) {
-        final area = row.regionRect(solution, .trailingScrollArea);
-        final x = row.rtl
-            ? area.left + side.width / 2
-            : area.right - side.width / 2;
-        _drawVLine(canvas(), offset.dx + x, rect.top, rect.bottom, side);
+          s.trailingPinnedWidth > s.trailingScrollAreaWidth) {
+        final a = row.regionRect(s, .trailingScrollArea);
+        _drawVLine(
+          c,
+          offset.dx + (rtl ? a.left + half : a.right - half),
+          r.top,
+          r.bottom,
+          side,
+        );
       }
-      if (!(border?.columnBeforeGap ?? false) ||
-          _gapAfter(solution, last.id) <= 0.5) {
+      if (!(b?.columnBeforeGap ?? false) || _gapAfter(s, last.id) <= 0.5) {
         return;
       }
     }
-    final edge = row.rtl ? rect.left - offset.dx : rect.right - offset.dx;
-    if (!(border?.outerColumns ?? false) &&
-        (row.rtl ? edge <= 0.5 : edge >= row.size.width - 0.5)) {
+    final edge = (rtl ? r.left : r.right) - offset.dx;
+    if (!(b?.outerColumns ?? false) &&
+        (rtl ? edge <= 0.5 : edge >= row.size.width - 0.5)) {
       return;
     }
-    final x = row.rtl
-        ? rect.left + side.width / 2
-        : rect.right - side.width / 2;
-    _drawVLine(canvas(), x, rect.top, rect.bottom, side);
+    _drawVLine(c, rtl ? r.left + half : r.right - half, r.top, r.bottom, side);
   }
 
   // The blank space a region leaves after its last column [id]
@@ -1485,22 +1397,11 @@ final class MzRowCellPainter {
     Rect rect,
     MzRowDecoration? dec,
   ) {
-    if (dec == null || (dec.gradient == null && dec.color == null)) return;
+    if (dec == null) return;
     final target = dec.scope is MzScopeFull
         ? rect
         : rect.intersect(_scopeRect(offset, dec.scope));
-    if (target.isEmpty) return;
-    final p = _fill
-      ..blendMode = dec.blendMode ?? .srcOver
-      ..color = dec.color ?? const Color(0xff000000)
-      ..shader = dec.gradient?.createShader(
-        target,
-        textDirection: row.textDirection,
-      );
-    canvas().drawRect(target, p);
-    p
-      ..shader = null
-      ..blendMode = .srcOver;
+    if (!target.isEmpty) _paintFill(canvas, target, dec);
   }
 
   // Paints the opaque backing, row decoration fill, and active row state
@@ -1512,35 +1413,18 @@ final class MzRowCellPainter {
     Rect rect,
     Set<WidgetState> rowStates,
   ) {
-    final role = row.role;
-    final t = row.theme;
-    final isHeader = role == .header || role == .band || role == .filter;
-    final tokens = t.tokens ?? MzTableTokens.fallback;
-    canvas().drawRect(rect, _fill..color = t.opaqueFill(tokens));
-    final isData = role == .data || role == .placeholder;
-    final rowStyle = row.rowStyle;
-    _paintDecorationFill(canvas, offset, rect, switch (role) {
-      .data || .placeholder =>
-        rowStyle?.decoration?.resolve(rowStates) ??
-            (row.index.isOdd ? t.stripeDecoration : null) ??
-            t.rowBase,
-      .header => row.decoration ?? t.headerTheme?.decoration,
-      .band =>
-        row.decoration ?? t.bandTheme?.decoration ?? t.headerTheme?.decoration,
-      .footer => row.decoration ?? t.footerTheme?.decoration,
-      .group => row.decoration ?? t.groupTheme?.decoration,
-      .filter =>
-        row.decoration ??
-            t.filterRowTheme?.decoration ??
-            t.headerTheme?.decoration,
-      .custom => row.decoration ?? t.rowBase,
-    });
-    if (!isHeader) {
-      if (t.pinTheme.fill case final pinFill?) {
-        canvas().drawRect(rect, _fill..color = pinFill);
+    final (role, t, rs) = (row.role, row.theme, row.rowStyle);
+    canvas().drawRect(
+      rect,
+      _fill..color = t.opaqueFill(t.tokens ?? MzTableTokens.fallback),
+    );
+    _paintDecorationFill(canvas, offset, rect, _baseDecoration(rs, rowStates));
+    if (role != .header && role != .band && role != .filter) {
+      if (t.pinTheme.fill case final f?) {
+        canvas().drawRect(rect, _fill..color = f);
       }
     }
-    if (isData) {
+    if (role == .data || role == .placeholder) {
       if (rowStates.isNotEmpty ||
           (rowStates is MzTableStates && rowStates.tableStates.isNotEmpty)) {
         _paintRowStateTints(canvas(), rect, rowStates);
@@ -1549,22 +1433,10 @@ final class MzRowCellPainter {
         canvas,
         offset,
         rect,
-        rowStyle?.overlay?.resolve(rowStates),
+        rs?.overlay?.resolve(rowStates),
       );
-    } else if (role == .group && row.rowFocused) {
-      _paintDecorationFill(
-        canvas,
-        offset,
-        rect,
-        t.rowDecorationFor(WidgetState.focused),
-      );
-    } else if (role == .custom && row.mouseOver) {
-      _paintDecorationFill(
-        canvas,
-        offset,
-        rect,
-        t.rowDecorationFor(WidgetState.hovered),
-      );
+    } else {
+      _paintDecorationFill(canvas, offset, rect, _nonDataState(role));
     }
   }
 
@@ -1583,26 +1455,28 @@ final class MzRowCellPainter {
     MzColumnSolution s,
     MzTableStates rowStates,
   ) {
-    final border = row.theme.border;
-    final fill = row.theme.cellTheme.rowSpanColor;
-    if (border == null || fill == null || row.geometry == null) return;
-    final top = row.lines?.top ?? border.rowTop;
-    final bottom = row.lines?.bottom ?? border.row;
-    final marks = row.cursorMarks;
-    final cellSelectColor = row.theme.cellTheme.colorFor(WidgetState.selected);
+    final (b, fill) = (row.theme.border, row.theme.cellTheme.rowSpanColor);
+    if (b == null || fill == null || row.geometry == null) return;
+    final (top, bot, marks, selColor) = (
+      row.raw.lines?.top ?? b.rowTop,
+      row.raw.lines?.bottom ?? b.row,
+      row.cursorMarks,
+      row.theme.cellTheme.colorFor(WidgetState.selected),
+    );
     for (final cell in row.windowCells) {
       if (!cell.joinsUp && !cell.joinsDown) continue;
       final rect = row.cellRect(offset, cell);
       if (rect == null) continue;
-      final region = cell.region;
-      final plain = region == .leading || region == .trailing;
-      final canvas = canvasOf()..save();
-      if (!plain) canvas.clipRect(row.clipOf(s, region).shift(offset));
-      final at = marks != null && _passRects != null && cellSelectColor != null
+      final c = canvasOf()..save();
+      if (cell.region != .leading && cell.region != .trailing) {
+        c.clipRect(row.clipOf(s, cell.region).shift(offset));
+      }
+      final at = marks != null && _passRects != null && selColor != null
           ? (_passIndex?[cell.column.id] ?? -1)
           : -1;
-      final cellSelected =
+      final sel =
           at >= 0 &&
+          !rowStates.contains(WidgetState.disabled) &&
           marks!.isSelectedIn(
             row.index,
             at,
@@ -1610,43 +1484,28 @@ final class MzRowCellPainter {
             _passRects!,
             end: row.lastPlaceOf(cell, at),
           );
-      void cover(Rect strip) {
-        canvas.drawRect(strip, _fill..color = fill);
-        _paintRowStateTints(canvas, strip, rowStates);
-        if (cellSelected) {
-          canvas.drawRect(strip, _fill..color = cellSelectColor!);
-        }
+      void cover(double y, double h) {
+        final strip = Rect.fromLTWH(rect.left, y, rect.width, h);
+        c.drawRect(strip, _fill..color = fill);
+        _paintRowStateTints(c, strip, rowStates);
+        if (sel) c.drawRect(strip, _fill..color = selColor!);
       }
 
-      if (cell.joinsUp && top != null) {
-        cover(.fromLTWH(rect.left, rect.top, rect.width, top.width));
+      if (cell.joinsUp && top != null) cover(rect.top, top.width);
+      if (cell.joinsDown && bot != null) {
+        cover(rect.bottom - bot.width, bot.width);
       }
-      if (cell.joinsDown && bottom != null) {
-        cover(
-          .fromLTWH(
-            rect.left,
-            rect.bottom - bottom.width,
-            rect.width,
-            bottom.width,
-          ),
-        );
-      }
-      canvas.restore();
+      c.restore();
     }
   }
 
-  void paintRowLines(MzCanvasOf canvasOf, Offset offset) {
+  void paintRowLinesDirect(Canvas canvas, Offset offset) {
     final b = row.theme.border;
     if (b == null) return;
+    final lines = row.raw.lines;
     var (top, bottom) = switch (row.role) {
-      .data || MzTableRowRole.group when row.lines != null => (
-        row.lines!.top,
-        row.lines!.bottom,
-      ),
-      .data || MzTableRowRole.group when b.skipFirst => (
-        row.index == 0 ? null : b.row,
-        null,
-      ),
+      .data || .group when lines != null => (lines.top, lines.bottom),
+      .data || .group when b.skipFirst => (row.index == 0 ? null : b.row, null),
       .data || .placeholder => (b.rowTop, b.row),
       .custom => (null, null),
       .group => (b.groupTop ?? b.rowTop, b.group ?? b.row),
@@ -1658,42 +1517,194 @@ final class MzRowCellPainter {
       .footer => (b.footer, b.footerBottom),
       .filter => (null, b.header),
     };
-    if (row.isFirstTrailingPinnedRow) {
-      top = b.pinned ?? b.row ?? top;
-    }
-    final rect = row.role == .data || row.role == .group
+    if (row.isFirstTrailingPinnedRow) top = b.pinned ?? b.row ?? top;
+    final r = row.role == .data || row.role == .group
         ? row.ownRect(offset)
         : offset & row.size;
-    _paintHorizSide(canvasOf, rect, top, atTop: true);
-    _paintHorizSide(canvasOf, rect, bottom, atTop: false);
-    final col = b.column;
-    if (b.outerColumns && col != null && col.style != .none) {
-      final half = col.width / 2;
-      _drawVLine(
-        canvasOf(),
-        row.rtl ? rect.right - half : rect.left + half,
-        rect.top,
-        rect.bottom,
-        col,
-      );
+    void hLine(BorderSide? s, double y) {
+      if (s != null && s.style != .none) {
+        canvas.drawRect(
+          .fromLTWH(r.left, y, r.width, s.width),
+          _fill..color = s.color,
+        );
+      }
     }
-  }
 
-  void _paintHorizSide(
-    MzCanvasOf canvasOf,
-    Rect rect,
-    BorderSide? side, {
-    required bool atTop,
-  }) {
-    if (side == null || side.style == .none) return;
-    final w = side.width;
-    canvasOf().drawRect(
-      .fromLTWH(rect.left, atTop ? rect.top : rect.bottom - w, rect.width, w),
-      _fill..color = side.color,
-    );
+    hLine(top, r.top);
+    hLine(bottom, r.bottom - (bottom?.width ?? 0));
+    if (b.outerColumns) {
+      if (b.column case final c? when c.style != .none) {
+        _drawVLine(
+          canvas,
+          row.rtl ? r.right - c.width / 2 : r.left + c.width / 2,
+          r.top,
+          r.bottom,
+          c,
+        );
+      }
+    }
   }
 }
 
 /// The canvas a row painter draws on, asked for only when it draws, so a
 /// row that draws nothing records no picture (`PaintingContext.canvas`).
 typedef MzCanvasOf = Canvas Function();
+
+/// Table-scoped cache for paint-only tree guides shared across all mounted
+/// rows via [MzTextCache.treeGuides].
+///
+/// Hoists one [MzTreeGuideRowPainter] plus cached visible-window branch
+/// bitmasks and variable-height extent prefix sums so painting N visible rows
+/// computes branch bits once per window/frame instead of per visible row.
+@internal
+final class MzTableGuideCache {
+  final MzTreeGuideRowPainter _painter = MzTreeGuideRowPainter();
+  int _version = 0;
+  int _startCount = 0;
+
+  /// Number of `MzTreeGuideRowPainter.start` calls performed by this cache,
+  /// exposed for regression tests.
+  @visibleForTesting
+  int get debugStartCount => _startCount;
+
+  int _preparedVersion = -1;
+  MzTreeGuides? _guides;
+  int _itemCount = -1;
+  int _first = 0;
+  int _last = -1;
+  int? _hoverIndex;
+  int? _hoverLevel;
+  (int, int)? _hoverSpan;
+  (int, int)? _activeSpan;
+  double _progress = double.nan;
+  double _indent = double.nan;
+  double _anchorX = double.nan;
+  TextDirection? _textDirection;
+
+  int _extentVersion = -1;
+  Object? _extentBuilder;
+  (int, int)? _extentSpan;
+  double _extentFallback = double.nan;
+  Float64List? _extentPrefix;
+
+  /// Invalidates cached branch bitmasks and extent prefix sums when tree
+  /// topology or row heights may have changed.
+  void invalidate() => _version++;
+
+  /// Prepares and returns the shared [MzTreeGuideRowPainter] covering
+  /// [rowIndex], recomputing branch bitmasks only when inputs change or
+  /// [rowIndex] falls outside the cached window.
+  MzTreeGuideRowPainter prepare({
+    required MzTreeGuides guides,
+    required int rowIndex,
+    required int itemCount,
+    required MzTreeItemInfo? Function(int index) treeInfoAt,
+    required int? hoveredIndex,
+    required int? hoveredLevel,
+    required (int, int)? hoveredSpan,
+    required (int, int)? activeSpan,
+    required double glowProgress,
+    required double indent,
+    required double anchorX,
+    required TextDirection textDirection,
+  }) {
+    final valid =
+        _preparedVersion == _version &&
+        _guides == guides &&
+        _itemCount == itemCount &&
+        rowIndex >= _first &&
+        rowIndex <= _last &&
+        _hoverIndex == hoveredIndex &&
+        _hoverLevel == hoveredLevel &&
+        _hoverSpan == hoveredSpan &&
+        _activeSpan == activeSpan &&
+        _progress == glowProgress &&
+        _indent == indent &&
+        _anchorX == anchorX &&
+        _textDirection == textDirection;
+    if (valid) return _painter;
+
+    final count = math.max(itemCount, rowIndex + 1);
+    final (first, last) = (
+      math.max(0, rowIndex - 48),
+      math.min(count - 1, rowIndex + 80),
+    );
+    _preparedVersion = _version;
+    _guides = guides;
+    _itemCount = itemCount;
+    _first = first;
+    _last = last;
+    _hoverIndex = hoveredIndex;
+    _hoverLevel = hoveredLevel;
+    _hoverSpan = hoveredSpan;
+    _activeSpan = activeSpan;
+    _progress = glowProgress;
+    _indent = indent;
+    _anchorX = anchorX;
+    _textDirection = textDirection;
+    _startCount++;
+    return _painter..start(
+      guides,
+      first: first,
+      last: last,
+      itemCount: count,
+      treeInfoAt: treeInfoAt,
+      hoveredIndex: hoveredIndex,
+      hoveredLevel: hoveredLevel,
+      hoveredSpan: hoveredSpan,
+      activeSpan: activeSpan,
+      glowProgress: glowProgress,
+      indent: indent,
+      anchorX: anchorX,
+      textDirection: textDirection,
+    );
+  }
+
+  /// Returns the sum of row extents for `[from, to)` inside [span] in O(1)
+  /// amortized time when [ext] is provided.
+  double extentSum({
+    required double? Function(int index)? ext,
+    required (int, int) span,
+    required int from,
+    required int to,
+    required double fallback,
+  }) {
+    if (to <= from) return 0;
+    if (ext == null) return (to - from) * fallback;
+    final (first, last) = span;
+    final len = last - first + 1;
+    if (from < first || to > last + 1 || len <= 0) {
+      var s = 0.0;
+      for (var i = from; i < to; i++) {
+        s += ext(i) ?? fallback;
+      }
+      return s;
+    }
+    if (_extentPrefix == null ||
+        _extentVersion != _version ||
+        !identical(_extentBuilder, ext) ||
+        _extentSpan != span ||
+        _extentFallback != fallback) {
+      final p = _extentPrefix = Float64List(len + 1);
+      var acc = 0.0;
+      for (var i = 0; i < len; i++) {
+        acc += ext(first + i) ?? fallback;
+        p[i + 1] = acc;
+      }
+      _extentVersion = _version;
+      _extentBuilder = ext;
+      _extentSpan = span;
+      _extentFallback = fallback;
+    }
+    return _extentPrefix![to - first] - _extentPrefix![from - first];
+  }
+
+  /// Releases retained painter resources and cached references.
+  void dispose() {
+    _painter.dispose();
+    _guides = null;
+    _extentBuilder = null;
+    _extentPrefix = null;
+    _preparedVersion = -1;
+  }
+}

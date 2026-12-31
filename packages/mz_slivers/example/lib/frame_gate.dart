@@ -45,6 +45,7 @@ import 'dart:ui' show FramePhase, FrameTiming;
 import 'package:flutter/gestures.dart' show Drag;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:mz_sliver_example/frame_gate_sections.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 
 @JS('mzFrameGate')
@@ -81,8 +82,7 @@ enum GateScene {
 
   /// The [grouped] list at a section near its top (rows 50 to 99): every
   /// frame collapses or expands that section (its 49 rows go or come back:
-  /// a new item count and data version; the list reads the rows it shows,
-  /// told each row's section start). The rows are keyed by item, as
+  /// a new item count and data version). The rows are keyed by item, as
   /// collection_view and mz_table key them: a key, a key lookup
   /// (`findChildIndexCallback`) and a content revision per item, so the
   /// rows below the section move without rebuilding.
@@ -137,24 +137,23 @@ final _version = ValueNotifier<int>(0);
 var _section = 0;
 var _collapsed = false;
 
+/// The sections of the scenes that have any, made before the frame that shows
+/// them, as an app makes them with its data.
+late GateSections _sections;
+
+GateSections _sectionsOf(int rows, {required bool headersDeclare}) =>
+    GateSections(
+      rows,
+      sectionRows: _sectionRows,
+      kindOf: _groupedKind,
+      itemExtent: _rowExtent,
+      headersDeclare: headersDeclare,
+      closed: _collapsed ? _section : null,
+    );
+
 /// The item (its index in the fully expanded list) at [index].
 int _itemAt(int index) =>
     _collapsed && index > _section ? index + _sectionRows - 1 : index;
-
-/// The index of [item], shown.
-int _indexOf(int item) =>
-    _collapsed && item > _section ? item - (_sectionRows - 1) : item;
-
-/// The section start of the row at [index]: its header's index, -1 for a
-/// top header.
-int _sectionOf(int index) {
-  final item = _itemAt(index);
-  final kind = _groupedKind(item);
-  if (kind.isHeader && kind.level == 0) return -1;
-  return _indexOf(
-    kind.isHeader ? item - item % 1000 : item - item % _sectionRows,
-  );
-}
 
 /// Where [key]'s item is now, or null while it is collapsed.
 int? _indexOfKey(Key key) {
@@ -220,7 +219,7 @@ Future<Map<String, Object?>> _run(
   // row counts in one page to compare their mounts; [rows] is the last).
   final sizes = mountRows.isEmpty ? List.filled(mounts, rows) : mountRows;
   for (var m = 0; m < sizes.length; m++) {
-    if (m > 0) await host.present(const SizedBox.shrink());
+    if (m > 0) await host.present(_nothing);
     final start = _nowMicros();
     // The edited section: its header and then its rows.
     _section = scene == GateScene.expandTop
@@ -229,7 +228,6 @@ Future<Map<String, Object?>> _run(
     await host.present(_scene(scene, sizes[m], controller, flutter: flutter));
     mountSpans.add((start, await _settle()));
   }
-  final firstFrameMs = (mountSpans.last.$2 - mountSpans.last.$1) / 1000;
   final position = controller.position;
   // The jump to where the scene runs: its frames are judged each on its
   // own.
@@ -300,6 +298,7 @@ Future<Map<String, Object?>> _run(
         final editStart = _nowMicros();
         final watch = Stopwatch()..start();
         _collapsed = !_collapsed;
+        _sections = _sectionsOf(rows, headersDeclare: true);
         _version.value++;
         editMs.add(watch.elapsedMicroseconds / 1000);
         editSpans.add((editStart, _nowMicros()));
@@ -323,10 +322,15 @@ Future<Map<String, Object?>> _run(
   }
   final end = _nowMicros();
   drag?.end(DragEndDetails(primaryVelocity: 0));
-  // FrameTimings are reported in batches about every 100 ms.
-  await Future<void>.delayed(const Duration(milliseconds: 300));
+  // The engine reports FrameTimings in batches: draw on until the one with
+  // the last measured frame is in.
+  while (timings.isEmpty ||
+      timings.last.timestampInMicroseconds(FramePhase.vsyncStart) < end) {
+    binding.scheduleFrame();
+    await binding.endOfFrame;
+  }
   binding.removeTimingsCallback(collect);
-  await host.present(const SizedBox.shrink());
+  await host.present(_nothing);
   controller.dispose();
   _version.value = 0;
   _collapsed = false;
@@ -339,7 +343,6 @@ Future<Map<String, Object?>> _run(
   return {
     'scene': name,
     'rows': rows,
-    'first_frame_ms': firstFrameMs,
     'mount_rows': sizes,
     ..._spanTimes('mount_', timings, mountSpans),
     ..._times('jump_', _framesIn(timings, jumpSpan)),
@@ -439,6 +442,9 @@ Widget _scene(
   final masonry = scene == GateScene.masonry;
   final hasTreeGuides =
       scene == GateScene.treeGuides || scene == GateScene.treeGuidesGlow;
+  if (!flutter && grouped) {
+    _sections = _sectionsOf(rows, headersDeclare: expand);
+  }
   if (flutter && expand) {
     list = ValueListenableBuilder<int>(
       valueListenable: _version,
@@ -466,11 +472,7 @@ Widget _scene(
     list = ValueListenableBuilder<int>(
       valueListenable: _version,
       builder: (context, version, _) => MzSliver(
-        delegate: MzSliverChildBuilderDelegate(
-          childCount: _collapsed ? rows - (_sectionRows - 1) : rows,
-          itemKindBuilder: (i) => _groupedKind(_itemAt(i)),
-          itemExtentBuilder: (_) => _rowExtent,
-          itemSectionBuilder: _sectionOf,
+        delegate: _sections.delegate(
           dataVersion: version,
           findChildIndexCallback: _indexOfKey,
           revisionBuilder: _itemAt,
@@ -486,17 +488,24 @@ Widget _scene(
       ),
     );
   } else {
-    Widget buildSliver(int? glowActiveIndex) => MzSliver.builder(
-      itemCount: rows,
-      itemExtent: masonry ? null : _rowExtent,
-      itemExtentBuilder: masonry ? _masonryExtent : null,
-      itemKindBuilder: grouped ? _groupedKind : null,
-      // The README's grouped shape: the list reads the rows it shows and
-      // their section starts, not every row up front.
-      itemSectionBuilder: grouped ? _sectionOf : null,
-      treeInfoBuilder: hasTreeGuides ? _treeGuideInfoOf : null,
-      // The scene's rows never change: a rebuild reads only those shown.
-      dataVersion: (scene, rows),
+    Widget row(BuildContext context, int index) => _GateRow(
+      index: index,
+      kind: grouped ? _groupedKind(index) : MzSliverItemKind.item,
+      height: masonry ? _masonryExtent(index) : _rowExtent,
+    );
+    // The scene's rows never change: a rebuild reads only those shown.
+    final version = (scene, rows);
+    Widget buildSliver(int? glowActiveIndex) => MzSliver(
+      delegate: grouped
+          ? _sections.delegate(dataVersion: version, builder: row)
+          : MzSliverChildBuilderDelegate(
+              childCount: rows,
+              itemExtent: masonry ? null : _rowExtent,
+              itemExtentBuilder: masonry ? _masonryExtent : null,
+              treeInfoBuilder: hasTreeGuides ? _treeGuideInfoOf : null,
+              dataVersion: version,
+              builder: row,
+            ),
       layout: grid
           ? const MzGridLayout(gridDelegate: _gridDelegate)
           : masonry
@@ -533,11 +542,6 @@ Widget _scene(
       sectionSpacing: scene == GateScene.sectionSpacing
           ? const MzSectionSpacing.builder(_sectionGapSpacing)
           : null,
-      itemBuilder: (context, index) => _GateRow(
-        index: index,
-        kind: grouped ? _groupedKind(index) : MzSliverItemKind.item,
-        height: masonry ? _masonryExtent(index) : _rowExtent,
-      ),
     );
     list = scene == GateScene.treeGuidesGlow
         ? ValueListenableBuilder<int?>(
@@ -769,7 +773,11 @@ class _GateRow extends StatelessWidget {
   final MzSliverItemKind kind;
   final double height;
 
-  static const _colors = [Colors.teal, Colors.orange, Colors.indigo];
+  static const List<MaterialColor> _colors = [
+    Colors.teal,
+    Colors.orange,
+    Colors.indigo,
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -828,8 +836,12 @@ class _Host extends StatefulWidget {
   State<_Host> createState() => _HostState();
 }
 
+/// What the host shows without a scene. It is drawn, as the runner lets a frame
+/// begin once the last one is on the screen.
+const Widget _nothing = ColoredBox(color: Color(0xFFFFFFFF));
+
 class _HostState extends State<_Host> {
-  Widget _child = const SizedBox.shrink();
+  Widget _child = _nothing;
 
   Future<void> present(Widget child) async {
     setState(() => _child = child);

@@ -163,8 +163,8 @@ class _EditableRowState extends State<EditableRow> {
   late final _amount = TextEditingController(
     text: widget.person.amount.toStringAsFixed(2),
   );
-  late final _nameFocus = _field('name');
-  late final _amountFocus = _field('amount');
+  late final FocusNode _nameFocus = _field('name');
+  late final FocusNode _amountFocus = _field('amount');
 
   FocusNode _field(String column) {
     final node = FocusNode();

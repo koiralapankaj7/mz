@@ -13,6 +13,7 @@ import 'package:mz_table/src/columns/mz_column_reordering.dart';
 import 'package:mz_table/src/columns/mz_column_resizing.dart';
 import 'package:mz_table/src/columns/mz_column_width.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
+import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/pinning/mz_pin_budget.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rendering/mz_text_cache.dart';
@@ -38,6 +39,7 @@ typedef MzWindowSlot = ({
   MzColumnPin region,
   double width,
   bool minimized,
+  double? start,
 });
 
 /// Default logical-pixel width (`44.0`) of a minimized column strip when
@@ -92,6 +94,7 @@ class MzColumnPlan {
     this.preview,
     this.budgetOpened = const [],
     this.editedColumn,
+    this.checkboxColumn,
     this.slide,
   }) : columns = List.unmodifiable(columns),
        allLeaves = List.unmodifiable(mzLeavesOf(columns)) {
@@ -128,6 +131,19 @@ class MzColumnPlan {
   /// from [MzPinBudget.minimizeFirst], or `null` when none applies.
   @internal
   final Object? editedColumn;
+
+  /// Identifier of the selection's checkbox column among [columns], or `null`
+  /// without one.
+  @internal
+  final Object? checkboxColumn;
+
+  /// Whether [column] is one the table adds for a feature of its own (row
+  /// numbers, the selection's checkbox, the row drag handle): it holds no data.
+  @internal
+  bool isFeatureColumn(MzColumn column) =>
+      column.rowNumberStart != null ||
+      column.id == checkboxColumn ||
+      column.id == MzRowReordering.handleColumnId;
 
   /// The body width floor from [MzPinBudget.bodyFloor], or `null` when unset.
   @internal
@@ -296,7 +312,13 @@ class MzColumnPlan {
   /// Whether any leaf column in [allLeaves] has [MzColumn.minimized] set to
   /// `true`.
   @internal
-  bool get hasMinimized => allLeaves.any((c) => c.minimized);
+  late final bool hasMinimized = allLeaves.any((c) => c.minimized);
+
+  /// Whether any column is minimized by [MzColumn.minimized] or by an active
+  /// resize [preview].
+  @internal
+  bool get hasAnyMinimized =>
+      hasMinimized || (preview?.value?.minimized.isNotEmpty ?? false);
 
   /// Whether any visible leaf column mounts widget cells via
   /// [MzColumn.cellBuilder].
@@ -485,10 +507,11 @@ class MzColumnPlan {
     MzColumn column,
     MzFitColumnWidth width,
     MzFitWidthOf? fit,
-  ) => (fit?.call(column) ?? width.initial).clamp(
-    width.minExtent,
-    width.maxExtent,
-  );
+  ) {
+    final raw = fit?.call(column);
+    final w = raw != null && raw.isFinite && raw >= 0 ? raw : width.initial;
+    return w.clamp(width.minExtent, width.maxExtent);
+  }
 
   // ---- Solving --------------------------------------------------------------
 
@@ -515,19 +538,26 @@ class MzColumnPlan {
       _slotSol = solution;
       _slotCache.clear();
     }
-    final hasMin = hasMinimized;
-    final built = [
-      for (final id in ids)
-        if (columnById(id) case final c?)
-          (
-            column: c,
-            region: solution.regionOf(id),
-            width: solution.widthById[id] ?? 0,
-            minimized:
-                (hasMin && isMinimized(id)) ||
-                solution.budgetMinimizedIds.contains(id),
-          ),
-    ];
+    final hasMin = hasAnyMinimized;
+    final built = <MzWindowSlot>[];
+    for (final id in ids) {
+      final c = columnById(id);
+      if (c == null) continue;
+      final r = solution.regionOf(id);
+      built.add((
+        column: c,
+        region: r,
+        width: solution.widthById[id] ?? 0,
+        minimized:
+            (hasMin && isMinimized(id)) ||
+            solution.budgetMinimizedIds.contains(id),
+        start: r == .none
+            ? solution.bodyStartOf(id)
+            : (r == .leading || r == .trailing)
+            ? solution.pinnedStartOf(id)
+            : null,
+      ));
+    }
     if (_slotCache.length >= 3) _slotCache.removeAt(0);
     _slotCache.add((ids, built));
     return built;
@@ -587,20 +617,7 @@ class MzColumnPlan {
       return _displayLeaves!;
     }
     _displayLeavesPreview = current;
-    return _displayLeaves = List.unmodifiable([
-      for (final c in leaves)
-        if (pinOf(c) == .leading) c,
-      for (final c in leaves)
-        if (pinOf(c) == .leadingScrollArea) c,
-      for (final c in leaves)
-        if (pinOf(c)
-            case .none || .leadingWhenScrolledPast || .trailingWhenScrolledPast)
-          c,
-      for (final c in leaves)
-        if (pinOf(c) == .trailingScrollArea) c,
-      for (final c in leaves)
-        if (pinOf(c) == .trailing) c,
-    ]);
+    return _displayLeaves = List.unmodifiable(mzDisplayOrder(leaves, pinOf));
   }
 
   /// Returns an unmodifiable list of visible [leaves] in solved display order
@@ -612,6 +629,26 @@ class MzColumnPlan {
   List<MzColumn> displayLeavesAt(double viewportWidth) {
     if (!viewportWidth.isFinite) return leaves;
     return _solvedAt(viewportWidth).display;
+  }
+
+  /// The visible [leaves] that hold data, in the order of [displayLeavesAt]:
+  /// without the row numbers, the selection's checkboxes and the row drag
+  /// handles.
+  ///
+  /// With a `null` [viewportWidth] they come in the order of [displayLeaves],
+  /// which stays when a [MzPinBudget] releases a pin.
+  Iterable<MzColumn> dataLeavesAt(double? viewportWidth) =>
+      (viewportWidth == null ? displayLeaves : displayLeavesAt(viewportWidth))
+          .where((column) => !isFeatureColumn(column));
+
+  /// The id of every column in the order of [displayLeavesAt], a hidden one at
+  /// the place its pin gives it, and one that is being moved where the
+  /// application has it.
+  @internal
+  List<Object> columnOrderAt(double viewportWidth) {
+    final plan = preview?.value?.order == null ? this : withoutPreview;
+    final solution = plan.solve(viewportWidth);
+    return [for (final c in mzDisplayOrder(allLeaves, solution.pinOf)) c.id];
   }
 
   @override
@@ -830,16 +867,10 @@ class _MzSolved {
   final MzColumnSolution solution;
   final List<MzColumn> leaves;
 
-  late final List<MzColumn> display = () {
-    final result = solution;
-    if (result.leadingIds.isEmpty && result.trailingIds.isEmpty) return leaves;
-    final byId = plan._byId;
-    return List<MzColumn>.unmodifiable([
-      for (final id in result.leadingIds) ?byId[id],
-      for (final id in result.bodyIds) ?byId[id],
-      for (final id in result.trailingIds) ?byId[id],
-    ]);
-  }();
+  late final List<MzColumn> display =
+      solution.leadingIds.isEmpty && solution.trailingIds.isEmpty
+      ? leaves
+      : List.unmodifiable(mzDisplayOrder(leaves, solution.pinOf));
 }
 
 /// State mixin on [MzSliverTable] that builds and caches the table's
@@ -882,31 +913,30 @@ mixin MzColumnPlanning
   /// The flattened list of column nodes from which the current [columnPlan] was
   /// built.
   List<MzColumnNode> get planNodes => _planNodes;
-  MzCheckboxColumn? _planCheckbox;
+  (MzCheckboxColumn?, String)? _planCheckbox;
   bool _planHandle = false;
 
   // Sort-order and sortability snapshot for fit columns in the current plan.
   List<(MzSortOrder?, bool)>? _planFit;
 
-  // Cached sample widths for fit columns paired with the generation stamp at
-  // which they were measured.
-  (int, Map<Object, double>)? _planSample;
-
-  // Final merged fit widths (max of sample and visible rows) for the current
-  // plan.
-  Map<Object, double>? _planWidths;
+  // The widths of the fit columns, with the [generation] of the rows they
+  // were measured from; null to measure them again.
+  (int, Map<Object, double>)? _planWidths;
 
   @override
   MzColumnPlan get columnPlan => _plan!;
 
+  /// The current [MzColumnPlan], or `null` before the first plan is computed.
+  MzColumnPlan? get activeColumnPlan => _plan;
+
   // Visual inputs affecting fit-width measurement (theme excluding border,
-  // textStyle, textScaler, and TextDirection).
-  (MzTableThemeData, TextStyle, TextScaler, TextDirection)? _planLook;
+  // textStyle, textScaler, TextDirection, and the cache with the system's
+  // settings for text).
+  (MzTableThemeData, TextStyle, TextScaler, TextDirection, MzTextCache)?
+  _planLook;
 
   @override
   void dispose() {
-    _planSample = null;
-    _plan = null;
     _planWidths = null;
     _planLook = null;
     super.dispose();
@@ -930,23 +960,13 @@ mixin MzColumnPlanning
     ];
   }
 
-  // Computes current fit widths as the max of sampled and visible row widths.
-  Map<Object, double> _fitWidths(
-    List<MzColumnNode> nodes,
-    Map<Object, double> sample,
-  ) => {
-    for (final node in nodes)
-      if (node case MzColumn(width: final MzFitColumnWidth width)
-          when !node.hidden)
-        node.id: math.max(
-          sample[node.id] ?? 0,
-          width.padding +
-              _measurer(
-                node,
-                mzUserFitRows(widget.delegate, node.id, rowsInView),
-              ),
-        ),
-  };
+  /// Invalidates cached `MzColumnWidth.fit` measurements (e.g. after system
+  /// fonts finish loading), returning whether this table has any `fit` columns.
+  @protected
+  bool invalidateFitWidths() {
+    _planWidths = null;
+    return _planFit != null;
+  }
 
   static bool _sameNodes(List<MzColumnNode> a, List<MzColumnNode> b) {
     if (a.length != b.length) return false;
@@ -982,7 +1002,10 @@ mixin MzColumnPlanning
     final columns = widget.columns;
     final nodes = _nodesOf(columns);
     final pinning = widget.pinning;
-    final checkbox = widget.selection?.checkboxColumn;
+    final checkbox = (
+      widget.selection?.checkboxColumn,
+      MzTableLocalizations.of(context).selectionColumnTitle,
+    );
     final handle = showsRowHandle;
     final edited = _editedColumn;
     final looks = _fitLooks(nodes);
@@ -990,68 +1013,66 @@ mixin MzColumnPlanning
     final scaler = textScaler;
     final direction = Directionality.of(context);
     final look = _planLook;
-    final kept =
-        plan != null &&
+    final sameNodes = _sameNodes(_planNodes, nodes);
+    final fitKept =
         look != null &&
+        sameNodes &&
         theme.equalsButBorder(look.$1) &&
         textStyle == look.$2 &&
         scaler == look.$3 &&
         direction == look.$4 &&
+        identical(textCache, look.$5) &&
+        listEquals(fit, _planFit);
+    final kept =
+        plan != null &&
+        fitKept &&
         plan.editedColumn == edited &&
-        _sameNodes(_planNodes, nodes) &&
         checkbox == _planCheckbox &&
         handle == _planHandle &&
         plan.pinning == pinning &&
         identical(plan.slide, columnSlide) &&
-        identical(plan.budgetOpened, budgetOpened) &&
-        listEquals(fit, _planFit);
+        identical(plan.budgetOpened, budgetOpened);
     // The new columns plan before their fit widths are measured, so the
     // measure reads them (the first data column takes the tree's indent
     // and marker, `MzRowExpansion.disclosureRoom`); the plan solves its
     // fit widths only as the rows lay out ([MzColumnPlan.fit]).
     var widths = const <Object, double>{};
     MzColumnPlan planned() => MzColumnPlan.previewed(
-      withRowHandle(
-        checkbox == null
-            ? columns
-            : mzWithCheckboxColumn(columns, checkbox, paintCheckbox),
-      ),
+      withRowHandle(mzWithCheckboxColumn(columns, checkbox, paintCheckbox)),
       pinning: pinning,
       fit: fit == null ? null : (column) => widths[column.id],
       preview: columnPreview,
       budgetOpened: budgetOpened,
       editedColumn: edited,
+      checkboxColumn: checkbox.$1?.id,
       slide: columnSlide,
     );
     final prev = _plan;
     if (!kept) _plan = planned();
     try {
-      if (fit == null) {
-        _planSample = null;
-      } else {
-        final sampled = switch (_planSample) {
-          (final at, final sample) when kept && at == generation => sample,
-          _ => {
-            for (final m in [mzFitWidthOf(widget.delegate, _measurer)])
-              for (final n in nodes)
-                if (n case MzColumn(width: MzFitColumnWidth()) when !n.hidden)
-                  n.id: m(n) ?? 0,
-          },
-        };
-        _planSample = (generation, sampled);
-        widths = _fitWidths(nodes, sampled);
-      }
+      widths = switch (_planWidths) {
+        _ when fit == null => const {},
+        (final at, final measured) when fitKept && at == generation => measured,
+        _ => {
+          for (final widthOf in [mzFitWidthOf(widget.delegate, _measurer)])
+            for (final node in nodes)
+              if (node case MzColumn(width: MzFitColumnWidth())
+                  when !node.hidden)
+                node.id: widthOf(node) ?? 0,
+        },
+      };
     } catch (_) {
       _plan = prev;
       rethrow;
     }
-    if (kept && mapEquals(widths, _planWidths)) return false;
-    if (!_sameNodes(_planNodes, nodes)) _planNodes = nodes;
+    final sameWidths = mapEquals(widths, _planWidths?.$2);
+    _planWidths = fit == null ? null : (generation, widths);
+    if (kept && (fit == null || sameWidths)) return false;
+    if (!sameNodes) _planNodes = nodes;
     _planCheckbox = checkbox;
     _planHandle = handle;
     _planFit = fit;
-    _planWidths = widths;
-    _planLook = (theme, textStyle, scaler, direction);
+    _planLook = (theme, textStyle, scaler, direction, textCache);
     if (kept) _plan = planned();
     reconcileResize();
     reconcileMove();

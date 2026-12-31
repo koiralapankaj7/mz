@@ -9,8 +9,10 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
+import '../controller/change_reports.dart' show rereadOf;
 import '../controller/collection_controller.dart';
 import '../core/core.dart';
+import 'safe_pattern.dart';
 
 /// A cell whose formatted text matched a [CellSearch] query.
 @immutable
@@ -91,8 +93,8 @@ class CellSearch<T> with ChangeListenable {
   }) : _rows = rows,
        _collection = null;
 
-  /// Creates a [CellSearch] subscribed to [collection]'s visible items in
-  /// their current order.
+  /// Creates a [CellSearch] subscribed to [collection]'s filtered items in
+  /// their current display order.
   ///
   /// Tracks collection mutations incrementally. Calling [dispose] detaches
   /// from [collection] and releases cached text.
@@ -118,6 +120,7 @@ class CellSearch<T> with ChangeListenable {
 
   // Collection change serial tracked by current matches.
   int _serial = 0;
+  bool _pendingNotify = false;
 
   String _query = '';
   bool _caseSensitive = false;
@@ -130,8 +133,11 @@ class CellSearch<T> with ChangeListenable {
   int _limit = 10000;
   FormatException? _patternError;
   _Matcher? _matcher;
-  bool _truncated = false;
   int _count = 0;
+
+  // The row slot of the first match over [_limit], or -1 when all are kept.
+  int _overflow = -1;
+  bool get _truncated => _overflow >= 0;
 
   // Text cache: one row slot per cached item (freed slots are recycled).
   int _capacity = 0;
@@ -177,6 +183,10 @@ class CellSearch<T> with ChangeListenable {
   // Whether cached texts were invalidated since the last full scan.
   bool _forgotten = false;
 
+  // Whether items can have changed in place that nobody named: the collection
+  // is not followed while there is nothing to match.
+  bool _isBehind = false;
+
   // Active current match key/field and cached index into _matches.
   String? _currentKey;
   Object? _currentField;
@@ -211,6 +221,7 @@ class CellSearch<T> with ChangeListenable {
   /// Total number of currently matched cells.
   int get count {
     _catchUpIfBehind();
+    if (_stale && (_collection?.hasMultiValueSections ?? false)) _reorder();
     return _count;
   }
 
@@ -257,6 +268,14 @@ class CellSearch<T> with ChangeListenable {
   /// as a [RegExp] (recording any [FormatException] in [patternError] and
   /// matching nothing). Always resets [current] to `null`. [limit] defaults to
   /// `10000`.
+  ///
+  /// A pattern finds what a [RegExp] finds, but never takes very long for it,
+  /// as [RegExp] can for `^(a|aa)+$`: the time grows with the length of a cell,
+  /// and only where many matches could go on to the end of a cell, as with
+  /// `(a.*b)?`, with its square. For that, two kinds of patterns are a
+  /// [patternError]: those that refer back to the text of a group (`(\w+) \1`,
+  /// `\k<name>`), and those whose counted repeats have more than about 10,000
+  /// steps when they are written out, as `\w{1,5000}` has.
   void search(
     String query, {
     required Iterable<Object> fields,
@@ -266,6 +285,7 @@ class CellSearch<T> with ChangeListenable {
     int limit = 10000,
   }) {
     ensureActive();
+    RangeError.checkNotNegative(limit, 'limit');
     _catchUpIfBehind();
     final previous = _query;
     final searchFields = List<Object>.unmodifiable(fields);
@@ -304,6 +324,7 @@ class CellSearch<T> with ChangeListenable {
     _currentField = null;
     _currentIndex = -1;
     if (same && reuse) {
+      _pendingNotify = false;
       notifyChanged();
       return;
     }
@@ -327,6 +348,7 @@ class CellSearch<T> with ChangeListenable {
     } else {
       _scan();
     }
+    _pendingNotify = false;
     notifyChanged();
   }
 
@@ -335,7 +357,21 @@ class CellSearch<T> with ChangeListenable {
   /// Preserves [current] if that cell still matches after the re-scan.
   void refresh() {
     ensureActive();
+    if (_collection case final collection?
+        when collection.changeSerial != _serial) {
+      final changes = collection.changesSince(_serial);
+      if (changes == null) {
+        _isBehind = true;
+      } else {
+        for (final item in rereadOf(changes)) {
+          if (item is! T) continue;
+          if (_rowOf[keyOf(item)] case final row?) _forgetTexts(row);
+        }
+      }
+    }
     _scan();
+    _serial = _collection?.changeSerial ?? _serial;
+    _pendingNotify = false;
     notifyChanged();
   }
 
@@ -346,16 +382,20 @@ class CellSearch<T> with ChangeListenable {
   /// their display text from [textOf].
   void invalidate([Iterable<String>? keys]) {
     if (keys == null) {
-      for (var slot = 0; slot < _texts.length; slot++) {
-        _texts[slot].fillRange(0, _rowCount, _unread);
-        _folded[slot].fillRange(0, _rowCount, _unread);
-      }
+      _forgetAllTexts();
     } else {
       for (final key in keys) {
         if (_rowOf[key] case final row?) _forgetTexts(row);
       }
     }
     _forgotten = true;
+  }
+
+  void _forgetAllTexts() {
+    for (var slot = 0; slot < _texts.length; slot++) {
+      _texts[slot].fillRange(0, _rowCount, _unread);
+      _folded[slot].fillRange(0, _rowCount, _unread);
+    }
   }
 
   /// Clears the active query, pattern error, current match, and match list.
@@ -369,6 +409,7 @@ class CellSearch<T> with ChangeListenable {
     _currentField = null;
     _currentIndex = -1;
     _clearMatches();
+    _pendingNotify = false;
     notifyChanged();
   }
 
@@ -391,6 +432,7 @@ class CellSearch<T> with ChangeListenable {
     _currentKey = match.key;
     _currentField = match.field;
     _currentIndex = index;
+    _pendingNotify = false;
     notifyChanged();
     return match;
   }
@@ -429,6 +471,7 @@ class CellSearch<T> with ChangeListenable {
     }
     if (_disposed) return;
     _disposed = true;
+    _pendingNotify = false;
     _collection?.removeChangeListener(_catchUp);
     _capacity = _rowCount = 0;
     _items = [];
@@ -493,7 +536,7 @@ class CellSearch<T> with ChangeListenable {
   void _clearMatches() {
     _hits = Uint32List(_hitWords);
     _count = 0;
-    _truncated = false;
+    _overflow = -1;
     _matches = _MatchList.empty;
     _stale = false;
     _currentIndex = _unknownIndex;
@@ -619,6 +662,8 @@ class CellSearch<T> with ChangeListenable {
     _forgotten = false;
     final matcher = _matcher;
     if (matcher == null) return;
+    if (_isBehind) _forgetAllTexts();
+    _isBehind = false;
     final rows = _rows();
     _reserve(_collection?.length ?? (rows is List<T> ? rows.length : 0));
     final width = _fields.length;
@@ -637,7 +682,7 @@ class CellSearch<T> with ChangeListenable {
       for (var f = 0; f < width; f++) {
         if (!_test(matcher, f, row)) continue;
         if (cells.length == limit) {
-          _truncated = true;
+          _overflow = row;
           break;
         }
         _setHit(row * width + f);
@@ -680,19 +725,22 @@ class CellSearch<T> with ChangeListenable {
     final shown = last.shown;
     final cells = <int>[];
     final keys = <String>[];
+    final keptBits = <int>{};
     for (var i = 0; i < last.length; i++) {
       final cell = last.cells[i];
       final place = cell ~/ width;
       final f = cell - place * width;
       final row = shown[place];
+      final bit = row * width + f;
       final hit = _test(matcher, f, row);
       if (hit && cells.length < _limit) {
         cells.add(cell);
         keys.add(last.keys[i]);
+        keptBits.add(bit);
         continue;
       }
-      if (hit) _truncated = true;
-      _clearHit(row * width + f);
+      if (hit && !_truncated) _overflow = row;
+      if (!keptBits.contains(bit)) _clearHit(bit);
     }
     _count = cells.length;
     _matches = _MatchList(_fields, shown, cells, keys);
@@ -713,6 +761,7 @@ class CellSearch<T> with ChangeListenable {
     final cells = <int>[];
     final keys = <String>[];
     var index = 0;
+    final limit = _limit;
     for (final item in _rows()) {
       var row = index < previous.length ? previous[index] : -1;
       if (row < 0 || _keys[row] == null || !identical(_items[row], item)) {
@@ -728,19 +777,24 @@ class CellSearch<T> with ChangeListenable {
       final first = row * width;
       for (var f = 0; f < width; f++) {
         if (!_hit(first + f)) continue;
+        if (cells.length == limit) {
+          _overflow = row;
+          break;
+        }
         cells.add(index * width + f);
         keys.add(_keys[row]!);
       }
+      if (_truncated) break;
       index++;
     }
     _shown = shown;
+    _count = cells.length;
     _matches = _MatchList(_fields, shown, cells, keys);
   }
 
-  // Re-tests item alone, optionally clearing cached texts when reread is true.
-  bool _retest(T item, {required bool reread}) {
+  // Re-tests item alone.
+  bool _retest(T item) {
     final row = _rowFor(item);
-    if (reread) _forgetTexts(row);
     final matcher = _matcher!;
     final width = _fields.length;
     var changed = false;
@@ -772,25 +826,70 @@ class CellSearch<T> with ChangeListenable {
     if (_disposed) return;
     final collection = _collection;
     if (collection != null && collection.changeSerial != _serial) {
-      _apply(collection);
+      if (_apply(collection)) _pendingNotify = true;
     }
   }
 
   // Collection change listener applying deltas and notifying on match changes.
   void _catchUp() {
+    if (_disposed) return;
     final collection = _collection!;
-    if (collection.changeSerial == _serial) return;
-    if (_apply(collection)) notifyChanged();
+    final changed = collection.changeSerial != _serial && _apply(collection);
+    final notify = _pendingNotify || changed;
+    _pendingNotify = false;
+    if (notify) notifyChanged();
   }
 
   // Applies collection deltas since _serial; returns whether matches changed.
   bool _apply(CollectionController<T> collection) {
     final changes = collection.changesSince(_serial);
     _serial = collection.changeSerial;
-    if (_matcher == null) return false;
-    if (changes == null || _truncated || collection.hasMultiValueSections) {
+    if (_matcher == null) {
+      _isBehind = true;
+      return false;
+    }
+    if (changes == null) {
+      _isBehind = true;
       _scan();
       return true;
+    }
+    for (final item in rereadOf(changes)) {
+      if (item is! T) continue;
+      if (_rowOf[keyOf(item)] case final row?) _forgetTexts(row);
+    }
+    final multiValue = collection.hasMultiValueSections;
+    if (_truncated) {
+      // Only a scan knows which matches come first and whether more follow, so
+      // any change to the matches, the order or the rows needs one.
+      var full = false;
+      for (final change in changes) {
+        switch (change) {
+          case CollectionPagingChanged():
+            break;
+          case CollectionItemInserted(
+                :final section,
+                :final index,
+                entry: (final Object? item,),
+              )
+              when item is T &&
+                  changes.length == 1 &&
+                  !collection.root.hasChildren &&
+                  !collection.structureIsGroupedTree &&
+                  identical(section, collection.root) &&
+                  index == collection.length - 1:
+            break;
+          case CollectionItemUpdated(replacement: (_, final Object? item))
+              when item is T:
+            // Without a row it is past the first match over [_limit].
+            final row = _rowOf[keyOf(item)];
+            full = row != null && (row == _overflow || _retest(item));
+          default:
+            full = true;
+        }
+        if (full) break;
+      }
+      if (full) _scan();
+      return full;
     }
     var moved = false;
     var changed = false;
@@ -808,6 +907,10 @@ class CellSearch<T> with ChangeListenable {
         case CollectionRebuilt():
           full = true;
         case CollectionItemRemoved(:final key?):
+          if (multiValue) {
+            full = true;
+            break;
+          }
           moved = true;
           removed.add(key);
           if (_rowOf[key] case final row?) {
@@ -820,16 +923,31 @@ class CellSearch<T> with ChangeListenable {
             }
           }
         case CollectionItemInserted(
+              :final section,
+              :final index,
               entry: (final Object? item,),
-              :final isNew,
             )
             when item is T:
-          moved = true;
+          if (multiValue) {
+            full = true;
+            break;
+          }
+          final appended =
+              changes.length == 1 &&
+              !collection.root.hasChildren &&
+              !collection.structureIsGroupedTree &&
+              identical(section, collection.root) &&
+              index == collection.length - 1;
+          if (!appended) moved = true;
           removed.remove(keyOf(item));
-          changed = _retest(item, reread: !isNew) || changed;
+          changed = _retest(item) || changed;
         case CollectionItemUpdated(replacement: (_, final Object? item))
             when item is T:
-          changed = _retest(item, reread: true) || changed;
+          final itemChanged = _retest(item);
+          if (itemChanged) {
+            changed = true;
+            if (multiValue) full = true;
+          }
         case CollectionItemRemoved() ||
             CollectionItemInserted() ||
             CollectionItemUpdated():
@@ -848,11 +966,12 @@ class CellSearch<T> with ChangeListenable {
         if (_rowOf[key] case final row?) _freeRow(row);
       }
     }
-    if (changed || moved) {
+    if (changed || (moved && _count > 0)) {
       _stale = true;
       _currentIndex = _unknownIndex;
+      return true;
     }
-    return changed || moved;
+    return false;
   }
 }
 
@@ -900,7 +1019,9 @@ final class _Matcher {
     required bool regex,
   }) : _needle = regex || caseSensitive ? query : query.toLowerCase(),
        _lowers = !regex && !caseSensitive && _hasCase(query),
-       _pattern = regex ? RegExp(query, caseSensitive: caseSensitive) : null;
+       _pattern = regex
+           ? SafePattern.compile(query, caseSensitive: caseSensitive)
+           : null;
 
   final bool wholeWord;
   final String _needle;
@@ -908,7 +1029,7 @@ final class _Matcher {
   // Whether texts require case folding (plain case-insensitive query with
   // cased characters).
   final bool _lowers;
-  final RegExp? _pattern;
+  final SafePattern? _pattern;
 
   // Fallback RegExp for Unicode texts whose lowercased length differs.
   RegExp? _folded;
@@ -924,16 +1045,8 @@ final class _Matcher {
   bool hasMatch(String text, {required bool fold}) {
     if (text.isEmpty) return false;
     if (_pattern case final pattern?) {
-      final first = pattern.firstMatch(text);
-      if (first == null) return false;
-      if (!wholeWord && first.end > first.start) return true;
-      for (final match in pattern.allMatches(text)) {
-        if (match.end > match.start &&
-            (!wholeWord || _wholeAt(text, match.start, match.end))) {
-          return true;
-        }
-      }
-      return false;
+      if (!wholeWord && !pattern.matchesEmpty) return pattern.hasMatch(text);
+      return _wanted(pattern.allMatches(text), text).isNotEmpty;
     }
     if (!wholeWord) return _indexIn(text, 0, fold: fold) >= 0;
     final length = _needle.length;
@@ -949,18 +1062,19 @@ final class _Matcher {
   // Finds the first index of _needle in text starting at from, folding ASCII
   // uppercase code units in place when fold is true.
   int _indexIn(String text, int from, {required bool fold}) {
+    if (!fold) return text.indexOf(_needle, from);
     final needle = _needle;
     final length = needle.length;
     final last = text.length - length;
     final first = needle.codeUnitAt(0);
     for (var i = from; i <= last; i++) {
       var unit = text.codeUnitAt(i);
-      if (fold && unit >= 0x41 && unit <= 0x5a) unit |= 0x20;
+      if (unit >= 0x41 && unit <= 0x5a) unit |= 0x20;
       if (unit != first) continue;
       var j = 1;
       for (; j < length; j++) {
         unit = text.codeUnitAt(i + j);
-        if (fold && unit >= 0x41 && unit <= 0x5a) unit |= 0x20;
+        if (unit >= 0x41 && unit <= 0x5a) unit |= 0x20;
         if (unit != needle.codeUnitAt(j)) break;
       }
       if (j == length) return i;
@@ -969,24 +1083,31 @@ final class _Matcher {
   }
 
   List<MatchRange> ranges(String text) {
-    if (_pattern case final pattern?) return _patternRanges(pattern, text);
+    if (_pattern case final pattern?) {
+      return _wanted(pattern.allMatches(text), text).toList();
+    }
     final haystack = _lowers ? text.toLowerCase() : text;
     if (haystack.length != text.length) {
       // Lowercasing moved the letters: match the original text instead.
-      return _patternRanges(
-        _folded ??= RegExp(RegExp.escape(_needle), caseSensitive: false),
-        text,
+      final folded = _folded ??= RegExp(
+        RegExp.escape(_needle),
+        caseSensitive: false,
       );
+      return _wanted(
+        folded.allMatches(text).map((m) => (start: m.start, end: m.end)),
+        text,
+      ).toList();
     }
     return _plainRanges(haystack);
   }
 
-  List<MatchRange> _patternRanges(RegExp pattern, String text) => [
-    for (final match in pattern.allMatches(text))
-      if (match.end > match.start &&
-          (!wholeWord || _wholeAt(text, match.start, match.end)))
-        (start: match.start, end: match.end),
-  ];
+  // The [matches] in [text] that count: not empty, and whole words if asked.
+  Iterable<MatchRange> _wanted(Iterable<MatchRange> matches, String text) =>
+      matches.where(
+        (match) =>
+            match.end > match.start &&
+            (!wholeWord || _wholeAt(text, match.start, match.end)),
+      );
 
   List<MatchRange> _plainRanges(String haystack) {
     final ranges = <MatchRange>[];

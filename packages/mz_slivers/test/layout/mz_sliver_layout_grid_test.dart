@@ -233,7 +233,6 @@ void main() {
   test('shouldRelayout asks the grid delegate, not its identity', () {
     MzGridLayout columns(int count) => MzGridLayout(
       // Not const on purpose: the delegates have no operator ==.
-      // ignore: prefer_const_constructors
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: count,
       ),
@@ -360,7 +359,6 @@ void main() {
           MzSliver(
             delegate: data,
             layout: MzGridLayout(
-              // ignore: prefer_const_constructors
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: count,
               ),
@@ -713,10 +711,7 @@ void main() {
         MzSliverItemKind.item,
         MzSliverItemKind.item,
       ];
-      final index = MzSliverIndex.compileKinds(
-        itemCount: kinds.length,
-        kindAt: (i) => kinds[i],
-      );
+      final index = testIndex(itemCount: kinds.length, kindAt: (i) => kinds[i]);
       const padded = MzGridLayout(
         padding: EdgeInsets.symmetric(vertical: 6),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

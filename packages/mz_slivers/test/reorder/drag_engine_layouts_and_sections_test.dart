@@ -1,6 +1,6 @@
 // Consolidated reorder tests: drag_engine_layouts_and_sections_test.dart.
 
-// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars, public_member_api_docs
+// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars, the values are the case
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -27,7 +27,7 @@ void main() {
   group('header to top', _runSection7);
   group('section visuals and hover expand', _runSection8);
   group(
-    'horizontal masonry, 2D ghost, tight pins & lazy sectionEndOf',
+    'horizontal masonry, 2D ghost, tight pins & section ends',
     _runSection9,
   );
 }
@@ -872,7 +872,7 @@ void _runSection0() {
 
 // ---- grid section reorder ----
 
-final _ids = [
+final List<String> _ids = [
   'hA',
   for (var i = 0; i < 6; i++) 'a$i',
   'hB',
@@ -1276,7 +1276,7 @@ List<String> _moved(List<String> order, int from, int to) {
 const _s3Columns = 3;
 const _cellExtent = 100.0;
 const _viewportWidth = 800.0;
-const _cellWidth = _viewportWidth / _s3Columns;
+const double _cellWidth = _viewportWidth / _s3Columns;
 
 const _gridLayout = MzGridLayout(
   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -1476,7 +1476,7 @@ const _headerExtent = 40.0;
 const _itemExtent = 50.0;
 
 /// `h0 a0..a3 h1 b0..b3 h2 c0..c3`.
-final _sectionIds = [
+final List<String> _sectionIds = [
   for (final s in ['a', 'b', 'c']) ...[
     'h${'abc'.indexOf(s)}',
     for (var i = 0; i < 4; i++) '$s$i',
@@ -2353,7 +2353,7 @@ List<String> _applySingles(List<_S4Item> items, List<(int, int)> moves) {
   return ids;
 }
 
-final _flat = [
+final List<({String id, TestRowKind kind, String? parent})> _flat = [
   _s4H('A'),
   _s4R('a0', 'A'),
   _s4R('a1', 'A'),
@@ -2648,6 +2648,46 @@ void _runSection4() {
     expect(log.sections, [(5, 4, 0)]);
   });
 
+  testWidgets('a masonry in a pane that closes to nothing in a drag', (
+    tester,
+  ) async {
+    final masonry = CustomScrollView(
+      slivers: [
+        MzSliver(
+          layout: MzMasonryLayout.count(crossAxisCount: 2),
+          delegate: MzSliverChildBuilderDelegate(
+            builder: (_, i) => SizedBox(
+              key: ValueKey(i),
+              height: 40.0 + (i * 37) % 60,
+              child: Text('row $i'),
+            ),
+            childCount: 40,
+          ),
+          reorder: MzReorderConfig(onReorder: (_) {}),
+        ),
+      ],
+    );
+    Widget pane(double width) => MaterialApp(
+      home: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(width: width, child: masonry),
+      ),
+    );
+    await tester.pumpWidget(pane(400));
+    final gesture = await tester.startGesture(
+      tester.getTopLeft(find.text('row 2')) + const Offset(9, 9),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveBy(const Offset(30, 200));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pumpWidget(pane(0));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(pane(400));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('row 2').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('right-to-left horizontal sections move whole', (tester) async {
     final log = _Log();
     await tester.pumpWidget(
@@ -2706,7 +2746,7 @@ void _runSection4() {
 
   group('screen-reader actions on headers', () {
     Map<String, VoidCallback> actionsOf(WidgetTester tester, String id) {
-      // ignore: deprecated_member_use
+      // ignore: deprecated_member_use, no other way in this Flutter version
       final owner = tester.binding.pipelineOwner.semanticsOwner!;
       final node = tester.getSemantics(_s4InList(id));
       SemanticsNode? n = node;
@@ -3454,9 +3494,8 @@ void _runSection8() {
       ];
       return MaterialApp(
         theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: Colors.blue,
-          ).copyWith(surface: _surface),
+          colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue)
+              .copyWith(surface: _surface),
         ),
         home: Scaffold(
           body: CustomScrollView(
@@ -3890,66 +3929,4 @@ void _runSection9() {
       expect(tester.takeException(), isNull);
     },
   );
-
-  testWidgets('lazy sectionEndOf resolves unread header in O(log S) with '
-      'itemSectionBuilder including empty top-level section', (tester) async {
-    final key = GlobalKey<MzSliverState>();
-    final drops = <MzReorderDrop>[];
-    await tester.pumpWidget(
-      testHost([
-        MzSliver(
-          key: key,
-          delegate: MzSliverChildBuilderDelegate(
-            builder: (_, i) => SizedBox(
-              key: ValueKey('lz$i'),
-              height: 40,
-              child: Row(
-                children: [
-                  MzDragHandle(
-                    key: ValueKey('lzh$i'),
-                    child: const SizedBox(width: 30, height: 40),
-                  ),
-                  Text('lz$i'),
-                ],
-              ),
-            ),
-            childCount: 2000,
-            itemExtent: 40,
-            itemKindBuilder: (i) => i == 0 || i == 1 || i == 150
-                ? const MzSliverItemKind.header(level: 0)
-                : MzSliverItemKind.item,
-            itemSectionBuilder: (i) => switch (i) {
-              0 || 1 || 150 => null,
-              < 150 => 1,
-              _ => 150,
-            },
-          ),
-          reorder: MzReorderConfig(
-            longPressEnabled: false,
-            onReorder: drops.add,
-          ),
-        ),
-      ]),
-    );
-    final render = tester.renderObject<RenderMzSliver>(find.byKey(key));
-    expect(render.compiledIndex.hasUnread, isTrue);
-    // Pick up empty top-level header 0 and full lazy header 1.
-    final g = await tester.startGesture(
-      tester.getCenter(find.byKey(const ValueKey('lzh0'))),
-    );
-    await g.moveBy(const Offset(0, 25));
-    await tester.pump();
-    expect(key.currentState!.isDragging, isTrue);
-    await g.up();
-    await tester.pumpAndSettle();
-
-    final g2 = await tester.startGesture(
-      tester.getCenter(find.byKey(const ValueKey('lzh1'))),
-    );
-    await g2.moveBy(const Offset(0, 25));
-    await tester.pump();
-    expect(key.currentState!.isDragging, isTrue);
-    await g2.up();
-    await tester.pumpAndSettle();
-  });
 }

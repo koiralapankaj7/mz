@@ -324,6 +324,55 @@ void main() {
       expect(_mounted(tester), _range(0, 17));
     });
 
+    _testWidgets('a first frame that mounts a pinned header takes fewer rows, '
+        'the frames after it one more each', (tester) async {
+      await tester.pumpWidget(
+        testHost([
+          MzSliver.builder(
+            pacing: const MzMountPacing(firstLayoutFrames: 3),
+            itemCount: 1000,
+            itemExtentBuilder: (_) => 25,
+            itemKindBuilder: (i) => i == 0
+                ? const MzSliverItemKind.header(level: 0)
+                : MzSliverItemKind.item,
+            itemBuilder: (_, i) => Text('r$i'),
+          ),
+        ], height: 24 * 25),
+      );
+      // The header and 23 rows on screen, 8 a frame: the first takes two rows
+      // fewer for the header, the two after it one more each.
+      expect(_mounted(tester), _range(0, 1 + 6));
+      await tester.pump();
+      expect(_mounted(tester), _range(0, 1 + 6 + 9));
+      await tester.pump();
+      expect(_mounted(tester).take(24), _range(0, 24));
+    });
+
+    _testWidgets('without progressiveJumps a far jump mounts its rows within '
+        'the frames, however long each one takes', (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _flHost(
+          controller: controller,
+          cacheExtent: 0,
+          pacing: const MzMountPacing(
+            firstLayoutFrames: 3,
+            mountBudgetIncludesLayout: true,
+            mountTimeBudget: Duration(microseconds: 1),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final first in [500, 700]) {
+        controller.jumpTo(first * _flExtent);
+        for (final count in [4, 8, 10]) {
+          await tester.pump();
+          expect(_mounted(tester), _range(first, first + count));
+        }
+      }
+    });
+
     _testWidgets('every row ends up where and as it is without pacing', (
       tester,
     ) async {
@@ -614,7 +663,7 @@ void main() {
       );
       expect(
         () => pacer.settings = MzMountPacing(
-          // ignore: prefer_const_constructors
+          // ignore: prefer_const_constructors, a new instance on purpose
           mountTimeBudget: Duration(),
         ),
         throwsAssertionError,
@@ -653,6 +702,73 @@ void main() {
       // Changing geometry (shouldRelayout == true) marks dataUpdated().
       await tester.pumpWidget(buildHost(MzGridLayout.count(crossAxisCount: 3)));
       expect(pacer.parksDrops, isFalse); // Cleared at endLayout after layout.
+    });
+
+    test(
+      'skeleton participates in copyWith, equality, and mutual exclusion',
+      () {
+        const skeleton = MzSliverSkeleton(color: Color(0xFF112233));
+        const a = MzMountPacing(firstLayoutFrames: 2, skeleton: skeleton);
+        const b = MzMountPacing(firstLayoutFrames: 2, skeleton: skeleton);
+        const c = MzMountPacing(firstLayoutFrames: 2);
+
+        expect(a, equals(b));
+        expect(a.hashCode, equals(b.hashCode));
+        expect(a, isNot(equals(c)));
+        expect(a.copyWith(skeleton: null), equals(c));
+        expect(c.copyWith(skeleton: skeleton), equals(a));
+
+        expect(
+          () => MzMountPacing(
+            placeholderBuilder: (_, _) => const SizedBox.shrink(),
+            skeleton: skeleton,
+          ),
+          throwsAssertionError,
+        );
+      },
+    );
+
+    _testWidgets('MzSliver accepts MzMountPacing.skeleton and rejects dual', (
+      tester,
+    ) async {
+      const skeleton = MzSliverSkeleton(color: Color(0xFF00FF00));
+      const pacing = MzMountPacing(firstLayoutFrames: 2, skeleton: skeleton);
+      for (final make in <MzSliver Function()>[
+        () => MzSliver(
+          delegate: MzSliverChildListDelegate(const [SizedBox()]),
+          skeleton: skeleton,
+          pacing: pacing,
+        ),
+        () => MzSliver.builder(
+          itemCount: 4,
+          itemBuilder: (_, i) => Text('$i'),
+          skeleton: skeleton,
+          pacing: pacing,
+        ),
+        () => MzSliver.list(
+          skeleton: skeleton,
+          pacing: pacing,
+          children: const [SizedBox()],
+        ),
+      ]) {
+        expect(make, throwsAssertionError);
+      }
+
+      await tester.pumpWidget(
+        testHost([
+          MzSliver.builder(
+            itemCount: 20,
+            itemExtent: 40,
+            itemBuilder: (_, i) => SizedBox(height: 40, child: Text('$i')),
+            pacing: const MzMountPacing(
+              firstLayoutFrames: 2,
+              skeleton: skeleton,
+            ),
+          ),
+        ], height: 400),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('0'), findsOneWidget);
     });
   });
 }

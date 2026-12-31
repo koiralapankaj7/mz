@@ -4,7 +4,6 @@
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
 
-import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
@@ -13,6 +12,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/debug.dart';
 import 'package:mz_slivers/src/reorder/reorderable_item.dart';
+import 'package:mz_slivers/src/sentinel.dart';
 import 'package:mz_slivers/src/widgets/item_focus.dart';
 import 'package:mz_slivers/src/widgets/mount_pacing.dart';
 import 'package:mz_slivers/src/widgets/mz_sliver_element.dart';
@@ -91,12 +91,15 @@ class MzSliverItemReuse with Diagnosticable {
   final int? maxPooled;
 
   /// Returns a copy of this [MzSliverItemReuse] with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [maxPooled] or [reuseKeyOf] to clear them;
+  /// omit them to preserve the existing values.
   MzSliverItemReuse copyWith({
-    int? maxPooled,
-    Object? Function(int index)? reuseKeyOf,
+    Object? maxPooled = mzUnset,
+    Object? reuseKeyOf = mzUnset,
   }) => MzSliverItemReuse(
-    maxPooled: maxPooled ?? this.maxPooled,
-    reuseKeyOf: reuseKeyOf ?? this.reuseKeyOf,
+    maxPooled: mzOpt(maxPooled, this.maxPooled),
+    reuseKeyOf: mzOpt(reuseKeyOf, this.reuseKeyOf),
   );
 
   @override
@@ -288,7 +291,7 @@ class MzRowKeeper {
     final ticker = _frameTicker ??= _list.widget.vsync.createTicker(
       _runNextFrame,
     );
-    if (!ticker.isActive) unawaited(ticker.start());
+    if (!ticker.isActive) ticker.start();
   }
 
   void _runNextFrame(Duration _) {
@@ -620,14 +623,31 @@ class MzRowKeeper {
     final free = pool.free;
     if (free.isEmpty) return;
     var room = pool.limit - pool.pooled.length;
+    var evictLeft = pool.limit > 0
+        ? (pool.pooled.length < pool.limit ? pool.pooled.length : pool.limit)
+        : 0;
     final parks = pacer?.parksDrops ?? false;
     for (final child in free) {
+      final key = _list.rows[child]!.inputs!.reuseKey!;
+      if (room <= 0 &&
+          evictLeft > 0 &&
+          pool.pooled.isNotEmpty &&
+          _list.rows[pool.pooled.first]?.inputs?.reuseKey != key) {
+        final oldest = pool.pooled.first;
+        pool.claim(oldest);
+        if (!parks) {
+          _removeParked(oldest);
+          _list.unmountChild(oldest, oldest.slot);
+        }
+        room++;
+        evictLeft--;
+      }
       if (room > 0 || parks) {
         _wrapParked(child, _list.rows[child]!.inputs!, child.slot! as int);
         if (mzSliverCounters case final counters?) counters.rowsParked++;
         if (room > 0) {
           room--;
-          pool.add(child, _list.rows[child]!.inputs!.reuseKey!);
+          pool.add(child, key);
         }
       } else {
         _removeParked(child);

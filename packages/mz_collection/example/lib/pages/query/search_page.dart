@@ -31,7 +31,7 @@ class _SearchPageState extends State<SearchPage> with FeatureState<SearchPage> {
   var _matchEmpty = false;
   var _maxDistance = 2;
   double? _minSimilarity;
-  var _strategy = FuzzyMatchStrategy.contains;
+  FuzzyMatchStrategy _strategy = FuzzyMatchStrategy.contains;
   var _caseSensitive = false;
   var _query = '';
 

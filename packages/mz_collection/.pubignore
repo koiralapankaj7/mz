@@ -1,4 +1,5 @@
 # Development and planning files
+SOURCE.md
 plan.md
 todo.md
 architecture.md
@@ -6,15 +7,22 @@ UI_FEATURES.md
 
 # Build, generated, and benchmark artifacts
 build/
+**/build/
 doc/api/
 benchmark/
 coverage/
+.artifacts/
 .dart_tool/
+**/.dart_tool/
+.metadata
+example/.metadata
 pubspec.lock
-example/.dart_tool/
-example/build/
-example/pubspec.lock
+**/pubspec.lock
+pubspec_overrides.yaml
+**/pubspec_overrides.yaml
 .DS_Store
 
-# Manual benchmark tests (not needed for package users)
+# Manual benchmark tests and failure artifacts
 test/benchmark/
+test/**/failures/
+example/test/**/failures/

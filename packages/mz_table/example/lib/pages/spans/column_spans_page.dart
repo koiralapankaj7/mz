@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
@@ -93,7 +93,7 @@ class _ColumnSpansPageState extends State<ColumnSpansPage>
   }
 
   /// The total row: a blank employee holding the salary sum.
-  final _total = EmployeeData.blank(-1);
+  final Employee _total = EmployeeData.blank(-1);
 
   /// Rows, a note row (custom) after each row with a note, and the total
   /// row last: the order the table shows them.

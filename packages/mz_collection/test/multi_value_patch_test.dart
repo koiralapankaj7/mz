@@ -12,11 +12,16 @@ import 'package:test/test.dart';
 import '_fuzz/fuzz_seeds.dart';
 
 typedef _R = ({String id, String team, List<String> tags, int n});
+typedef _Controller = CollectionController<_R>;
 
 int _valueReads = 0;
 
-GroupOption<_R, String> _team({bool sorted = false}) => GroupOption<_R, String>(
+GroupOption<_R, String> _team({
+  bool sorted = false,
+  int order = 0,
+}) => GroupOption<_R, String>(
   id: 'team',
+  order: order,
   valueBuilder: (r) => r.team,
   sortOption: sorted
       ? ValueSortOption<String, String>(id: 'v', sortIdentifier: (v) => v)
@@ -134,6 +139,64 @@ void main() {
     expect(_shape(c.root), _shape(fx.make(c.sourceItems.toList()).root));
   });
 
+  for (final (name, edit) in <(String, void Function(_Controller, _R))>[
+    ('update', (c, r) => c.update(r.id, (_) => r)),
+    ('upsert', (c, r) => c.upsert(r)),
+    ('upsertAll', (c, r) => c.upsertAll([r])),
+    (
+      'applyDiff',
+      (c, r) => c.applyDiff(removals: ['r9'], upserts: [r]),
+    ),
+  ]) {
+    test('$name that turns the tags around and changes the team', () {
+      final fx = _Fx(() => [_tags(), _team(order: 1)]);
+      addTearDown(fx.dispose);
+      final c = fx.make([
+        (id: 'a', team: 'red', tags: ['x', 'y'], n: 0),
+        for (var i = 0; i < 12; i++) (id: 'r$i', team: 't', tags: ['q'], n: 0),
+      ]);
+      edit(c, (id: 'a', team: 'blue', tags: ['y', 'x'], n: 0));
+      expect(
+        [for (final section in c.root.children) section.id],
+        ['tags:y', 'tags:x', 'tags:q'],
+      );
+      expect(_shape(c.root), _shape(fx.make(c.sourceItems.toList()).root));
+    });
+  }
+
+  for (final (name, to) in [('its neighbour', 2), ('all of them', 0)]) {
+    test('an item that moves before $name in two shared sections', () {
+      final fx = _Fx(() => [_tags()]);
+      addTearDown(fx.dispose);
+      final c = fx.make([
+        (id: 'p', team: 't', tags: ['x', 'y'], n: 0),
+        (id: 'q', team: 't', tags: ['z'], n: 0),
+        (id: 'r', team: 't', tags: ['w', 'v'], n: 0),
+        (id: 's', team: 't', tags: ['v', 'w', 'y', 'x'], n: 0),
+      ])..move(3, to);
+      expect(_shape(c.root), _shape(fx.make(c.sourceItems.toList()).root));
+    });
+  }
+
+  test('no section is the one of an item, whatever came before', () {
+    final fx = _Fx(() => [_tags()]);
+    addTearDown(fx.dispose);
+    final c = fx.make([(id: 'a', team: 't', tags: const [], n: 0)]);
+    void expectNone() {
+      for (final item in c.sourceItems) {
+        expect(c.sectionOf(item.id), isNull, reason: '$item');
+        expect(c.sectionIdOf(item.id), isNull, reason: '$item');
+        expect(c.sectionIndexOf(item.id), -1, reason: '$item');
+      }
+    }
+
+    expectNone();
+    c.add((id: 'b', team: 't', tags: ['x'], n: 0));
+    expectNone();
+    c.update('a', (r) => (id: 'a', team: 't', tags: ['x', 'y'], n: 0));
+    expectNone();
+  });
+
   test('a projection over the patched structure is a fresh one', () {
     final fx = _Fx(() => [_team(), _tags()], sorted: true);
     addTearDown(fx.dispose);
@@ -210,9 +273,8 @@ void main() {
         projection.dispose();
         fx.dispose();
       }
-      // Most updates patch; a sorted multi-value level always rebuilds (its
-      // sections follow their first items' values).
-      expect(patched, name.contains('sorted tags') ? 0 : greaterThan(100));
+      // Only updates that open or empty a section rebuild.
+      expect(patched, greaterThan(100));
     });
   }
 }

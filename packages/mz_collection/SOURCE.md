@@ -1,7 +1,7 @@
 # Source
 
-Original: `/Users/Pankaj/Development/mz/packages/mz_collection` (read-only
-reference). File names, `UI_FEATURES.md`, `architecture.md`, `plan.md`,
+Original: `packages/mz_collection` of the mz repository as it was before this
+work (read-only reference). File names, `UI_FEATURES.md`, `architecture.md`, `plan.md`,
 `todo.md`, `CHANGELOG.md` and `test/benchmark/` come from there unchanged or
 nearly so. Formatter-only differences are not listed.
 
@@ -15,6 +15,7 @@ Sources are grouped in feature folders (2026-10-08): `controller/`,
 | --- | --- |
 | `controller/collection_projection.dart` | Added: indexed projection of direct objects and structural headers. Since 2026-10-07 it is the one display projection (PLAN 1b): O(1) position lookup through a flat run index (the original SlotManager's flat-array idea, without per-item slot objects; SlotManager itself was removed in step 6), in-place collapse/expand, and `changes` (`ProjectionReset` / `ProjectionInsert` / `ProjectionRemove`). |
 | `controller/collection_edits.dart` | Added: `CollectionEdits` (undoable edits and dirty tracking with an internal bounded undo/redo stack). |
+| `controller/collection_overlay.dart` | Added: `CollectionOverlay`, what an application lays over the items it is given, such as edits that are not saved yet. |
 | `core/equality_keys.dart` | Added. |
 | `utils/list_utils.dart` | Added: internal list helper (not exported). |
 | `paging/pagination_adapter.dart` | Added: `CollectionPaginationAdapter` over the pagination library's `Paginator`. |

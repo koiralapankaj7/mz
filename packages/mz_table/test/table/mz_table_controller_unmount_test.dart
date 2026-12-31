@@ -10,7 +10,6 @@
 // and the draft). With the filter row too: its boxes' focus nodes are
 // the box States' own (conformance-38b5 M3), not the controller's.
 // ignore_for_file: invalid_use_of_protected_member
-// ignore_for_file: invalid_use_of_visible_for_testing_member
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

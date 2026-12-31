@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
@@ -466,6 +466,7 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
               _log.add(
                 'onRowTap ${data.itemAt(tap.index)?.name} (row ${tap.index})',
               );
+              return .forwarded;
             },
           ),
         ),

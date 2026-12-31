@@ -30,6 +30,14 @@ class ProbeOutput extends LogOutput {
 }
 
 void main() {
+  test('is buffered unless a destination writes at once', () {
+    final queue = QueuedLogOutput(writeBatch: (_) {});
+    expect(const MultiOutput([]).isBuffered, isTrue);
+    expect(MultiOutput([queue]).isBuffered, isTrue);
+    expect(MultiOutput([queue, ProbeOutput()]).isBuffered, isFalse);
+    expect(ConsoleOutput().isBuffered, isFalse);
+  });
+
   final entry = LogEntry(
     name: 'entry',
     level: LogLevel.info,

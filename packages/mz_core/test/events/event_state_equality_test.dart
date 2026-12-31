@@ -1,8 +1,8 @@
 import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
-final class _ReentrantComplete extends EventComplete {
-  _ReentrantComplete(this.onCompare) : super(data: 'initial');
+final class _ReentrantPayload {
+  _ReentrantPayload(this.onCompare);
   final void Function() onCompare;
 
   @override
@@ -28,16 +28,18 @@ void main() {
         final newest = EventState.complete(data: Object());
         final failure = StateError('equality after commit');
         var entered = false;
-        final initial = _ReentrantComplete(() {
-          if (entered) return;
-          entered = true;
-          controller.value = newest;
-          if (throwing) throw failure;
-        });
+        final initial = EventState.complete(
+          data: _ReentrantPayload(() {
+            if (entered) return;
+            entered = true;
+            controller.value = newest;
+            if (throwing) throw failure;
+          }),
+        );
         controller.value = initial;
         final delivered = <EventState?>[];
         controller.addListener(delivered.add);
-        final candidate = EventState.queue();
+        final candidate = EventState.complete(data: Object());
         if (throwing) {
           expect(() => controller.value = candidate, throwsA(same(failure)));
         } else {

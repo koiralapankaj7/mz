@@ -1,18 +1,25 @@
+# Internal provenance
+SOURCE.md
+
 # Build, generated, and local artifacts
 build/
-example/build/
+**/build/
 coverage/
 .artifacts/
 doc/api/
 .dart_tool/
-example/.dart_tool/
+**/.dart_tool/
+.metadata
+example/.metadata
 .flutter-plugins
 .flutter-plugins-dependencies
 example/.flutter-plugins
 example/.flutter-plugins-dependencies
 .packages
 pubspec.lock
-example/pubspec.lock
+**/pubspec.lock
+pubspec_overrides.yaml
+**/pubspec_overrides.yaml
 .DS_Store
 *.iml
 .idea/

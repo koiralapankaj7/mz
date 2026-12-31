@@ -56,9 +56,10 @@ mixin MzHeaderKeys on State<MzTableKeys> {
   @protected
   MzCellGrid keysGrid();
 
-  /// The cursor's row and column place in the rows, or null.
+  /// Whether an action takes [intent], one of the table's or one above that
+  /// overrides it, doing it when [run].
   @protected
-  (int, int)? keysCursorCell();
+  bool takes<T extends Intent>(T intent, {required bool run});
 
   /// The first row in view.
   @protected
@@ -145,28 +146,30 @@ mixin MzHeaderKeys on State<MzTableKeys> {
     }
   }
 
-  /// [move] on the header, or Up from the first row onto it ([extend]:
-  /// a range extension's move, which stays in the rows).
+  /// Up from the first row, on column [column]: whether it goes onto the
+  /// header, doing it when [run].
+  bool enterHeader(Object column, {required bool run}) {
+    if (_takesKeys && run) _focusHeader(column, 0);
+    return _takesKeys;
+  }
+
+  /// [move] on the header ([extend]: a range extension's move, which the
+  /// header does not take).
   bool? headerMove(MzTableMove move, {required bool run, bool extend = false}) {
     if (!_takesKeys) return null;
     final grid = keysGrid();
     final at = _at;
-    if (at == null) {
-      if (extend || move != .up) return null;
-      final cell = keysCursorCell();
-      if (cell == null || grid.rowWith(cell.$1 - 1, -1, cell.$2) >= 0) {
-        return null;
-      }
-      if (run) _focusHeader(widget.leaves[cell.$2].id, 0);
-      return true;
-    }
+    if (at == null) return null;
     if (extend) return false;
     final level = at.headerLevel;
     final column = at.column!;
     final own = level == 0 ? column : _groupAt(column, level)?.id;
-    var place = -1;
-    for (var c = 0; c < widget.leaves.length && place < 0; c++) {
-      if (own != null && _stopOf(grid, c, level) == own) place = c;
+    var place = widget.leaves.indexWhere((c) => c.id == column);
+    if (place < 0 || own == null || _stopOf(grid, place, level) != own) {
+      place = -1;
+      for (var c = 0; c < widget.leaves.length && place < 0; c++) {
+        if (own != null && _stopOf(grid, c, level) == own) place = c;
+      }
     }
     if (place < 0) return null;
     final last = widget.leaves.length - 1;
@@ -281,14 +284,7 @@ mixin MzHeaderKeys on State<MzTableKeys> {
     if (at.headerLevel > 0 || (move != .leftEdge && move != .rightEdge)) {
       return false;
     }
-    final intent = MzMoveColumnIntent(left: move == .leftEdge);
-    final action = Actions.maybeFind<MzMoveColumnIntent>(
-      context,
-      intent: intent,
-    );
-    if (action == null || !action.isEnabled(intent)) return false;
-    if (run) Actions.invoke(context, intent);
-    return true;
+    return takes(MzMoveColumnIntent(left: move == .leftEdge), run: run);
   }
 
   /// The menu keys (Shift+F10, the context menu key) on the header: the
@@ -308,7 +304,7 @@ mixin MzHeaderKeys on State<MzTableKeys> {
 
 /// Says the sort the keys or screen reader asked for on iOS, where VoiceOver
 /// reads neither the input focus nor a node's new value, as the cursor's
-/// moves are said; from the input handler (§2.17), while semantics are on.
+/// moves are said; from the input handler, while semantics are on.
 @internal
 void mzAnnounceHeaderSort(
   BuildContext context,

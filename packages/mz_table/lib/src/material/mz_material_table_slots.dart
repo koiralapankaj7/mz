@@ -5,15 +5,16 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' as material show showDatePicker;
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart' as material show showDatePicker;
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/src/cells/mz_cell_style.dart';
 import 'package:mz_table/src/columns/mz_column_menu.dart';
 import 'package:mz_table/src/columns/mz_column_panel.dart';
 import 'package:mz_table/src/editing/mz_cell_editor_theme.dart';
 import 'package:mz_table/src/editing/mz_cell_editors.dart';
+import 'package:mz_table/src/editing/mz_option_list.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/filtering/mz_value_checklist.dart';
 import 'package:mz_table/src/grouping/mz_table_group_panel.dart';
@@ -140,15 +141,40 @@ abstract final class MzMaterialTableSlots {
   static Widget choicePicker(
     BuildContext context,
     MzChoicePickerDetails details,
-  ) => MzMaterialMenuPanel(
-    focused: details.current ?? 0,
-    sections: [
-      [
-        for (final (i, label) in details.labels.indexed)
-          (label: label, enabled: true, onChosen: () => details.onPicked(i)),
-      ],
-    ],
-  );
+  ) {
+    final MzChoicePickerDetails(:labels, :onPicked) = details;
+    final current = switch (details.current) {
+      final i? when i >= 0 && i < labels.length => i,
+      _ => 0,
+    };
+    MzMaterialMenuEntry entry(int i) =>
+        (label: labels[i], enabled: true, onChosen: () => onPicked(i));
+    if (labels.length <= MzOptionList.few) {
+      return MzMaterialMenuPanel(
+        focused: current,
+        sections: [
+          [for (var i = 0; i < labels.length; i++) entry(i)],
+        ],
+      );
+    }
+    return _menuSurface(
+      context,
+      child: Semantics(
+        role: SemanticsRole.menu,
+        explicitChildNodes: true,
+        child: MzOptionList(
+          count: labels.length,
+          current: current,
+          width: 224,
+          padding:
+              PopupMenuTheme.of(context).menuPadding ??
+              const EdgeInsets.symmetric(vertical: 8),
+          itemBuilder: (_, i) =>
+              _MzMaterialMenuEntry(item: entry(i), autofocus: i == current),
+        ),
+      ),
+    );
+  }
 
   /// Builds a group panel chip ([MzGroupChip]) as a Material [InputChip] with
   /// a delete action.
@@ -223,14 +249,23 @@ abstract final class MzMaterialTableSlots {
   static Widget? filterInput(BuildContext context, MzColumnFilterField field) =>
       mzMaterialFilterInput(field);
 
-  /// Builds a Material [Checkbox] for boolean cell editors displaying [value].
+  /// Builds a Material [Checkbox] for boolean cell editors displaying [value],
+  /// a dash for `null`. It takes no focus: the cell's editor has it.
   static Widget checkbox(
     BuildContext context,
     // Matches MzCheckboxBuilder.
     // ignore: avoid_positional_boolean_parameters
-    bool value,
+    bool? value,
     ValueChanged<bool?>? onChanged,
-  ) => mzMaterialCheckbox(context, value, onChanged);
+  ) => Center(
+    child: ExcludeFocus(
+      child: Checkbox(
+        value: value,
+        tristate: value == null,
+        onChanged: onChanged ?? (_) {},
+      ),
+    ),
+  );
 
   /// Wraps [child] in an [MzTableSlots.merge] that installs Material editor
   /// boxes ([editorBox]) customized by [decorationBuilder].
@@ -344,16 +379,22 @@ abstract final class MzMaterialTableSlots {
   /// Shows Material's date picker dialog ([material.showDatePicker]) on the
   /// nearest [Navigator] (`useRootNavigator: false`) using the bounds in
   /// [details].
+  ///
+  /// It asks for a day alone: the cell keeps its time of day
+  /// ([MzDatePickerDetails.valueOn]).
   static Future<DateTime?> showDatePicker(
     BuildContext context,
     MzDatePickerDetails details,
-  ) => material.showDatePicker(
-    context: context,
-    useRootNavigator: false,
-    initialDate: details.initialDate,
-    firstDate: details.firstDate,
-    lastDate: details.lastDate,
-  );
+  ) async {
+    final day = await material.showDatePicker(
+      context: context,
+      useRootNavigator: false,
+      initialDate: details.initialDate,
+      firstDate: details.firstDate,
+      lastDate: details.lastDate,
+    );
+    return day == null ? null : details.valueOn(day);
+  }
 }
 
 /// Arrow-key focus traversal shortcuts installed inside Material menus so Up
@@ -409,9 +450,7 @@ class MzMaterialMenuPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final popup = PopupMenuTheme.of(context);
-    final m3 = theme.useMaterial3;
     final groups = [
       for (final s in sections)
         if (s.isNotEmpty) s,
@@ -432,64 +471,45 @@ class MzMaterialMenuPanel extends StatelessWidget {
     final unit = 1 / (children.length + 1.5);
     final width = Interval(0, unit);
     final height = Interval(0, unit * children.length);
-    return Shortcuts(
-      shortcuts: kMzMenuArrowShortcuts,
-      child: FocusScope(
-        child: Material(
-          type: MaterialType.card,
-          shape:
-              popup.shape ??
-              (m3
-                  ? const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(4)),
-                    )
-                  : null),
-          color:
-              popup.color ?? (m3 ? theme.colorScheme.surfaceContainer : null),
-          elevation: popup.elevation ?? (m3 ? 3 : 8),
-          shadowColor:
-              popup.shadowColor ?? (m3 ? theme.colorScheme.shadow : null),
-          surfaceTintColor:
-              popup.surfaceTintColor ?? (m3 ? Colors.transparent : null),
-          child: AnimatedBuilder(
-            animation: animation,
-            builder: (context, child) {
-              final t = animation.value.clamp(0.0, 1.0);
-              return Align(
-                alignment: AlignmentDirectional.topEnd,
-                widthFactor: width.transform(t),
-                heightFactor: height.transform(t),
-                child: child,
-              );
-            },
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 112, maxWidth: 280),
-              child: IntrinsicWidth(
-                stepWidth: 56,
-                child: Semantics(
-                  role: SemanticsRole.menu,
-                  explicitChildNodes: true,
-                  label: label,
-                  child: SingleChildScrollView(
-                    primary: false,
-                    padding:
-                        popup.menuPadding ??
-                        const EdgeInsets.symmetric(vertical: 8),
-                    child: ListBody(
-                      children: [
-                        for (final (i, child) in children.indexed)
-                          FadeTransition(
-                            opacity: animation.drive(
-                              _MzClampedInterval(
-                                (i + 1) * unit,
-                                math.min((i + 2.5) * unit, 1),
-                              ),
-                            ),
-                            child: child,
+    return _menuSurface(
+      context,
+      child: AnimatedBuilder(
+        animation: animation,
+        builder: (context, child) {
+          final t = animation.value.clamp(0.0, 1.0);
+          return Align(
+            alignment: AlignmentDirectional.topEnd,
+            widthFactor: width.transform(t),
+            heightFactor: height.transform(t),
+            child: child,
+          );
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 112, maxWidth: 280),
+          child: IntrinsicWidth(
+            stepWidth: 56,
+            child: Semantics(
+              role: SemanticsRole.menu,
+              explicitChildNodes: true,
+              label: label,
+              child: SingleChildScrollView(
+                primary: false,
+                padding:
+                    popup.menuPadding ??
+                    const EdgeInsets.symmetric(vertical: 8),
+                child: ListBody(
+                  children: [
+                    for (final (i, child) in children.indexed)
+                      FadeTransition(
+                        opacity: animation.drive(
+                          _MzClampedInterval(
+                            (i + 1) * unit,
+                            math.min((i + 2.5) * unit, 1),
                           ),
-                      ],
-                    ),
-                  ),
+                        ),
+                        child: child,
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -498,6 +518,36 @@ class MzMaterialMenuPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+// The surface of a Material menu, styled by PopupMenuTheme, whose entries the
+// arrow keys walk.
+Widget _menuSurface(BuildContext context, {required Widget child}) {
+  final theme = Theme.of(context);
+  final popup = PopupMenuTheme.of(context);
+  final m3 = theme.useMaterial3;
+  return Shortcuts(
+    shortcuts: kMzMenuArrowShortcuts,
+    child: FocusScope(
+      child: Material(
+        type: MaterialType.card,
+        shape:
+            popup.shape ??
+            (m3
+                ? const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(4)),
+                  )
+                : null),
+        color: popup.color ?? (m3 ? theme.colorScheme.surfaceContainer : null),
+        elevation: popup.elevation ?? (m3 ? 3 : 8),
+        shadowColor:
+            popup.shadowColor ?? (m3 ? theme.colorScheme.shadow : null),
+        surfaceTintColor:
+            popup.surfaceTintColor ?? (m3 ? Colors.transparent : null),
+        child: child,
+      ),
+    ),
+  );
 }
 
 // A single entry row in MzMaterialMenuPanel (minimum height 36, styled from
@@ -625,14 +675,31 @@ Widget mzMaterialEditorBox(
       case _:
     }
   }
+  var decoration = mzMaterialEditorDecoration(
+    context,
+    details.kind,
+    style,
+    error: details.error,
+    builder: builder,
+  );
+  if (decoration.contentPadding != null &&
+      decoration.label == null &&
+      decoration.labelText == null &&
+      decoration.helper == null &&
+      decoration.helperText == null &&
+      decoration.error == null &&
+      decoration.errorText == null) {
+    final p = decoration.contentPadding!.resolve(
+      Directionality.maybeOf(context) ?? TextDirection.ltr,
+    );
+    if (p.vertical > 0) {
+      decoration = decoration.copyWith(
+        contentPadding: EdgeInsets.only(left: p.left, right: p.right),
+      );
+    }
+  }
   return InputDecorator(
-    decoration: mzMaterialEditorDecoration(
-      context,
-      details.kind,
-      style,
-      error: details.error,
-      builder: builder,
-    ),
+    decoration: decoration,
     expands: true,
     textAlignVertical: TextAlignVertical.center,
     isFocused: details.focused,
@@ -641,21 +708,6 @@ Widget mzMaterialEditorBox(
     child: details.child,
   );
 }
-
-/// Builds a non-focus-traversable Material [Checkbox] displaying [value] for
-/// boolean cell editors.
-@internal
-Widget mzMaterialCheckbox(
-  BuildContext context,
-  // Matches MzCheckboxBuilder.
-  // ignore: avoid_positional_boolean_parameters
-  bool value,
-  ValueChanged<bool?>? onChanged,
-) => Center(
-  child: ExcludeFocus(
-    child: Checkbox(value: value, onChanged: onChanged ?? (_) {}),
-  ),
-);
 
 final _fromMaterial = Expando<MzTableTokens>('MzTableTokens');
 
@@ -721,15 +773,12 @@ MzTableTokens mzTableTokensFromMaterial(ThemeData theme) =>
       },
     );
 
-/// A [ThemeExtension] from `package:material_ui/material_ui.dart` that stores
-/// an [MzTableThemeData] inside [ThemeData.extensions].
+/// A [ThemeExtension] that stores an [MzTableThemeData] inside
+/// [ThemeData.extensions].
 ///
-/// This extension targets `package:material_ui/material_ui.dart`'s [ThemeData]
-/// (not `package:flutter/material.dart`). Storing table theme overrides in
-/// [ThemeData.extensions] allows them to switch and interpolate automatically
-/// alongside light and dark Material themes. [MzMaterialTableTheme] reads this
-/// extension and exposes its [data] to descendant tables through
-/// [MzTableTheme].
+/// Table theme overrides kept there switch and interpolate alongside light and
+/// dark Material themes. [MzMaterialTableTheme] reads this extension and
+/// exposes its [data] to descendant tables through [MzTableTheme].
 ///
 /// ```dart
 /// MaterialApp(
@@ -749,7 +798,8 @@ MzTableTokens mzTableTokensFromMaterial(ThemeData theme) =>
 ///    descendant tables.
 ///  * [MzTableThemeData], the wrapped table styling configuration.
 @immutable
-class MzTableThemeExtension extends ThemeExtension<MzTableThemeExtension> {
+class MzTableThemeExtension extends ThemeExtension<MzTableThemeExtension>
+    with Diagnosticable {
   /// Creates an [MzTableThemeExtension] holding [data].
   const MzTableThemeExtension(this.data);
 
@@ -770,6 +820,12 @@ class MzTableThemeExtension extends ThemeExtension<MzTableThemeExtension> {
 
   @override
   int get hashCode => data.hashCode;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(DiagnosticsProperty<MzTableThemeData>('data', data));
+  }
 }
 
 /// Bridges Material's [Theme] into [MzTableTheme] and [MzTableSlots] for
@@ -926,17 +982,17 @@ MzCellStyle mzCellStyleFromInputDecoration(
     background: fill == null && hoverFill == null && disabledFill == null
         ? null
         : WidgetStateProperty<Color?>.fromMap({
-            if (disabledFill != null) WidgetState.disabled: disabledFill,
-            if (hoverFill != null) WidgetState.hovered: hoverFill,
+            WidgetState.disabled: ?disabledFill,
+            WidgetState.hovered: ?hoverFill,
             WidgetState.any: fill,
           }),
     border: enabledBox == null && focusedBox == null && disabledBox == null
         ? null
         : WidgetStateProperty<BoxBorder?>.fromMap({
-            if (disabledBox != null) WidgetState.disabled: disabledBox,
-            if (focusedBox != null) WidgetState.focused: focusedBox,
-            if (focusedBox != null) WidgetState.hovered: focusedBox,
-            if (enabledBox != null) WidgetState.any: enabledBox,
+            WidgetState.disabled: ?disabledBox,
+            WidgetState.focused: ?focusedBox,
+            WidgetState.hovered: ?focusedBox,
+            WidgetState.any: ?enabledBox,
           }),
     borderRadius: borderRadius,
     padding: effective.contentPadding,

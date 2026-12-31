@@ -23,6 +23,7 @@ library;
 import 'package:meta/meta.dart';
 
 import '../core/core.dart';
+import 'running_sum.dart';
 
 /// {@template mz_collection.aggregate_function}
 /// A function that computes an aggregate value from a list of items.
@@ -468,36 +469,33 @@ final class _SumAccumulator<T> extends AggregateAccumulator<T, double> {
 
   final NumericValueGetter<T> _valueOf;
 
-  @override
-  double value = 0;
+  final _sum = RunningSum();
 
   @override
-  void add(T item) => value += _valueOf(item) ?? 0;
+  double get value => _sum.value;
 
   @override
-  bool remove(T item) {
-    final delta = _valueOf(item) ?? 0;
-    if (!delta.isFinite || !value.isFinite) return false;
-    value -= delta;
-    return value.isFinite;
-  }
+  void add(T item) => _sum.add((_valueOf(item) ?? 0).toDouble());
+
+  @override
+  bool remove(T item) => _sum.remove((_valueOf(item) ?? 0).toDouble());
 }
 
 final class _AverageAccumulator<T> extends AggregateAccumulator<T, double?> {
   _AverageAccumulator(this._valueOf);
 
   final NumericValueGetter<T> _valueOf;
-  double _sum = 0;
+  final _sum = RunningSum();
   int _count = 0;
 
   @override
-  double? get value => _count > 0 ? _sum / _count : null;
+  double? get value => _count > 0 ? _sum.value / _count : null;
 
   @override
   void add(T item) {
     final value = _valueOf(item);
     if (value == null) return;
-    _sum += value;
+    _sum.add(value.toDouble());
     _count++;
   }
 
@@ -505,10 +503,8 @@ final class _AverageAccumulator<T> extends AggregateAccumulator<T, double?> {
   bool remove(T item) {
     final value = _valueOf(item);
     if (value == null) return true;
-    if (!value.isFinite || !_sum.isFinite) return false;
-    _sum -= value;
     _count--;
-    return _sum.isFinite;
+    return _sum.remove(value.toDouble());
   }
 }
 
@@ -592,46 +588,58 @@ final class AggregateTally<T> {
   /// Takes [item] in.
   void add(T item) {
     _length++;
-    _result = null;
-    for (var i = 0; i < _aggregations.length; i++) {
-      if (_stale[i]) continue;
-      final accumulator = _accumulators[i];
-      if (accumulator == null) {
-        _stale[i] = true;
-        _anyStale = true;
-      } else {
-        accumulator.add(item);
-      }
-    }
+    _follow((accumulator) {
+      accumulator.add(item);
+      return true;
+    });
   }
 
   /// Takes [item], held before, out.
   void remove(T item) {
     _length--;
+    _follow((accumulator) => accumulator.remove(item));
+  }
+
+  /// Replaces [previous] by [item].
+  void replace(T previous, T item) => _follow((accumulator) {
+    if (!accumulator.remove(previous)) return false;
+    accumulator.add(item);
+    return true;
+  });
+
+  // Makes [change] to the accumulators. An aggregate without one, or whose
+  // [change] returns false, is computed again when it is read. So is one that
+  // throws on the item: whoever reads it gets the error, not the edit.
+  void _follow(bool Function(AggregateAccumulator<T, dynamic>) change) {
     _result = null;
     for (var i = 0; i < _aggregations.length; i++) {
       if (_stale[i]) continue;
-      final accumulator = _accumulators[i];
-      if (accumulator == null || !accumulator.remove(item)) {
+      var followed = false;
+      try {
+        final accumulator = _accumulators[i];
+        followed = accumulator != null && change(accumulator);
+      } on Object {
+        followed = false;
+      }
+      if (!followed) {
         _stale[i] = true;
         _anyStale = true;
       }
     }
   }
 
-  /// Replaces [previous] by [item].
-  void replace(T previous, T item) {
-    _result = null;
+  /// Marks non-accumulator aggregations (such as `first`, `last`, or custom
+  /// order-sensitive aggregations) stale after section reordering.
+  void markOrderStale() {
+    var changed = false;
     for (var i = 0; i < _aggregations.length; i++) {
-      if (_stale[i]) continue;
-      final accumulator = _accumulators[i];
-      if (accumulator == null || !accumulator.remove(previous)) {
+      if (_accumulators[i] == null && !_stale[i]) {
         _stale[i] = true;
         _anyStale = true;
-      } else {
-        accumulator.add(item);
+        changed = true;
       }
     }
+    if (changed) _result = null;
   }
 
   /// The aggregates, computing the stale ones over [items] (the items
@@ -685,6 +693,7 @@ final class AggregateTally<T> {
 /// final total = result['total'];
 /// ```
 /// {@endtemplate}
+@immutable
 class AggregateResult {
   /// Creates an [AggregateResult] backed by a map of values.
   const AggregateResult(this._values);
@@ -732,6 +741,27 @@ class AggregateResult {
 
   /// Returns an unmodifiable [Map] view of all aggregate values.
   Map<String, dynamic> toMap() => Map.unmodifiable(_values);
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! AggregateResult) return false;
+    if (_values.length != other._values.length) return false;
+    for (final MapEntry(:key, :value) in _values.entries) {
+      if (!other._values.containsKey(key) || other._values[key] != value) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    AggregateResult,
+    Object.hashAllUnordered(
+      _values.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+  );
 
   @override
   String toString() => 'AggregateResult($_values)';

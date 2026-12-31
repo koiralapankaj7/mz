@@ -2591,10 +2591,8 @@ void main() {
         // `Element.updateChild` does: content keyed by another row id
         // (`KeyedSubtree(key: ValueKey(id))`, as each row here) mounts anew
         // inside the kept wrappers (`Widget.canUpdate`).
-        Set<Element> rowElements(WidgetTester tester) => find
-            .byWidgetPredicate((w) => '${w.runtimeType}' == 'MzItemRow')
-            .evaluate()
-            .toSet();
+        Set<Element> rowElements(WidgetTester tester) =>
+            find.byWidgetPredicate((w) => w is MzItemRow).evaluate().toSet();
 
         testWidgets('a far jump keeps the rows it drops and mounts the new '
             'content in them', (tester) async {
@@ -3395,7 +3393,7 @@ void main() {
       });
       var rebuilds = 0;
       debugOnRebuildDirtyWidget = (element, _) {
-        if (element.widget is MzReorderableItem) rebuilds++;
+        if (element.widget is MzItemRow) rebuilds++;
       };
       addTearDown(() => debugOnRebuildDirtyWidget = null);
       await tester.pump();

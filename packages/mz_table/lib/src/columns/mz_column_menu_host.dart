@@ -222,10 +222,10 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
     return MzColumnMenuDetails(
       column: column,
       position: position,
-      sections: [
+      sections: List<List<MzColumnMenuItem>>.unmodifiable([
         for (final section in sections)
-          if (section.isNotEmpty) List.unmodifiable(section),
-      ],
+          if (section.isNotEmpty) List<MzColumnMenuItem>.unmodifiable(section),
+      ]),
       onChosen: (item) => _choose(column.id, item),
       hide: keys!.closeMenu,
     );
@@ -237,27 +237,18 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
   static List<(MzColumn, MzColumnPin)> shownColumnPins(
     MzColumnPlan plan,
     double width,
-  ) {
-    final solution = plan.solve(width);
-    final leading = solution.leadingIds.toSet();
-    final trailing = solution.trailingIds.toSet();
-    return [
-      for (final c in plan.displayLeavesAt(width))
-        (
-          c,
-          leading.contains(c.id)
-              ? .leading
-              : trailing.contains(c.id)
-              ? .trailing
-              : .none,
-        ),
-    ];
-  }
+  ) => [
+    for (final c in plan.displayLeavesAt(width))
+      if (plan.solve(width).pinById[c.id]! case final pin)
+        (c, pin.isBodyLaid ? .none : pin),
+  ];
 
   // Reports column [id]'s chosen [item] through the feature that owns it,
   // as the features are when it is chosen.
   void _choose(Object id, MzColumnMenuItem item) {
-    final plan = mounted ? menuKeys?.widget.plan : null;
+    final plan = mounted && widget.columnMenu != null
+        ? menuKeys?.widget.plan
+        : null;
     if (plan == null) return;
     final shown = shownColumnPins(plan, columnsWidth ?? 0);
     void pin(MzColumnPinChange? change) {
@@ -325,14 +316,16 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
         fitAllColumnsByUser();
       case .sizeToFit:
         sizeColumnsToFitByUser();
-      case .hide:
-        widget.columnHiding?.onChanged?.call(
-          MzColumnVisibilityChange([id], visible: false),
-        );
-      case .minimize:
-        widget.columnHiding?.onChanged?.call(
-          MzColumnMinimizeChange([id], minimized: !plan.isMinimized(id)),
-        );
+      case .hide || .minimize:
+        final hides = item.action == .hide;
+        if (plan.columnById(id)?.can(hides ? .hide : .minimize) ?? false) {
+          final minimized = !plan.isMinimized(id);
+          widget.columnHiding?.onChanged?.call(
+            hides
+                ? MzColumnVisibilityChange([id], visible: false)
+                : MzColumnMinimizeChange([id], minimized: minimized),
+          );
+        }
       case .filter:
         _showFilter(id);
       case .chooser:
@@ -341,7 +334,9 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
           menuKeys?.openColumnDialog((column: id));
         }
       case .custom:
-        item.onSelected?.call();
+        if (item.onSelected?.call() case final Future<void> done) {
+          unawaited(done);
+        }
     }
   }
 

@@ -19,8 +19,9 @@ import '../support/test_rows.dart';
 // A failure names the seed and the steps so far; rerun one seed with
 // `--plain-name 'seed <n>'`.
 
-/// Main- and cross-axis size of the viewport; the round-7 config fuzz
-/// resizes it, every other test keeps the defaults.
+/// Main- and cross-axis size of the viewport; the round-7 config fuzz and
+/// the small views of the footers resize it, every other test keeps the
+/// defaults.
 double _mbViewport = 400;
 double _width = 300;
 
@@ -226,9 +227,9 @@ class _MbModel {
 /// Expected pinned headers (id → top) at [scroll]: a header pins once it
 /// reaches the chain of shallower pinned headers, and the next header at
 /// its depth or shallower pushes it up (as in
-/// widgets/sliver_matrix_test). A chain gives way where it leaves
-/// no room in the viewport ([_mbViewport]) for the item after a header: that
-/// header and the deeper ones scroll with their rows.
+/// widgets/sliver_matrix_test). A header that leaves nothing of the
+/// viewport ([_mbViewport]) below it scrolls with its rows, and so do the
+/// deeper ones.
 Map<String, double> _expectedChain(
   List<_MbEntry> entries,
   List<double> offsets,
@@ -305,9 +306,8 @@ Map<String, double> _expectedChain(
     final i = active[d];
     final endIdx = secEnd[i]!;
     final closedEarly = endIdx < entries.length && endIdx != nextHdr[i]!;
-    final room = i + 1 < entries.length ? entries[i + 1].h : 0.0;
     if ((closedEarly && offsets[endIdx] - scroll <= coveredBottom) ||
-        fits + entries[i].h + room > _mbViewport + 1e-10) {
+        fits + entries[i].h >= _mbViewport - 1e-10) {
       active.length = d;
       break;
     }
@@ -373,7 +373,7 @@ enum _Shape {
 bool get _isHorizontal => _shape == _Shape.horizontal || _shape == _Shape.rtl;
 
 /// The shape the running test builds; set at the start of each test.
-var _shape = _Shape.list;
+_Shape _shape = _Shape.list;
 
 bool get _isGrid => switch (_shape) {
   _Shape.grid || _Shape.masonry || _Shape.rtlGrid || _Shape.rtlMasonry => true,
@@ -620,14 +620,29 @@ void _checkInvariants(
   final viewport = _shape == _Shape.shrinkWrap
       ? math.min(_mbViewport, total)
       : _mbViewport;
-  final footers = _expectedFooters(entries, offsets, scroll, viewport);
+  final atEdge = <String>{};
+  final footers = _expectedFooters(
+    entries,
+    offsets,
+    scroll,
+    viewport,
+    chain.keys,
+    atEdge,
+  );
   for (final MapEntry(key: id, value: rect) in rendered.entries) {
     final i = byId[id]!;
     if (entries[i].kind != TestRowKind.footer) continue;
-    final top = footers[id] ?? offsets[i] - scroll;
+    final natural = offsets[i] - scroll;
+    final top = footers[id] ?? natural;
+    final header = byId[entries[i].parent];
     expect(
       rect.top,
-      moreOrLessEquals(top),
+      atEdge.contains(id)
+          ? anyOf(
+              moreOrLessEquals(natural),
+              moreOrLessEquals(offsets[header!] + entries[header].h - scroll),
+            )
+          : moreOrLessEquals(top),
       reason:
           '${footers.containsKey(id) ? 'pinned' : 'unpinned'} footer $id '
           'top $when footers $footers',
@@ -637,20 +652,61 @@ void _checkInvariants(
     if (top >= viewport - 0.5) continue;
     expect(rendered[id], isNotNull, reason: 'pinned footer $id missing $when');
   }
+
+  // Whatever pins leaves some of the viewport for rows, if there are any.
+  if (entries.every((entry) => entry.kind != TestRowKind.item)) return;
+  final pinnedEnd = chain.keys.fold<double>(
+    0,
+    (end, id) => math.max(end, rendered[id]?.bottom ?? 0),
+  );
+  final pinnedStart = footers.keys.fold(
+    _mbViewport,
+    (start, id) => math.min(start, rendered[id]?.top ?? _mbViewport),
+  );
+  expect(
+    pinnedStart - pinnedEnd,
+    greaterThan(0),
+    reason: 'no room for rows $when chain $chain footers $footers',
+  );
 }
 
 /// Expected pinned footers (id → top) at [scroll] in a viewport [viewport]
 /// long: at each depth, shallowest first, the footer of the last section
 /// whose header starts above the bottom edge pins at that edge (above the
 /// shallower footers pinned there) while its own place is below it, but
-/// never above its header's bottom.
+/// never above its header's bottom. One that would leave nothing beside the
+/// headers that pin in its own section, whole, scrolls with its rows, and so do
+/// the deeper ones. Those headers are the pinned [chain] if its own is one of
+/// it, and its own with the ones around it otherwise.
+///
+/// Whether a header starts above an edge that it lies on is a matter of
+/// rounding. Its footer, below the edge either way, goes in [atEdge]: it is
+/// under its header or in its own place.
 Map<String, double> _expectedFooters(
   List<_MbEntry> entries,
   List<double> offsets,
   double scroll,
   double viewport,
+  Iterable<String> chain,
+  Set<String> atEdge,
 ) {
   final index = {for (var i = 0; i < entries.length; i++) entries[i].id: i};
+  double heightOf(String id) => entries[index[id]!].h;
+  double headersOver(String header) {
+    if (chain.contains(header)) {
+      return chain.fold(0, (extent, id) => extent + heightOf(id));
+    }
+    final around = [
+      for (String? id = header; id != null; id = entries[index[id]!].parent) id,
+    ];
+    var extent = 0.0;
+    for (final id in around.reversed) {
+      if (extent + heightOf(id) >= _mbViewport - 1e-10) break;
+      extent += heightOf(id);
+    }
+    return extent;
+  }
+
   final depthOf = <int, int>{};
   final byDepth = <int, List<int>>{};
   for (var i = 0; i < entries.length; i++) {
@@ -667,13 +723,17 @@ Map<String, double> _expectedFooters(
     final bottom = viewport - stackedBottom;
     int? candidate;
     for (final f in byDepth[depth]!) {
-      if (offsets[index[entries[f].parent]!] - scroll < bottom) candidate = f;
+      final start = offsets[index[entries[f].parent]!] - scroll;
+      if ((start - bottom).abs() <= 1e-10) atEdge.add(entries[f].id);
+      if (start < bottom) candidate = f;
     }
     if (candidate == null) continue;
     final h = entries[candidate].h;
     final natural = offsets[candidate] - scroll;
     if (natural < bottom - h) continue;
-    final header = index[entries[candidate].parent]!;
+    final parent = entries[candidate].parent!;
+    if (headersOver(parent) + stackedBottom + h >= _mbViewport - 1e-10) break;
+    final header = index[parent]!;
     final headerBottom = offsets[header] + entries[header].h - scroll;
     final top = math.max(bottom - h, headerBottom);
     tops[entries[candidate].id] = top;
@@ -774,15 +834,22 @@ Future<void> _run(
   int seed, {
   required bool declared,
   required bool footers,
+  bool smallView = false,
 }) async {
   final random = math.Random(seed);
+  if (smallView) {
+    addTearDown(() => _mbViewport = 400);
+    _mbViewport = 50.0 + random.nextInt(90);
+  }
   final model = _MbModel(random, footers: footers)..seed();
   final controller = ScrollController();
   addTearDown(controller.dispose);
   final listKey = GlobalKey<MzSliverState>();
   var version = 0;
   var entries = model.flatten();
-  final log = <String>['seed $seed declared=$declared footers=$footers'];
+  final log = <String>[
+    'seed $seed declared=$declared footers=$footers view=$_mbViewport',
+  ];
 
   Future<void> rebuild() async {
     entries = model.flatten();
@@ -1487,22 +1554,9 @@ Future<void> _runNestedAnchoring(
   }
 }
 
-/// Seeds per round-5 group; pass `--dart-define=MZ_SEEDS=200` to fuzz.
-const int _round5Seeds = int.fromEnvironment('MZ_SEEDS', defaultValue: 4);
-
-/// Seeds per round-6 group; `--dart-define=MZ_SEEDS6=500` to fuzz.
-const int _round6Seeds = int.fromEnvironment('MZ_SEEDS6', defaultValue: 2);
-
 // ---------------------------------------------------------------------------
 // Round 7: config changes mid-scroll and mid-animation
 // ---------------------------------------------------------------------------
-
-/// Seeds per round-7 group; `--dart-define=MZ_SEEDS7=2000` to fuzz. Seeds
-/// 7, 12, 24 and 25 shrink the viewport under a chain that then gives way.
-const int _round7Seeds = int.fromEnvironment('MZ_SEEDS7', defaultValue: 30);
-
-/// First round-7 seed; shift it to fuzz fresh seeds.
-const int _round7First = int.fromEnvironment('MZ_SEED7_FIRST', defaultValue: 1);
 
 /// Entries with every header and footer turned into a plain top-level item:
 /// the same rows with pinning off.
@@ -1651,12 +1705,11 @@ Future<void> _runConfig(WidgetTester tester, int seed, {int steps = 30}) async {
         await tester.pumpWidget(build());
       case 2:
         final to = random.nextDouble() * max;
-        unawaited(
-          controller.animateTo(
-            _shape == _Shape.beforeCenter ? -to : to,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.linear,
-          ),
+
+        controller.animateTo(
+          _shape == _Shape.beforeCenter ? -to : to,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.linear,
         );
         await tester.pump();
         await tester.pump(Duration(milliseconds: random.nextInt(250)));
@@ -1723,7 +1776,9 @@ void _round7() {
   });
   group('config fuzz', () {
     tearDown(() => _shape = _Shape.list);
-    for (final seed in fuzzSeeds(_round7Seeds, first: _round7First)) {
+    // Seeds 7, 12, 24 and 25 shrink the viewport under a chain that then
+    // gives way.
+    for (final seed in fuzzSeeds(30, first: 1)) {
       testWidgets('seed $seed', (tester) => _runConfig(tester, seed));
     }
   });
@@ -2024,18 +2079,21 @@ void _check(
   }
 
   // Grid / masonry: within a section, cells do not overlap and their
-  // leading edges never go backwards in index order.
-  Rect? prev;
+  // leading edges never go backwards in index order. In a masonry that holds
+  // within a column: rows measured above the view settle in their column, so
+  // the shown tiles do not move.
+  final prevs = <double, Rect>{};
   final cells = <Rect>[];
   for (final s in entries) {
     if (s.header) {
-      prev = null;
+      prevs.clear();
       cells.clear();
       continue;
     }
     final r = rendered[s.id];
     if (r == null) continue;
-    if (prev != null) {
+    final column = mode == _Mode.masonry ? r.left.roundToDouble() : 0.0;
+    if (prevs[column] case final prev?) {
       expect(
         r.top,
         greaterThanOrEqualTo(prev.top - 0.5),
@@ -2050,7 +2108,7 @@ void _check(
       );
     }
     cells.add(r);
-    prev = r;
+    prevs[column] = r;
   }
   final visibleItems = entries.where((s) => !s.header).isNotEmpty;
   if (visibleItems) {
@@ -2464,10 +2522,25 @@ void main() {
         }
       });
     }
+    // Where the pinned rows are short of room, which of them give way shows.
+    group('declared: true, footers in a small view', () {
+      for (final seed in fuzzSeeds(30, first: 1)) {
+        testWidgets(
+          'seed $seed',
+          (tester) => _run(
+            tester,
+            seed,
+            declared: true,
+            footers: true,
+            smallView: true,
+          ),
+        );
+      }
+    });
     for (final extents in _Extents.values) {
       for (final anchoring in [false, true]) {
         group('ops extents: $extents, anchoring: $anchoring', () {
-          for (final seed in fuzzSeeds(_round5Seeds, first: 1)) {
+          for (final seed in fuzzSeeds(4, first: 1)) {
             testWidgets(
               'seed $seed',
               (tester) =>
@@ -2477,7 +2550,7 @@ void main() {
         });
       }
       group('nested anchoring extents: $extents', () {
-        for (final seed in fuzzSeeds(_round5Seeds, first: 1)) {
+        for (final seed in fuzzSeeds(4, first: 1)) {
           testWidgets(
             'seed $seed',
             (tester) => _runNestedAnchoring(tester, seed, extents: extents),
@@ -2491,7 +2564,7 @@ void main() {
       for (final extents in _Extents.values) {
         group('$shape ops extents: $extents', () {
           setUp(() => _shape = shape);
-          for (final seed in fuzzSeeds(_round6Seeds, first: 1)) {
+          for (final seed in fuzzSeeds(2, first: 1)) {
             testWidgets(
               'seed $seed',
               (tester) => _runOps(
@@ -2514,7 +2587,7 @@ void main() {
         }
         group('$shape nested anchoring extents: $extents', () {
           setUp(() => _shape = shape);
-          for (final seed in fuzzSeeds(_round6Seeds, first: 1)) {
+          for (final seed in fuzzSeeds(2, first: 1)) {
             testWidgets(
               'seed $seed',
               (tester) => _runNestedAnchoring(tester, seed, extents: extents),

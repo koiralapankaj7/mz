@@ -277,7 +277,12 @@ void main() {
             delegate: const MzTableBuilderDelegate(rowCount: 10),
             columns: _columns(),
             mergedCells: const MzMergedCells(columnSpan: _span),
-            gestures: MzTableGestures(onCellTap: (tap) => taps.add(tap.column)),
+            gestures: MzTableGestures(
+              onCellTap: (tap) {
+                taps.add(tap.column);
+                return .forwarded;
+              },
+            ),
           ),
           direction: direction,
         );
@@ -717,7 +722,10 @@ void main() {
             mergesDown: (index, column) => column.id == 'a' && index < 3,
           ),
           gestures: MzTableGestures(
-            onCellTap: (tap) => taps.add('${tap.index}:${tap.column}'),
+            onCellTap: (tap) {
+              taps.add('${tap.index}:${tap.column}');
+              return .forwarded;
+            },
           ),
         ),
       );
@@ -922,7 +930,7 @@ void main() {
         ];
         expect(shows(), [true, false, false, true, false, true]);
         final host = tester.state<_HostState>(find.byType(_Host));
-        // ignore: invalid_use_of_protected_member
+        // ignore: invalid_use_of_protected_member, the test calls it as the class does
         host.setState(() => host.values = [1, 1, 1, 1, 2, 3]);
         await tester.pump();
         // Row 3 now continues row 2; row 4 starts a run of its own.
@@ -1188,9 +1196,11 @@ void main() {
           delegate,
           cols,
           expandedDetails: const {0},
-          pending: const {
-            1: {'a': 'diff'},
-          },
+          editing: const MzTableEditing(
+            pending: {
+              1: {'a': 'diff'},
+            },
+          ),
         );
         expect(g.startsOf(-1), isNull);
         expect(g.startsOf(3), isNull);
@@ -1203,9 +1213,11 @@ void main() {
           null,
           delegate,
           cols,
-          pending: const {
-            1: {'a': 'diff'},
-          },
+          editing: const MzTableEditing(
+            pending: {
+              1: {'a': 'diff'},
+            },
+          ),
         );
         expect(gPending.mergesUp(2, cols[0]), isTrue);
         expect(gPending.mergesUp(1, cols[0]), isFalse);

@@ -1253,6 +1253,41 @@ void main() {
       expect(events, isEmpty);
     });
 
+    testWidgets(
+      'an ungrouped table with empty MzTableGrouping still allows drops',
+      (tester) async {
+        final rows = _rows();
+        await _m2Pump(
+          tester,
+          MzTable.builder(
+            rowCount: rows.length,
+            rowKey: (i) => rows[i],
+            columns: [
+              MzColumn(
+                id: 'id',
+                width: const MzColumnWidth.fixed(200),
+                text: (i) => rows[i],
+              ),
+            ],
+            header: null,
+            grouping: const MzTableGrouping(),
+            rowReordering: MzRowReordering(
+              displaceRows: false,
+              onReorder: events.add,
+            ),
+          ),
+        );
+        final gesture = await _m2Drag(tester, 1, _m2ToGap(1, 5));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        final end = events.last as MzRowReorderEnd;
+        expect(end.cancelled, isFalse);
+        expect(end.move, isNotNull);
+        expect((end.from, end.to), (1, 4));
+        expect(end.applyTo(rows).take(5), ['r0', 'r2', 'r3', 'r4', 'r1']);
+      },
+    );
+
     test('applyTo moves several rows to the place the drop says', () {
       final rows = [for (var i = 0; i < 6; i++) i];
       const end = MzRowReorderEnd(
@@ -1408,7 +1443,14 @@ void main() {
       final taps = <MzRowTapDetails>[];
       await pumpTable(
         tester,
-        _table(gestures: MzTableGestures(onRowTap: taps.add)),
+        _table(
+          gestures: MzTableGestures(
+            onRowTap: (d) {
+              taps.add(d);
+              return .forwarded;
+            },
+          ),
+        ),
       );
       await tester.tapAt(_inPadding(tester, 1));
       await tester.pump(kDoubleTapTimeout);
@@ -1426,7 +1468,12 @@ void main() {
         tester,
         _table(
           reorder: _reorder([]),
-          gestures: MzTableGestures(onRowTap: taps.add),
+          gestures: MzTableGestures(
+            onRowTap: (d) {
+              taps.add(d);
+              return .forwarded;
+            },
+          ),
         ),
       );
       await tester.tapAt(_inPadding(tester, 1));

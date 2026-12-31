@@ -772,6 +772,389 @@ void main() {
       expect(tester.binding.hasScheduledFrame, isFalse);
     },
   );
+
+  testWidgets(
+    'disabling savingStyle or clearing editing.saving stops _savingController '
+    'without premature dispose so captured/reparented rows never throw',
+    (tester) async {
+      final tableKey = GlobalKey();
+      var style = MzCellSavingStyle.line;
+      var saving = const <Object, Set<Object>>{
+        0: {'b'},
+      };
+      var wrapped = false;
+      late StateSetter rebuild;
+
+      await pumpApp(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            final table = MzTableTheme(
+              data: MzTableThemeData(
+                cellTheme: MzTableCellThemeData(savingStyle: style),
+              ),
+              child: MzTable.builder(
+                key: tableKey,
+                rowCount: 2,
+                rowKey: (i) => i,
+                columns: [
+                  MzColumn(
+                    id: 'b',
+                    width: const MzColumnWidth.fixed(100),
+                    text: (i) => 'b$i',
+                  ),
+                ],
+                editing: MzTableEditing(saving: saving),
+              ),
+            );
+            return wrapped ? SizedBox(child: table) : table;
+          },
+        ),
+      );
+
+      await tester.pump(const Duration(milliseconds: 50));
+      final capturedSaving = _row(tester, 0).scope.saving;
+      expect(capturedSaving, isNotNull);
+      expect(tester.binding.hasScheduledFrame, isTrue);
+
+      // Clear editing.saving with cellMarks == null while reparenting -> must
+      // NOT dispose _savingController mid-lifecycle.
+      void noop() {}
+      rebuild(() {
+        saving = const {};
+        wrapped = true;
+      });
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      capturedSaving!
+        ..addListener(noop)
+        ..removeListener(noop);
+
+      // Re-activate saving, then switch savingStyle to none while reparenting.
+      rebuild(
+        () => saving = const {
+          0: {'b'},
+        },
+      );
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isTrue);
+
+      rebuild(() {
+        style = MzCellSavingStyle.none;
+        wrapped = false;
+      });
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      expect(_row(tester, 0).scope.saving, isNull);
+      // Still not disposed until table unmounts.
+      capturedSaving
+        ..addListener(noop)
+        ..removeListener(noop);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'RenderMzTableRow.readCells picks up updated MzCellMarks.iconAt and barAt '
+    'on parent rebuild without calling notifyListeners',
+    (tester) async {
+      const barColor = Color(0xFF123456);
+      const red = Color(0xFFFF0000);
+      const green = Color(0xFF00AA00);
+      final reusedColumns = [
+        for (final id in ['a', 'b'])
+          MzColumn(
+            id: id,
+            width: const MzColumnWidth.fixed(100),
+            text: (i) => '$id value $i',
+          ),
+      ];
+      late StateSetter rebuild;
+
+      await pumpApp(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return MzTableTheme(
+              data: const MzTableThemeData(
+                cellTheme: MzTableCellThemeData(
+                  flashColor: _flash,
+                  flashDuration: Duration(milliseconds: 400),
+                ),
+              ),
+              child: MzTable.builder(
+                rowCount: 4,
+                rowKey: (i) => i,
+                indexOfRowKey: (k) => k as int,
+                itemExtent: 40,
+                columns: reusedColumns,
+                cellMarks: marks,
+              ),
+            );
+          },
+        ),
+      );
+
+      List<double> paragraphXs(int row) {
+        final xs = <double>[];
+        expect(
+          _row(tester, row),
+          paints..everything((method, args) {
+            if (method == #drawParagraph) xs.add((args[1] as Offset).dx);
+            return true;
+          }),
+        );
+        return xs;
+      }
+
+      final baseline = paragraphXs(1);
+      expect(baseline.length, 2);
+
+      // Mutate iconAt without notifyListeners() and rebuild parent with
+      // identical columns and marks instances.
+      marks.icons[(1, 'b')] = const MzCellIcon(Icons.arrow_upward, color: red);
+      rebuild(() {});
+      await tester.pump();
+
+      // Icon paints and shifts column 'b' text by 20px (16 icon + 4 gap),
+      // with zero flash ticker started.
+      expect(paragraphXs(1), [baseline[0], baseline[1] + 20, baseline[1]]);
+      expect(_flashAlpha(_row(tester, 1)), isNull);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Updating icon to a different MzCellIcon and adding a bar also updates
+      // without notifyListeners().
+      marks
+        ..icons[(1, 'b')] = const MzCellIcon(Icons.check, color: green)
+        ..bars[(1, 'b')] = const MzCellBar(0.5, barColor);
+      rebuild(() {});
+      await tester.pump();
+      expect(paragraphXs(1), [baseline[0], baseline[1] + 20, baseline[1]]);
+      expect(
+        _row(tester, 1),
+        paints
+          ..rect(rect: const Rect.fromLTRB(102, 3, 150, 37), color: barColor),
+      );
+
+      // Removing icon and bar without notifyListeners() restores baseline
+      // layout.
+      marks.icons.remove((1, 'b'));
+      marks.bars.remove((1, 'b'));
+      rebuild(() {});
+      await tester.pump();
+      expect(paragraphXs(1), baseline);
+      expect(_row(tester, 1), isNot(paints..rect(color: barColor)));
+    },
+  );
+
+  testWidgets(
+    'inline MzTableStyle and paint-only theme rebuilds pick up MzCellMarks '
+    'isSavingAt toggles via setState without notifyListeners',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        const saveColor = Color(0xFF0077CC);
+        var flashColor = _flash;
+        final reusedColumns = [
+          for (final id in ['a', 'b'])
+            MzColumn(
+              id: id,
+              width: const MzColumnWidth.fixed(100),
+              text: (i) => '$id value $i',
+            ),
+        ];
+        late StateSetter rebuild;
+
+        await pumpApp(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return MzTableTheme(
+                data: MzTableThemeData(
+                  cellTheme: MzTableCellThemeData(
+                    flashColor: flashColor,
+                    savingColor: saveColor,
+                    savingStyle: MzCellSavingStyle.line,
+                    savingPeriod: const Duration(milliseconds: 600),
+                  ),
+                ),
+                child: MzTable.builder(
+                  rowCount: 4,
+                  rowKey: (i) => i,
+                  indexOfRowKey: (k) => k as int,
+                  itemExtent: 40,
+                  columns: reusedColumns,
+                  cellMarks: marks,
+                  // Inline MzTableStyle allocates fresh per build, exercising
+                  // RenderMzTableRow._updateStyle before readCells().
+                  style: MzTableStyle(cell: (_) => null),
+                ),
+              );
+            },
+          ),
+        );
+
+        List<Rect> savingRects(int row) {
+          final rects = <Rect>[];
+          expect(
+            _row(tester, row),
+            paints..everything((method, args) {
+              if (method == #drawRect && args[1] is Paint) {
+                final c = (args[1] as Paint).color;
+                if ((c.r - saveColor.r).abs() < 0.02 &&
+                    (c.g - saveColor.g).abs() < 0.02 &&
+                    (c.b - saveColor.b).abs() < 0.02) {
+                  rects.add(args[0] as Rect);
+                }
+              }
+              return true;
+            }),
+          );
+          return rects;
+        }
+
+        String cellHint(String label) => find.semantics
+            .byLabel(label)
+            .evaluate()
+            .single
+            .getSemanticsData()
+            .hint;
+
+        // Baseline: not saving.
+        await tester.pumpAndSettle();
+        expect(savingRects(1), isEmpty);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(cellHint('b value 1'), isNot(contains('saving')));
+
+        // Toggle isSavingAt false -> true via setState (no notifyListeners)
+        // with inline MzTableStyle: paints, animates, and updates semantics.
+        marks.saving = {(1, 'b')};
+        rebuild(() {});
+        await tester.pump();
+        expect(savingRects(1), isNotEmpty);
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        expect(cellHint('b value 1'), contains('saving'));
+
+        final firstFrame = savingRects(1);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        expect(savingRects(1), isNot(equals(firstFrame)));
+
+        // Toggle isSavingAt true -> false via setState (no notifyListeners)
+        // with inline MzTableStyle: clears, stops ticker, updates semantics.
+        marks.saving = {};
+        rebuild(() {});
+        await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(savingRects(1), isEmpty);
+        expect(cellHint('b value 1'), isNot(contains('saving')));
+
+        // Also verify simultaneous paint-only theme change + isSavingAt toggle
+        // (exercising _updateTheme before readCells).
+        marks.saving = {(1, 'b')};
+        rebuild(() => flashColor = const Color(0xFFBB0000));
+        await tester.pump();
+        expect(savingRects(1), isNotEmpty);
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        expect(cellHint('b value 1'), contains('saving'));
+
+        marks.saving = {};
+        rebuild(() => flashColor = const Color(0xFFCC0000));
+        await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(savingRects(1), isEmpty);
+        expect(cellHint('b value 1'), isNot(contains('saving')));
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'fixed-height widget column applies MzCellMarks.formatAt textStyle and '
+    'alignment on initial mount and after scrolling away and back',
+    (tester) async {
+      const customColor = Color(0xFFCC2244);
+      const customStyle = TextStyle(
+        color: customColor,
+        fontWeight: FontWeight.w700,
+      );
+      marks.formats[(0, 'b')] = const MzCellStyle(
+        textStyle: WidgetStatePropertyAll(customStyle),
+        alignment: Alignment.centerRight,
+      );
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      await pumpApp(
+        tester,
+        SizedBox(
+          width: 400,
+          height: 200,
+          child: MzTable.builder(
+            rowCount: 40,
+            rowKey: (i) => i,
+            itemExtent: 40,
+            verticalDetails: ScrollableDetails.vertical(controller: controller),
+            columns: [
+              MzColumn(
+                id: 'a',
+                title: 'A',
+                width: const MzColumnWidth.fixed(100),
+                text: (i) => 'a$i',
+              ),
+              MzColumn(
+                id: 'b',
+                title: 'B',
+                width: const MzColumnWidth.fixed(200),
+                cellBuilder: (context, cell) =>
+                    Text('w${cell.row}', key: ValueKey('cell_${cell.row}')),
+              ),
+            ],
+            cellMarks: marks,
+          ),
+        ),
+      );
+
+      void verifyRow0Applied() {
+        final cell0 = find.byKey(const ValueKey('cell_0'));
+        expect(cell0, findsOneWidget);
+        final resolved = DefaultTextStyle.of(tester.element(cell0)).style;
+        expect(resolved.color, customColor);
+        expect(resolved.fontWeight, FontWeight.w700);
+        final box0 = cellRect(tester, dataRow(0), 'b')!;
+        final widgetRect0 = tester.getRect(cell0);
+        expect(widgetRect0.left, greaterThan(box0.center.dx));
+        expect(widgetRect0.right, closeTo(box0.right, 16));
+
+        // Unmarked row 1 keeps default style and does not align to the right.
+        final cell1 = find.byKey(const ValueKey('cell_1'));
+        expect(cell1, findsOneWidget);
+        final style1 = DefaultTextStyle.of(tester.element(cell1)).style;
+        expect(style1.color, isNot(customColor));
+        final box1 = cellRect(tester, dataRow(1), 'b')!;
+        expect(tester.getRect(cell1).left, lessThan(box1.center.dx));
+      }
+
+      // 1. Initial mount (header solved plan before data rows mounted).
+      verifyRow0Applied();
+
+      // 2. Scroll far enough to unmount row 0, then scroll back.
+      controller.jumpTo(1200);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('cell_0')), findsNothing);
+
+      controller.jumpTo(0);
+      await tester.pump();
+      verifyRow0Applied();
+    },
+  );
 }
 
 class _EmptyMarks extends MzCellMarks {

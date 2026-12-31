@@ -1,4 +1,4 @@
-// ignore_for_file: avoid_print
+// ignore_for_file: avoid_print, the numbers are the result
 
 // Measures the cost of rebuilding a mounted MzSliver with a fresh
 // MzReorderConfig (new closures, as apps and mz_table build one every
@@ -10,9 +10,6 @@
 // items are not asked at all. Neither the row content (the item's child)
 // nor the reorder wrappers may rebuild: the test asserts no row and no
 // wrapper builds, and prints the frame time.
-
-@Tags(['perf'])
-library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -106,7 +103,7 @@ Future<void> _measure(WidgetTester tester, String label) async {
   final before = _cellBuilds;
   var wrapperBuilds = 0;
   debugOnRebuildDirtyWidget = (element, _) {
-    if (element.widget is MzReorderableItem) wrapperBuilds++;
+    if (element.widget is MzItemRow) wrapperBuilds++;
   };
   final watch = Stopwatch()..start();
   try {

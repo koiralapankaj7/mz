@@ -4,20 +4,14 @@
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
-// The table's own TSV (what a copy writes), and its rows, as mz_table's
-// own tests read them.
-// ignore: implementation_imports
-import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 // A gone row's focus shows on the row in its place, read as mz_table's
 // own fuzz reads it.
-// ignore: implementation_imports
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart' show mzStandInRow;
-// ignore: implementation_imports
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table_example/data/index_table_data.dart';
 
@@ -581,8 +575,20 @@ Future<void> _runClipboard(WidgetTester tester, int seed) async {
   }
   final before = {for (final item in setup.items) item.id: item.copy()};
   setup.log.add('paste at row $target col $k0');
+  // A tap on the focused cell would edit it (a date cell opens its picker,
+  // which takes the next tap): focus another one first.
+  final beside = (k0 + 1) % order.length;
+  final edits = _focusedAt(
+    setup.controller.cursor,
+    '${shown[target]!.id}',
+    order[beside],
+  );
   await tester.tapAt(
-    setup.cell(tester, shown[target]!, (k0 + 1) % order.length),
+    setup.cell(
+      tester,
+      shown[target]!,
+      edits ? (k0 + 2) % order.length : beside,
+    ),
     kind: PointerDeviceKind.mouse,
   );
   await tester.pump();
@@ -635,9 +641,7 @@ Future<void> _runClipboard(WidgetTester tester, int seed) async {
     'progress': '250 %',
   };
   setup.log.add('paste garbage at row $firstRow');
-  // A tap on the focused cell would edit it (a date or choice cell opens
-  // its picker, which takes the next tap): focus another one first, one
-  // that is not the focused cell itself.
+  // Focus another cell first, as above.
   final away = _focusedAt(setup.controller.cursor, '${victim.id}', order[1])
       ? 2
       : 1;

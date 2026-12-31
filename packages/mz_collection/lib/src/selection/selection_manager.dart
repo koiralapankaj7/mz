@@ -38,7 +38,7 @@
 /// │                      SelectionManager                             │
 /// │                                                                   │
 /// │  ┌─────────────────────────────────────────────────────────────┐  │
-/// │  │           _byScope: Map<Object?, Set<String>>               │  │
+/// │  │                 scope ──► selected keys                     │  │
 /// │  │                                                             │  │
 /// │  │  null (default) ──► {key1, key2, key3}  // Main selections  │  │
 /// │  │  'tabA' ──► {key4, key5}                // Tab A scope      │  │
@@ -136,6 +136,8 @@
 /// {@endtemplate}
 library;
 
+import 'dart:collection';
+
 import 'package:meta/meta.dart';
 
 import '../core/core.dart';
@@ -198,8 +200,6 @@ typedef ChildrenOf = Iterable<String> Function(String key);
 /// ┌─────────────────────────────────────────────────────────────────┐
 /// │                  Scope-Based Storage                            │
 /// │                                                                 │
-/// │  _byScope: Map<Object?, Set<K>>                                 │
-/// │                                                                 │
 /// │  ┌──────────────────────────────────────────────────────────┐   │
 /// │  │  null (default scope)                                    │   │
 /// │  │    └── {key1, key2, key3}                                │   │
@@ -219,21 +219,81 @@ typedef ChildrenOf = Iterable<String> Function(String key);
 /// - **Group**: UI presentation that changes dynamically
 ///
 /// Scopes are stable (tabs, sections). Groups are fluid (sort/filter).
+///
+/// ## All, and all but a few
+///
+/// A scope selects its keys, or every row of the query, loaded or not, but a
+/// few ([selectAllExcept], [isInverted]). An item that comes later belongs to
+/// the second only.
+///
+/// ## Items
+///
+/// A key goes with its item when the collection no longer holds that. A key
+/// selected together with its item ([select]) belongs to whoever gave the item:
+/// it stays whatever becomes of the rows, and [itemOf] gives the item. So a
+/// dropdown shows what was picked while its app lists other options.
 /// {@endtemplate}
 class SelectionManager with ChangeListenable {
   /// Creates a selection manager with flat storage.
   SelectionManager();
 
-  // Storage: scope → `Set<String>`
-  //
-  // The null key represents the default scope.
-  //
-  // In an inverted scope ([selectAllExcept]) the set holds the keys left
-  // out instead.
-  final Map<Object?, Set<String>> _byScope = {};
+  // By scope; the null key is the default scope. A scope exists only while it
+  // selects something.
+  final Map<Object?, _Ticks> _byScope = {};
 
-  // The scopes that select every key except the ones they hold.
-  final Set<Object?> _inverted = {};
+  // The items the selection keeps itself, by key, each selected in some scope.
+  // The keeper is who it is kept for: the app that gave it, a collection that
+  // no longer held it, or null once that collection has gone.
+  final Map<String, ({Object? item, Object? keeper})> _items = {};
+
+  static const Object _app = Object();
+
+  // Active rekey operations whose in-flight remove/insert lifecycle hooks for
+  // `(oldKey, newKey)` are deferred and discarded once the rekey succeeds.
+  final List<_RekeyGuard> _rekeyGuards = [];
+
+  _RekeyGuard? _rekeyGuardFor(HeldItems held, String key) {
+    for (var i = _rekeyGuards.length - 1; i >= 0; i--) {
+      final guard = _rekeyGuards[i];
+      if (guard.held == held && guard.matches(key)) return guard;
+    }
+    return null;
+  }
+
+  _RekeyGuard? _rekeyGuardForKey(String key) {
+    for (var i = _rekeyGuards.length - 1; i >= 0; i--) {
+      final guard = _rekeyGuards[i];
+      if (guard.matches(key)) return guard;
+    }
+    return null;
+  }
+
+  /// Number of lifecycle callbacks currently deferred by the active rekey
+  /// guard for [held], or `0` if none is active.
+  @internal
+  int rekeyDeferredCount(HeldItems held) {
+    for (var i = _rekeyGuards.length - 1; i >= 0; i--) {
+      if (_rekeyGuards[i].held == held) {
+        return _rekeyGuards[i].deferred.length;
+      }
+    }
+    return 0;
+  }
+
+  /// Discards deferred lifecycle callbacks recorded for [held] at or after
+  /// [count] (used when rolling back a transient insert whose overlay hid it).
+  @internal
+  void truncateRekeyDeferred(HeldItems held, int count) {
+    for (var i = _rekeyGuards.length - 1; i >= 0; i--) {
+      final guard = _rekeyGuards[i];
+      if (guard.held == held) {
+        if (count < guard.deferred.length) {
+          guard.deferred.length = count;
+        }
+        return;
+      }
+    }
+  }
 
   int _version = 0;
 
@@ -246,8 +306,10 @@ class SelectionManager with ChangeListenable {
   int get version => _version;
 
   /// The keys the change that made the current [version] selected and
-  /// deselected, or `null` when that change is not described key by key
-  /// ([clearAll] over several scopes, [removeKeys], [restoreState]).
+  /// deselected, or `null` when that change is not described key by key: a
+  /// "select all" ([selectAllExcept]) and the end of one, [clearAll] over
+  /// several scopes, [removeKeys], [restoreState], and items that joined or
+  /// left a collection.
   ///
   /// A reader that mirrors the selection elsewhere (a table's row
   /// selection) applies it in O(changed) when the last version it saw is
@@ -261,6 +323,21 @@ class SelectionManager with ChangeListenable {
     _lastChange = change;
     if (notify) notifyChanged();
   }
+
+  // Drops the scopes that select nothing any more, and the kept items of
+  // [keys] (of any key without them) that no scope selects.
+  void _tidy([Iterable<String>? keys]) {
+    _byScope.removeWhere((_, ticks) => ticks.isEmpty);
+    if (_items.isEmpty) return;
+    for (final key in keys ?? _items.keys.toList()) {
+      if (_items.containsKey(key) && !_isSelectedAnywhere(key)) {
+        _items.remove(key);
+      }
+    }
+  }
+
+  bool _isSelectedAnywhere(String key) =>
+      _byScope.values.any((ticks) => ticks.contains(key));
 
   // ===========================================================================
   // Selection Operations
@@ -277,6 +354,10 @@ class SelectionManager with ChangeListenable {
   /// - [Tristate.no] - Deselect the key
   /// - [Tristate.toggle] - Toggle current state (default)
   ///
+  /// With an [item], the selection keeps the item of [key] as long as the key
+  /// is selected ([itemOf]), and the key stays selected when a collection loses
+  /// the item: when it is replaced by others, cleared or deleted.
+  ///
   /// Returns the new selection state of the key.
   ///
   /// ```dart
@@ -285,10 +366,14 @@ class SelectionManager with ChangeListenable {
   /// selection.select('item3', scope: 'tabA');           // Toggle in tabA
   /// ```
   /// {@endtemplate}
-  bool select(String key, {Object? scope, Tristate state = Tristate.toggle}) {
+  bool select(
+    String key, {
+    Object? item,
+    Object? scope,
+    Tristate state = Tristate.toggle,
+  }) {
     ensureActive();
-    final inverted = _inverted.contains(scope);
-    final wasSelected = (_byScope[scope]?.contains(key) ?? false) != inverted;
+    final wasSelected = isSelected(key, scope: scope);
 
     final shouldSelect = switch (state) {
       Tristate.yes => true,
@@ -296,16 +381,12 @@ class SelectionManager with ChangeListenable {
       Tristate.toggle => !wasSelected,
     };
 
-    // A scope exists only while it holds keys.
-    if (shouldSelect == wasSelected) return wasSelected;
-    final set = _byScope.putIfAbsent(scope, () => <String>{});
-
-    if (shouldSelect != inverted) {
-      set.add(key);
-    } else {
-      set.remove(key);
-      if (set.isEmpty) _byScope.remove(scope);
+    if (shouldSelect && item != null) {
+      _items[key] = (item: item, keeper: _app);
     }
+    if (shouldSelect == wasSelected) return wasSelected;
+    _ticksOf(scope).set(key, selected: shouldSelect);
+    if (!shouldSelect) _tidy([key]);
 
     _changed(
       shouldSelect
@@ -314,6 +395,9 @@ class SelectionManager with ChangeListenable {
     );
     return shouldSelect;
   }
+
+  _Ticks _ticksOf(Object? scope) =>
+      _byScope.putIfAbsent(scope, () => _Ticks(<String>{}));
 
   /// {@template mz_collection.selection_manager_select_all}
   /// Selects or deselects all [keys].
@@ -337,13 +421,13 @@ class SelectionManager with ChangeListenable {
     Tristate state = Tristate.yes,
   }) {
     ensureActive();
+    final keyList = keys is List<String> ? keys : keys.toList(growable: false);
     final selected = <String>{};
     final deselected = <String>{};
-    final inverted = _inverted.contains(scope);
-    final set = _byScope.putIfAbsent(scope, () => <String>{});
+    final ticks = _ticksOf(scope);
 
-    for (final key in keys) {
-      final wasSelected = set.contains(key) != inverted;
+    for (final key in keyList) {
+      final wasSelected = ticks.contains(key);
 
       final shouldSelect = switch (state) {
         Tristate.yes => true,
@@ -352,11 +436,7 @@ class SelectionManager with ChangeListenable {
       };
 
       if (shouldSelect != wasSelected) {
-        if (shouldSelect != inverted) {
-          set.add(key);
-        } else {
-          set.remove(key);
-        }
+        ticks.set(key, selected: shouldSelect);
         if (shouldSelect) {
           if (!deselected.remove(key)) selected.add(key);
         } else {
@@ -365,7 +445,7 @@ class SelectionManager with ChangeListenable {
       }
     }
 
-    if (set.isEmpty) _byScope.remove(scope);
+    _tidy(deselected);
     if (selected.isNotEmpty || deselected.isNotEmpty) {
       _changed(
         SelectionChange(
@@ -383,13 +463,18 @@ class SelectionManager with ChangeListenable {
   /// If [scope] is provided, checks within that scope.
   /// If [scope] is `null`, checks the default scope.
   /// {@endtemplate}
-  bool isSelected(String key, {Object? scope}) {
-    return (_byScope[scope]?.contains(key) ?? false) !=
-        _inverted.contains(scope);
-  }
+  bool isSelected(String key, {Object? scope}) =>
+      _byScope[scope]?.contains(key) ?? false;
 
-  /// Selects every key of [scope], also keys not loaded yet, except
-  /// [except]: "select all" over a collection that is not all in memory.
+  /// The item the selection keeps for the selected [key], or `null` when it
+  /// was given none ([select]).
+  ///
+  /// The collection's own item, where it holds one, is the newer of the two.
+  Object? itemOf(String key) => _items[key]?.item;
+
+  /// Selects every row of the query in [scope], also rows not loaded yet,
+  /// except [except]: "select all" over a collection that is not all in
+  /// memory.
   ///
   /// The scope is then inverted ([isInverted]): it keeps the keys left out
   /// ([excludedKeys]) instead of the selected ones, [select] and
@@ -397,50 +482,63 @@ class SelectionManager with ChangeListenable {
   /// [selectedIn] and [stateOf] answer as usual. Its selected keys cannot
   /// be listed ([allSelectedIn], [selectedKeys], [countAllIn], [count] and
   /// [allSelected] throw a [StateError]); count them with [selectedCount].
-  /// [clear] ends the inversion.
+  /// [clear] ends the inversion, and so does another query: a collection
+  /// whose remote filter changes clears the inverted scopes.
   void selectAllExcept({Iterable<String> except = const [], Object? scope}) {
     ensureActive();
     final excluded = except.toSet();
-    if (_inverted.contains(scope) && _sameKeys(_byScope[scope], excluded)) {
-      return;
+    if (_byScope[scope] case final ticks? when ticks.isQuery) {
+      if (_sameKeys(ticks.keys, excluded)) return;
     }
-    _inverted.add(scope);
-    if (excluded.isEmpty) {
-      _byScope.remove(scope);
-    } else {
-      _byScope[scope] = excluded;
-    }
+    _byScope[scope] = _Ticks(excluded, leavesOut: true);
     _changed(null);
   }
 
-  /// Returns whether [scope] selects every key except its [excludedKeys]
-  /// ([selectAllExcept]).
-  bool isInverted({Object? scope}) => _inverted.contains(scope);
+  /// Returns whether [scope] selects every row of the query, loaded or not,
+  /// except its [excludedKeys] ([selectAllExcept]).
+  bool isInverted({Object? scope}) => _byScope[scope]?.isQuery ?? false;
 
   /// The keys an inverted [scope] leaves out; none for another scope.
-  Set<String> excludedKeys({Object? scope}) => _inverted.contains(scope)
-      ? Set.unmodifiable(_byScope[scope] ?? const <String>{})
-      : const {};
+  Set<String> excludedKeys({Object? scope}) => switch (_byScope[scope]) {
+    final ticks? when ticks.isQuery => Set.unmodifiable(ticks.keys),
+    _ => const {},
+  };
+
+  /// The keys [scope] leaves out of the items of [held], where it keeps those
+  /// instead of the selected ones; `null` where it does not, or keeps the ones
+  /// left out of the items of another collection.
+  @internal
+  Set<String>? keysLeftOutOf(HeldItems held, {Object? scope}) =>
+      switch (_byScope[scope]) {
+        final ticks? when ticks.isQuery || ticks.isHeldBy(held) =>
+          Set.unmodifiable(ticks.keys),
+        _ => null,
+      };
 
   /// How many keys [scope] selects out of [total] keys: [total] less the
   /// excluded ones in an inverted scope ([selectAllExcept]).
-  int selectedCount({required int total, Object? scope}) =>
-      _inverted.contains(scope)
-      ? total - (_byScope[scope]?.length ?? 0)
-      : _byScope[scope]?.length ?? 0;
+  int selectedCount({required int total, Object? scope}) {
+    RangeError.checkNotNegative(total, 'total');
+    final ticks = _byScope[scope];
+    if (ticks == null) return 0;
+    if (!ticks.isQuery) return ticks.length;
+    final remaining = total - ticks.keys.length;
+    return remaining < 0 ? 0 : remaining;
+  }
 
-  static bool _sameKeys(Set<String>? a, Set<String> b) =>
-      (a?.length ?? 0) == b.length && (b.isEmpty || a!.containsAll(b));
+  static bool _sameKeys(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
 
-  // Returns the backing key set for scope, throwing when scope is inverted.
-  Set<String>? _listable(Object? scope) {
-    if (_inverted.contains(scope)) {
+  // The ticks of [scope], throwing when their keys cannot be listed.
+  _Ticks? _listable(Object? scope) {
+    final ticks = _byScope[scope];
+    if (ticks?.isQuery ?? false) {
       throw StateError(
         'Scope $scope selects every key but its excluded keys '
         '(selectAllExcept): its selected keys cannot be listed.',
       );
     }
-    return _byScope[scope];
+    return ticks;
   }
 
   /// {@template mz_collection.selection_manager_clear}
@@ -452,29 +550,48 @@ class SelectionManager with ChangeListenable {
   void clear({Object? scope}) {
     ensureActive();
     final removed = _byScope.remove(scope);
-    if (_inverted.remove(scope)) {
-      _changed(null);
-    } else if (removed != null && removed.isNotEmpty) {
-      _changed(SelectionChange(scope: scope, deselected: removed));
-    }
+    if (removed == null) return;
+    _tidy();
+    _changed(_clearedChange(scope, removed));
   }
 
   /// Clears all selections across all scopes.
-  void clearAll() {
+  ///
+  /// With [keepGiven] the keys selected together with their item ([select])
+  /// stay: for a collection that is filled from another source, whose rows say
+  /// nothing about what was given. Defaults to `false`.
+  void clearAll({bool keepGiven = false}) {
     ensureActive();
-    if (_byScope.isNotEmpty || _inverted.isNotEmpty) {
-      final only = _byScope.length == 1 && _inverted.isEmpty
-          ? _byScope.entries.single
-          : null;
-      _byScope.clear();
-      _inverted.clear();
-      _changed(
-        only == null
-            ? null
-            : SelectionChange(scope: only.key, deselected: only.value),
-      );
+    if (_byScope.isEmpty) return;
+    final given = [
+      if (keepGiven)
+        for (final MapEntry(:key, :value) in _items.entries)
+          if (value.keeper == _app) key,
+    ];
+    if (given.isNotEmpty) {
+      var changed = false;
+      _byScope.updateAll((_, ticks) {
+        final left = _Ticks({
+          if (!ticks.isQuery) ...given.where(ticks.contains),
+        });
+        changed = changed || ticks.leavesOut || left.length < ticks.length;
+        return left;
+      });
+      if (!changed) return;
+      _tidy();
+      _changed(null);
+      return;
     }
+    final only = _byScope.length == 1 ? _byScope.entries.single : null;
+    _byScope.clear();
+    _items.clear();
+    _changed(only == null ? null : _clearedChange(only.key, only.value));
   }
+
+  static SelectionChange? _clearedChange(Object? scope, _Ticks ticks) =>
+      ticks.leavesOut
+      ? null
+      : SelectionChange(scope: scope, deselected: ticks.keys);
 
   // ===========================================================================
   // Query Operations (Consumer provides keys)
@@ -491,13 +608,12 @@ class SelectionManager with ChangeListenable {
   /// ```
   /// {@endtemplate}
   int countIn(Iterable<String> keys, {Object? scope}) {
-    final set = _byScope[scope] ?? const <String>{};
-    final inverted = _inverted.contains(scope);
-    if (set.isEmpty && !inverted) return 0;
+    final ticks = _byScope[scope];
+    if (ticks == null) return 0;
     // Direct loop avoids iterator allocation from .where()
     var count = 0;
     for (final k in keys) {
-      if (set.contains(k) != inverted) count++;
+      if (ticks.contains(k)) count++;
     }
     return count;
   }
@@ -512,13 +628,12 @@ class SelectionManager with ChangeListenable {
   /// ```
   /// {@endtemplate}
   Set<String> selectedIn(Iterable<String> keys, {Object? scope}) {
-    final set = _byScope[scope] ?? const <String>{};
-    final inverted = _inverted.contains(scope);
-    if (set.isEmpty && !inverted) return const {};
+    final ticks = _byScope[scope];
+    if (ticks == null) return const {};
     // Build result directly without intermediate where() iterator
     final result = <String>{};
     for (final k in keys) {
-      if (set.contains(k) != inverted) result.add(k);
+      if (ticks.contains(k)) result.add(k);
     }
     return result;
   }
@@ -538,16 +653,15 @@ class SelectionManager with ChangeListenable {
   /// ```
   /// {@endtemplate}
   SelectionState stateOf(Iterable<String> keys, {Object? scope}) {
-    final set = _byScope[scope] ?? const <String>{};
-    final inverted = _inverted.contains(scope);
-    if (set.isEmpty && !inverted) return SelectionState.none;
+    final ticks = _byScope[scope];
+    if (ticks == null) return SelectionState.none;
 
     // Single pass with early exit for partial state detection
     var hasSelected = false;
     var hasUnselected = false;
 
     for (final k in keys) {
-      if (set.contains(k) != inverted) {
+      if (ticks.contains(k)) {
         hasSelected = true;
       } else {
         hasUnselected = true;
@@ -571,8 +685,8 @@ class SelectionManager with ChangeListenable {
   ///
   /// If [scope] is `null`, returns selections from the default scope.
   Set<String> allSelectedIn({Object? scope}) {
-    final set = _listable(scope);
-    return set != null ? Set.unmodifiable(set) : const {};
+    final ticks = _listable(scope);
+    return ticks != null ? Set.unmodifiable(ticks.selected) : const {};
   }
 
   /// Returns the count of all selections in the given [scope].
@@ -581,37 +695,41 @@ class SelectionManager with ChangeListenable {
   /// The selected keys in [scope], as a live view without a copy (unlike
   /// [allSelectedIn]): it reflects later changes and must not be iterated
   /// while the selection changes.
-  Iterable<String> selectedKeys({Object? scope}) =>
-      _listable(scope) ?? const <String>[];
+  Iterable<String> selectedKeys({Object? scope}) {
+    final ticks = _listable(scope);
+    if (ticks == null) return const <String>[];
+    return ticks.leavesOut
+        ? ticks.selected
+        : UnmodifiableSetView<String>(ticks.keys);
+  }
 
   // ===========================================================================
   // Global Queries (All Scopes)
   // ===========================================================================
 
   /// Whether no items are selected in any scope.
-  bool get isEmpty => _byScope.isEmpty && _inverted.isEmpty;
+  bool get isEmpty => _byScope.isEmpty;
 
   /// Whether at least one item is selected in any scope.
   bool get isNotEmpty => !isEmpty;
 
   /// Total selection count across all scopes.
-  int get count {
-    if (_inverted.isNotEmpty) _listable(_inverted.first);
-    return _byScope.values.fold(0, (sum, set) => sum + set.length);
-  }
+  int get count =>
+      _byScope.keys.fold(0, (sum, scope) => sum + countAllIn(scope: scope));
 
   /// All selected keys across all scopes.
   ///
   /// A key selected in multiple scopes appears once in the returned set.
   Set<String> get allSelected {
-    if (_inverted.isNotEmpty) _listable(_inverted.first);
     final result = <String>{};
-    _byScope.values.forEach(result.addAll);
+    for (final scope in _byScope.keys) {
+      result.addAll(_listable(scope)!.selected);
+    }
     return result;
   }
 
   /// All scopes that currently have selections.
-  Iterable<Object?> get scopes => {..._byScope.keys, ..._inverted};
+  Iterable<Object?> get scopes => _byScope.keys.toSet();
 
   // ===========================================================================
   // Tree Operations
@@ -638,14 +756,15 @@ class SelectionManager with ChangeListenable {
     required ChildrenOf childrenOf,
     Object? scope,
   }) {
-    var total = countIn(keysIn(root), scope: scope);
-    for (final child in childrenOf(root)) {
-      total += countInTree(
-        child,
-        scope: scope,
-        keysIn: keysIn,
-        childrenOf: childrenOf,
-      );
+    var total = 0;
+    final visited = <String>{root};
+    final stack = <String>[root];
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      total += countIn(keysIn(node), scope: scope);
+      for (final child in childrenOf(node)) {
+        if (visited.add(child)) stack.add(child);
+      }
     }
     return total;
   }
@@ -675,19 +794,19 @@ class SelectionManager with ChangeListenable {
   }) {
     if (totalKeys <= 0) return SelectionState.none;
 
-    final set = _byScope[scope] ?? const <String>{};
-    final inverted = _inverted.contains(scope);
-    if (set.isEmpty && !inverted) return SelectionState.none;
+    final ticks = _byScope[scope];
+    if (ticks == null) return SelectionState.none;
 
     var hasSelected = false;
     var hasUnselected = false;
     var selectedCount = 0;
 
+    final visited = <String>{root};
     final stack = <String>[root];
     while (stack.isNotEmpty) {
       final node = stack.removeLast();
       for (final k in keysIn(node)) {
-        if (set.contains(k) != inverted) {
+        if (ticks.contains(k)) {
           hasSelected = true;
           selectedCount++;
         } else {
@@ -697,7 +816,9 @@ class SelectionManager with ChangeListenable {
           return SelectionState.partial;
         }
       }
-      childrenOf(node).forEach(stack.add);
+      for (final child in childrenOf(node)) {
+        if (visited.add(child)) stack.add(child);
+      }
     }
 
     if (selectedCount == 0) return SelectionState.none;
@@ -709,83 +830,339 @@ class SelectionManager with ChangeListenable {
   // Lifecycle
   // ===========================================================================
 
-  /// Clears all selection scopes, inverted-selection markers, and last-change
-  /// state, and removes all listeners from this manager without permanently
-  /// closing it.
+  /// Clears all selection scopes, kept items, and last-change state, and
+  /// removes all listeners from this manager without permanently closing it.
   ///
   /// For terminal disposal that rejects subsequent writes and listener
   /// registrations, call [close].
   @override
   void dispose() {
     _byScope.clear();
-    _inverted.clear();
+    _items.clear();
     _lastChange = null;
     super.dispose();
   }
 
   @override
   String toString() {
-    if (_inverted.isEmpty) {
-      return 'SelectionManager(scopes: ${_byScope.length}, selected: $count)';
+    final inverted = _byScope.values.where((ticks) => ticks.isQuery).length;
+    return inverted == 0
+        ? 'SelectionManager(scopes: ${_byScope.length}, selected: $count)'
+        : 'SelectionManager(scopes: ${_byScope.length}, '
+              'inverted: $inverted)';
+  }
+
+  // ===========================================================================
+  // Deleted and replaced items
+  // ===========================================================================
+
+  /// Removes a single retired entity [key] from every scope, preserving other
+  /// selections.
+  void removeKey(String key, {bool notify = true}) =>
+      removeKeys([key], notify: notify);
+
+  /// Removes retired entity keys from every scope, preserving other selections.
+  ///
+  /// This is for deleted items: a kept item ([itemOf]) goes too, and so does
+  /// the exception of an inverted scope.
+  void removeKeys(Iterable<String> keys, {bool notify = true}) {
+    ensureActive();
+    if (_byScope.isEmpty) return;
+    final retired = keys.toList(growable: false);
+    var changed = false;
+    for (final ticks in _byScope.values) {
+      for (final key in retired) {
+        if (ticks.isQuery) {
+          changed = ticks.keys.remove(key) || changed;
+        } else if (ticks.contains(key)) {
+          ticks.set(key, selected: false);
+          changed = true;
+        }
+      }
     }
-    final scopeCount = scopes.length;
-    return 'SelectionManager(scopes: $scopeCount, '
-        'inverted: ${_inverted.length})';
+    if (!changed) return;
+    _tidy(retired);
+    _changed(null, notify: notify);
+  }
+
+  /// Follows a collection whose items with [keys] were deleted, held or not.
+  ///
+  /// Their keys go too, but for those the app gave the item of.
+  @internal
+  void itemsDeleted(Iterable<String> keys, {required bool notify}) {
+    ensureActive();
+    if (_byScope.isEmpty) return;
+    var active = keys;
+    if (_rekeyGuards.isNotEmpty) {
+      List<String>? remaining;
+      Map<_RekeyGuard, List<String>>? suppressedByGuard;
+      for (final key in keys) {
+        final guard = _rekeyGuardForKey(key);
+        if (guard != null) {
+          ((suppressedByGuard ??= {})[guard] ??= []).add(key);
+        } else {
+          (remaining ??= []).add(key);
+        }
+      }
+      if (suppressedByGuard != null) {
+        suppressedByGuard.forEach((guard, suppressed) {
+          guard.deferred.add(() => itemsDeleted(suppressed, notify: notify));
+        });
+        if (remaining == null) return;
+        active = remaining;
+      }
+    }
+    removeKeys([
+      for (final key in active)
+        if (_items[key]?.keeper != _app) key,
+    ], notify: notify);
+  }
+
+  /// Selects the items of [held] but [except], next to the keys selected
+  /// before.
+  ///
+  /// It is kept as the keys left out, so a "select all" costs what it leaves
+  /// out; [itemsJoined] and [itemsLeft] keep that exact while the items
+  /// change.
+  @internal
+  void selectHeld(
+    HeldItems held, {
+    Iterable<String> except = const [],
+    Object? scope,
+  }) {
+    ensureActive();
+    final items = held();
+    final before = _byScope[scope];
+    if (before != null &&
+        !before.isHeldBy(held) &&
+        (before.leavesOut || !before.keys.every(items.containsKey))) {
+      // The keys of other items stay: only a list of keys holds both.
+      final left = except.toSet();
+      selectAll([
+        for (final key in items.keys)
+          if (!left.contains(key)) key,
+      ], scope: scope);
+      return;
+    }
+    final ticks = _Ticks(
+      {
+        for (final key in except)
+          if (!(before?.contains(key) ?? false)) key,
+      },
+      leavesOut: true,
+      held: held,
+    );
+    if (ticks.length == (before?.length ?? 0)) return;
+    _byScope[scope] = ticks;
+    _changed(null);
+  }
+
+  /// Follows a collection that now holds the items of [keys] too: none of
+  /// them was there to be selected.
+  @internal
+  void itemsJoined(HeldItems held, Iterable<String> keys) {
+    if (_byScope.isEmpty) return;
+    var active = keys is List<String> ? keys : keys.toList(growable: false);
+    if (active.isEmpty) return;
+    if (_rekeyGuards.isNotEmpty) {
+      List<String>? remaining;
+      Map<_RekeyGuard, List<String>>? suppressedByGuard;
+      for (final key in active) {
+        final guard = _rekeyGuardFor(held, key);
+        if (guard != null) {
+          ((suppressedByGuard ??= {})[guard] ??= []).add(key);
+        } else {
+          (remaining ??= []).add(key);
+        }
+      }
+      if (suppressedByGuard != null) {
+        suppressedByGuard.forEach((guard, suppressed) {
+          guard.deferred.add(() => itemsJoined(held, suppressed));
+        });
+        if (remaining == null) return;
+        active = remaining;
+      }
+    }
+    var joined = false;
+    for (final ticks in _byScope.values) {
+      if (!ticks.isHeldBy(held)) continue;
+      ticks.keys.addAll(active);
+      joined = true;
+    }
+    if (joined) _changed(null, notify: false);
+  }
+
+  /// Follows a collection that no longer holds [items], by key.
+  ///
+  /// Their keys go too, but for those the selection keeps an item of for the
+  /// app or for another collection; with [keep] it keeps the items of all of
+  /// them. A key left out of every row of the query stays out: its row may come
+  /// again.
+  @internal
+  void itemsLeft(
+    HeldItems held,
+    Map<String, Object?> items, {
+    bool keep = false,
+  }) {
+    if (items.isEmpty || _byScope.isEmpty) return;
+    var active = items;
+    if (_rekeyGuards.isNotEmpty) {
+      Map<String, Object?>? remaining;
+      Map<_RekeyGuard, Map<String, Object?>>? suppressedByGuard;
+      for (final entry in items.entries) {
+        final guard = _rekeyGuardFor(held, entry.key);
+        if (guard != null) {
+          ((suppressedByGuard ??= {})[guard] ??= {})[entry.key] = entry.value;
+        } else {
+          (remaining ??= {})[entry.key] = entry.value;
+        }
+      }
+      if (suppressedByGuard != null) {
+        suppressedByGuard.forEach((guard, suppressed) {
+          guard.deferred.add(() => itemsLeft(held, suppressed, keep: keep));
+        });
+        if (remaining == null) return;
+        active = remaining;
+      }
+    }
+    var changed = false;
+    for (final ticks in _byScope.values) {
+      if (ticks.isQuery) continue;
+      final isOwn = ticks.isHeldBy(held);
+      final selected = [
+        for (final key in active.keys)
+          // [held] is without them by now, so its own scope cannot say: there
+          // a key that was not left out was selected.
+          if (isOwn ? !ticks.keys.remove(key) : ticks.contains(key)) key,
+      ];
+      for (final key in selected) {
+        final keeper = _items[key]?.keeper;
+        if (keep) {
+          _items[key] = (
+            item: active[key],
+            keeper: keeper == _app ? _app : held,
+          );
+        }
+        // An item kept for [held] had come back, or it could not go again.
+        final stays = keep || keeper != null && keeper != held;
+        if (stays || !isOwn) ticks.set(key, selected: stays);
+        // A scope of its own that keeps a key lists them all from now on.
+        if (isOwn || !stays) changed = true;
+      }
+    }
+    if (!changed) return;
+    _tidy(active.keys);
+    _changed(null, notify: false);
+  }
+
+  /// Follows a collection ([held]) in which [edit] puts [item], keyed [newKey],
+  /// in the place of the one keyed [key].
+  ///
+  /// It is selected where that one was, or where the one was that had its key
+  /// before, if the collection [hasNew]. Held-items inverted scopes owned by
+  /// other collections are left untouched. Returns what [edit] does: `false`
+  /// when the item is not there.
+  @internal
+  bool rekey(
+    HeldItems held,
+    String key,
+    String newKey,
+    Object? item,
+    bool Function() edit, {
+    required bool hasNew,
+  }) {
+    if (isEmpty) return edit();
+    final selected = <Object?, bool>{};
+    var hadExcludedOld = false;
+    for (final MapEntry(key: scope, value: ticks) in _byScope.entries) {
+      if (ticks.leavesOut && !ticks.isQuery && !ticks.isHeldBy(held)) continue;
+      if (ticks.leavesOut && ticks.keys.contains(key)) {
+        hadExcludedOld = true;
+      }
+      selected[scope] =
+          ticks.contains(key) ||
+          (hasNew || !ticks.isQuery) && ticks.contains(newKey);
+    }
+    final kept = _items[key] ?? _items[newKey];
+    final guard = _RekeyGuard(held, key, newKey);
+    _rekeyGuards.add(guard);
+    var succeeded = false;
+    try {
+      succeeded = edit();
+    } finally {
+      _rekeyGuards.removeLast();
+      if (!succeeded && !isDisposed) {
+        for (final replay in guard.deferred) {
+          replay();
+        }
+      }
+    }
+    if (!succeeded || isDisposed) return succeeded;
+    var changed = hadExcludedOld;
+    var hasSelected = false;
+    selected.forEach((scope, isSelected) {
+      if (isSelected) hasSelected = true;
+      if (!isSelected && !_byScope.containsKey(scope)) return;
+      final ticks = _ticksOf(scope);
+      if (ticks.leavesOut && !ticks.isQuery && !ticks.isHeldBy(held)) return;
+      final removedOld = ticks.keys.remove(key);
+      final hadNew = ticks.keys.contains(newKey);
+      ticks.set(newKey, selected: isSelected);
+      if (ticks.isHeldBy(held) ||
+          removedOld ||
+          ticks.keys.contains(newKey) != hadNew) {
+        changed = true;
+      }
+    });
+    if (kept != null && hasSelected) {
+      final stored = held();
+      final keptItem = stored.containsKey(newKey) ? stored[newKey] : item;
+      if (_items.containsKey(key) ||
+          !identical(_items[newKey]?.item, keptItem)) {
+        changed = true;
+      }
+      _items[newKey] = (item: keptItem, keeper: kept.keeper);
+    }
+    _tidy([key, newKey]);
+    if (changed) _changed(null);
+    return true;
+  }
+
+  /// Follows a collection that asks another question of its server: every row
+  /// of the query before is no longer a selection.
+  @internal
+  void queryChanged({bool keepDefault = false, bool onlyDefault = false}) {
+    final before = _byScope.length;
+    _byScope.removeWhere(
+      (scope, ticks) =>
+          ticks.isQuery &&
+          !(keepDefault && scope == null) &&
+          (!onlyDefault || scope == null),
+    );
+    if (_byScope.length == before) return;
+    _tidy();
+    _changed(null);
+  }
+
+  /// Lists the keys selected among the items of [held], which goes away.
+  @internal
+  void release(HeldItems held) {
+    var listed = false;
+    for (final ticks in _byScope.values) {
+      if (!ticks.isHeldBy(held)) continue;
+      ticks.list();
+      listed = true;
+    }
+    _items.updateAll(
+      (_, kept) => kept.keeper == held ? (item: kept.item, keeper: null) : kept,
+    );
+    // [keysLeftOutOf] answers otherwise now.
+    if (listed) _changed(null, notify: false);
   }
 
   // ===========================================================================
   // State Serialization
   // ===========================================================================
-
-  /// Removes a single retired entity [key] from every scope, preserving other
-  /// selections.
-  void removeKey(String key, {bool notify = true}) {
-    ensureActive();
-    if (_byScope.isEmpty) return;
-
-    var changed = false;
-    var hasEmptyScope = false;
-    Object? firstEmptyScope;
-    List<Object?>? extraEmptyScopes;
-
-    _byScope.forEach((scope, selected) {
-      if (selected.remove(key)) {
-        changed = true;
-        if (selected.isEmpty) {
-          if (!hasEmptyScope) {
-            hasEmptyScope = true;
-            firstEmptyScope = scope;
-          } else {
-            (extraEmptyScopes ??= <Object?>[]).add(scope);
-          }
-        }
-      }
-    });
-
-    if (hasEmptyScope) {
-      _byScope.remove(firstEmptyScope);
-      if (extraEmptyScopes case final extra?) {
-        extra.forEach(_byScope.remove);
-      }
-    }
-
-    if (changed) _changed(null, notify: notify);
-  }
-
-  /// Removes retired entity keys from every scope, preserving other selections.
-  void removeKeys(Iterable<String> keys, {bool notify = true}) {
-    ensureActive();
-    final retired = keys.toSet();
-    var changed = false;
-    for (final scope in _byScope.keys.toList()) {
-      final selected = _byScope[scope]!;
-      final before = selected.length;
-      selected.removeAll(retired);
-      changed = changed || before != selected.length;
-      if (selected.isEmpty) _byScope.remove(scope);
-    }
-    if (changed) _changed(null, notify: notify);
-  }
 
   /// Returns a [SelectionSnapshot] containing selections from the default scope
   /// that can be serialized to JSON or a query string for persistence, deep
@@ -813,12 +1190,8 @@ class SelectionManager with ChangeListenable {
   /// selection.restoreState(restored);
   /// ```
   SelectionSnapshot captureState() {
-    final defaultSelection = _byScope[null] ?? const <String>{};
-    if (_inverted.contains(null)) {
-      return SelectionSnapshot.allExcept(defaultSelection);
-    }
-    if (defaultSelection.isEmpty) return const SelectionSnapshot.empty();
-    return SelectionSnapshot._(Set.unmodifiable(defaultSelection));
+    if (isInverted()) return SelectionSnapshot.allExcept(excludedKeys());
+    return SelectionSnapshot.fromKeys(allSelectedIn());
   }
 
   /// Restores selection state from a [SelectionSnapshot].
@@ -846,17 +1219,81 @@ class SelectionManager with ChangeListenable {
       return;
     }
 
-    if (snapshot.inverted) {
-      _inverted.add(null);
-    } else {
-      _inverted.remove(null);
-    }
-    if (snapshot._keys.isEmpty) {
-      _byScope.remove(null);
-    } else {
-      _byScope[null] = Set<String>.from(snapshot._keys);
-    }
+    _byScope[null] = _Ticks({
+      ...snapshot._keys,
+    }, leavesOut: snapshot.inverted);
+    _tidy();
     _changed(null);
+  }
+}
+
+/// The items a collection holds now, by key.
+@internal
+typedef HeldItems = Map<String, Object?> Function();
+
+/// Suppresses in-flight lifecycle hooks for the two keys being rekeyed while
+/// [SelectionManager.rekey]'s `edit()` callback runs.
+final class _RekeyGuard {
+  _RekeyGuard(this.held, this.oldKey, this.newKey);
+
+  final HeldItems held;
+  final String oldKey;
+  final String newKey;
+  final List<void Function()> deferred = [];
+
+  bool matches(String key) => key == oldKey || key == newKey;
+}
+
+/// What one scope of a [SelectionManager] selects.
+final class _Ticks {
+  _Ticks(this.keys, {this.leavesOut = false, HeldItems? held}) : _held = held;
+
+  /// The selected keys, or with [leavesOut] the ones not selected.
+  Set<String> keys;
+
+  /// Whether everything is selected but [keys]: the items held, or every row
+  /// of the query ([isQuery]).
+  bool leavesOut;
+
+  // What [keys] are left out of; null for every row of the query.
+  HeldItems? _held;
+
+  /// Whether this is every row of the query, loaded or not, but [keys].
+  bool get isQuery => leavesOut && _held == null;
+
+  /// Whether this is every item of [held] but [keys].
+  bool isHeldBy(HeldItems held) => _held == held;
+
+  bool contains(String key) => leavesOut
+      ? !keys.contains(key) && (_held?.call().containsKey(key) ?? true)
+      : keys.contains(key);
+
+  /// The selected keys, but for [isQuery].
+  Iterable<String> get selected =>
+      leavesOut ? _held!().keys.where((key) => !keys.contains(key)) : keys;
+
+  /// How many keys are selected, but for [isQuery].
+  int get length => leavesOut ? _held!().length - keys.length : keys.length;
+
+  bool get isEmpty => !isQuery && length == 0;
+
+  void set(String key, {required bool selected}) {
+    if (_held != null && !_held!().containsKey(key)) {
+      if (!selected) return;
+      list();
+    }
+    if (selected != leavesOut) {
+      keys.add(key);
+    } else {
+      keys.remove(key);
+    }
+  }
+
+  /// Keeps the selected keys themselves from now on.
+  void list() {
+    keys = {...selected};
+    leavesOut = false;
+    _held = null;
   }
 }
 
@@ -985,7 +1422,7 @@ class SelectionSnapshot {
     final parameters = rawQueryParameters(queryString);
     if (parameters['excluded'] case final excluded?) {
       return SelectionSnapshot.allExcept(
-        excluded.isEmpty ? const [] : decodeQueryList(excluded),
+        excluded.isEmpty ? const [] : readQueryList(excluded).nonNulls,
       );
     }
     final selectedValue = parameters['selected'];
@@ -993,7 +1430,7 @@ class SelectionSnapshot {
       return const SelectionSnapshot.empty();
     }
 
-    final keys = decodeQueryList(selectedValue).toSet();
+    final keys = readQueryList(selectedValue).nonNulls.toSet();
 
     if (keys.isEmpty) return const SelectionSnapshot.empty();
     return SelectionSnapshot._(Set.unmodifiable(keys));
@@ -1036,7 +1473,7 @@ class SelectionSnapshot {
   ///
   /// Keys are URL-encoded. Empty selections are omitted.
   String toQueryString() {
-    final encodedKeys = _keys.map(Uri.encodeComponent).join(',');
+    final encodedKeys = writeQueryList(_keys);
     if (inverted) return 'excluded=$encodedKeys';
     if (_keys.isEmpty) return '';
     return 'selected=$encodedKeys';

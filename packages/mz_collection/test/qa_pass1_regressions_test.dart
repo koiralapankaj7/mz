@@ -81,13 +81,16 @@ void main() {
             (id: '3', g: 'B'),
           ]);
         // Negative ranks: '2'(A) < '3'(B) < '1'(B). Order: [A, B].
-        expect(controller.root.children.map((n) => n.id).toList(), ['A', 'B']);
+        expect(controller.root.children.map((n) => n.id).toList(), [
+          'g:A',
+          'g:B',
+        ]);
 
         // Remove '2' (only item in A) and add back or remove '3' -> B first.
         controller
           ..prependAll([(id: '4', g: 'C')])
           ..removeAll(['4', '2']);
-        expect(controller.root.children.map((n) => n.id).toList(), ['B']);
+        expect(controller.root.children.map((n) => n.id).toList(), ['g:B']);
       },
     );
 
@@ -1429,8 +1432,8 @@ void main() {
 
         gate.complete();
         await controller.whenSettled();
-        expect(controller.isExpanded('open'), isFalse);
-        expect(controller.isExpanded('done'), isTrue);
+        expect(controller.isExpanded('g:open'), isFalse);
+        expect(controller.isExpanded('g:done'), isTrue);
         expect(seenCauses, contains(CollectionRebuildCause.restored));
         expect(seenCauses, isNot(contains(CollectionRebuildCause.other)));
       },
@@ -1668,12 +1671,12 @@ void main() {
         controller.setAllExpanded(expanded: false);
         expect(controller.root.isCollapsed, isFalse);
 
-        controller.setExpanded('root', expanded: true);
+        controller.setExpanded('g:root', expanded: true);
         final snapshot = controller.captureState();
-        expect(snapshot.collapse?.collapsedIds, isNot(contains('root')));
+        expect(snapshot.collapse?.collapsedIds, isEmpty);
 
         controller.restoreState(snapshot);
-        expect(controller.isExpanded('root'), isTrue);
+        expect(controller.isExpanded('g:root'), isTrue);
       },
     );
 
@@ -2176,7 +2179,7 @@ void main() {
 
         expect(
           controller.root.children.map((n) => n.id).toList(),
-          ['apple', 'banana', 'zebra'],
+          ['tags:apple', 'tags:banana', 'tags:zebra'],
         );
       },
     );
@@ -2303,7 +2306,7 @@ void main() {
           filter.close();
         });
 
-        controller.setExpanded('closed', expanded: false);
+        controller.setExpanded('status:closed', expanded: false);
         filter['status']!.add('open');
         await controller.whenSettled();
 
@@ -2314,7 +2317,7 @@ void main() {
           ),
         );
         await controller.whenSettled();
-        expect(controller.isExpanded('closed'), isTrue);
+        expect(controller.isExpanded('status:closed'), isTrue);
       },
     );
   });

@@ -10,20 +10,19 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzTreeGuides, MzTreeItemInfo;
-import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/grouping/mz_group_rows.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
-import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_details.dart';
-import 'package:mz_table/src/rows/mz_row_reordering.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart'
     show MzTableThemeData;
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableIcons, MzTableTokens;
+
+const Object _unset = Object();
 
 // ============================================================================
 // MzTableTree: the tree column of an MzSliverTable
@@ -100,14 +99,16 @@ class MzTreeNode {
     connectsToNext: connectsToNext,
   );
 
-  /// Creates a copy of this node with the given fields replaced by the
-  /// non-null parameter values.
+  /// Creates a copy of this node with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [ancestorLines] to clear it; omit it to
+  /// preserve the existing value.
   MzTreeNode copyWith({
     int? depth,
     bool? hasChildren,
     bool? expanded,
     bool? isLastSibling,
-    List<bool>? ancestorLines,
+    Object? ancestorLines = _unset,
     bool? connectsToPrevious,
     bool? connectsToNext,
   }) => MzTreeNode(
@@ -115,31 +116,32 @@ class MzTreeNode {
     hasChildren: hasChildren ?? this.hasChildren,
     expanded: expanded ?? this.expanded,
     isLastSibling: isLastSibling ?? this.isLastSibling,
-    ancestorLines: ancestorLines ?? this.ancestorLines,
+    ancestorLines: identical(ancestorLines, _unset)
+        ? this.ancestorLines
+        : ancestorLines as List<bool>?,
     connectsToPrevious: connectsToPrevious ?? this.connectsToPrevious,
     connectsToNext: connectsToNext ?? this.connectsToNext,
   );
 
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is MzTreeNode &&
-          other.depth == depth &&
-          other.hasChildren == hasChildren &&
-          other.expanded == expanded &&
-          other.isLastSibling == isLastSibling &&
-          other.connectsToPrevious == connectsToPrevious &&
-          other.connectsToNext == connectsToNext &&
-          listEquals(other.ancestorLines, ancestorLines);
-
-  @override
-  int get hashCode => Object.hash(
+  Object get _fields => (
     depth,
     hasChildren,
     expanded,
     isLastSibling,
     connectsToPrevious,
     connectsToNext,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MzTreeNode &&
+          other._fields == _fields &&
+          listEquals(other.ancestorLines, ancestorLines);
+
+  @override
+  int get hashCode => Object.hash(
+    _fields,
     ancestorLines == null ? null : Object.hashAll(ancestorLines!),
   );
 
@@ -189,7 +191,7 @@ class MzTableTree with Diagnosticable {
   /// Creates an [MzTableTree] configuration for rendering hierarchical rows.
   const MzTableTree({
     this.column,
-    this.indent = kMzTreeIndent,
+    this.indent,
     this.onExpansionChanged,
     this.guides,
   });
@@ -203,10 +205,9 @@ class MzTableTree with Diagnosticable {
 
   /// The horizontal indentation per nesting level in logical pixels.
   ///
-  /// Defaults to `16.0`. Overridden by [MzTreeGuides.indent] when [guides] (or
-  /// [MzTableToggleThemeData.guides]) specifies a positive finite indent, or
-  /// by [MzTableToggleThemeData.indent] when [indent] is left at its default.
-  final double indent;
+  /// When `null` (the default), inherits [MzTreeGuides.indent], then
+  /// [MzTableToggleThemeData.indent], falling back to `16.0` ([kMzTreeIndent]).
+  final double? indent;
 
   /// Callback called when the user expands or collapses a tree branch.
   ///
@@ -238,7 +239,7 @@ class MzTableTree with Diagnosticable {
     super.debugFillProperties(properties);
     properties
       ..add(DiagnosticsProperty('column', column, defaultValue: null))
-      ..add(DoubleProperty('indent', indent, defaultValue: kMzTreeIndent))
+      ..add(DoubleProperty('indent', indent, defaultValue: null))
       ..add(
         ObjectFlagProperty<Function>.has(
           'onExpansionChanged',
@@ -256,18 +257,14 @@ class MzTableTree with Diagnosticable {
 /// chevrons, text, and connector rails stay aligned.
 @internal
 double mzResolvedTreeIndent(MzTableTree tree, MzTableThemeData theme) {
-  final guideIndent = tree.guides?.indent ?? theme.toggleTheme.guides?.indent;
-  if (guideIndent != null && guideIndent.isFinite && guideIndent > 0) {
-    return guideIndent;
+  for (final v in [
+    tree.guides?.indent ?? theme.toggleTheme.guides?.indent,
+    tree.indent,
+    theme.toggleTheme.indent,
+  ]) {
+    if (v != null && v.isFinite && v > 0) return v;
   }
-  if (tree.indent != kMzTreeIndent && tree.indent.isFinite && tree.indent > 0) {
-    return tree.indent;
-  }
-  final themeIndent = theme.toggleTheme.indent;
-  if (themeIndent != null && themeIndent.isFinite && themeIndent > 0) {
-    return themeIndent;
-  }
-  return tree.indent.isFinite && tree.indent > 0 ? tree.indent : kMzTreeIndent;
+  return kMzTreeIndent;
 }
 
 /// Screen-only hover target state for tree guide rails shared through
@@ -314,31 +311,10 @@ mixin MzRowExpansion on State<MzSliverTable>, MzGroupRowBuilder {
   @protected
   FocusNode get rowFocusNode;
 
-  // First data column by declared pin order (leading, leadingScrollArea, body,
-  // trailingScrollArea, trailing), skipping checkbox, row-number, and handle
-  // columns.
-  Object? get _firstDataColumn {
-    final checkbox = widget.selection?.checkboxColumn?.id;
-    // The edges in the order they show: leading, its scroll area, the
-    // body, the trailing scroll area, trailing.
-    int edge(MzColumnPin pin) => switch (pin) {
-      MzColumnPin.leading => 0,
-      MzColumnPin.leadingScrollArea => 1,
-      _ when pin.isBodyLaid => 2,
-      MzColumnPin.trailingScrollArea => 3,
-      _ => 4,
-    };
-    MzColumn? first;
-    for (final column in columnPlan.leaves) {
-      if (column.id == checkbox ||
-          column.rowNumberStart != null ||
-          column.id == MzRowReordering.handleColumnId) {
-        continue;
-      }
-      if (first == null || edge(column.pin) < edge(first.pin)) first = column;
-    }
-    return first?.id;
-  }
+  // The column of a marker without one of its own: it stays in it when the pin
+  // budget releases a pin, as the rows' hierarchy does not move with the width
+  // (and a `fit` column is measured with its marker before there is a width).
+  Object? get _firstDataColumn => columnPlan.dataLeavesAt(null).firstOrNull?.id;
 
   /// Returns whether the data row at [index] (identified by [key], or [index]
   /// when [key] is `null`) currently shows its detail area.

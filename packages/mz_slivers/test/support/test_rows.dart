@@ -247,7 +247,7 @@ TestRowsDelegate testIndexed({
 /// The delegate of the test rows; [itemAt] describes each row.
 class TestRowsDelegate extends MzSliverChildBuilderDelegate {
   const TestRowsDelegate._({
-    required TestRow Function(int index) itemAt,
+    required this._itemAt,
     required super.childCount,
     required super.builder,
     super.itemKindBuilder,
@@ -255,7 +255,7 @@ class TestRowsDelegate extends MzSliverChildBuilderDelegate {
     super.findChildIndexCallback,
     super.revisionBuilder,
     super.dataVersion,
-  }) : _itemAt = itemAt;
+  });
 
   final TestRow Function(int index) _itemAt;
 
@@ -276,7 +276,7 @@ MzSliverIndex testCompile({
     final row = itemAt(i);
     return (row.id, row.kind, row.parent);
   });
-  return MzSliverIndex.compileKinds(
+  return testIndex(
     itemCount: itemCount,
     kindAt: (i) => kinds[i],
     extentAt: (i) => itemAt(i).extent,
@@ -311,3 +311,17 @@ MzMountPacing? pacedWith(
         mountBudgetIncludesLayout: pacing.mountBudgetIncludesLayout,
         placeholderBuilder: placeholderBuilder,
       );
+
+/// The index the list reads from items of these kinds and declared extents.
+MzSliverIndex testIndex({
+  required int itemCount,
+  MzSliverItemKind Function(int index)? kindAt,
+  double? Function(int index)? extentAt,
+}) => MzSliverIndex.of(
+  MzSliverChildBuilderDelegate(
+    childCount: itemCount,
+    itemKindBuilder: kindAt,
+    itemExtentBuilder: extentAt,
+    builder: (_, _) => const SizedBox.shrink(),
+  ),
+);

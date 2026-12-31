@@ -4,6 +4,8 @@
 // changes item by item (review M5).
 // ignore_for_file: avoid_print
 
+import 'dart:math';
+
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
@@ -100,6 +102,20 @@ void main() {
     expect(find.matches, isEmpty);
     expect(find.patternError, isA<FormatException>());
     expect(find.rangesIn('(unclosed'), isEmpty);
+  });
+
+  test('ordinary patterns with nested repeats find their text', () {
+    for (final (pattern, name) in [
+      (r'(\d{1,3}\.){3}\d{1,3}', '10.0.0.1'),
+      (r'(\w+\s)+end', 'at the end'),
+      (r'(\d+,)*\d+', '1,234'),
+      ('([A-Z][a-z]+ ?)+', 'New York'),
+      (r'(?<=\$)(\d+,)*\d+', r'$1,234'),
+    ]) {
+      final find = _find([(id: 'r', name: name, city: '', qty: 0)])
+        ..search(pattern, fields: const ['name'], regex: true);
+      expect((find.patternError, find.count), (null, 1), reason: pattern);
+    }
   });
 
   test('only the fields given are searched and read', () {
@@ -493,6 +509,388 @@ void main() {
     expect(reads, fields.length);
     print(lines.join('\n'));
   });
+
+  test('a cut-short search equals a fresh one after every update', () {
+    final random = Random(5);
+    String word() => random.nextBool() ? 'tor' : 'no';
+    _Row row(int i) => (id: '$i', name: word(), city: word(), qty: i);
+    for (var round = 0; round < 60; round++) {
+      final limit = 1 + random.nextInt(25);
+      final collection = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll([for (var i = 0; i < 30; i++) row(i)]);
+      final live = CellSearch<_Row>.collection(collection, textOf: _textOf)
+        ..search('tor', fields: _fields, limit: limit);
+      for (var step = 0; step < 40; step++) {
+        final before = live.next();
+        final key = random.nextInt(30);
+        collection.update('$key', (_) => row(key));
+        final fresh = CellSearch<_Row>.collection(collection, textOf: _textOf)
+          ..search('tor', fields: _fields, limit: limit);
+        expect(live.matches, fresh.matches);
+        expect(live.count, fresh.count);
+        expect(live.truncated, fresh.truncated);
+        if (before != null && fresh.matches.contains(before)) {
+          expect(live.current, before);
+        }
+        fresh.dispose();
+      }
+      live.dispose();
+      collection.dispose();
+    }
+  });
+
+  test('a hit that moves to another field keeps the other matches', () {
+    final collection = CollectionController<_Row>(keyOf: (r) => r.id)
+      ..addAll([
+        for (var i = 0; i < 12000; i++)
+          (id: '$i', name: 'tor', city: 'no', qty: i),
+      ]);
+    final find = CellSearch<_Row>.collection(collection, textOf: _textOf)
+      ..search('tor', fields: _fields);
+    addTearDown(() {
+      find.dispose();
+      collection.dispose();
+    });
+    for (var i = 0; i < 20; i++) {
+      find.next();
+    }
+    collection.update(
+      '7',
+      (_) => (id: '7', name: 'no', city: 'tor', qty: 7),
+    );
+    expect((find.count, find.truncated), (10000, true));
+    expect(find.next()?.key, '20');
+  });
+
+  group('Round-10 Blocker: earlier listener reading CellSearch '
+      'before _catchUp', () {
+    for (final readerName in [
+      'count',
+      'matches',
+      'isMatch',
+      'current',
+      'truncated',
+    ]) {
+      test(
+        'earlier listener reading $readerName during add, update, and remove '
+        'still fires CellSearch listener on match changes and stays silent on '
+        'non-matching edits',
+        () {
+          final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+            ..addAll(_rows);
+          late CellSearch<_Row> find;
+          var earlierCalls = 0;
+          Object? lastRead;
+
+          // Register listener BEFORE CellSearch.collection!
+          controller.addChangeListener(() {
+            earlierCalls++;
+            lastRead = switch (readerName) {
+              'count' => find.count,
+              'matches' => find.matches.length,
+              'isMatch' => find.isMatch('r9', 'name'),
+              'current' => find.current,
+              'truncated' => find.truncated,
+              _ => null,
+            };
+          });
+
+          find = CellSearch<_Row>.collection(controller, textOf: _textOf)
+            ..search(
+              'tor',
+              fields: _fields,
+              limit: readerName == 'truncated' ? 6 : 10000,
+            );
+          addTearDown(() {
+            find.dispose();
+            controller.dispose();
+          });
+
+          // Activate a current match so reading `current` exercises
+          // _catchUpIfBehind().
+          if (readerName == 'current') {
+            expect(find.next()?.key, 'r0');
+          }
+
+          var findNotified = 0;
+          find.addChangeListener(() => findNotified++);
+
+          // 1. Matching add -> earlier listener catches up; CellSearch MUST
+          // still notify.
+          controller.add((id: 'r9', name: 'Tory', city: 'Lima', qty: 1));
+          expect(earlierCalls, 1);
+          expect(findNotified, 1);
+          switch (readerName) {
+            case 'count':
+              expect(lastRead, 7);
+            case 'matches':
+              expect(lastRead, 7);
+            case 'isMatch':
+              expect(lastRead, isTrue);
+            case 'current':
+              expect((lastRead as CellMatch?)?.key, 'r0');
+            case 'truncated':
+              expect(lastRead, isTrue);
+          }
+
+          // 2. Non-matching add (appended at end) -> CellSearch MUST NOT fire.
+          controller.add((id: 'r10', name: 'Paris', city: 'France', qty: 2));
+          expect(earlierCalls, 2);
+          expect(findNotified, 1);
+
+          // 3. Matching update (turns non-matching r10 into a match, or updates
+          // a tracked item when truncated) -> CellSearch MUST notify.
+          if (readerName == 'truncated') {
+            controller.update(
+              'r0',
+              (r) => (id: 'r0', name: 'Head office', city: 'Ottawa', qty: 10),
+            );
+            expect(earlierCalls, 3);
+            expect(findNotified, 2);
+            expect(lastRead, isFalse);
+          } else {
+            controller.update(
+              'r10',
+              (r) => (id: 'r10', name: 'Torino', city: 'Italy', qty: 2),
+            );
+            expect(earlierCalls, 3);
+            expect(findNotified, 2);
+          }
+
+          // 4. Non-matching update -> CellSearch MUST NOT fire.
+          controller.update(
+            'r4',
+            (r) => (id: 'r4', name: 'elan', city: 'Québec', qty: 3),
+          );
+          expect(earlierCalls, 4);
+          expect(findNotified, 2);
+
+          // 5. Removing a matching item -> CellSearch MUST notify.
+          controller.remove('r9');
+          expect(earlierCalls, 5);
+          expect(findNotified, 3);
+          if (readerName == 'isMatch') {
+            expect(lastRead, isFalse);
+          }
+
+          // 6. Removing current match when reader is `current` -> earlier
+          // listener sees null and CellSearch still notifies.
+          if (readerName == 'current') {
+            controller.remove('r0');
+            expect(earlierCalls, 6);
+            expect(lastRead, isNull);
+            expect(findNotified, 4);
+          }
+        },
+      );
+    }
+
+    test('earlier listener calling find.next() when all matches are removed '
+        'preserves pending notification so CellSearch still fires', () {
+      final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll([
+          (id: 'r0', name: 'Toronto', city: 'Ottawa', qty: 1),
+          (id: 'r1', name: 'Paris', city: 'France', qty: 2),
+        ]);
+      late CellSearch<_Row> find;
+      var earlierCalls = 0;
+      CellMatch? seenMove;
+      var callPrevious = false;
+
+      controller.addChangeListener(() {
+        earlierCalls++;
+        seenMove = callPrevious ? find.previous() : find.next();
+      });
+
+      find = CellSearch<_Row>.collection(controller, textOf: _textOf)
+        ..search('tor', fields: _fields);
+      addTearDown(() {
+        find.dispose();
+        controller.dispose();
+      });
+
+      expect(find.next()?.key, 'r0');
+
+      var findNotified = 0;
+      find.addChangeListener(() => findNotified++);
+
+      // Removing the sole matching row leaves all.isEmpty == true, so
+      // find.next() inside the earlier listener returns null without notifying.
+      // _catchUp() MUST still fire CellSearch's listener once.
+      controller.remove('r0');
+      expect(earlierCalls, 1);
+      expect(seenMove, isNull);
+      expect(find.count, 0);
+      expect(find.matches, isEmpty);
+      expect(find.current, isNull);
+      expect(findNotified, 1);
+
+      // Re-add a match: earlier listener calls find.previous() when matches are
+      // non-empty -> _move notifies once and _catchUp() must not double-notify.
+      callPrevious = true;
+      controller.add((id: 'r0', name: 'Toronto', city: 'Ottawa', qty: 1));
+      expect(earlierCalls, 2);
+      expect(seenMove?.key, 'r0');
+      expect(findNotified, 2);
+
+      // Removing it again with find.previous() preserves pending notification.
+      controller.remove('r0');
+      expect(earlierCalls, 3);
+      expect(seenMove, isNull);
+      expect(find.count, 0);
+      expect(findNotified, 3);
+    });
+
+    test('earlier listener reading count then calling search(), refresh(), or '
+        'clear() does not double-notify when _catchUp runs', () {
+      for (final action in ['search', 'refresh', 'clear']) {
+        final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+          ..addAll(_rows);
+        late CellSearch<_Row> find;
+
+        controller.addChangeListener(() {
+          find.count;
+          switch (action) {
+            case 'search':
+              find.search('tor', fields: _fields);
+            case 'refresh':
+              find.refresh();
+            case 'clear':
+              find.clear();
+          }
+        });
+
+        find = CellSearch<_Row>.collection(controller, textOf: _textOf)
+          ..search('tor', fields: _fields);
+        addTearDown(() {
+          find.dispose();
+          controller.dispose();
+        });
+
+        var findNotified = 0;
+        find.addChangeListener(() => findNotified++);
+
+        controller.add((id: 'r9', name: 'Tory', city: 'Lima', qty: 1));
+        expect(findNotified, 1, reason: 'action=$action');
+      }
+    });
+
+    test('find.refresh() after controller.configure(...) resyncs _serial, '
+        'notifies once, and does not replay silently configured edits', () {
+      final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll(_rows);
+      final find = CellSearch<_Row>.collection(controller, textOf: _textOf)
+        ..search('tor', fields: _fields);
+      addTearDown(() {
+        find.dispose();
+        controller.dispose();
+      });
+
+      var findNotified = 0;
+      find.addChangeListener(() => findNotified++);
+
+      // Silent configure advances controller.changeSerial without calling
+      // CellSearch._catchUp.
+      controller.configure(() {
+        controller.add((id: 'r9', name: 'Tory', city: 'Lima', qty: 1));
+      });
+      expect(findNotified, 0);
+
+      // refresh() scans the new state, resyncs _serial, and notifies once.
+      find.refresh();
+      expect(findNotified, 1);
+      expect(find.count, 7);
+      expect(find.isMatch('r9', 'name'), isTrue);
+
+      // A subsequent non-matching update must NOT replay the earlier
+      // configure() insertion or trigger a spurious notification.
+      _nameReads = 0;
+      controller.update(
+        'r4',
+        (r) => (id: 'r4', name: 'elan', city: 'Québec', qty: 3),
+      );
+      expect(findNotified, 1);
+      expect(_nameReads, 1);
+
+      // A subsequent non-matching append also stays silent.
+      _nameReads = 0;
+      controller.add((id: 'r10', name: 'Paris', city: 'France', qty: 2));
+      expect(findNotified, 1);
+      expect(_nameReads, 1);
+    });
+
+    test('find.refresh() after controller.configure(...) with in-place '
+        'mutation re-reads mutated item and resyncs _serial', () {
+      final items = [
+        _MutableCellRow('m0', 'Alpha'),
+        _MutableCellRow('m1', 'Beta'),
+      ];
+      final controller = CollectionController<_MutableCellRow>(
+        keyOf: (r) => r.id,
+      )..addAll(items);
+      final find = CellSearch<_MutableCellRow>.collection(
+        controller,
+        textOf: (r, field) => field == 'name' ? r.name : null,
+      )..search('tor', fields: const ['name']);
+      addTearDown(() {
+        find.dispose();
+        controller.dispose();
+      });
+
+      var findNotified = 0;
+      find.addChangeListener(() => findNotified++);
+      expect(find.count, 0);
+
+      controller.configure(() {
+        items[0].name = 'Toronto';
+        controller.update('m0', (r) => r);
+      });
+      expect(findNotified, 0);
+
+      find.refresh();
+      expect(findNotified, 1);
+      expect(find.count, 1);
+      expect(find.isMatch('m0', 'name'), isTrue);
+
+      // Subsequent non-matching update does not replay or re-notify.
+      controller.update('m1', (r) => _MutableCellRow('m1', 'Gamma'));
+      expect(findNotified, 1);
+    });
+
+    test('inserting a non-matching item before existing matches still notifies '
+        'because match row indices shift', () {
+      final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll(_rows);
+      late CellSearch<_Row> find;
+      int? seenFirstIndex;
+
+      controller.addChangeListener(() {
+        seenFirstIndex = find.matches.first.index;
+      });
+
+      find = CellSearch<_Row>.collection(controller, textOf: _textOf)
+        ..search('tor', fields: _fields);
+      addTearDown(() {
+        find.dispose();
+        controller.dispose();
+      });
+
+      var findNotified = 0;
+      find.addChangeListener(() => findNotified++);
+
+      controller.insert(0, (id: 'r99', name: 'Paris', city: 'France', qty: 1));
+      expect(seenFirstIndex, 1);
+      expect(findNotified, 1);
+      expect(find.matches.first.index, 1);
+    });
+  });
+}
+
+class _MutableCellRow {
+  _MutableCellRow(this.id, this.name);
+
+  final String id;
+  String name;
 }
 
 typedef _Person = ({

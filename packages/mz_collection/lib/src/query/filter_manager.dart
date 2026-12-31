@@ -196,6 +196,8 @@ import 'value_filter.dart';
 export '../core/core.dart'
     show ChangeListenable, ChangeListener, TransformSource, ValueListener;
 
+const Object _unset = Object();
+
 /// {@template mz_collection.filter_predicate}
 /// A function type that tests if an item matches a filter value.
 ///
@@ -391,6 +393,10 @@ enum CompositionMode {
 /// └───────────────────────────────┴───────────────────────────────┘
 /// ```
 ///
+/// A filter holds its state, the selected [values], as a `ScrollController`
+/// holds its offset. Make one for each [FilterManager] or controller: those
+/// that share a filter share what is selected.
+///
 /// ## Basic Usage
 ///
 /// Creating and using a status filter:
@@ -472,6 +478,9 @@ class Filter<T, V> with ChangeListenable {
   ///
   /// Initial [values] can be provided to pre-select values.
   ///
+  /// Pass [valueFromJson] when the values are neither text, numbers, booleans
+  /// nor [DateTime]s and the filter is saved and restored.
+  ///
   /// The [onChanged] callback is called whenever values change.
   ///
   /// The [source] determines where filtering is processed:
@@ -481,14 +490,17 @@ class Filter<T, V> with ChangeListenable {
   /// {@endtemplate}
   Filter({
     required this.id,
-    required this.test,
-    this.label,
+    required FilterPredicate<T, V> test,
+    String? label,
     this.mode = FilterMode.any,
     this.singleSelect = false,
     this.source = TransformSource.local,
     Iterable<V>? values,
-    this.onChanged,
-  }) : _values = _initialValues(values, singleSelect: singleSelect);
+    V? Function(Object? saved)? valueFromJson,
+    ValueListener<Filter<T, V>>? onChanged,
+  }) : label = label ?? id,
+       _closures = _FilterClosures(test, valueFromJson, onChanged),
+       _values = _initialValues(values, singleSelect: singleSelect);
 
   static Set<V> _initialValues<V>(
     Iterable<V>? values, {
@@ -505,15 +517,15 @@ class Filter<T, V> with ChangeListenable {
   /// Used by [FilterManager] to store and retrieve filters.
   final String id;
 
-  /// Optional display label for UI presentation.
+  /// Display label for UI presentation.
   ///
-  /// If `null`, the [id] can be used as a fallback display name.
-  final String? label;
+  /// Defaults to [id] when not specified or `null`.
+  final String label;
 
   /// The predicate function to test items against values.
   ///
   /// Called once per selected value when [apply] is called.
-  final FilterPredicate<T, V> test;
+  FilterPredicate<T, V> get test => _closures.test;
 
   /// How to combine multiple selected values.
   ///
@@ -544,10 +556,53 @@ class Filter<T, V> with ChangeListenable {
   bool get isLocal =>
       source == TransformSource.local || source == TransformSource.combined;
 
+  /// Reads one saved value back when [FilterManager.restoreState] restores a
+  /// snapshot, or returns `null` for a value that no longer exists.
+  ///
+  /// Receives what [FilterSnapshot.toJson] wrote: an enum value as its
+  /// `toString()`, an object as its `toJson()`. From a query string, text that
+  /// reads as a number or a boolean arrives as one. The values of a snapshot
+  /// that was not read from JSON or a URL are taken as they are, and so is
+  /// `null` when [V] allows it.
+  ///
+  /// Text, numbers, booleans and [DateTime]s restore without it. Restoring any
+  /// other type without it throws a [StateError]. A filter whose [V] is
+  /// `Object` or `dynamic` takes any saved value as it was written, so it
+  /// needs this as well for enums, objects and [DateTime]s.
+  ///
+  /// ```dart
+  /// final statuses = {for (final s in Status.values) '$s': s};
+  /// final filter = Filter<Ticket, Status>(
+  ///   id: 'status',
+  ///   test: (ticket, status) => ticket.status == status,
+  ///   valueFromJson: (saved) => statuses[saved],
+  /// );
+  /// ```
+  V? Function(Object? saved)? get valueFromJson => _closures.valueFromJson;
+
   /// Optional callback called whenever selected values change.
   ///
   /// Receives this filter as its argument after any modification.
-  final ValueListener<Filter<T, V>>? onChanged;
+  ValueListener<Filter<T, V>>? get onChanged => _closures.onChanged;
+
+  final _FilterClosures<T, V> _closures;
+
+  /// Takes over [test], [valueFromJson] and [onChanged] of [other].
+  ///
+  /// For a filter that is declared again with new closures, as in the build of
+  /// a widget. This filter stays the one that listeners, expressions and its
+  /// manager know, with the values selected in it.
+  ///
+  /// Tells nobody: the items were tested with the old closure until they are
+  /// all tested again, so call this before items are replaced, or call
+  /// `CollectionController.reevaluate` after it.
+  void adoptClosuresOf(Filter<T, V> other) {
+    ensureActive();
+    _closures
+      ..test = other.test
+      ..valueFromJson = other.valueFromJson
+      ..onChanged = other.onChanged;
+  }
 
   final Set<V> _values;
 
@@ -598,6 +653,7 @@ class Filter<T, V> with ChangeListenable {
     // Runs per item on every filter pass: index a list, not the set.
     final values = _valueList.list ??= List<V>.of(_values, growable: false);
     final any = mode == FilterMode.any;
+    final test = this.test;
     for (var i = 0; i < values.length; i++) {
       if (test(item, values[i]) == any) return any;
     }
@@ -619,11 +675,12 @@ class Filter<T, V> with ChangeListenable {
   /// {@endtemplate}
   bool add(V value) {
     ensureActive();
+    final typed = _typed(value);
     if (singleSelect) {
-      if (_values.length == 1 && _values.first == value) return false;
+      if (_values.length == 1 && _values.first == typed) return false;
       _values.clear();
     }
-    if (_values.add(value)) {
+    if (_values.add(typed)) {
       _notify();
       return true;
     }
@@ -662,12 +719,18 @@ class Filter<T, V> with ChangeListenable {
       _values.remove(value);
     } else {
       // A single-select filter keeps one value.
+      final typed = _typed(value);
       if (singleSelect) _values.clear();
-      _values.add(value);
+      _values.add(typed);
     }
     _notify();
     return _values.contains(value);
   }
+
+  // A value given to a filter without the type of its values, as a manager
+  // gives it out, is checked here: a release build for the web leaves out the
+  // checks of parameters.
+  V _typed(Object? value) => value as V;
 
   /// {@template mz_collection.filter_clear}
   /// Clears all selected values.
@@ -683,138 +746,61 @@ class Filter<T, V> with ChangeListenable {
     _notify();
   }
 
-  /// {@template mz_collection.filter_set_all}
-  /// Replaces all selected values with [values].
-  ///
-  /// This is equivalent to calling [clear] followed by adding each value,
-  /// but only notifies listeners once.
-  ///
-  /// If [singleSelect] is `true`, only the last value in [values] is kept.
-  ///
-  /// Bulk setting filter values:
-  ///
-  /// ```dart
-  /// // Replace all selected statuses at once
-  /// statusFilter.setAll([Status.open, Status.inProgress]);
-  ///
-  /// // Useful for restoring filter state
-  /// final savedValues = [Status.open, Status.closed];
-  /// statusFilter.setAll(savedValues);
-  /// ```
-  /// {@endtemplate}
-  void setAll(Iterable<V> values) {
+  // Selects [values], or the last one if [singleSelect], as one change.
+  //
+  // They are checked one by one: a manager gives its filters out without the
+  // type of their values, and a list made for such a filter has none either.
+  bool _select(Iterable<Object?> values, {bool alwaysNotify = false}) {
     ensureActive();
-    _values.clear();
-    if (singleSelect) {
-      var hasLast = false;
-      late V last;
-      for (final value in values) {
-        last = value;
-        hasLast = true;
-      }
-      if (hasLast) _values.add(last);
-    } else {
-      _values.addAll(values);
-    }
-    _notify();
-  }
-
-  /// Adds each of [values] that is not selected yet, as one change.
-  ///
-  /// If [singleSelect] is `true`, only the last of [values] is kept, as with
-  /// [setAll].
-  ///
-  /// Notifies listeners once, and only when the selected values changed.
-  /// Returns whether they changed.
-  bool addAll(Iterable<V> values) {
-    ensureActive();
-    if (singleSelect) {
-      var hasLast = false;
-      late V last;
-      for (final value in values) {
-        last = value;
-        hasLast = true;
-      }
-      if (!hasLast || (_values.length == 1 && _values.first == last)) {
-        return false;
-      }
-      _values
-        ..clear()
-        ..add(last);
-      _notify();
-      return true;
-    }
-    final before = _values.length;
-    _values.addAll(values);
-    if (_values.length == before) return false;
-    _notify();
-    return true;
-  }
-
-  /// Removes each of [values] that is selected, as one change.
-  ///
-  /// Notifies listeners once, and only when the selected values changed.
-  /// Returns whether they changed.
-  bool removeAll(Iterable<V> values) {
-    ensureActive();
-    final before = _values.length;
-    _values.removeAll(values);
-    if (_values.length == before) return false;
-    _notify();
-    return true;
-  }
-
-  /// Replaces the selected values with [values] as one change, keeping
-  /// their order; does nothing when they are already the selected values
-  /// (in any order).
-  ///
-  /// If [singleSelect] is `true`, only the last of [values] is kept, as with
-  /// [setAll]. Unlike [setAll], listeners are notified only when the values
-  /// changed. Returns whether they changed.
-  bool replaceAll(Iterable<V> values) {
-    ensureActive();
-    final Set<V> next;
-    if (singleSelect) {
-      var hasLast = false;
-      late V last;
-      for (final value in values) {
-        last = value;
-        hasLast = true;
-      }
-      next = hasLast ? <V>{last} : <V>{};
-    } else {
-      next = LinkedHashSet<V>.of(values);
-    }
-    if (next.length == _values.length && next.containsAll(_values)) {
-      return false;
-    }
+    // Read before the selected values change, which they may be a view of.
+    final typed = [...values.map(_typed)];
+    final next = <V>{
+      if (!singleSelect) ...typed else if (typed.isNotEmpty) typed.last,
+    };
+    final changes = next.length != _values.length || !next.containsAll(_values);
+    if (!changes && !alwaysNotify) return false;
     _values
       ..clear()
       ..addAll(next);
     _notify();
-    return true;
+    return changes;
   }
 
-  // Restores untyped snapshot values, coercing query-string primitives to V.
-  void _restore(List<dynamic> values) {
-    final typed = <V>[];
-    for (var value in values) {
-      if (value is V) {
-        typed.add(value);
-        continue;
-      }
-      // Text a URL spells another way ('007', '1.50', 'TRUE') still reads
-      // as a number or a boolean for a filter of those.
-      if (value is String) value = FilterSnapshot._parseLenient(value);
-      if (value is V) {
-        typed.add(value);
-      } else if (value is num && 0.5 is V) {
-        typed.add(value.toDouble() as V);
-      } else if ((value is num || value is bool) && '' is V) {
-        typed.add(value.toString() as V);
-      }
+  // The values of a snapshot as V. All that was [written] as JSON or in a URL
+  // goes through [valueFromJson]. Without it, text is what was written,
+  // DateTimes are read from ISO-8601 text, and numbers and booleans from text a
+  // URL spells another way ('007', '1.50', 'TRUE').
+  List<V> _read(List<dynamic> saved, {required List<dynamic>? written}) {
+    final decode = valueFromJson;
+    final isText = '' is V && 0 is! V;
+    return [
+      for (final Object? value
+          in isText && decode == null ? written ?? saved : saved)
+        // The null of a nullable filter needs no reader, and one that returns
+        // null says that a value is gone.
+        if (value is V && (value == null || decode == null || written == null))
+          value
+        else if (decode != null)
+          ?decode(value)
+        else
+          ?_readPlain(value),
+    ];
+  }
+
+  V? _readPlain(Object? saved) {
+    final isDate = DateTime.utc(0) is V;
+    if (!isDate && '' is! V && 0 is! V && 0.5 is! V && true is! V) {
+      throw StateError(
+        'The filter "$id" cannot read its saved value "$saved" as $V. '
+        'Pass valueFromJson to the filter.',
+      );
     }
-    setAll(typed);
+    if (saved is String && isDate) return DateTime.tryParse(saved) as V?;
+    final value = saved is String ? FilterSnapshot._parseLenient(saved) : saved;
+    if (value is V) return value;
+    if (value is num && 0.5 is V) return value.toDouble() as V;
+    if ((value is num || value is bool) && '' is V) return '$value' as V;
+    return null;
   }
 
   void _notify() {
@@ -825,10 +811,12 @@ class Filter<T, V> with ChangeListenable {
 
   /// Creates a copy of this filter with optional overrides.
   ///
-  /// The new filter has its own value set and listeners.
+  /// The new filter has its own value set and listeners. Pass `null`
+  /// explicitly for [label] to reset it to [id]; omit it to keep the
+  /// existing label.
   Filter<T, V> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     FilterPredicate<T, V>? test,
     FilterMode? mode,
     bool? singleSelect,
@@ -837,12 +825,13 @@ class Filter<T, V> with ChangeListenable {
   }) {
     return Filter<T, V>(
       id: id ?? this.id,
-      label: label ?? this.label,
+      label: identical(label, _unset) ? this.label : label as String?,
       test: test ?? this.test,
       mode: mode ?? this.mode,
       singleSelect: singleSelect ?? this.singleSelect,
       source: source ?? this.source,
       values: values ?? _values,
+      valueFromJson: valueFromJson,
     );
   }
 
@@ -1147,6 +1136,58 @@ class FilterNever<T> extends FilterExpression<T> {
   String toString() => 'FilterNever';
 }
 
+/// Changes several values of a [Filter] at once.
+///
+/// The values have the type of the filter as the caller knows it, so a wrong
+/// one is an error of the analyzer. A filter read from a [FilterManager] takes
+/// any values, and throws a [TypeError] for one that is not of its type.
+///
+/// ```dart
+/// statusFilter.setAll([Status.open, Status.inProgress]);
+/// manager['status']!.addAll([Status.closed]);
+/// ```
+extension FilterValues<T, V> on Filter<T, V> {
+  /// {@template mz_collection.filter_set_all}
+  /// Replaces all selected values with [values].
+  ///
+  /// This is equivalent to calling [Filter.clear] followed by adding each
+  /// value, but only notifies listeners once.
+  ///
+  /// If [Filter.singleSelect] is `true`, only the last value in [values] is
+  /// kept.
+  /// {@endtemplate}
+  void setAll(Iterable<V> values) => _select(values, alwaysNotify: true);
+
+  /// Adds each of [values] that is not selected yet, as one change.
+  ///
+  /// If [Filter.singleSelect] is `true`, only the last of [values] is kept, as
+  /// with [setAll].
+  ///
+  /// Notifies listeners once, and only when the selected values changed.
+  /// Returns whether they changed.
+  bool addAll(Iterable<V> values) => _select(
+    singleSelect && values.isNotEmpty ? values : [..._values, ...values],
+  );
+
+  /// Removes each of [values] that is selected, as one change.
+  ///
+  /// Notifies listeners once, and only when the selected values changed.
+  /// Returns whether they changed.
+  bool removeAll(Iterable<V> values) {
+    final removed = values.toSet();
+    return _select(_values.where((value) => !removed.contains(value)));
+  }
+
+  /// Replaces the selected values with [values] as one change, keeping
+  /// their order; does nothing when they are already the selected values
+  /// (in any order).
+  ///
+  /// If [Filter.singleSelect] is `true`, only the last of [values] is kept, as
+  /// with [setAll]. Unlike [setAll], listeners are notified only when the
+  /// values changed. Returns whether they changed.
+  bool replaceAll(Iterable<V> values) => _select(values);
+}
+
 /// Extension to convert [Filter] to [FilterRef] for expression composition.
 ///
 /// This extension provides a convenient way to create filter expressions
@@ -1227,13 +1268,16 @@ class FieldFilter<T> extends Filter<T, ValueFilter> {
   final Map<String, ValueTest> names;
 
   @override
-  void _restore(List<dynamic> values) => setAll([
-    for (final value in values)
+  List<ValueFilter> _read(
+    List<dynamic> saved, {
+    required List<dynamic>? written,
+  }) => [
+    for (final value in saved)
       if (value is ValueFilter)
         value
       else
         ?ValueFilter.fromJson(value, names: names),
-  ]);
+  ];
 }
 
 // ============================================================================
@@ -1770,16 +1814,17 @@ class FilterManager<T> with ChangeListenable {
   /// Returns whether a filter with [id] exists in this manager.
   bool contains(String id) => _filters.containsKey(id);
 
-  bool _batching = false;
+  int _batchDepth = 0;
   bool _batchDirty = false;
 
   void _onFilterChanged(Filter<T, dynamic> filter) {
     _cachedDefaultExpression = null; // Invalidate cache
-    onChanged?.call(filter);
-    if (_batching) {
+    if (_batchDepth > 0) {
       _batchDirty = true;
+      onChanged?.call(filter);
       return;
     }
+    onChanged?.call(filter);
     notifyChanged();
   }
 
@@ -1845,6 +1890,14 @@ class FilterManager<T> with ChangeListenable {
     return filter;
   }
 
+  void _endBatch() {
+    _batchDepth--;
+    if (_batchDepth == 0 && _batchDirty) {
+      _batchDirty = false;
+      if (!isDisposed) notifyChanged();
+    }
+  }
+
   /// {@template mz_collection.filter_manager_clear}
   /// Clears all selected values in all filters.
   ///
@@ -1855,18 +1908,13 @@ class FilterManager<T> with ChangeListenable {
   /// {@endtemplate}
   void clear() {
     ensureActive();
-    _batching = true;
-    _batchDirty = false;
+    _batchDepth++;
     try {
-      for (final filter in _filters.values) {
+      for (final filter in List<Filter<T, dynamic>>.of(_filters.values)) {
         filter.clear();
       }
     } finally {
-      _batching = false;
-    }
-    if (_batchDirty) {
-      _batchDirty = false;
-      notifyChanged();
+      _endBatch();
     }
   }
 
@@ -2005,8 +2053,8 @@ class FilterManager<T> with ChangeListenable {
   /// empty filter does there.
   ///
   /// Remote filters keep every item, as in [filter]. [valueOf] runs once
-  /// per kept item; values are compared with `==`. It runs when asked
-  /// (as a value list opens, say), never as part of filtering.
+  /// per kept item; values are compared with `==`, and NaN equals NaN. It
+  /// runs when asked (as a value list opens, say), never as part of filtering.
   ///
   /// ```dart
   /// // Status values among the rows the other filters keep.
@@ -2023,7 +2071,10 @@ class FilterManager<T> with ChangeListenable {
     String? except,
   }) {
     final passes = _testExcept(except);
-    final counts = <V, int>{};
+    final counts = LinkedHashMap<V, int>(
+      equals: isSameValue,
+      hashCode: valueHash,
+    );
     for (final item in items) {
       if (passes != null && !passes(item)) continue;
       final value = valueOf(item);
@@ -2079,9 +2130,10 @@ class FilterManager<T> with ChangeListenable {
     _ => expression,
   };
 
-  /// Detaches listeners from and disposes every registered [Filter], clears the
-  /// filter registry and cached expressions, and removes all listeners from
-  /// this manager without permanently closing it.
+  /// Detaches listeners from every registered [Filter] (without disposing
+  /// caller-owned filters), clears the filter registry and cached expressions,
+  /// and removes all listeners from this manager without permanently closing
+  /// it.
   ///
   /// For terminal disposal that rejects subsequent writes and listener
   /// registrations, call [close].
@@ -2092,10 +2144,10 @@ class FilterManager<T> with ChangeListenable {
       if (listener != null) {
         entry.value.removeChangeListener(listener);
       }
-      entry.value.dispose();
     }
     _filters.clear();
     _filterListeners.clear();
+    _batchDirty = false;
     _cachedDefaultExpression = null;
     _customExpression = null;
     super.dispose();
@@ -2138,10 +2190,10 @@ class FilterManager<T> with ChangeListenable {
     final values = <String, List<dynamic>>{};
     for (final filter in _filters.values) {
       if (filter.isNotEmpty) {
-        values[filter.id] = filter.values.toList();
+        values[filter.id] = List<dynamic>.unmodifiable(filter.values);
       }
     }
-    return FilterSnapshot._(values);
+    return FilterSnapshot._(Map<String, List<dynamic>>.unmodifiable(values));
   }
 
   /// Restores filter state from a [FilterSnapshot].
@@ -2149,6 +2201,9 @@ class FilterManager<T> with ChangeListenable {
   /// Only restores values for filters that exist in this manager.
   /// Filters not present in the snapshot are cleared.
   /// Filter IDs in the snapshot that don't exist in this manager are ignored.
+  /// Values are read as [Filter.valueFromJson] describes. A filter whose
+  /// values cannot be read is cleared, and its error thrown once the others
+  /// are restored; with more than one, the first error.
   ///
   /// Restoring filter state from a URL:
   ///
@@ -2165,13 +2220,26 @@ class FilterManager<T> with ChangeListenable {
   /// ```
   void restoreState(FilterSnapshot snapshot) {
     ensureActive();
-    for (final filter in _filters.values) {
-      final values = snapshot._values[filter.id];
-      if (values != null && values.isNotEmpty) {
-        filter._restore(values);
-      } else {
-        filter.clear();
+    (Object, StackTrace)? failure;
+    _batchDepth++;
+    try {
+      for (final filter in _filters.values.toList()) {
+        var values = const <Object?>[];
+        try {
+          values = filter._read(
+            snapshot._values[filter.id] ?? const [],
+            written: snapshot._written[filter.id],
+          );
+        } on Object catch (error, stack) {
+          failure ??= (error, stack);
+        }
+        values.isEmpty ? filter.clear() : filter.setAll(values);
       }
+    } finally {
+      _endBatch();
+    }
+    if (failure case (final error, final stack)) {
+      Error.throwWithStackTrace(error, stack);
     }
   }
 }
@@ -2226,16 +2294,21 @@ class FilterManager<T> with ChangeListenable {
 /// {@endtemplate}
 @immutable
 class FilterSnapshot {
-  const FilterSnapshot._(this._values);
+  const FilterSnapshot._(this._values, [this._written = const {}]);
 
   /// Creates an empty filter snapshot.
-  const FilterSnapshot.empty() : _values = const {};
+  const FilterSnapshot.empty() : this._(const {});
 
   /// Creates a filter snapshot from a map of filter values.
   ///
   /// The map keys are filter IDs, and values are lists of selected values.
   factory FilterSnapshot.fromValues(Map<String, List<dynamic>> values) {
-    return FilterSnapshot._(Map.unmodifiable(values));
+    return FilterSnapshot._(
+      Map<String, List<dynamic>>.unmodifiable({
+        for (final entry in values.entries)
+          entry.key: List<dynamic>.unmodifiable(entry.value),
+      }),
+    );
   }
 
   /// Creates a snapshot from a JSON map.
@@ -2249,17 +2322,19 @@ class FilterSnapshot {
         values[entry.key] = List<dynamic>.unmodifiable(list);
       }
     }
-    return FilterSnapshot._(Map.unmodifiable(values));
+    final all = Map<String, List<dynamic>>.unmodifiable(values);
+    return FilterSnapshot._(all, all);
   }
 
   /// Creates a snapshot from a URL query string.
   ///
   /// Parses parameters with `filter.` prefix.
-  /// Values are split by comma and URL-decoded.
+  /// Reads what [toQueryString] wrote, also when a router has written it again.
   factory FilterSnapshot.fromQueryString(String queryString) {
     if (queryString.isEmpty) return const FilterSnapshot.empty();
 
     final values = <String, List<dynamic>>{};
+    final texts = <String, List<dynamic>>{};
     final params = rawQueryParameters(queryString);
 
     for (final entry in params.entries) {
@@ -2268,14 +2343,21 @@ class FilterSnapshot {
       final filterId = entry.key.substring(7); // Remove 'filter.' prefix
       if (filterId.isEmpty) continue;
 
-      final valueStrings = decodeQueryList(entry.value);
-      values[filterId] = valueStrings.map(_parseValue).toList();
+      final written = texts[filterId] = readQueryList(entry.value).toList();
+      values[filterId] = List<dynamic>.unmodifiable([
+        for (final text in written)
+          if (text == null) null else _parseValue(text),
+      ]);
     }
 
-    return FilterSnapshot._(Map.unmodifiable(values));
+    return FilterSnapshot._(Map.unmodifiable(values), texts);
   }
 
   final Map<String, List<dynamic>> _values;
+
+  // What JSON or a URL holds for the filters that were read from one: a URL has
+  // the text of a value only, and '3.0' is the same number as '3'.
+  final Map<String, List<dynamic>> _written;
 
   /// Returns the selected values for a filter by [id].
   ///
@@ -2290,6 +2372,37 @@ class FilterSnapshot {
 
   /// Whether this snapshot contains at least one filter value.
   bool get isNotEmpty => _values.isNotEmpty;
+
+  /// This snapshot with the filters that changed between [from] and [to].
+  @internal
+  FilterSnapshot withChanges(FilterSnapshot from, FilterSnapshot to) {
+    final changed = {
+      for (final id in from._values.keys.followedBy(to._values.keys))
+        if (!_sameValues(from[id], to[id])) id,
+    };
+    if (changed.isEmpty) return this;
+    return FilterSnapshot._(
+      Map.unmodifiable({
+        for (final MapEntry(:key, :value) in _values.entries)
+          if (!changed.contains(key)) key: value,
+        for (final id in changed) id: ?to[id],
+      }),
+      {
+        for (final MapEntry(:key, :value) in _written.entries)
+          if (!changed.contains(key)) key: value,
+        for (final id in changed) id: ?to._written[id],
+      },
+    );
+  }
+
+  static bool _sameValues(List<dynamic>? a, List<dynamic>? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   /// Converts this snapshot to a JSON-serializable map.
   ///
@@ -2309,16 +2422,19 @@ class FilterSnapshot {
   ///
   /// Format: `filter.{id}={value1},{value2}&filter.{id2}={value}`
   ///
-  /// Values are URL-encoded. Empty filters are omitted.
+  /// Values are URL-encoded, with a backslash before a comma or backslash in
+  /// them; `null` is written as `\0`. Empty filters are omitted.
   String toQueryString() {
     if (_values.isEmpty) return '';
 
     final parts = <String>[];
     for (final entry in _values.entries) {
       if (entry.value.isEmpty) continue;
-      final encodedValues = entry.value
-          .map((v) => Uri.encodeComponent(_valueToString(v)))
-          .join(',');
+      final encodedValues = writeQueryList(
+        (_written[entry.key] ?? entry.value).map(
+          (value) => value == null ? null : _valueToString(value),
+        ),
+      );
       parts.add('filter.${Uri.encodeComponent(entry.key)}=$encodedValues');
     }
     return parts.join('&');
@@ -2326,6 +2442,8 @@ class FilterSnapshot {
 
   // Converts a value to its JSON representation.
   static dynamic _valueToJson(dynamic value) {
+    // JSON has no NaN and no infinity.
+    if (value is double && !value.isFinite) return '$value';
     if (value == null ||
         value is String ||
         value is num ||
@@ -2334,6 +2452,8 @@ class FilterSnapshot {
         value is Map) {
       return value;
     }
+    if (value is DateTime) return value.toIso8601String();
+    if (value is Enum) return value.toString();
     // Try to call toJson if available.
     try {
       // Uses dynamic call because the value type is unknown at compile time
@@ -2350,9 +2470,10 @@ class FilterSnapshot {
 
   // Converts a value to a string for URL encoding.
   static String _valueToString(dynamic value) {
-    if (value == null) return '';
     if (value is String) return value;
     if (value is num || value is bool) return value.toString();
+    if (value is DateTime) return value.toIso8601String();
+    if (value is Enum) return value.toString();
     // Try to call toJson if available for complex objects.
     try {
       // Uses dynamic call because the value type is unknown at compile time
@@ -2412,16 +2533,7 @@ class FilterSnapshot {
     if (identical(this, other)) return true;
     if (other is! FilterSnapshot) return false;
     if (_values.length != other._values.length) return false;
-    for (final key in _values.keys) {
-      final thisValues = _values[key];
-      final otherValues = other._values[key];
-      if (thisValues == null || otherValues == null) return false;
-      if (thisValues.length != otherValues.length) return false;
-      for (var i = 0; i < thisValues.length; i++) {
-        if (thisValues[i] != otherValues[i]) return false;
-      }
-    }
-    return true;
+    return _values.keys.every((id) => _sameValues(this[id], other[id]));
   }
 
   // Unordered over the filters: == does not depend on their order.
@@ -2474,21 +2586,79 @@ class FilterCriteria {
     };
   }
 
+  static final _queryParamKeyPattern = RegExp(r'^filter\[(.+)\]$');
+
   /// Creates a filter criterion from query parameters.
   ///
-  /// Parses the `filter[id]` format used by [toQueryParams].
+  /// Parses the `filter[id]` format used by [toQueryParams], decoding
+  /// percent-escaped commas, percent signs, leading/trailing whitespace, and
+  /// `null` sentinels.
   static List<FilterCriteria> fromQueryParams(Map<String, String> params) {
     final criteria = <FilterCriteria>[];
     for (final entry in params.entries) {
-      final match = RegExp(r'^filter\[(.+)\]$').firstMatch(entry.key);
+      final match = _queryParamKeyPattern.firstMatch(entry.key);
       if (match != null) {
         final id = match.group(1)!;
-        final values = entry.value.split(',').map((v) => v.trim()).toSet();
+        final values = entry.value.split(',').map(_decodeParamValue).toSet();
         criteria.add(FilterCriteria(id: id, values: values));
       }
     }
     return criteria;
   }
+
+  static const _nullSentinel = '%null';
+
+  static String _encodeParamValue(Object? value) {
+    if (value == null) return _nullSentinel;
+    final text = value.toString();
+    if (text.isEmpty) return '';
+    final out = StringBuffer();
+    var start = 0;
+    while (start < text.length && _isWhitespace(text.codeUnitAt(start))) {
+      out.write(Uri.encodeComponent(text[start]));
+      start++;
+    }
+    var end = text.length;
+    while (end > start && _isWhitespace(text.codeUnitAt(end - 1))) {
+      end--;
+    }
+    for (var i = start; i < end; i++) {
+      final ch = text[i];
+      if (ch == '%') {
+        out.write('%25');
+      } else if (ch == ',') {
+        out.write('%2C');
+      } else {
+        out.write(ch);
+      }
+    }
+    for (var i = end; i < text.length; i++) {
+      out.write(Uri.encodeComponent(text[i]));
+    }
+    return out.toString();
+  }
+
+  static final _escapes = RegExp('(?:%[0-9A-Fa-f]{2})+');
+
+  // Decodes the escapes alone: _encodeParamValue leaves other text, such as
+  // 'é', as it is. Escapes that are not UTF-8 stay as written.
+  static Object? _decodeParamValue(String raw) {
+    if (raw == _nullSentinel) return null;
+    return raw.replaceAllMapped(_escapes, (match) {
+      final escapes = match[0]!;
+      try {
+        return Uri.decodeComponent(escapes);
+      } on FormatException {
+        return escapes;
+      }
+    });
+  }
+
+  static bool _isWhitespace(int codeUnit) =>
+      codeUnit == 0x20 ||
+      codeUnit == 0x09 ||
+      codeUnit == 0x0A ||
+      codeUnit == 0x0D;
 
   /// The filter identifier.
   final String id;
@@ -2505,9 +2675,13 @@ class FilterCriteria {
   /// Converts this criterion to query parameters.
   ///
   /// Format: `filter[id]=value1,value2,...`
+  ///
+  /// Commas, percent signs, and leading/trailing whitespace are
+  /// percent-encoded so [fromQueryParams] round-trips them losslessly; `null`
+  /// is encoded distinctly from `''` and `'null'`.
   Map<String, String> toQueryParams() {
     if (values.isEmpty) return {};
-    return {'filter[$id]': values.map((v) => v?.toString() ?? '').join(',')};
+    return {'filter[$id]': values.map(_encodeParamValue).join(',')};
   }
 
   /// Converts this criterion to a JSON-compatible map.
@@ -2530,6 +2704,16 @@ class FilterCriteria {
   // Unordered: == compares the values as a set.
   @override
   int get hashCode => Object.hash(id, Object.hashAllUnordered(values));
+}
+
+// What a filter asks the app. A holder, because a [Filter] is equal by its id
+// and so has only final fields.
+class _FilterClosures<T, V> {
+  _FilterClosures(this.test, this.valueFromJson, this.onChanged);
+
+  FilterPredicate<T, V> test;
+  V? Function(Object? saved)? valueFromJson;
+  ValueListener<Filter<T, V>>? onChanged;
 }
 
 // Mutable slot holding Filter's cached value list.

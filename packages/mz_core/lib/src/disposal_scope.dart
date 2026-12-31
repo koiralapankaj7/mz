@@ -224,7 +224,39 @@ final class DisposalScope {
         identical(list[index], registration)) {
       list[index] = null;
       _liveCount--;
+      if (_liveCount == 0) {
+        list.clear();
+      } else if (list.length >= 64 && _liveCount * 4 <= list.length) {
+        var write = 0;
+        for (var read = 0; read < list.length; read++) {
+          final entry = list[read];
+          if (entry != null) {
+            entry._index = write;
+            list[write++] = entry;
+          }
+        }
+        list.length = write;
+      }
     }
+  }
+
+  Completer<void> _ensurePendingCompleter() {
+    var pending = _pendingCompleter;
+    if (pending == null) {
+      pending = Completer<void>();
+      _pendingCompleter = pending;
+      _activePendingFutures.add(pending.future);
+    }
+    return pending;
+  }
+
+  Completer<void>? _takePendingCompleter() {
+    final pending = _pendingCompleter;
+    if (pending != null) {
+      _pendingCompleter = null;
+      _activePendingFutures.remove(pending.future);
+    }
+    return pending;
   }
 
   /// Subscribes to a Dart listenable and owns removal of [listener].
@@ -280,7 +312,7 @@ final class DisposalScope {
   Future<void> dispose() {
     if (_disposal case final pending?) {
       if (identical(pending, _pendingSentinel)) {
-        return (_pendingCompleter ??= Completer<void>()).future;
+        return _ensurePendingCompleter().future;
       }
       return pending;
     }
@@ -369,8 +401,7 @@ final class DisposalScope {
     }
 
     if (asyncSlots case final slots?) {
-      final completion = _pendingCompleter ?? Completer<void>();
-      _pendingCompleter = null;
+      final completion = _takePendingCompleter() ?? Completer<void>();
       _disposal = completion.future;
       final zone = observationZone ??= _observationZone(cleanupZone);
       unawaited(
@@ -390,16 +421,14 @@ final class DisposalScope {
 
     if (syncFailures case final failures? when failures.isNotEmpty) {
       final exception = DisposalException(failures);
-      if (_pendingCompleter case final pending?) {
-        _pendingCompleter = null;
+      if (_takePendingCompleter() case final pending?) {
         _disposal = pending.future;
         pending.completeError(exception);
         return pending.future;
       }
       return _disposal = Future<void>.error(exception);
     }
-    if (_pendingCompleter case final pending?) {
-      _pendingCompleter = null;
+    if (_takePendingCompleter() case final pending?) {
       _disposal = pending.future;
       pending.complete();
       return pending.future;
@@ -507,8 +536,7 @@ final class DisposalScope {
       }
     }
     if (asyncSlots != null) {
-      final completion = _pendingCompleter ?? Completer<void>();
-      _pendingCompleter = null;
+      final completion = _takePendingCompleter() ?? Completer<void>();
       _disposal = completion.future;
       final zone = (observationZone ??= _observationZone(cleanupZone))
         // Suppress unhandled-error reporting on disposeSync StateError;
@@ -533,8 +561,7 @@ final class DisposalScope {
     }
     if (syncFailures case final failures? when failures.isNotEmpty) {
       final exception = DisposalException(failures);
-      if (_pendingCompleter case final pending?) {
-        _pendingCompleter = null;
+      if (_takePendingCompleter() case final pending?) {
         _disposal = pending.future;
         pending.completeError(exception);
         (observationZone ??= _observationZone(cleanupZone)).run(
@@ -546,8 +573,7 @@ final class DisposalScope {
       }
       throw exception;
     }
-    if (_pendingCompleter case final pending?) {
-      _pendingCompleter = null;
+    if (_takePendingCompleter() case final pending?) {
       _disposal = pending.future;
       pending.complete();
     } else {
@@ -562,6 +588,7 @@ final Future<void> _pendingSentinel = Zone.root.run(
 final Future<void> _completedDisposal = Zone.root.run(
   () => (Completer<void>.sync()..complete()).future,
 );
+final Set<Future<void>> _activePendingFutures = Set<Future<void>>.identity();
 
 /// A handle to a cleanup callback registered in a [DisposalScope] that can be
 /// released early before the scope itself disposes.
@@ -583,11 +610,30 @@ final class DisposalRegistration {
   /// Whether cleanup has begun.
   bool get isDisposed => _disposal != null || _syncFailure != null;
 
+  Completer<void> _ensurePendingCompleter() {
+    var pending = _pendingCompleter;
+    if (pending == null) {
+      pending = Completer<void>();
+      _pendingCompleter = pending;
+      _activePendingFutures.add(pending.future);
+    }
+    return pending;
+  }
+
+  Completer<void>? _takePendingCompleter() {
+    final pending = _pendingCompleter;
+    if (pending != null) {
+      _pendingCompleter = null;
+      _activePendingFutures.remove(pending.future);
+    }
+    return pending;
+  }
+
   /// Releases this registration once and returns its shared completion future.
   Future<void> dispose() {
     if (_disposal case final pending?) {
       if (identical(pending, _pendingSentinel)) {
-        return (_pendingCompleter ??= Completer<void>()).future;
+        return _ensurePendingCompleter().future;
       }
       return pending;
     }
@@ -618,10 +664,9 @@ final class DisposalRegistration {
       final result = identical(Zone.current, cleanupZone)
           ? cleanup()
           : cleanupZone.run(cleanup);
-      if (result is Future<void>) {
+      if (result is Future<void> && !_activePendingFutures.contains(result)) {
         _isAsync = true;
-        completion = _pendingCompleter ?? Completer<void>();
-        _pendingCompleter = null;
+        completion = _takePendingCompleter() ?? Completer<void>();
         _disposal = completion.future;
         final zone = _observationZone(cleanupZone);
         unawaited(
@@ -634,8 +679,7 @@ final class DisposalRegistration {
         );
         return completion.future;
       }
-      if (_pendingCompleter case final pending?) {
-        _pendingCompleter = null;
+      if (_takePendingCompleter() case final pending?) {
         _disposal = pending.future;
         pending.complete();
       } else {
@@ -644,8 +688,7 @@ final class DisposalRegistration {
       return null;
     } on Object catch (error, stackTrace) {
       final failure = _syncFailure = DisposalFailure(error, stackTrace);
-      final pending = completion ?? _pendingCompleter;
-      _pendingCompleter = null;
+      final pending = completion ?? _takePendingCompleter();
       if (pending != null) {
         _disposal = pending.future;
         if (!pending.isCompleted) {

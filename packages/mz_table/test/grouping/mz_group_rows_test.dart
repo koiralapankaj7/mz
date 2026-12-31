@@ -1,5 +1,10 @@
+// ignore_for_file: invalid_use_of_internal_member, tests sliver layout count
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSliver;
+import 'package:mz_slivers/src/render/render_mz_sliver.dart'
+    show RenderMzSliver;
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
@@ -412,6 +417,49 @@ void main() {
     });
   });
 
+  testWidgets('the label of a group row goes to another column with the pin '
+      'that a narrow table releases, and back', (tester) async {
+    MzColumn column(
+      String id, {
+      MzColumnPin pin = MzColumnPin.none,
+      bool sums = false,
+    }) => MzColumn(
+      id: id,
+      text: (_) => id,
+      width: const MzColumnWidth.fixed(150),
+      pin: pin,
+      aggregate: sums ? MzAggregate.sum : null,
+    );
+    final table = MzTable(
+      delegate: GroupedRows([tableGroup('East'), 'e1'], keyOf: (e) => e),
+      columns: [
+        column('name'),
+        column('amount', sums: true),
+        column('region', pin: MzColumnPin.leading),
+      ],
+      grouping: const MzTableGrouping(pinned: false),
+      pinning: const MzTablePinning(
+        budget: MzPinBudget(
+          keepOutermost: false,
+          minBody: MzPinExtent.pixels(300),
+        ),
+      ),
+    );
+    Future<List<Object>> labelled(double width) async {
+      await pumpGrouped(tester, table, width: width);
+      return [
+        for (final MapEntry(:key, :value) in _groupRow(
+          tester,
+        ).debugCellTexts.entries)
+          if (value.contains('East')) key,
+      ];
+    }
+
+    expect(await labelled(460), ['region']);
+    expect(await labelled(440), ['name']);
+    expect(await labelled(460), ['region']);
+  });
+
   group('app data', () {
     testWidgets('a group renamed by the app shows its new label', (
       tester,
@@ -419,7 +467,7 @@ void main() {
       await tester.pumpWidget(const _Host());
       expect(_groupRow(tester).label, contains('Bob'));
       final host = tester.state<_HostState>(find.byType(_Host));
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.owner = 'Robert');
       await tester.pump();
       expect(_groupRow(tester).label, contains('Robert'));
@@ -431,7 +479,7 @@ void main() {
       await tester.pumpWidget(const _Host());
       expect(_groupRow(tester).selected, false);
       final host = tester.state<_HostState>(find.byType(_Host));
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.selected = {'k1', 'k2'});
       await tester.pump();
       expect(rowsOf(tester, role: MzTableRowRole.data).first.selected, true);
@@ -568,6 +616,107 @@ void main() {
         );
         final inner = groupRowRender(tester, 'EmptyInner');
         expect(inner.lines, (top: null, bottom: groupSide));
+      },
+    );
+
+    testWidgets(
+      'memoized grouping decoration and spacing builders avoid spurious full '
+      'sliver relayouts on unrelated table rebuilds and update when changed',
+      (tester) async {
+        MzGroupDecoration? decA(MzTableGroup g) =>
+            MzGroupDecoration.card(color: _blue);
+        MzGroupDecoration? decB(MzTableGroup g) =>
+            MzGroupDecoration.card(color: _red);
+        MzSectionSpacing? spA(MzTableGroup g) =>
+            const MzSectionSpacing(before: 4, after: 8);
+        MzSectionSpacing? spB(MzTableGroup g) =>
+            const MzSectionSpacing(before: 12, after: 16);
+
+        var dec = decA;
+        var sp = spA;
+        var dir = TextDirection.ltr;
+        var tick = 0;
+        late StateSetter rebuild;
+        final delegate = GroupedRows(_entries, keyOf: (e) => e);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return Directionality(
+                  textDirection: dir,
+                  child: SizedBox(
+                    width: 400,
+                    height: 300,
+                    child: MzTable(
+                      delegate: delegate,
+                      columns: _columns,
+                      semanticsId: 't$tick',
+                      grouping: MzTableGrouping(
+                        pinned: false,
+                        decoration: dec,
+                        spacing: sp,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+
+        final sliver = tester.renderObject<RenderMzSliver>(
+          find.byType(MzSliver),
+        );
+        final decObj1 = sliver.sectionDecoration;
+        final spObj1 = sliver.sectionSpacing;
+        final westTopBefore = tester
+            .getTopLeft(
+              find.byWidgetPredicate(
+                (w) =>
+                    w is RawMzTableRow &&
+                    w.role == MzTableRowRole.group &&
+                    w.index == 3,
+              ),
+            )
+            .dy;
+        expect(decObj1, isNotNull);
+        expect(spObj1, isNotNull);
+
+        // Unrelated table rebuild with identical decoration/spacing callbacks
+        // must keep identical builder instances and avoid marking sliver dirty.
+        rebuild(() => tick++);
+        await tester.pump();
+        expect(sliver.sectionDecoration, same(decObj1));
+        expect(sliver.sectionSpacing, same(spObj1));
+        expect(sliver.debugNeedsLayout, isFalse);
+
+        // Changing TextDirection refreshes sectionDecoration (not spacing).
+        rebuild(() => dir = TextDirection.rtl);
+        await tester.pump();
+        expect(sliver.sectionDecoration, isNot(same(decObj1)));
+        expect(sliver.sectionSpacing, same(spObj1));
+
+        // Swapping decoration and spacing callbacks refreshes both and shifts
+        // section layout positions to the new spacing.
+        rebuild(() {
+          dec = decB;
+          sp = spB;
+        });
+        await tester.pump();
+        expect(sliver.sectionSpacing, isNot(same(spObj1)));
+        final westTopAfter = tester
+            .getTopLeft(
+              find.byWidgetPredicate(
+                (w) =>
+                    w is RawMzTableRow &&
+                    w.role == MzTableRowRole.group &&
+                    w.index == 3,
+              ),
+            )
+            .dy;
+        expect(westTopAfter, greaterThan(westTopBefore));
       },
     );
   });

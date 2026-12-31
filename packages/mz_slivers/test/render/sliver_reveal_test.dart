@@ -60,12 +60,11 @@ void _revealEdgeCoverageTests() {
 
       // 3. Reveal while scroll animation is active defers to scroll end (465),
       //    and shrinking count before scroll ends aborts cleanly (456).
-      unawaited(
-        controller.animateTo(
-          400,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.linear,
-        ),
+
+      controller.animateTo(
+        400,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.linear,
       );
       await tester.pump(const Duration(milliseconds: 50));
       final shrunkReveal = key.currentState!.revealIndex(45);
@@ -76,12 +75,11 @@ void _revealEdgeCoverageTests() {
 
       // 4. Reveal already-in-view item while scrolling -> after scroll ends
       //    hits _revealStep already-in-view measured branch (488-490).
-      unawaited(
-        controller.animateTo(
-          80,
-          duration: const Duration(milliseconds: 120),
-          curve: Curves.linear,
-        ),
+
+      controller.animateTo(
+        80,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.linear,
       );
       await tester.pump(const Duration(milliseconds: 40));
       final inViewReveal = key.currentState!.revealIndex(3);
@@ -107,12 +105,11 @@ void _revealEdgeCoverageTests() {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!bumped && controller.hasClients) {
           bumped = true;
-          unawaited(
-            controller.animateTo(
-              200,
-              duration: const Duration(milliseconds: 150),
-              curve: Curves.linear,
-            ),
+
+          controller.animateTo(
+            200,
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.linear,
           );
         }
       });
@@ -135,12 +132,11 @@ void _revealEdgeCoverageTests() {
       // == false -> schedules _afterFrame(_revealStep)), then immediately
       // start another scroll before post-frame runs!
       await drag465.up();
-      unawaited(
-        controller.animateTo(
-          100,
-          duration: const Duration(milliseconds: 120),
-          curve: Curves.linear,
-        ),
+
+      controller.animateTo(
+        100,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.linear,
       );
       await tester.pumpAndSettle();
       await rev465;
@@ -641,12 +637,11 @@ void _revealFrameTests() {
         ),
       ),
     );
-    unawaited(
-      inner.animateTo(
-        400,
-        duration: const Duration(milliseconds: 100),
-        curve: Curves.linear,
-      ),
+
+    inner.animateTo(
+      400,
+      duration: const Duration(milliseconds: 100),
+      curve: Curves.linear,
     );
     await tester.pump();
     unawaited(list.currentState!.revealIndex(50, alignment: 1));
@@ -821,6 +816,54 @@ void _revealIndexTests() {
     // Band 40..600 is 560 tall; a 40 tall item centred starts at 300.
     expect(tester.getTopLeft(find.text('s300')).dy, 300);
   });
+
+  for (final alignment in [0.0, 0.5, 1.0]) {
+    testWidgets('a row taller than the view stands at alignment $alignment '
+        'where Scrollable.ensureVisible puts it', (tester) async {
+      Widget row(int i) => SizedBox(
+        key: ValueKey(i),
+        height: i == 20 ? 900 : 60,
+        child: Text('$i'),
+      );
+      Future<double> topOf(Widget list, Future<void> Function() show) async {
+        await tester.pumpWidget(
+          Directionality(textDirection: TextDirection.ltr, child: list),
+        );
+        await show();
+        await tester.pumpAndSettle();
+        return tester.getTopLeft(find.text('20')).dy;
+      }
+
+      final flutter = await topOf(
+        SingleChildScrollView(
+          child: Column(children: [for (var i = 0; i < 40; i++) row(i)]),
+        ),
+        () => Scrollable.ensureVisible(
+          tester.element(find.text('20')),
+          alignment: alignment,
+        ),
+      );
+      final key = GlobalKey<MzSliverState>();
+      final ours = await topOf(
+        CustomScrollView(
+          slivers: [
+            MzSliver(
+              key: key,
+              delegate: MzSliverChildBuilderDelegate(
+                builder: (_, i) => row(i),
+                childCount: 40,
+              ),
+            ),
+          ],
+        ),
+        () async => unawaited(
+          key.currentState!.revealIndex(20, alignment: alignment),
+        ),
+      );
+      expect(ours, moreOrLessEquals(flutter));
+      expect(ours + 900, moreOrLessEquals(900 - 300 * alignment));
+    });
+  }
 
   testWidgets('alignment clamps to the scroll range', (tester) async {
     final key = await _pumpList(tester);
@@ -1358,7 +1401,7 @@ void _footerRevealTests() {
                           builder: (context, constraints) {
                             if (ask) {
                               ask = false;
-                              key.currentState!.revealIndex(20);
+                              unawaited(key.currentState!.revealIndex(20));
                             }
                             return own
                                 ? SizedBox(
@@ -1686,11 +1729,13 @@ void _inFrameRevealTests() {
             child: Builder(
               builder: (context) {
                 if (revealAt case final index?) {
-                  listKey.currentState!.revealIndex(
-                    index,
-                    alignment: alignment,
-                    duration: duration,
-                    curve: Curves.linear,
+                  unawaited(
+                    listKey.currentState!.revealIndex(
+                      index,
+                      alignment: alignment,
+                      duration: duration,
+                      curve: Curves.linear,
+                    ),
                   );
                 }
                 return const SizedBox.shrink();
@@ -1791,11 +1836,13 @@ void _inFrameRevealTests() {
                   builder: (context, constraints) {
                     if (ask) {
                       ask = false;
-                      listKey.currentState!.revealIndex(
-                        500,
-                        alignment: 0,
-                        duration: const Duration(milliseconds: 100),
-                        curve: Curves.linear,
+                      unawaited(
+                        listKey.currentState!.revealIndex(
+                          500,
+                          alignment: 0,
+                          duration: const Duration(milliseconds: 100),
+                          curve: Curves.linear,
+                        ),
                       );
                     }
                     return CustomScrollView(
@@ -1885,12 +1932,11 @@ void _inFrameRevealTests() {
       await tester.pumpWidget(
         host(listKey: listKey, controller: controller, itemCount: 1000),
       );
-      unawaited(
-        controller.animateTo(
-          400,
-          duration: const Duration(milliseconds: 100),
-          curve: Curves.linear,
-        ),
+
+      controller.animateTo(
+        400,
+        duration: const Duration(milliseconds: 100),
+        curve: Curves.linear,
       );
       await tester.pump();
       unawaited(listKey.currentState!.revealIndex(700));
@@ -2009,12 +2055,11 @@ void _inFrameRevealTests() {
           ),
         ),
       );
-      unawaited(
-        controller.animateTo(
-          3000,
-          duration: const Duration(seconds: 1),
-          curve: Curves.linear,
-        ),
+
+      controller.animateTo(
+        3000,
+        duration: const Duration(seconds: 1),
+        curve: Curves.linear,
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));

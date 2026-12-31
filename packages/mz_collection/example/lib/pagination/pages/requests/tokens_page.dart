@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mz_collection/pagination.dart';
 import 'package:mz_collection_example/pagination/data/fake_server.dart';
@@ -105,7 +106,7 @@ class _TokensDemoState extends State<TokensDemo> {
     load: _server.load,
     log: _log,
   );
-  var _kind = _Kind.offset;
+  _Kind _kind = _Kind.offset;
   var _offset = 20.0;
   var _total = 50.0;
   var _count = 10.0;
@@ -127,7 +128,7 @@ class _TokensDemoState extends State<TokensDemo> {
     _log.info(
       'next token is ${tokenTypeName(request.token)}: ${request.token}',
     );
-    _fetcher.fetch(request);
+    unawaited(_fetcher.fetch(request));
   }
 
   @override

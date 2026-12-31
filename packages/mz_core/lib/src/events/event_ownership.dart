@@ -1,16 +1,24 @@
 import 'dart:async';
 import 'dart:collection';
 
-import 'package:mz_core/src/events/event_engine.dart' show EventToken;
+import 'package:mz_core/src/events/event_token.dart' show EventToken;
 
 /// Identity-based admissions indexed by their registered cancellation token.
 class EventOwnership<A extends Object> {
-  /// Creates ownership with typed cancellation and dispatch callbacks.
-  EventOwnership({required this.onCancelled, required this.onChanged});
+  /// Creates ownership with typed cancellation, pause, and dispatch callbacks.
+  EventOwnership({
+    required this.onCancelled,
+    required this.onChanged,
+    this.onPaused,
+  });
 
   /// The callback that applies token cancellation to one still-owned
   /// admission.
   final void Function(A admission) onCancelled;
+
+  /// Optional callback notified when an owned token transitions into the
+  /// paused state.
+  final void Function(A admission)? onPaused;
 
   /// The callback that reconsiders dispatch after any observed token-state
   /// change.
@@ -28,6 +36,20 @@ class EventOwnership<A extends Object> {
 
   /// Stable identity snapshot for owner cancellation or diagnostics.
   List<A> get admissions => List<A>.unmodifiable(_admissions.keys);
+
+  /// Whether any currently owned admission outside [excluding] holds [token].
+  bool hasOtherAdmissionsForToken(
+    EventToken token, {
+    required Iterable<A> excluding,
+  }) {
+    final group = _tokens[token];
+    if (group == null) return false;
+    final excluded = Set<A>.identity()..addAll(excluding);
+    for (final admission in group.admissions) {
+      if (!excluded.contains(admission)) return true;
+    }
+    return false;
+  }
 
   /// Registers once, preserving the token captured at attachment.
   void attach(A admission, EventToken? token) {
@@ -91,6 +113,15 @@ class EventOwnership<A extends Object> {
       for (final admission in affected) {
         if (identical(_admissions[admission], token)) {
           errors.invoke(() => onCancelled(admission));
+        }
+      }
+    } else if (token.isPaused) {
+      if (onPaused case final notifyPaused?) {
+        final affected = _tokens[token]?.admissions.toList() ?? <A>[];
+        for (final admission in affected) {
+          if (identical(_admissions[admission], token)) {
+            errors.invoke(() => notifyPaused(admission));
+          }
         }
       }
     }

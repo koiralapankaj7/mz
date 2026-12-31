@@ -164,6 +164,8 @@ class GermanMzTableLocalizations extends DefaultMzTableLocalizations {
   @override
   String get filterBlanks => '(Leer)';
   @override
+  String get filterNoMatches => 'Keine passenden Werte';
+  @override
   String get rowSelected => 'ausgewählt';
   @override
   String get minimizeColumn => 'Spalte minimieren';
@@ -353,6 +355,8 @@ class FrenchMzTableLocalizations extends DefaultMzTableLocalizations {
   String get filterSelectAll => '(Tout sélectionner)';
   @override
   String get filterBlanks => '(Vides)';
+  @override
+  String get filterNoMatches => 'Aucune valeur correspondante';
   @override
   String get rowSelected => 'sélectionnée';
   @override

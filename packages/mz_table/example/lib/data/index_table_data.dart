@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -89,7 +90,7 @@ class IndexTableData<T> extends ChangeNotifier {
     _groupBy = List.unmodifiable(groupBy);
     this.columns = columns;
     projection.addChangeListener(notifyListeners);
-    // The projection tells of a selection change too.
+    collection.selection.addChangeListener(notifyListeners);
     collection.addChangeListener(_collectionChanged);
     edits.addChangeListener(_editsChanged);
   }
@@ -1099,7 +1100,7 @@ class IndexTableData<T> extends ChangeNotifier {
     MzCheckboxColumn? checkboxColumn,
     MzSelectAllScope selectAll = MzSelectAllScope.loaded,
     int? selectableRowCount,
-    MzSelectionMode mode = MzSelectionMode.multiple,
+    MzSelectionMode mode = MzSelectionMode.multi,
     MzRowClickSelect? selectOnTap = MzRowClickSelect.desktop,
     bool checkboxShiftRange = false,
     MzTableSelection? cells,
@@ -1320,10 +1321,7 @@ class IndexTableData<T> extends ChangeNotifier {
       case MzCellEditEnd(cancelled: false):
         final key = '${event.rowKey}';
         final column = _leaves[event.columnId];
-        final staged = _pending[key]?.containsKey(event.columnId) ?? false;
-        if (column == null || (event.value == event.oldValue && !staged)) {
-          return;
-        }
+        if (column == null || !event.changed) return;
         _setResult(key, column.id, event.validation);
         _checked[(key, column.id)] = event.value;
         if (_mode == MzEditMode.cell) {
@@ -1502,9 +1500,9 @@ class IndexTableData<T> extends ChangeNotifier {
     ]);
   }
 
-  /// `MzTableClipboard.onPaste`: each pasted line goes to the next row the
-  /// table shows from the pasted one, each text to the next column in
-  /// [shownColumns] (or [columns]), parsed (`MzColumn.parse`) and checked
+  /// `MzTableClipboard.onPaste`: each pasted text goes into the row and the
+  /// column the paste names for it, a column of [shownColumns] (or
+  /// [columns]), parsed (`MzColumn.parse`) and checked
   /// (`MzColumn.validate`); the values taken are written as one undo step
   /// (staged in row and batch modes), a refused one keeps the cell's value
   /// and its error ([errors]). A screen reader hears what was refused
@@ -1513,17 +1511,12 @@ class IndexTableData<T> extends ChangeNotifier {
     BuildContext context, {
     List<MzColumn>? columns,
   }) => (event) {
-    final leaves = columns ?? shownColumns;
+    final byId = {for (final c in columns ?? shownColumns) c.id: c};
+    final leaves = [for (final id in event.targetColumns) byId[id]];
     final shown = _handed ?? _hand(_itemRows());
-    final first = leaves.indexWhere((c) => c.id == event.column);
-    var at = shown.indexOfRowKey('${event.rowKey}') ?? -1;
-    if (first < 0 || at < 0) return;
     // The rows as they show before the paste: a write under a sort moves
     // its row.
-    final keys = <String>[];
-    for (; at < shown.rowCount && keys.length < event.values.length; at++) {
-      if (shown.rowKindAt(at).isRow) keys.add('${shown.rowKey(at)}');
-    }
+    final keys = [for (final r in event.targetRows) '${shown.rowKey(r)}'];
     final refused = <String>[];
     batch(() {
       for (final (k, key) in keys.indexed) {
@@ -1531,16 +1524,23 @@ class IndexTableData<T> extends ChangeNotifier {
         final item = collection[key];
         if (item == null) continue;
         for (final (j, text) in line.indexed) {
-          if (first + j >= leaves.length) break;
-          final column = leaves[first + j];
+          final column = leaves.elementAtOrNull(j);
+          if (text == null || column == null) continue;
           final reads = readsOf(column.id);
           if (column.editor == null || reads?.write == null) continue;
           Object? value = text;
           MzValidation? error;
-          try {
-            if (column.parse case final parse?) value = parse(text);
-          } on FormatException catch (e) {
-            error = MzValidation.error(e.message);
+          // A column takes its own values as copied; its parse reads other
+          // text.
+          final source = event.sourceAt?.call(k, j);
+          if (source != null && source.columnId == column.id) {
+            value = source.value;
+          } else if (column.parse case final parse?) {
+            try {
+              value = parse(text);
+            } on FormatException catch (e) {
+              error = MzValidation.error(e.message);
+            }
           }
           error ??= switch (MzValidation.of(
             reads?.validate?.call(item, value),
@@ -1566,12 +1566,14 @@ class IndexTableData<T> extends ChangeNotifier {
         !context.mounted) {
       return;
     }
-    SemanticsService.sendAnnouncement(
-      View.of(context),
-      refused.length == 1 && event.values.length == 1
-          ? refused.single
-          : MzTableLocalizations.of(context).pasteRejected(refused.length),
-      Directionality.of(context),
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        refused.length == 1 && event.values.length == 1
+            ? refused.single
+            : MzTableLocalizations.of(context).pasteRejected(refused.length),
+        Directionality.of(context),
+      ),
     );
   };
 
@@ -1921,6 +1923,7 @@ class IndexTableData<T> extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     projection.removeChangeListener(notifyListeners);
+    collection.selection.removeChangeListener(notifyListeners);
     collection.removeChangeListener(_collectionChanged);
     _marks.dispose();
     edits.dispose();
@@ -2549,9 +2552,6 @@ final class _PagedRows<T> extends ItemRows<T> {
     final row = _tableRowOf(header);
     return row < 0 ? null : row;
   }
-
-  @override
-  int? groupEndOf(int index) => null;
 }
 
 /// A row of the page's own among an [IndexTableData]'s rows (made by

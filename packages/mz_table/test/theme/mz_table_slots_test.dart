@@ -12,8 +12,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 
 import '../support/table_harness.dart';
@@ -251,6 +251,7 @@ void main() {
     );
     expect(d1, d2);
     expect(d1.hashCode, d2.hashCode);
+    expect(d1.valueOn(DateTime(2026, 5, 9)), DateTime(2026, 5, 9));
     final choice = MzChoicePickerDetails(
       labels: const ['X', 'Y'],
       current: 0,

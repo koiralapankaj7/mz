@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
 import 'package:mz_table_example/data/employee_index_table_data.dart';
@@ -27,7 +27,7 @@ enum _BoxRadius { small, medium, large, round }
 class _RowSelectionPageState extends State<RowSelectionPage>
     with EmployeeTableData {
   final _log = EventLog();
-  MzSelectionMode _mode = MzSelectionMode.multiple;
+  MzSelectionMode _mode = MzSelectionMode.multi;
   bool _selectOnTap = true;
   bool _checkboxes = true;
   bool _selectAllHeader = true;
@@ -151,8 +151,7 @@ class _RowSelectionPageState extends State<RowSelectionPage>
           selection: _mode == MzSelectionMode.none
               ? null
               : data.rowSelection(
-                  log: (MzRowSelectionChange change) =>
-                      _log.add('onChanged: $change'),
+                  log: (change) => _log.add('onChanged: $change'),
                   mode: _mode,
                   checkboxColumn: _checkboxes
                       ? MzCheckboxColumn(
@@ -171,9 +170,12 @@ class _RowSelectionPageState extends State<RowSelectionPage>
                 )
               : null,
           gestures: MzTableGestures(
-            onRowTap: (tap) => _log.add(
-              'onRowTap #${tap.index} ${data.itemAt(tap.index)?.name}',
-            ),
+            onRowTap: (tap) {
+              _log.add(
+                'onRowTap #${tap.index} ${data.itemAt(tap.index)?.name}',
+              );
+              return .forwarded;
+            },
           ),
         ),
       ),
@@ -189,7 +191,7 @@ class _RowSelectionPageState extends State<RowSelectionPage>
               options: const {
                 MzSelectionMode.none: 'none',
                 MzSelectionMode.single: 'single',
-                MzSelectionMode.multiple: 'multiple',
+                MzSelectionMode.multi: 'multiple',
               },
               onChanged: (v) => setState(() => _mode = v),
             ),

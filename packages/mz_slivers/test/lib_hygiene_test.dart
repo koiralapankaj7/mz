@@ -130,6 +130,23 @@ const _allowed = <String, Map<String, (int, String)>>{
       'the post-frame notification above for MzReorderSemanticActions',
     ),
   },
+  'lib/src/render/scroll_anchoring.dart': {
+    'addPostFrameCallback': (
+      1,
+      'MzScrollAnchoring._scrollEnded defers markNeedsLayout() when '
+          'ScrollPosition.applyContentDimensions flips isScrollingNotifier '
+          'to false inside RenderViewport.performLayout (SLV-1)',
+    ),
+    'schedulerPhase': (
+      1,
+      'checks SchedulerPhase.persistentCallbacks in release and debug builds '
+          'to detect an active RenderViewport.performLayout pass (SLV-1)',
+    ),
+    'SchedulerBinding': (
+      1,
+      'defers the scroll-end relayout above for MzScrollAnchoring (SLV-1)',
+    ),
+  },
   'lib/src/render/tree_guides_painter.dart': {
     'addPostFrameCallback': (
       1,

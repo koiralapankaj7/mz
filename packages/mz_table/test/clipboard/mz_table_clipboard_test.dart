@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
-import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 
 import '../support/clipboard_harness.dart';
 import '../support/counting_delegate.dart';
@@ -47,11 +46,15 @@ class _S2Grouped extends CountingDelegate {
   int get rowCount => rows.length + 1;
 
   @override
+  late final MzTableRowRuns rowRuns = MzTableRowRuns.build((add) {
+    add(1, kind: const MzTableRowKind.group(level: 0));
+    add(rows.length);
+  });
+
+  @override
   MzTableRowKind rowKindAt(int index) {
     calls.rowKindAt++;
-    return index == 0
-        ? const MzTableRowKind.group(level: 0)
-        : MzTableRowKind.row;
+    return rowRuns.kindAt(index);
   }
 
   @override
@@ -65,9 +68,6 @@ class _S2Grouped extends CountingDelegate {
     calls.indexOfRowKey++;
     return key is int && key >= 0 && key < rows.length ? key + 1 : null;
   }
-
-  @override
-  int? groupRowOf(int index) => index == 0 ? null : 0;
 
   @override
   MzTableGroup? groupAt(int index) => index == 0
@@ -176,8 +176,8 @@ void main() {
       const range = MzCellRange(0, 'a', 1, 'b');
       expect(
         const MzCellPaste(
-          row: 2,
-          column: 'a',
+          targetRows: [2],
+          targetColumns: ['a'],
           values: [
             ['x'],
           ],
@@ -190,11 +190,20 @@ void main() {
           [
             ['a'],
           ],
+          cells: [
+            (0, ['a']),
+          ],
         ).toString(),
         'MzCellCut(1 ranges)',
       );
-      expect(const MzCellClear([range]).ranges.single, range);
-      expect(const MzCellClear([range]).toString(), 'MzCellClear(1 ranges)');
+      const clear = MzCellClear(
+        [range],
+        cells: [
+          (0, ['a']),
+        ],
+      );
+      expect(clear.ranges.single, range);
+      expect(clear.toString(), 'MzCellClear(1 ranges)');
     });
 
     test('debugFillProperties reports callbacks and copyHeaders', () {
@@ -624,11 +633,7 @@ void main() {
       );
     }
 
-    // A disabled row (MzRowStyle.enabled false): the clear reports the
-    // range whole, read in O(1) (select all and Delete read no row), and
-    // the app skips the rows it does not clear as it applies it (legacy
-    // reported the range broken around the row; a contract change, raised
-    // in st9b.md). Without a report nothing is cleared.
+    // Without a report nothing is cleared.
     for (final reported in [true, false]) {
       testWidgets('Delete over a range with a disabled row '
           '${reported ? 'reports the rows around it' : 'without a report '
@@ -650,7 +655,9 @@ void main() {
         await _s3Key(tester, LogicalKeyboardKey.delete);
         expect(
           cleared,
-          reported ? const [MzCellRange(2, 'a', 4, 'a')] : isEmpty,
+          reported
+              ? const [MzCellRange(2, 'a', 2, 'a'), MzCellRange(4, 'a', 4, 'a')]
+              : isEmpty,
         );
         expect(edits, isEmpty);
       }, variant: _s3Linux);

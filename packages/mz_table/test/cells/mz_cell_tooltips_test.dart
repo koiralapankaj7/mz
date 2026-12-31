@@ -31,7 +31,7 @@ import '../support/table_harness.dart';
 
 const _ids = [1, 2, 3];
 const _names = ['ab', 'a very long name', 'cd'];
-const _notes = ['Check the total', null, ''];
+const List<String?> _notes = ['Check the total', null, ''];
 
 const _marker = Color(0xffff8800);
 
@@ -571,7 +571,10 @@ void main() {
         tester,
         _table(
           gestures: MzTableGestures(
-            onRowTap: (d) => taps.add((d.index, d.column)),
+            onRowTap: (d) {
+              taps.add((d.index, d.column));
+              return .forwarded;
+            },
           ),
         ),
       );
@@ -783,7 +786,10 @@ void main() {
         tester,
         _table(
           gestures: MzTableGestures(
-            onRowLongPress: (d) => pressed.add(d.index),
+            onRowLongPress: (d) {
+              pressed.add(d.index);
+              return .forwarded;
+            },
           ),
         ),
       );

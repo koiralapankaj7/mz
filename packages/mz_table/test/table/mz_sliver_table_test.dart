@@ -1,9 +1,9 @@
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kDoubleTapTimeout;
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_table/extension.dart' show mzTableCursorRowOf;
 import 'package:mz_table/mz_table.dart';
@@ -134,6 +134,53 @@ void main() {
       expect(find.text('No rows'), findsOneWidget);
       expect(rowsOf(tester, role: MzTableRowRole.header), hasLength(1));
     });
+
+    for (final hasScrollBody in [false, true]) {
+      testWidgets('an empty view that does not fill the viewport leaves the '
+          'slivers below in view (scrolls itself: $hasScrollBody)', (
+        tester,
+      ) async {
+        Future<Rect> below({required bool fills}) async {
+          await pumpApp(
+            tester,
+            CustomScrollView(
+              slivers: [
+                MzSliverTable.builder(
+                  rowCount: 0,
+                  columns: testColumns(),
+                  emptyBuilder: (context) => const SizedBox(height: 50),
+                  emptyHasScrollBody: hasScrollBody,
+                  emptyFillsViewport: fills,
+                  footer: MzTableFooter(
+                    height: 30,
+                    cellBuilder: (_, _) => const Text('foot'),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(key: ValueKey('b'))),
+              ],
+            ),
+          );
+          return tester.getRect(
+            find.byKey(const ValueKey('b'), skipOffstage: false),
+          );
+        }
+
+        final all = await below(fills: true);
+        expect(
+          all.top,
+          greaterThanOrEqualTo(
+            tester.getSize(find.byType(CustomScrollView)).height,
+          ),
+        );
+        final own = await below(fills: false);
+        final head = tester.getRect(
+          find.byWidgetPredicate(
+            (w) => w is RawMzTableRow && w.role == MzTableRowRole.header,
+          ),
+        );
+        expect(own.top, head.bottom + 50 + 30);
+      });
+    }
 
     testWidgets('a Listenable delegate that notifies is read again', (
       tester,
@@ -1119,9 +1166,7 @@ void main() {
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await _key(tester, LogicalKeyboardKey.keyA);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-        // Ctrl+A reports one "all except none" (P7-1): the app holds every
-        // row, and the table shows them all selected.
-        expect(selected.value, const MzSelectedRows.allExcept());
+        expect(selected.value, const MzSelectedRows({0, 1, 2, 3, 4}));
         expect(shownSelected(tester), {
           0,
           1,
@@ -2339,7 +2384,154 @@ void main() {
         expect(h2, greaterThan(h1));
       },
     );
+
+    testWidgets(
+      'shrinking rowCount below hovered tree guide defers onGuideHover(null, '
+      'null) without setState-during-build and guards dispose/re-hover',
+      (tester) async {
+        // 1. didUpdateWidget path: parent calls setState inside onGuideHover.
+        int? hovered;
+        final events = <(int?, int?)>[];
+        var rowCount = 10;
+        late StateSetter rebuildParent;
+
+        await pumpApp(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuildParent = setState;
+              return MzTable.builder(
+                rowCount: rowCount,
+                rowKey: (i) => i,
+                itemExtent: 30,
+                treeAt: (i) => MzTreeNode(
+                  depth: i == 0 ? 0 : 1,
+                  hasChildren: i == 0,
+                  expanded: i == 0,
+                ),
+                tree: MzTableTree(
+                  guides: MzTreeGuides.solid(
+                    onGuideHover: (i, l) {
+                      setState(() {
+                        hovered = i;
+                        events.add((i, l));
+                      });
+                    },
+                  ),
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'name',
+                    title: 'Name',
+                    width: const MzColumnWidth.fixed(200),
+                    text: (i) => 'Row $i',
+                  ),
+                ],
+              );
+            },
+          ),
+          size: const Size(300, 400),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getRect(dataRow(9)).center);
+        await tester.pump();
+        expect(hovered, 9);
+
+        // Shrink rowCount from 10 to 5 via setState -> didUpdateWidget must
+        // NOT invoke onGuideHover synchronously during build.
+        rebuildParent(() => rowCount = 5);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.pump();
+        expect(hovered, isNull);
+        expect(events.last, (null, null));
+
+        // 2. Unmounting before the deferred post-frame callback runs must NOT
+        // invoke onGuideHover or throw setState-after-dispose.
+        final delegate = _TreeLiveRows(10);
+        addTearDown(delegate.dispose);
+        var hostMounted = true;
+        var calledAfterDispose = false;
+        int? liveHovered;
+
+        Widget buildLiveHost() => MzTable(
+          delegate: delegate,
+          itemExtent: 30,
+          tree: MzTableTree(
+            guides: MzTreeGuides.solid(
+              onGuideHover: (i, l) {
+                if (!hostMounted) calledAfterDispose = true;
+                liveHovered = i;
+              },
+            ),
+          ),
+          columns: [
+            MzColumn(
+              id: 'name',
+              title: 'Name',
+              width: const MzColumnWidth.fixed(200),
+              text: (i) => 'Row $i',
+            ),
+          ],
+        );
+
+        await pumpApp(tester, buildLiveHost(), size: const Size(300, 400));
+        await mouse.moveTo(tester.getRect(dataRow(9)).center);
+        await tester.pump();
+        expect(liveHovered, 9);
+
+        // Shrink delegate (queues post-frame callback), then immediately
+        // unmount before the callback fires.
+        delegate.setCount(5);
+        hostMounted = false;
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+        expect(calledAfterDispose, isFalse);
+
+        // 3. Re-hovering another row before the deferred callback runs must
+        // NOT be clobbered by a stale (null, null) callback.
+        hostMounted = true;
+        delegate.setCount(10);
+        await pumpApp(tester, buildLiveHost(), size: const Size(300, 400));
+        await mouse.moveTo(tester.getRect(dataRow(9)).center);
+        await tester.pump();
+        expect(liveHovered, 9);
+
+        delegate.setCount(5);
+        await mouse.moveTo(tester.getRect(dataRow(2)).center);
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(liveHovered, 2);
+      },
+    );
   });
+}
+
+class _TreeLiveRows extends MzTableDelegate with ChangeNotifier {
+  _TreeLiveRows(this._count);
+  int _count;
+
+  void setCount(int next) {
+    _count = next;
+    notifyListeners();
+  }
+
+  @override
+  int get rowCount => _count;
+
+  @override
+  Object? rowKey(int row) => row;
+
+  @override
+  MzTreeNode? treeAt(int row) => MzTreeNode(
+    depth: row == 0 ? 0 : 1,
+    hasChildren: row == 0,
+    expanded: row == 0,
+  );
 }
 
 /// A delegate the test changes in place and that notifies, as a
@@ -2422,7 +2614,7 @@ class _Host extends StatefulWidget {
 }
 
 class _HostState extends State<_Host> {
-  final ids = [for (var i = 0; i < 6; i++) i];
+  final List<int> ids = [for (var i = 0; i < 6; i++) i];
 
   // The app keeps one list and edits it in place.
   late final List<MzColumnNode> columns = [
@@ -2487,7 +2679,7 @@ List<MzColumnNode> _columns({
     ),
 ];
 
-final _tenColumns = _columns();
+final List<MzColumnNode> _tenColumns = _columns();
 
 /// A table over [rows] (the legacy list form), keyed by value.
 Widget _list(List<int> rows, {MzTableHeader? header = const MzTableHeader()}) =>
@@ -2543,7 +2735,7 @@ const _selected = Color(0xFF00FF00);
 const _focused = Color(0xFF0000FF);
 
 // --- Helpers from mz_sliver_table_in_scroll_view_test.dart ---
-final _names = [for (var i = 0; i < 50; i++) 'row$i'];
+final List<String> _names = [for (var i = 0; i < 50; i++) 'row$i'];
 
 final _m5Columns = <MzColumnNode>[
   MzColumn(
@@ -2615,7 +2807,7 @@ List<MzColumnNode> _m6Columns([int count = 10, int leading = 0]) => [
     ),
 ];
 
-final _m6TenColumns = _m6Columns();
+final List<MzColumnNode> _m6TenColumns = _m6Columns();
 
 Future<void> _m6Pump(WidgetTester tester, Widget table) async {
   tester.view

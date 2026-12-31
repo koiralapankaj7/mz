@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSemanticsAnnotation;
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_hiding.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
@@ -19,9 +20,14 @@ import 'package:mz_table/src/navigation/mz_table_intents.dart';
 import 'package:mz_table/src/pinning/mz_pin_budget.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+import 'package:mz_table/src/rows/mz_drag_report.dart';
 import 'package:mz_table/src/scrolling/mz_table_horizontal_scroll.dart';
-import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
+
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
 
 // ============================================================================
 // Column resizing: a handle at each column's trailing edge in the header,
@@ -144,6 +150,11 @@ class MzColumnResizing with Diagnosticable {
   /// screen-reader, auto-fit, and strip-restore resizes emit a single
   /// [MzColumnResizeEnd]. Programmatic width changes are not reported. Not
   /// compared by [operator ==].
+  ///
+  /// A drag whose column, resizing or table goes away is reported as a
+  /// canceled [MzColumnResizeEnd] after the frame that took it. As with
+  /// [Draggable.onDraggableCanceled], the callback may therefore need to check
+  /// [State.mounted].
   final ValueChanged<MzColumnResizeEvent> onResize;
 
   /// The neighbor-sharing resize behavior override.
@@ -184,6 +195,11 @@ class MzColumnResizing with Diagnosticable {
 
   /// The logical-pixel increment applied per Alt+Left/Alt+Right key press or
   /// screen-reader step.
+  ///
+  /// The keys resize the focused cell's column. A table without
+  /// [MzSliverTable.navigation] has no focused cell: it is a Tab stop while one
+  /// of its columns can be resized, and the keys resize the column whose header
+  /// was pressed last, or the first that can be resized while that one cannot.
   ///
   /// Must be finite and greater than `0`. Defaults to `16`.
   final double keyboardStep;
@@ -531,18 +547,19 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     bool cancelled = false,
     Offset? position,
     double? bodyFloor,
-  }) => columnResizing?.onResize(
-    MzColumnResizeEnd(
-      columnId: id,
-      widths: Map.unmodifiable(widths),
-      reason: reason,
-      cancelled: cancelled,
-      leadingPinnedExtent: solution?.leadingPinnedWidth ?? 0,
-      trailingPinnedExtent: solution?.trailingPinnedWidth ?? 0,
-      position: position,
-      bodyFloor: bodyFloor,
-    ),
-  );
+  }) =>
+      (reason == .drag ? _resizeReport?.send : columnResizing?.onResize)?.call(
+        MzColumnResizeEnd(
+          columnId: id,
+          widths: Map.unmodifiable(widths),
+          reason: reason,
+          cancelled: cancelled,
+          leadingPinnedExtent: solution?.leadingPinnedWidth ?? 0,
+          trailingPinnedExtent: solution?.trailingPinnedWidth ?? 0,
+          position: position,
+          bodyFloor: bodyFloor,
+        ),
+      );
 
   /// Ends a chained resize ([MzResizeBehavior.chain]) where it is now,
   /// after [moves] (by default its settle, `MzResizeChain.end`): its
@@ -680,6 +697,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
 
   // Currently dragged column id (drives the active resize handle indicator).
   final ValueNotifier<Object?> _resizing = ValueNotifier(null);
+  MzDragReport<MzColumnResizeEvent>? _resizeReport;
 
   // Starting widths and sibling id chain captured when a resize begins.
   Map<Object, double>? _resizeFrom;
@@ -704,14 +722,18 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
   @override
   void didUpdateWidget(MzSliverTable oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final next = columnResizing;
+    final behaviorChanged =
+        next == null ||
+        next.resolvedBehavior != oldWidget.columnResizing?.resolvedBehavior;
+    if (_settling != null &&
+        (behaviorChanged ||
+            !_settling!.columnIds.every(columnPlan.leavesById.containsKey))) {
+      _stopSettle();
+      columnPreview.value = null;
+    }
     if (_resizing.value != null) {
-      final next = columnResizing;
-      if (next == null ||
-          next.resolvedBehavior != oldWidget.columnResizing?.resolvedBehavior) {
-        cancelResize();
-      } else {
-        reconcileResize();
-      }
+      behaviorChanged ? cancelResize() : reconcileResize();
     }
   }
 
@@ -722,8 +744,12 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
   void reconcileResize() {
     if (_resizing.value case final id?) {
       final next = columnResizing;
-      final col = columnPlan.leavesById[id];
-      if (next == null || col == null || !next.resizes(col)) {
+      final byId = columnPlan.leavesById;
+      final col = byId[id];
+      if (next == null ||
+          col == null ||
+          !next.resizes(col) ||
+          (_chain != null && !_chain!.columnIds.every(byId.containsKey))) {
         cancelResize();
       }
     }
@@ -773,9 +799,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
   // Returns whether a pointer press at global position should yield to a
   // scrollbar or an interactive row element under the resize grab zone.
   bool _resizeYieldsAt(Offset position, {bool inHeader = false}) {
-    if ((MzScrollbarHostScope.maybeOf(context)?.hitsScrollbarAt(position) ??
-            false) ||
-        MzTableHorizontalScroll.hitsScrollbarAt(context, position)) {
+    if (MzTableHorizontalScroll.hitsScrollbarAt(context, position)) {
       return true;
     }
     for (final key in scrollbarKeys) {
@@ -828,13 +852,30 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
         : strings.columnWidth((now + by).clamp(min, max).round());
     VoidCallback stepBy(double by) =>
         () => resizeByStep(column.id, by, reason: .semantics);
-    return Semantics(
-      value: say(0),
-      increasedValue: say(step),
-      decreasedValue: say(-step),
-      hint: strings.resizeColumn(column.labelOr(strings.untitledColumn)),
-      onIncrease: stepBy(step),
-      onDecrease: stepBy(-step),
+    final dir = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final val = say(0);
+    final inc = say(step);
+    final dec = say(-step);
+    final label = strings.resizeColumn(column.labelOr(strings.untitledColumn));
+    final onInc = stepBy(step);
+    final onDec = stepBy(-step);
+    final resolver = MzTableSemantics.maybeOf(context);
+    final scopeId = MzTableSemantics.scopeIdOf(context);
+    return MzSemanticsAnnotation<MzTableSemanticTarget>(
+      resolver: resolver,
+      target: MzTableHeaderResizeTarget(scopeId: scopeId, columnId: column.id),
+      baseSignature: (val, inc, dec, label, dir),
+      textDirection: dir,
+      describeBase: (config) {
+        if (val != null) config.value = val;
+        if (inc != null) config.increasedValue = inc;
+        if (dec != null) config.decreasedValue = dec;
+        config
+          ..label = label
+          ..textDirection = dir
+          ..onIncrease = onInc
+          ..onDecrease = onDec;
+      },
       child: child,
     );
   }
@@ -940,6 +981,23 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     if (!_beginResize(id, width)) return;
     _resizePosition = position;
     _resizing.value = id;
+    _resizeReport = MzDragReport(
+      callback: () => columnResizing?.onResize,
+      gone: () {
+        if (mounted && isResizingColumn) return null;
+        final s = columnPlan.solve(_resizeWidth);
+        return MzColumnResizeEnd(
+          columnId: id,
+          widths: const {},
+          reason: .drag,
+          cancelled: true,
+          leadingPinnedExtent: s.leadingPinnedWidth,
+          trailingPinnedExtent: s.trailingPinnedWidth,
+          position: _resizePosition,
+          bodyFloor: columnPlan.bodyFloor,
+        );
+      },
+    );
     final s = columnPlan.solve(width);
     columnResizing!.onResize(
       MzColumnResizeStart(
@@ -961,7 +1019,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     if (activeCol == null ||
         !resizing.resizes(activeCol) ||
         (_chain == null && _columnsOf(_resizeChain.before).isEmpty)) {
-      return cancelResize();
+      return _resizeEnd(true);
     }
     final liveWidth = columnsWidth ?? _resizeWidth;
     if ((liveWidth - _resizeWidth).abs() > mzWidthEpsilon) {
@@ -976,7 +1034,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
           resizing.resizes,
           strips: columnHiding?.onChanged != null,
         );
-        if (_chain == null) return cancelResize();
+        if (_chain == null) return _resizeEnd(true);
       }
     }
     _resizePosition = position;
@@ -1005,8 +1063,9 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     );
   }
 
-  /// Cancels an active resize drag without reporting it (when `columnResizing`
-  /// is removed mid-drag).
+  /// Cancels an active resize drag as the table builds (when `columnResizing`
+  /// or the column is removed mid-drag); its [MzDragReport] tells the app once
+  /// the frame is over.
   void cancelResize() {
     if (_resizing.value == null) return;
     _resizing.value = null;
@@ -1288,20 +1347,23 @@ class MzColumnResizeThemeData with Diagnosticable {
 
   /// Returns a copy of this [MzColumnResizeThemeData] with the specified fields
   /// replaced.
+  ///
+  /// Pass `null` explicitly for [hoverIndicator] or [indicator] to clear them;
+  /// omit them to preserve the existing values.
   MzColumnResizeThemeData copyWith({
     MzResizeBehavior? behavior,
     MzResizeVicinity? vicinity,
     double? handleWidth,
     double? touchHandleWidth,
-    BorderSide? hoverIndicator,
-    BorderSide? indicator,
+    Object? hoverIndicator = _unset,
+    Object? indicator = _unset,
   }) => MzColumnResizeThemeData(
     behavior: behavior ?? this.behavior,
     vicinity: vicinity ?? this.vicinity,
     handleWidth: handleWidth ?? this.handleWidth,
     touchHandleWidth: touchHandleWidth ?? this.touchHandleWidth,
-    hoverIndicator: hoverIndicator ?? this.hoverIndicator,
-    indicator: indicator ?? this.indicator,
+    hoverIndicator: _opt(hoverIndicator, this.hoverIndicator),
+    indicator: _opt(indicator, this.indicator),
   );
 
   Object get _fields => (
@@ -1340,20 +1402,30 @@ class MzColumnResizeThemeData with Diagnosticable {
 
 // Mutable per-column link state during a chained resize drag.
 class _MzChainLink {
-  _MzChainLink(this.index, this.min, this.high, this.low, this.start)
-    : width = start;
+  _MzChainLink(
+    this.index,
+    this.min,
+    this.high,
+    this.low,
+    this.start, {
+    this.startedStrip = false,
+  }) : width = start;
 
   final int index;
   final double min;
   final double high;
   final double low;
   final double start;
+  final bool startedStrip;
   double width;
 
-  bool get strip => low < min && width < min - mzWidthEpsilon;
+  bool get strip => low < min
+      ? width < min - mzWidthEpsilon
+      : startedStrip && (width - start).abs() < mzWidthEpsilon;
 
   _MzChainLink copy() =>
-      _MzChainLink(index, min, high, low, start)..width = width;
+      _MzChainLink(index, min, high, low, start, startedStrip: startedStrip)
+        ..width = width;
 }
 
 /// Stateful solver for an active chained resize ([MzResizeBehavior.chain])
@@ -1400,11 +1472,23 @@ final class MzResizeChain {
       final column = plan.columnById(other);
       if (areas.contains(other) || column == null || !resizes(column)) continue;
       final (min, max) = _resizeBoundsOf(column);
-      final low = strips && column.can(.minimize) ? math.min(extent, min) : min;
-      final start = isStrip(other)
+      final stripStart = isStrip(other);
+      final start = stripStart
           ? plan.previewWidthOf(other) ?? extent
           : solution.widthById[other] ?? min;
-      links.add(_MzChainLink(ids.length, min, max, low, start));
+      final low = stripStart
+          ? math.min(start, extent)
+          : (strips && column.can(.minimize) ? math.min(extent, min) : min);
+      links.add(
+        _MzChainLink(
+          ids.length,
+          min,
+          max,
+          low,
+          start,
+          startedStrip: stripStart,
+        ),
+      );
       ids.add(other);
     }
     final at = ids.indexOf(id);
@@ -1468,8 +1552,11 @@ final class MzResizeChain {
   Map<Object, double> _settleMoves = const {};
   Map<Object, double> _settleMoved = const {};
 
+  /// The column ids participating in this chain.
+  List<Object> get columnIds => _ids;
+
   double _move(List<_MzChainLink> links, int at, double delta) {
-    if (delta == 0) return 0;
+    if (!delta.isFinite || delta == 0) return 0;
     final before = links.sublist(0, at + 1).reversed.toList();
     final after = links.sublist(at + 1);
     double avail(_MzChainLink k, {required bool grow}) =>

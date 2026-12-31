@@ -65,7 +65,7 @@ void main() {
           controller.jumpTo(controller.offset + 37);
           total += await _timePump(tester);
         }
-        // ignore: avoid_print
+        // ignore: avoid_print, the numbers are the result
         print('unmeasured scroll n=$n $label: ${_ms(total, 60)} per frame');
         await tester.pumpWidget(const SizedBox());
         controller.dispose();
@@ -89,7 +89,7 @@ void main() {
     for (var i = 0; i < 30; i++) {
       total += await _timePump(tester, host(i.isEven ? 380 : 400));
     }
-    // ignore: avoid_print
+    // ignore: avoid_print, the numbers are the result
     print('width change n=1000000 itemExtent: ${_ms(total, 30)} per frame');
   });
 
@@ -118,7 +118,7 @@ void main() {
       controller.jumpTo(controller.offset + 37);
       total += await _timePump(tester);
     }
-    // ignore: avoid_print
+    // ignore: avoid_print, the numbers are the result
     print('pin chain 20000 subgroups deep: ${_ms(total, 60)} per frame');
   });
 }

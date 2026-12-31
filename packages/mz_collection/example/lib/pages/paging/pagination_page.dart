@@ -56,8 +56,8 @@ class _PaginationPageState extends State<PaginationPage>
     log.result('adapter state: ${state?.status.name}, next ${state?.token}');
   });
 
-  static const _trailing = PaginationEdge.trailing;
-  static const _leading = PaginationEdge.leading;
+  static const PaginationEdge _trailing = PaginationEdge.trailing;
+  static const PaginationEdge _leading = PaginationEdge.leading;
 
   Future<PageResponse<Employee>> _load(PageRequest request) async {
     final response = await _server.fetch(request);

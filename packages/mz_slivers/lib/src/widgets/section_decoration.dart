@@ -9,6 +9,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/src/sentinel.dart';
 
 /// Metadata describing a section passed to [MzSectionDecoration.builder] and
 /// [MzSectionSpacing.builder].
@@ -61,13 +62,15 @@ class MzSectionInfo {
 
 /// Signature for [MzSectionDecoration.builder], returning the decoration
 /// painted behind the section described by [section], or `null` for none.
-typedef MzSectionDecorationResolver =
-    MzSectionDecoration? Function(MzSectionInfo section);
+typedef MzSectionDecorationResolver = MzSectionDecoration? Function(
+  MzSectionInfo section,
+);
 
 /// Signature for [MzSectionSpacing.builder], returning the main-axis space
 /// laid out around the section described by [section], or `null` for none.
-typedef MzSectionSpacingResolver =
-    MzSectionSpacing? Function(MzSectionInfo section);
+typedef MzSectionSpacingResolver = MzSectionSpacing? Function(
+  MzSectionInfo section,
+);
 
 /// A [Decoration] painted behind a section of an [MzSliver], used by
 /// [MzSliver.sectionDecoration].
@@ -182,6 +185,9 @@ class MzSectionDecoration with Diagnosticable {
 
   /// Returns a copy of this [MzSectionDecoration] with the given fields
   /// replaced.
+  ///
+  /// Pass `null` explicitly for [clipBehavior] to clear it back to automatic
+  /// border-radius clipping; omit it to preserve the existing value.
   MzSectionDecoration copyWith({
     Decoration? decoration,
     EdgeInsetsGeometry? margin,
@@ -190,8 +196,11 @@ class MzSectionDecoration with Diagnosticable {
     bool? followsDrag,
     bool? followsPin,
     bool? borderOnTop,
-    Clip? clipBehavior,
+    Object? clipBehavior = mzUnset,
   }) {
+    final resolvedClip = identical(clipBehavior, mzUnset)
+        ? null
+        : clipBehavior as Clip?;
     MzSectionDecoration apply(MzSectionDecoration d) => MzSectionDecoration(
       decoration: decoration ?? d.decoration,
       margin: margin ?? d.margin,
@@ -200,7 +209,9 @@ class MzSectionDecoration with Diagnosticable {
       followsDrag: followsDrag ?? d.followsDrag,
       followsPin: followsPin ?? d.followsPin,
       borderOnTop: borderOnTop ?? d.borderOnTop,
-      clipBehavior: clipBehavior ?? d.clipBehavior,
+      clipBehavior: identical(clipBehavior, mzUnset)
+          ? d.clipBehavior
+          : resolvedClip,
     );
     if (this case _MzSectionDecorationBuilder(:final _resolver)) {
       return _MzSectionDecorationBuilder((s) {

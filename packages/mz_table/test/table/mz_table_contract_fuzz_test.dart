@@ -4,10 +4,10 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' as rendering show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/filtering/mz_filter_row.dart';
@@ -81,7 +81,7 @@ void main() {
             );
           }
           if (Platform.environment['FUZZ_COVERAGE'] != null) {
-            // ignore: avoid_print
+            // ignore: avoid_print, the numbers are the result
             print('REACHED $profile: $_reached');
           }
           _reached.clear();
@@ -90,7 +90,7 @@ void main() {
               for (final MapEntry(:key, :value) in failures.entries)
                 '$key: ${value.length} of ${seeds.length} seeds ($value)',
             ];
-            // ignore: avoid_print
+            // ignore: avoid_print, the numbers are the result
             print(
               'CONTRACT FUZZ $profile\n${summary.join('\n')}\n'
               '${reports.join('\n')}',
@@ -264,7 +264,7 @@ void main() {
 const _rowHeight = 30.0;
 
 /// The table's own view: the box table, or the sliver form's scroll view.
-const _viewKey = ValueKey('fuzz table');
+const ValueKey<String> _viewKey = ValueKey('fuzz table');
 
 /// Steps per seed.
 const _stepCount = 24;
@@ -702,7 +702,7 @@ class _BannerRow extends StatelessWidget {
 
 /// What the user typed in an edit: on record [id], column [column].
 class _Draft {
-  _Draft(this.id, this.column, this.text, this.row);
+  _Draft(this.id, this.column, this.text, this.row, {required this.keyed});
   // A draft opened without keys is its place (ruling 5 on ix1, as
   // `ListView` keeps state by index), keys given later too: [row] stays
   // as rows move, and [id] is the record at it. With keys [id] stays and
@@ -711,8 +711,12 @@ class _Draft {
   final String column;
   String text;
   int row;
+  final bool keyed;
   @override
   String toString() => 'draft(r$id/$column "$text")';
+
+  /// Whether the user typed [text]; else it is the cell's own.
+  bool typed = false;
 }
 
 class _Violation {
@@ -739,7 +743,7 @@ class _App {
 
   // Columns: the app's truth, and the list it keeps (in a field) when it
   // keeps one.
-  final order = [..._colIds];
+  final List<String> order = [..._colIds];
   final hidden = <String>{};
   final minimized = <String>{};
   final removed = <String>{};
@@ -943,9 +947,7 @@ class _App {
 
   void onEdit(MzCellEditEvent event) {
     if (event is! MzCellEditEnd) return;
-    final at = keyed && event.rowKey != null
-        ? indexOfId(event.rowKey!)
-        : event.row;
+    final at = event.rowKey != null ? indexOfId(event.rowKey!) : event.row;
     final target = at >= 0 ? recAt(at) : null;
     final d = draft;
     if (event.cancelled) {
@@ -953,7 +955,7 @@ class _App {
       return;
     }
     if (d == null) {
-      if (event.value != event.oldValue) {
+      if (event.changed) {
         fail(
           'end-without-draft',
           'an edit end with a new value and no edit typed: $event',
@@ -965,15 +967,15 @@ class _App {
         'the user typed "${d.text}" into r${d.id}/${d.column}; the table '
             'reports $event, which is ${target ?? 'no record'}',
       );
-    } else if (event.value != d.text) {
+    } else if (d.typed ? event.value != d.text : event.changed) {
       fail(
         'saved-wrong-value',
-        'the user typed "${d.text}" into r${d.id}/${d.column}; the table '
-            'reports the value "${event.value}"',
+        'the user ${d.typed ? 'typed "${d.text}"' : 'typed nothing'} into '
+            'r${d.id}/${d.column}; the table reports $event',
       );
     }
     draft = null;
-    if (target == null || event.value == event.oldValue) return;
+    if (target == null || !event.changed) return;
     final value = '${event.value}';
     if (cfg.edit == _Edit.batch) {
       if (cfg.stagedInPlace) {
@@ -1095,7 +1097,7 @@ enum _Op {
   headerSort,
 }
 
-const _columnOps = {
+const Set<_Op> _columnOps = {
   _Op.hide,
   _Op.show,
   _Op.reorder,
@@ -1506,7 +1508,7 @@ class _Screen {
         });
     }
 
-    kept = (Element e) {
+    kept = (e) {
       if (e.widget case RawMzTableRow(
         role: MzTableRowRole.data,
         :final index,
@@ -1635,16 +1637,8 @@ class _Run {
         ? null
         : MzTableSelection.rows(
             selected: a.selected,
-            // Select all with the app's keys and its own enabled rule
-            // (item 11).
-            onChanged: (change) => rebuild(
-              () => a.selected = change.applyTo(
-                a.selected,
-                keys: [for (final rec in a.records) rec.id],
-                selectable: (id) =>
-                    !a.disabled(a.records.firstWhere((rec) => rec.id == id)),
-              ),
-            ),
+            onChanged: (change) =>
+                rebuild(() => a.selected = change.applyTo(a.selected)),
             checkboxColumn: const MzCheckboxColumn(),
           );
     final filtering = !cfg.filters
@@ -1748,7 +1742,7 @@ class _Run {
             onPaste: (paste) {
               final into = a.pasteInto;
               a.pasteInto = null;
-              final at = a.keyed && paste.rowKey != null
+              final at = paste.rowKey != null
                   ? a.indexOfId(paste.rowKey!)
                   : paste.row;
               final rec = at >= 0 ? a.recAt(at) : null;
@@ -1766,7 +1760,7 @@ class _Run {
               }
               if (rec == null || paste.values.isEmpty) return;
               dataChanged(
-                () => rec.values['${paste.column}'] = paste.values[0][0],
+                () => rec.values['${paste.column}'] = paste.values[0][0]!,
               );
             },
           );
@@ -1926,7 +1920,10 @@ class _Run {
   /// The table's controller: the app's, or the table's own.
   MzTableController get tableController {
     if (cfg.appController) return controller;
-    final state = tester.state(find.byType(MzSliverTable));
+    final state = tester.state(
+      // Also where it is scrolled out of the view.
+      find.byType(MzSliverTable, skipOffstage: false),
+    );
     return (state as dynamic).controller as MzTableController;
   }
 
@@ -1949,6 +1946,15 @@ class _Run {
     return top;
   }
 
+  /// The bottom of the rows' view (above the scrollbar and the footer).
+  double get bodyBottom => [
+    tableRect.bottom - 14,
+    for (final e in find.byType(RawMzTableRow).evaluate())
+      if (e.renderObject case final RenderMzTableRow row
+          when row.attached && row.role == MzTableRowRole.footer)
+        rowRect(row).top,
+  ].reduce(min);
+
   Rect rowRect(RenderMzTableRow row) =>
       row.localToGlobal(Offset.zero) & row.size;
 
@@ -1960,7 +1966,7 @@ class _Run {
     final view = tableRect;
     final left = view.left + (cfg.selection && id != 'select' ? 40 : 0);
     if (rect.top < bodyTop ||
-        rect.bottom > view.bottom - 14 ||
+        rect.bottom > bodyBottom ||
         rect.left < left ||
         rect.right > view.right - 14 ||
         rect.width < 20) {
@@ -1976,7 +1982,7 @@ class _Run {
   /// Data rows wholly in the view, top to bottom.
   List<RenderMzTableRow> get rowsInView {
     final top = bodyTop;
-    final bottom = tableRect.bottom - 14;
+    final bottom = bodyBottom;
     final rows = [
       for (final row in dataRows)
         if (rowRect(row) case final r when r.top >= top && r.bottom <= bottom)
@@ -2101,7 +2107,9 @@ class _Run {
       case _Op.type when editorOpen && a.draft != null:
         final text = 't${s.n}';
         await tester.enterText(editorText, text);
-        a.draft!.text = text;
+        a.draft!
+          ..text = text
+          ..typed = true;
       case _Op.enter when editorOpen:
         await tester.showKeyboard(editorText);
         await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -2243,7 +2251,7 @@ class _Run {
         final groups = [
           for (final (row, _) in _Screen(tester).groups)
             if (rowRect(row) case final r
-                when r.top >= bodyTop && r.bottom <= tableRect.bottom - 14)
+                when r.top >= bodyTop && r.bottom <= bodyBottom)
               r,
         ];
         if (groups.isEmpty) return;
@@ -2315,7 +2323,8 @@ class _Run {
           for (final id in a.order)
             if (a.shown(id) && !a.minimized.contains(id)) id,
         ];
-        if (shown.isEmpty) return;
+        // The header leaves the view with a table that is scrolled past.
+        if (shown.isEmpty || headerRow().evaluate().isEmpty) return;
         final id = shown[at(shown.length)];
         final header = tester.renderObject<RenderMzTableRow>(headerRow());
         final local = header.debugCellRects[id];
@@ -2343,7 +2352,7 @@ class _Run {
   Future<void> _dragRow(_Step s) async {
     final screen = _Screen(tester);
     final top = bodyTop;
-    final bottom = tableRect.bottom - 14;
+    final bottom = bodyBottom;
     final rows = [
       for (final row in [...screen.rows, for (final (g, _) in screen.groups) g])
         if (rowRect(row) case final r when r.top >= top && r.bottom <= bottom)
@@ -2386,6 +2395,13 @@ class _Run {
 
   /// The user puts the cursor on a cell (a tap) and pastes one value.
   Future<void> _paste(_Step s) async {
+    // A press on a view that still scrolls (the row of an edit coming into
+    // view) reaches no cell, as in every Flutter list: the user clicks when
+    // it stands still.
+    while (vScroll.position.isScrollingNotifier.value ||
+        hScroll.position.isScrollingNotifier.value) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     final rows = rowsInView;
     if (rows.isEmpty) return;
     final row = rows[min((s.a * rows.length).floor(), rows.length - 1)];
@@ -2618,9 +2634,7 @@ class _Run {
       }
       final index =
           row?.index ??
-          (a.keyed && cell!.rowKey != null
-              ? a.indexOfId(cell.rowKey!)
-              : cell!.row);
+          (cell!.rowKey != null ? a.indexOfId(cell.rowKey!) : cell.row);
       final rec = index < 0 ? null : a.recAt(index);
       if (rec == null) {
         return _Violation(
@@ -2632,7 +2646,8 @@ class _Run {
       final d = a.draft;
       if (d != null &&
           d.column == column &&
-          (a.keyed && cell!.rowKey != null ? d.id == rec.id : d.row == index)) {
+          d.keyed == (cell!.rowKey != null) &&
+          (d.keyed ? d.id == rec.id : d.row == index)) {
         if (text != d.text) {
           return _Violation('draft-text', '$d: the editor shows "$text"');
         }
@@ -2655,20 +2670,31 @@ class _Run {
                 '"$expected" (a gone draft came back)',
           );
         }
-        a.draft = _Draft(rec.id, column, text, index);
+        a.draft = _Draft(
+          rec.id,
+          column,
+          text,
+          index,
+          keyed: cell!.rowKey != null,
+        );
       }
+    } else if ((cell, a.draft) case (final cell?, final d?)
+        when cell.rowKey == null &&
+            !d.keyed &&
+            cell.row == d.row &&
+            cell.column == d.column) {
+      // Its editor is scrolled out: without keys the draft is its place's.
+      d.id = a.recAt(d.row)?.id ?? d.id;
     }
     if (cell != null && a.draft != null && cursor != null && cursor.active) {
       final d = a.draft!;
-      final index = a.keyed && cell.rowKey != null
-          ? a.indexOfId(cell.rowKey!)
-          : cell.row;
+      // The key of an edit names its record (`MzCellEdit.rowId`), also when
+      // the app stopped giving keys meanwhile.
+      final index = cell.rowKey != null ? a.indexOfId(cell.rowKey!) : cell.row;
       if (cell.column == d.column &&
           index >= 0 &&
           a.recAt(index) != null &&
-          (a.keyed && cell.rowKey != null
-              ? a.recAt(index)!.id != d.id
-              : index != d.row)) {
+          (cell.rowKey != null ? a.recAt(index)!.id != d.id : index != d.row)) {
         return _Violation(
           'draft-on-other-record',
           '$d is held for ${a.recAt(index)} (row ${cell.row}, key '
@@ -3516,6 +3542,9 @@ void _groupedAndColumns() {
               expect(now, r, reason: '$log: an edit of a gone row');
             }
             await sendKey(tester, LogicalKeyboardKey.escape);
+            // An edit whose cell is gone waits for it, which the next round
+            // may bring back.
+            controller.endEdit();
           case _Open.overflowTip:
             await tester.pump(const Duration(milliseconds: 300));
             await tester.pump();

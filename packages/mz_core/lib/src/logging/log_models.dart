@@ -4,6 +4,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -11,8 +12,10 @@ import 'package:meta/meta.dart';
 import 'package:mz_core/src/logging/log_terminal_stub.dart'
     if (dart.library.io) 'log_terminal_io.dart'
     as terminal;
+import 'package:mz_core/src/logging/log_values.dart';
+import 'package:mz_core/src/logging/secret_masking.dart';
 
-/// Function signature for filtering log entries.
+/// Function signature for filtering log entries: `true` leaves [entry] out.
 typedef LogFilter = bool Function(LogEntry entry, LogGroup? group);
 
 /// Function signature for observing log entries.
@@ -278,7 +281,10 @@ class LogEntry {
   /// Metadata entries are merged first so canonical fields (`name`, `level`,
   /// `timestamp`, `message`, `eventId`, `duration`) cannot be overwritten.
   Map<String, dynamic> toJson() => {
-    ...?metadata,
+    ...?switch (metadata) {
+      final ResultMetadata result => result.toJson(),
+      final metadata => metadata,
+    },
     'name': name,
     'level': level.name,
     'timestamp': timestamp.toIso8601String(),
@@ -316,21 +322,53 @@ class LogEntry {
 
 bool _deepEquals(Object? a, Object? b) {
   if (identical(a, b)) return true;
-  if (a is Map && b is Map) {
-    if (a.length != b.length) return false;
-    for (final MapEntry(:key, :value) in a.entries) {
-      if (!b.containsKey(key) || !_deepEquals(value, b[key])) return false;
+  if (a is! Map && a is! List) return a == b;
+  final stack = <(Object?, Object?)>[(a, b)];
+  Map<Object, List<Object>>? visited;
+  while (stack.isNotEmpty) {
+    final (left, right) = stack.removeLast();
+    if (identical(left, right)) continue;
+    if (left is Map && right is Map) {
+      if (left.length != right.length) return false;
+      if (left.isEmpty) continue;
+      if (_markVisitedPair(visited ??= HashMap.identity(), left, right)) {
+        continue;
+      }
+      for (final MapEntry(:key, :value) in left.entries) {
+        if (!right.containsKey(key)) return false;
+        stack.add((value, right[key]));
+      }
+    } else if (left is List && right is List) {
+      if (left.length != right.length) return false;
+      if (left.isEmpty) continue;
+      if (_markVisitedPair(visited ??= HashMap.identity(), left, right)) {
+        continue;
+      }
+      for (var i = 0; i < left.length; i++) {
+        stack.add((left[i], right[i]));
+      }
+    } else if (left != right) {
+      return false;
     }
-    return true;
   }
-  if (a is List && b is List) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (!_deepEquals(a[i], b[i])) return false;
+  return true;
+}
+
+bool _markVisitedPair(
+  Map<Object, List<Object>> visited,
+  Object left,
+  Object right,
+) {
+  final paired = visited[left];
+  if (paired != null) {
+    for (var i = 0; i < paired.length; i++) {
+      if (identical(paired[i], right)) return true;
     }
-    return true;
+    paired.add(right);
+    return false;
   }
-  return a == b;
+  visited[left] = <Object>[right];
+  return false;
 }
 
 /// {@template mz_core.LogGroup}
@@ -514,34 +552,19 @@ class LogSanitizer {
     this.maxNodes = 10000,
     this.maxStringCodeUnits = 65536,
     this.maxTotalCodeUnits = 1048576,
-    this.sensitiveFields = _defaultSensitiveFields,
+    this.sensitiveFields = defaultSensitiveFields,
   });
 
-  static const _defaultSensitiveFields = {
-    'password',
-    'token',
-    'apiKey',
-    'secret',
-    'authorization',
-    'cookie',
-    'session',
-    'credential',
-    'key',
-    'private',
-  };
-
-  static const _defaultLowerFields = [
-    'password',
-    'token',
-    'apikey',
-    'secret',
-    'authorization',
-    'cookie',
-    'session',
-    'credential',
-    'key',
-    'private',
-  ];
+  /// The names [sensitiveFields] holds unless configured otherwise.
+  ///
+  /// Spread this set to add names to it:
+  ///
+  /// ```dart
+  /// const sanitizer = LogSanitizer(
+  ///   sensitiveFields: {...LogSanitizer.defaultSensitiveFields, 'salary'},
+  /// );
+  /// ```
+  static const Set<String> defaultSensitiveFields = SecretKeys.defaultFields;
 
   /// Maximum value depth; the root map has depth zero.
   ///
@@ -572,11 +595,22 @@ class LogSanitizer {
   _SanitizationTextBudget _textBudget() =>
       _SanitizationTextBudget(maxStringCodeUnits, maxTotalCodeUnits);
 
-  /// Case-insensitive substrings of field names considered sensitive.
+  /// The names that make a key sensitive.
   ///
-  /// Defaults to common secret keys (`'password'`, `'token'`, `'apiKey'`,
-  /// `'secret'`, `'authorization'`, `'cookie'`, `'session'`, `'credential'`,
-  /// `'key'`, and `'private'`).
+  /// A key is sensitive when it contains one of these names anywhere, ignoring
+  /// casing and separators: `token` covers `refresh_token`, `TOKENS` and
+  /// `tokenValue`. The abbreviations `auth`, `cred`, `creds`, `cvc`, `cvv`,
+  /// `otp`, `pin`, `pw`, `sid`, `sig` and `ssn` occur inside ordinary words, so
+  /// they only match a whole word: `userPin`, but not `shipping`.
+  ///
+  /// Defaults to [defaultSensitiveFields]. A few harmless names that contain a
+  /// default name, such as `tokenCount`, `keyboardHeight` and `primaryKey`, are
+  /// not sensitive unless another name remains beside them
+  /// (`primaryKeyPassword`). That exception never applies to names you add.
+  ///
+  /// A custom set replaces the defaults; spread [defaultSensitiveFields] to
+  /// extend them. An empty set turns masking off. A name without a letter or
+  /// digit throws an [ArgumentError] when the sanitizer is used.
   final Set<String> sensitiveFields;
 
   /// Produces a sanitized log entry without modifying the caller's data.
@@ -586,17 +620,26 @@ class LogSanitizer {
   /// unchanged.
   LogEntry sanitizeEntry(LogEntry entry) {
     final budget = _textBudget();
-    final lowerFields = _resolveLowerFields();
+    final keys = SecretKeys(sensitiveFields);
     return LogEntry(
-      name: _sanitizeField('name', entry.name, budget, lowerFields)!,
+      name: _sanitizeField('name', entry.name, budget, keys)!,
       level: entry.level,
       timestamp: entry.timestamp,
-      message: _sanitizeField('message', entry.message, budget, lowerFields),
-      id: _sanitizeField('eventId', entry.id, budget, lowerFields),
+      message: _sanitizeField(
+        'message',
+        entry.message,
+        budget,
+        keys,
+      ),
+      id: _sanitizeField('eventId', entry.id, budget, keys),
       duration: entry.duration,
       color: entry.color,
       metadata: switch (entry.metadata) {
-        final metadata? => _sanitizeJson(metadata, budget, lowerFields),
+        final ResultMetadata result => ResultMetadata(
+          _sanitizeJson(result.toJson(), budget, keys)['data'],
+          _sanitizeField('data', result.text, budget, keys),
+        ),
+        final metadata? => _sanitizeJson(metadata, budget, keys),
         null => null,
       },
     );
@@ -605,15 +648,15 @@ class LogSanitizer {
   /// Produces a sanitized display group without changing its caller-owned form.
   LogGroup sanitizeGroup(LogGroup group) {
     final budget = _textBudget();
-    final lowerFields = _resolveLowerFields();
+    final keys = SecretKeys(sensitiveFields);
     return LogGroup(
-      id: _sanitizeField('id', group.id, budget, lowerFields)!,
-      title: _sanitizeField('title', group.title, budget, lowerFields)!,
+      id: _sanitizeField('id', group.id, budget, keys)!,
+      title: _sanitizeField('title', group.title, budget, keys)!,
       description: _sanitizeField(
         'description',
         group.description,
         budget,
-        lowerFields,
+        keys,
       )!,
     );
   }
@@ -622,32 +665,32 @@ class LogSanitizer {
     String key,
     String? value,
     _SanitizationTextBudget budget,
-    List<String> lowerFields,
+    SecretKeys keys,
   ) {
     if (value == null) return null;
     budget.consume(value);
-    return _matchesSensitive(key, lowerFields)
-        ? _maskValue(value)
-        : _sanitizeText(value, lowerFields);
+    return keys.matches(key) ? secretMask : maskSecrets(value, keys);
   }
 
   /// Copies JSON containers, masking sensitive fields and text string values.
   ///
-  /// Field matching uses case-insensitive substrings, including custom fields.
-  /// String values follow [sanitizeText]. This is heuristic masking, not a
-  /// guarantee of removing arbitrary secrets without a recognizable field.
+  /// Keys follow [sensitiveFields]; string values and the text of other keys
+  /// follow [sanitizeText]. No entry is lost: a key that is the same as an
+  /// earlier one once masked gets its position in the map, as in `pin=... (2)`.
   Map<String, dynamic> sanitizeJson(Map<String, dynamic> json) =>
-      _sanitizeJson(json, _textBudget(), _resolveLowerFields());
+      _sanitizeJson(json, _textBudget(), SecretKeys(sensitiveFields));
 
   Map<String, dynamic> _sanitizeJson(
     Map<String, dynamic> json,
     _SanitizationTextBudget budget,
-    List<String> lowerFields,
+    SecretKeys keys,
   ) {
     if (maxDepth < 0) throw ArgumentError.value(maxDepth, 'maxDepth');
     if (maxNodes < 1) throw ArgumentError.value(maxNodes, 'maxNodes');
     final active = HashSet<Object>.identity();
     final frames = <_SanitizerFrame>[];
+    // The last position added to a key of a map, so none is tried twice.
+    final positions = <(Object, String), int>{};
     var visited = 0;
 
     void consume(int depth) {
@@ -684,7 +727,7 @@ class LogSanitizer {
       }
       if (value is String) {
         budget.consume(value);
-        return _sanitizeText(value, lowerFields);
+        return maskSecrets(value, keys);
       }
       if (value is num) {
         if (!value.isFinite) {
@@ -717,12 +760,23 @@ class LogSanitizer {
           );
         }
         budget.consume(key);
-        if (_matchesSensitive(key, lowerFields)) {
+        final masked = maskSecrets(key, keys);
+        var safeKey = masked;
+        // Keys can be the same once masked: the later one gets its position.
+        while (target.containsKey(safeKey)) {
+          final position = positions.update(
+            (target, masked),
+            (last) => max(last, target.length) + 1,
+            ifAbsent: () => target.length + 1,
+          );
+          safeKey = '$masked ($position)';
+        }
+        if (keys.matches(key)) {
           consume(frame.depth + 1);
           if (value is String) budget.consume(value);
-          target[key] = _maskValue(value);
+          target[safeKey] = secretMask;
         } else {
-          target[key] = copy(value, frame.depth + 1);
+          target[safeKey] = copy(value, frame.depth + 1);
         }
       } else {
         (frame.target as List<Object?>).add(
@@ -733,71 +787,32 @@ class LogSanitizer {
     return result;
   }
 
-  List<String> _resolveLowerFields() {
-    if (identical(sensitiveFields, _defaultSensitiveFields)) {
-      return _defaultLowerFields;
-    }
-    final result = <String>[];
-    for (final field in sensitiveFields) {
-      if (field.isEmpty) {
-        throw ArgumentError.value(
-          sensitiveFields,
-          'sensitiveFields',
-          'Sensitive field names must not be empty.',
-        );
-      }
-      result.add(field.toLowerCase());
-    }
-    return result;
-  }
-
-  /// Sanitizes sensitive information in text output.
+  /// Masks the value of every sensitive key found in [text].
+  ///
+  /// Finds `key: value` and `key=value` pairs anywhere in the text, including
+  /// JSON (also inside a JSON string) and map text, headers, URL queries,
+  /// `Bearer` tokens, `user:password@host` addresses and PEM blocks, and
+  /// `--key value` options, also in a printed list of arguments. All words
+  /// before a separator belong to its key, up to the previous pair, line break
+  /// or delimiter, and so does all that stands in quotes or brackets directly
+  /// before the separator, as in `(session 5, user bob): x`.
+  ///
+  /// A quoted or JSON value ends where its syntax ends, a YAML block or list
+  /// with its last line, a query value at the next parameter, and the value of
+  /// an option or `Bearer` with its word or argument. Any other value has no
+  /// certain end, so the rest of its line is masked with it, and when that ends
+  /// with a colon also what stands below it. The mask has a fixed length.
+  ///
+  /// Beside a sensitive name these colons are no separators: those in the host
+  /// of a URL, those of a timestamp or of a complete time such as `10:41:07`
+  /// that a word separates from the name (`Token refreshed at 10:41:07`), and
+  /// those of a position in a source file (`token.dart:12:5`).
+  ///
+  /// This recognizes secrets by the names before them. A secret without one is
+  /// not found, such as `password hunter2` or `<password>hunter2</password>`.
   String sanitizeText(String text) {
     _textBudget().consume(text);
-    return _sanitizeText(text, _resolveLowerFields());
-  }
-
-  String _sanitizeText(String text, List<String> lowerFields) {
-    if (!text.contains(':')) return text;
-    // Split text into lines to handle multiline content
-    final lines = text.split('\n');
-    final sanitizedLines = lines.map((line) {
-      // Look for key-value pairs in the line
-      final colonIndex = line.indexOf(':');
-      if (colonIndex == -1) return line;
-
-      final key = line.substring(0, colonIndex).trim();
-      final indent = line.substring(0, line.length - line.trimLeft().length);
-      if (_matchesSensitive(key, lowerFields)) {
-        final value = line.substring(colonIndex + 1).trim();
-        return '$indent$key: ${_maskValue(value)}';
-      }
-
-      // Check for sensitive information in the value
-      final value = line.substring(colonIndex + 1).trim();
-      if (_matchesSensitive(value, lowerFields)) {
-        return '$indent$key: ${_maskValue(value)}';
-      }
-
-      return line;
-    });
-
-    return sanitizedLines.join('\n');
-  }
-
-  String _maskValue(Object? value) => switch (value) {
-    null => '********',
-    String() => '*' * value.length,
-    num() || bool() => '*' * value.toString().length,
-    _ => '********',
-  };
-
-  static bool _matchesSensitive(String input, List<String> lowerFields) {
-    final lower = input.toLowerCase();
-    for (final field in lowerFields) {
-      if (lower.contains(field)) return true;
-    }
-    return false;
+    return maskSecrets(text, SecretKeys(sensitiveFields));
   }
 }
 
@@ -808,6 +823,13 @@ abstract class LogOutput {
 
   /// Optional sanitizer for sensitive data.
   final LogSanitizer? sanitizer;
+
+  /// Whether an entry can still be lost after [writeEntry] has returned.
+  ///
+  /// Override it with `true` in an output that keeps entries and writes them
+  /// later. An event failure that only reached such an output is also reported
+  /// to `BaseError.onError`.
+  bool get isBuffered => false;
 
   /// Writes a single log entry.
   void writeEntry(LogEntry entry);
@@ -1234,22 +1256,53 @@ class LogFormatter {
     final prefix = duration != null ? _endPrefix : _nodePrefix;
     final ts = _formatTimestamp(entry.timestamp);
     final level = entry.level;
+    final name = entry.name;
+    final id = entry.id;
     final message = entry.message ?? '';
+    final metadata = entry.metadata;
+
+    final body = StringBuffer();
+    if (name.isNotEmpty) {
+      body
+        ..write('[')
+        ..write(name);
+      if (id != null && id.isNotEmpty) {
+        body
+          ..write('#')
+          ..write(id);
+      }
+      body.write(']');
+      if (message.isNotEmpty) body.write(' ');
+    } else if (id != null && id.isNotEmpty) {
+      body
+        ..write('[#')
+        ..write(id)
+        ..write(']');
+      if (message.isNotEmpty) body.write(' ');
+    }
+    if (message.isNotEmpty) {
+      body.write(message);
+    }
+    if (duration != null) {
+      final dur = _formatDurationMs(duration.inMicroseconds);
+      if (body.isNotEmpty) body.write(' ');
+      body
+        ..write('(')
+        ..write(dur)
+        ..write(' ms)');
+    }
+    if (metadata != null && metadata.isNotEmpty) {
+      if (body.isNotEmpty) body.write(' ');
+      body.write(logTextOf(metadata));
+    }
+
     if (_enableColors) {
       final levelPart = _coloredLevelSuffix[level.index];
       final color = entry.color ?? level.color;
-      if (duration == null) {
-        return '$prefix$ts$levelPart$color$message\x1B[0m\n';
-      }
-      final dur = _formatDurationMs(duration.inMicroseconds);
-      return '$prefix$ts$levelPart$color$message ($dur ms)\x1B[0m\n';
+      return '$prefix$ts$levelPart$color$body\x1B[0m\n';
     }
     final levelPart = _plainLevelSuffix[level.index];
-    if (duration == null) {
-      return '$prefix$ts$levelPart$message\n';
-    }
-    final dur = _formatDurationMs(duration.inMicroseconds);
-    return '$prefix$ts$levelPart$message ($dur ms)\n';
+    return '$prefix$ts$levelPart$body\n';
   }
 
   static String _formatDurationMs(int us) {

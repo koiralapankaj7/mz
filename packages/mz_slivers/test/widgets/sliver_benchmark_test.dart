@@ -305,7 +305,7 @@ Future<_BmBenchResult> _bmBench({
 void _bmPrintRow(_BmBenchResult r) {
   // Right-aligned columns for terminal scanning.
   String f(double v, [int p = 2]) => v.toStringAsFixed(p).padLeft(8);
-  // ignore: avoid_print
+  // ignore: avoid_print, the numbers are the result
   print(
     '${r.label.padRight(48)}  '
     'data ${f(r.dataBuildMs, 1)} | '
@@ -320,7 +320,7 @@ void _bmPrintRow(_BmBenchResult r) {
 }
 
 void _bmPrintHeader() {
-  // ignore: avoid_print
+  // ignore: avoid_print, the numbers are the result
   print(
     '${"scenario".padRight(48)}  '
     '${"data ms".padLeft(13)} | '
@@ -328,7 +328,7 @@ void _bmPrintHeader() {
     '${"pump ms (40 samples)".padLeft(60)} | '
     'extent',
   );
-  // ignore: avoid_print
+  // ignore: avoid_print, the numbers are the result
   print('-' * 160);
 }
 
@@ -653,7 +653,7 @@ Future<_RbBenchResult> _rbBench({
 
 void _rbPrintRow(_RbBenchResult r) {
   String f(double v, [int p = 2]) => v.toStringAsFixed(p).padLeft(8);
-  // ignore: avoid_print
+  // ignore: avoid_print, the numbers are the result
   print(
     '${r.label.padRight(46)}  '
     'data ${f(r.dataBuildMs, 1)} | '
@@ -668,7 +668,7 @@ void _rbPrintRow(_RbBenchResult r) {
 }
 
 void _rbPrintHeader() {
-  // ignore: avoid_print
+  // ignore: avoid_print, the numbers are the result
   print(
     '${"scenario".padRight(46)}  '
     '${"data ms".padLeft(13)} | '
@@ -676,13 +676,13 @@ void _rbPrintHeader() {
     '${"pump ms (40 samples)".padLeft(60)} | '
     'extent',
   );
-  // ignore: avoid_print
+  // ignore: avoid_print, the numbers are the result
   print('-' * 158);
 }
 
 void _printSectionBreak(int rows) {
   final dashes = '-' * (158 - 13 - rows.toString().length);
-  // ignore: avoid_print
+  // ignore: avoid_print, the numbers are the result
   print('-- $rows items $dashes');
 }
 
@@ -711,7 +711,7 @@ void main() {
     group('MzPinnedSectionListView benchmarks', () {
       setUpAll(_bmPrintHeader);
       tearDownAll(() {
-        // ignore: avoid_print
+        // ignore: avoid_print, the numbers are the result
         print('-' * 160);
       });
 
@@ -814,7 +814,7 @@ void main() {
     group('MzPinnedSectionListView realistic-size benchmarks', () {
       setUpAll(_rbPrintHeader);
       tearDownAll(() {
-        // ignore: avoid_print
+        // ignore: avoid_print, the numbers are the result
         print('-' * 158);
       });
 

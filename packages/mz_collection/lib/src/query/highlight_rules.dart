@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 
 import '../controller/collection_controller.dart';
 import '../core/core.dart';
+import 'running_sum.dart';
 import 'value_filter.dart';
 
 /// Predicate evaluated against a field value (and optionally field-wide
@@ -386,6 +387,7 @@ class HighlightRules<T, S> with ChangeListenable {
   final Iterable<T> Function() _rows;
   final CollectionController<T>? _collection;
   int _serial = 0;
+  bool _pendingNotify = false;
   final List<HighlightRule<S>> _initial;
   List<HighlightRule<S>> _rules;
 
@@ -419,6 +421,7 @@ class HighlightRules<T, S> with ChangeListenable {
     _indexRules();
     _stats.clear();
     _rowItem = _noItem;
+    _pendingNotify = false;
     notifyChanged();
   }
 
@@ -466,6 +469,7 @@ class HighlightRules<T, S> with ChangeListenable {
 
   /// Moves the rule at [from] to [to], shifting the rules between.
   void move(int from, int to) {
+    ensureActive();
     if (from == to) return;
     final list = [..._rules];
     rules = list..insert(to, list.removeAt(from));
@@ -482,6 +486,7 @@ class HighlightRules<T, S> with ChangeListenable {
     ensureActive();
     _stats.clear();
     _rowItem = _noItem;
+    _pendingNotify = false;
     notifyChanged();
   }
 
@@ -598,8 +603,11 @@ class HighlightRules<T, S> with ChangeListenable {
     }
     if (_disposed) return;
     _disposed = true;
+    _pendingNotify = false;
     _collection?.removeChangeListener(_catchUp);
     _stats.clear();
+    _rowItem = _noItem;
+    _rowHits.clear();
     super.dispose();
   }
 
@@ -633,9 +641,10 @@ class HighlightRules<T, S> with ChangeListenable {
         final number = _number(value);
         if (number == null || field == null) return false;
         final stats = _statsOf(field);
-        if (stats.sorted.isEmpty) return false;
+        if (stats.sorted.isEmpty || stats.min == stats.max) return false;
         final average = stats.average;
-        return above ? number > average : number < average;
+        final tol = math.max(average.abs(), number.abs()) * 1e-12;
+        return above ? number > average + tol : number < average - tol;
     }
   }
 
@@ -655,17 +664,23 @@ class HighlightRules<T, S> with ChangeListenable {
     if (_disposed) return;
     final collection = _collection;
     if (collection != null && collection.changeSerial != _serial) {
-      _apply(collection);
+      if (_apply(collection)) _pendingNotify = true;
     }
   }
 
   void _catchUp() {
+    if (_disposed) return;
     final collection = _collection!;
-    if (collection.changeSerial == _serial) return;
-    if (_apply(collection) && _rules.any((r) => r.condition._readsField)) {
+    final changed = collection.changeSerial != _serial && _apply(collection);
+    final notify = _pendingNotify || changed;
+    _pendingNotify = false;
+    if (notify && _rules.any((r) => r.enabled && r.condition._readsField)) {
       notifyChanged();
     }
   }
+
+  // Maximum incremental stat updates before falling back to a lazy rebuild.
+  static const _maxIncrementalChanges = 32;
 
   // Advances cached statistics using collection's changes since _serial;
   // returns whether any statistics changed.
@@ -678,6 +693,65 @@ class HighlightRules<T, S> with ChangeListenable {
       _stats.clear();
       return true;
     }
+    var dataChanges = 0;
+    Set<Object>? removed;
+    var hasInsert = false;
+    for (final change in changes) {
+      switch (change) {
+        case CollectionRebuilt(
+          cause: CollectionRebuildCause.sort ||
+              CollectionRebuildCause.expansion,
+        ):
+        case CollectionSectionMoved():
+        case CollectionExpansionChanged():
+        case CollectionPagingChanged():
+          break;
+        case CollectionItemRemoved(entry: (final Object? item,)):
+          if (++dataChanges > _maxIncrementalChanges) {
+            _stats.clear();
+            return true;
+          }
+          if (item != null) {
+            (removed ??= Set<Object>.identity()).add(item);
+          }
+        case CollectionItemInserted(entry: (final Object? item,)):
+          if (++dataChanges > _maxIncrementalChanges) {
+            _stats.clear();
+            return true;
+          }
+          if (item != null) {
+            if (removed != null && removed.contains(item)) {
+              _stats.clear();
+              return true;
+            }
+            hasInsert = true;
+          }
+        case CollectionItemUpdated(replacement: (final before, final after)):
+          if (++dataChanges > _maxIncrementalChanges ||
+              identical(before, after)) {
+            _stats.clear();
+            return true;
+          }
+        case CollectionRebuilt() ||
+            CollectionItemRemoved() ||
+            CollectionItemInserted() ||
+            CollectionItemUpdated():
+          _stats.clear();
+          return true;
+      }
+    }
+    if (dataChanges == 0) return false;
+    if (removed != null && hasInsert) {
+      for (final change in changes) {
+        if (change case CollectionItemInserted(
+          entry: (final Object? item,),
+        ) when item != null && removed.contains(item)) {
+          _stats.clear();
+          return true;
+        }
+      }
+    }
+
     var moved = false;
     void move(Object? before, Object? after) {
       for (final MapEntry(key: field, value: stats) in _stats.entries) {
@@ -694,41 +768,22 @@ class HighlightRules<T, S> with ChangeListenable {
       }
     }
 
-    Object? lastRemoved;
     for (final change in changes) {
       switch (change) {
-        case CollectionRebuilt(
-          cause: CollectionRebuildCause.sort ||
-              CollectionRebuildCause.expansion,
-        ):
-        case CollectionSectionMoved():
-        case CollectionExpansionChanged():
-        case CollectionPagingChanged():
-          lastRemoved = null;
-        // A move takes an item from its place and inserts it again.
         case CollectionItemRemoved(entry: (final Object? item,)):
-          lastRemoved = item;
           move(item, _noItem);
         case CollectionItemInserted(entry: (final Object? item,)):
-          if (item != null && identical(lastRemoved, item)) {
-            _stats.clear();
-            return true;
-          }
-          lastRemoved = null;
           move(_noItem, item);
         case CollectionItemUpdated(replacement: (final before, final after)):
-          lastRemoved = null;
-          if (identical(before, after)) {
-            _stats.clear();
-            return true;
-          }
           move(before, after);
         case CollectionRebuilt() ||
             CollectionItemRemoved() ||
             CollectionItemInserted() ||
-            CollectionItemUpdated():
-          _stats.clear();
-          return true;
+            CollectionItemUpdated() ||
+            CollectionSectionMoved() ||
+            CollectionExpansionChanged() ||
+            CollectionPagingChanged():
+          break;
       }
     }
     return moved;
@@ -788,13 +843,11 @@ class HighlightRules<T, S> with ChangeListenable {
 // One field's sorted numeric values and running sum, updated incrementally.
 final class _FieldStats {
   _FieldStats.of(List<double> values) : sorted = values..sort() {
-    for (final value in values) {
-      sum += value;
-    }
+    _sumUp();
   }
 
   final List<double> sorted;
-  double sum = 0;
+  var _sum = RunningSum();
 
   double get min => sorted.isEmpty ? 0 : sorted.first;
   double get max => sorted.isEmpty ? 0 : sorted.last;
@@ -802,6 +855,7 @@ final class _FieldStats {
   double get average {
     final count = sorted.length;
     if (count == 0) return 0;
+    final sum = _sum.value;
     if (sum.isFinite) return sum / count;
     var mean = 0.0;
     for (final v in sorted) {
@@ -812,24 +866,20 @@ final class _FieldStats {
 
   void add(double value) {
     sorted.insert(_lowerBound(value), value);
-    sum += value;
+    _sum.add(value);
   }
 
   void remove(double value) {
     final at = _lowerBound(value);
     if (at < sorted.length && sorted[at] == value) {
       sorted.removeAt(at);
-      sum -= value;
-      if (!sum.isFinite) _recomputeSum();
+      if (!_sum.remove(value)) _sumUp();
     }
   }
 
-  void _recomputeSum() {
-    var total = 0.0;
-    for (final v in sorted) {
-      total += v;
-    }
-    sum = total;
+  void _sumUp() {
+    _sum = RunningSum();
+    sorted.forEach(_sum.add);
   }
 
   int _lowerBound(double value) {

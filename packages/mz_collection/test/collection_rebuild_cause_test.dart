@@ -352,7 +352,7 @@ void main() {
       final changes = fx.run(
         () => fx.controller.batch(() {
           fx.controller.update('A2', (r) => _r(r.id, dept: 'A', n: 99));
-          fx.controller.setExpanded('B', expanded: false);
+          fx.controller.setExpanded('dept:B', expanded: false);
         }),
       );
       expect(_causes(changes), {

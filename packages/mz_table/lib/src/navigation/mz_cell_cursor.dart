@@ -7,6 +7,10 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
+import 'package:mz_table/src/table/mz_screen_pointer.dart';
+import 'package:mz_table/src/table/mz_table_controller.dart';
+
+const Object _unset = Object();
 
 /// How keyboard focus moves across cells and rows of a table.
 ///
@@ -113,18 +117,20 @@ class MzCellPosition {
   /// pointer taps do not automatically request keyboard focus styling.
   final bool byKeyboard;
 
-  /// Creates a copy of this position with the given fields replaced by the
-  /// non-null parameter values.
+  /// Creates a copy of this position with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [rowKey] or [column] to clear them; omit them
+  /// to preserve the existing values.
   MzCellPosition copyWith({
     int? row,
-    Object? rowKey,
-    Object? column,
+    Object? rowKey = _unset,
+    Object? column = _unset,
     bool? active,
     bool? byKeyboard,
   }) => MzCellPosition(
     row: row ?? this.row,
-    rowKey: rowKey ?? this.rowKey,
-    column: column ?? this.column,
+    rowKey: identical(rowKey, _unset) ? this.rowKey : rowKey,
+    column: identical(column, _unset) ? this.column : column,
     active: active ?? this.active,
     byKeyboard: byKeyboard ?? this.byKeyboard,
   );
@@ -164,6 +170,11 @@ class MzCellPosition {
 /// resolves [MzCellPosition.rowKey] and bounds against the active delegate
 /// when reading it.
 ///
+/// Where cells are selected ([MzTableController.range]), a cursor put on a cell
+/// that is none of them selects that cell alone, so the clipboard commands act
+/// where the cursor is; on one of them it leaves the selection. This is not
+/// reported either, and where nothing is selected nothing gets selected.
+///
 /// Callers that instantiate an [MzCellCursor] directly are responsible for
 /// calling [dispose] when it is no longer needed. When accessed through
 /// [MzTableController.cursor], [MzTableController.dispose] disposes it.
@@ -190,28 +201,76 @@ class MzCellCursor extends ValueNotifier<MzCellPosition?> {
   @override
   MzCellPosition? get value => _at;
 
+  /// The table the cursor's row is of, where a table put it there and is still
+  /// attached: only that one knows whether the row is gone.
+  @internal
+  MzTableViewClient? of;
+
+  /// Whether the last change was code that put the cursor on another cell; the
+  /// user's input on a table says itself what it selects.
+  @internal
+  bool isMovedByCode = false;
+
   @override
   set value(MzCellPosition? value) {
-    if (_at == value) return;
-    _at = value;
+    final moves =
+        (value?.row, value?.rowKey, value?.column) !=
+        (_at?.row, _at?.rowKey, _at?.column);
+    put(value, value?.rowKey == _at?.rowKey ? of : null, byCode: moves);
+  }
+
+  /// Sets [value] to [at], on a row of the table [on].
+  @internal
+  void put(MzCellPosition? at, MzTableViewClient? on, {bool byCode = false}) {
+    of = on;
+    isMovedByCode = byCode;
+    if (_at == at) return;
+    _at = at;
     notifyListeners();
   }
 
-  /// Updates the stored row and [rowKey] without notifying listeners, or
-  /// clears the cursor when [row] is `null`.
+  /// Updates the stored row, [rowKey] and [column] (the same one when `null`)
+  /// without notifying listeners, or clears the cursor when [row] is `null`.
   ///
-  /// Called by the table during build when the previously focused row key is
-  /// no longer present in the delegate.
+  /// Called by the table during build when an open edit ends, or the range the
+  /// cursor is on came apart.
   @internal
-  void correct(int? row, {Object? rowKey}) => _at = switch ((row, _at)) {
-    (final row?, final at?) => MzCellPosition(
-      row: row,
-      rowKey: rowKey,
-      column: at.column,
-      byKeyboard: at.byKeyboard,
-    ),
-    _ => null,
-  };
+  void correct(int? row, {Object? rowKey, Object? column}) =>
+      _at = switch ((row, _at)) {
+        (final row?, final at?) => MzCellPosition(
+          row: row,
+          rowKey: rowKey,
+          column: column ?? at.column,
+          byKeyboard: at.byKeyboard,
+        ),
+        _ => null,
+      };
+
+  // The position the table handed the cursor to, and the key of the gone row
+  // it was on.
+  (MzCellPosition?, Object?)? _handed;
+
+  /// The key of the gone row the cursor stands in for, or `null` once it moved.
+  @internal
+  Object? get standsFor => identical(_handed?.$1, _at) ? _handed?.$2 : null;
+
+  /// Moves the cursor from its row, which is gone, to the one at [row] in its
+  /// place, or clears it when [row] is `null`, as [correct] does.
+  @internal
+  void handOn(int? row, {Object? rowKey}) {
+    final gone = standsFor ?? _at?.rowKey;
+    correct(row, rowKey: rowKey);
+    _handed = (_at, gone);
+  }
+
+  /// Goes on with the key that [newKeyOf] gives for that of the row, telling no
+  /// one, as [correct] does.
+  @internal
+  void rekey(MzRowKeyChange newKeyOf) {
+    final gone = newKeyOf(standsFor);
+    _at = _at?.copyWith(rowKey: newKeyOf(_at?.rowKey));
+    _handed = (_at, gone);
+  }
 
   /// Moves the cursor to the cell at [row] in [column] with optional [rowKey].
   void focusCell(int row, Object? column, {Object? rowKey}) =>

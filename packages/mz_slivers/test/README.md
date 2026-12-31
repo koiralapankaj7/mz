@@ -45,4 +45,5 @@ A failure names the seed and the steps; rerun one with
 `--plain-name 'seed <n>'`. Its `ops` and `nested anchoring` groups add item
 and header drags, animated reveals with data, extents or offset changed
 mid-animation, and scroll anchoring under nested pinned chains. They run 4
-seeds each; fuzz with `--dart-define=MZ_SEEDS=200`.
+seeds each; `FUZZ_TIMES=50` runs fifty times as many
+(`support/fuzz_seeds.dart`).

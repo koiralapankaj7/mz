@@ -30,6 +30,7 @@ end.
 | `changes`: `CollectionRebuilt`, `CollectionItemInserted`, `CollectionItemRemoved`, `CollectionSectionMoved` (in-place patches) | crud (log) |
 | Dart records as items, all managers together, 100–100k rows | playground |
 | `CollectionEdits.setField` (read / write pairs, immutable items) | edits |
+| `CollectionEdits.setFields`, `ItemField`, `FieldChange` (several cells in one step) | edits |
 | `CollectionEdits.add` / `remove` rows | edits |
 | `transaction`, `record` (custom undoable step) | edits |
 | `undo`, `redo`, `canUndo`, `canRedo`, `maxEntries` | edits |
@@ -144,7 +145,7 @@ generations, ownership and trigger pages. The pure-Dart walkthrough is
 | Manual ("Load more") pagination: `ManualPaginator`, `Paginator.manual`, `isEnabled`, `hasMore`, `hasMoreFor`, `isLoading`, `currentOffset` | manual-paginator |
 | Scroll-driven pagination at both edges: `InfinitePaginator`, `Paginator.infinite`, `hasPrev`, `direction`, leading prepend | infinite-paginator |
 | Stale-result fencing: `onStart` generations, `onComplete(generation:)`, `onError(generation:)`, `cancel(key:)`, `cancel()`, `reset()`, protected `isStale` / `bumpGeneration` | generations |
-| Errors and retry: `PageError` (`request`, `asyncError`, `onRetry`, `debugKey`, `copyWith`, `error`, `stackTrace`), `error(key:)`, `hasError(key:)`, `invalidate`, `invalidateGeneration`, `ignoreError`, `isEnabled` | errors-retry |
+| Errors and retry: `PageError` (`request`, `asyncError`, `onRetry`, `debugKey`, `copyWith`, `error`, `stackTrace`), `error(key:)`, `hasError(key:)`, `invalidate`, `invalidateGeneration`, `isEnabled` | errors-retry |
 | Custom application and keying: protected `applyResponse`, protected `keyFor`, `onComplete(isDirty: false)`, `notifyListeners`, `currentOffset`, `maxOffset`, `isFirstOffset`, `isLastOffset` | offsets-application |
 | Reset, dispose and ownership: `reset(isDirty:, debugKey:, triggerIds:)`, `dispose`, `isDisposed`, owned vs injected `store` / `triggers`, `onStart` after dispose returns null | reset-dispose |
 | Trigger state owned by a paginator: `Paginator.triggers` | trigger-lazy-tree, reset-dispose |

@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kDoubleTapTimeout;
@@ -9,12 +10,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart'
-    show MzRowSelect, MzSelectionRows;
+    show MzRowSelect, MzRowSelectionInput, MzSelectionRows;
 
 import '../support/action_cost_budgets.dart' show ActionBudget, ActionKeys;
-import '../support/action_table.dart' show MatrixRows;
+import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
 import '../support/counting_delegate.dart';
 import '../support/feature_table.dart';
+import '../support/fuzz_seeds.dart';
 import '../support/perf_harness.dart';
 import '../support/selection_harness.dart';
 import '../support/semantics.dart';
@@ -84,19 +86,24 @@ Widget _applying({bool keys = false}) {
   );
 }
 
-/// A data row of [count] keyed by index, [disabled] off.
-MzSelectionRows _rows(int count, {Set<int> disabled = const {}}) => (
+/// A data row of [count] keyed by index, [disabled] off; those that a closed
+/// group hides have the keys [hidden].
+MzSelectionRows _rows(
+  int count, {
+  Set<int> disabled = const {},
+  List<Object> hidden = const [],
+}) => (
   rowCount: count,
-  isDataRow: (_) => true,
-  enabled: (i) => !disabled.contains(i),
+  selectable: (i) => !disabled.contains(i),
   keyAt: (i) => i,
-  indexOf: (key) => key is int && key < count ? key : null,
+  placesOf: (keys) => keys.whereType<int>().where((key) => key < count),
+  hidden: (start, end) => hidden,
   itemRowCount: count,
 );
 
 MzTableSelection _selection(
   MzSelectedRows selected, {
-  MzSelectionMode mode = MzSelectionMode.multiple,
+  MzSelectionMode mode = MzSelectionMode.multi,
 }) => MzTableSelection.rows(selected: selected, onChanged: (_) {}, mode: mode);
 
 /// Live rows: the app's own selection, which changes in place.
@@ -192,7 +199,7 @@ const _s5Header = Offset(20, 20);
 int _s5Count(MzSelectedRows rows, int total) =>
     rows.all ? total - rows.keys.length : rows.keys.length;
 
-final _s7Cols = bigTableColumns();
+final List<MzColumnNode> _s7Cols = bigTableColumns();
 
 /// The row style's reads (audit 7 P7-1: the loaded scope read all
 /// 100,000 rows' styles to leave the disabled ones out).
@@ -247,7 +254,7 @@ Future<(DelegateCalls, MzSelectedRows)> _s7SelectAll(
   return (calls, selected);
 }
 
-final _s8Cols = bigTableColumns();
+final List<MzColumnNode> _s8Cols = bigTableColumns();
 
 /// Where a tap lands on data row [index]: 300 px in, half way down.
 Offset _s8OnRow(WidgetTester tester, int index, {double dx = 300}) {
@@ -301,7 +308,7 @@ Future<void> _s8CtrlClick(WidgetTester tester, Offset at) async {
   await tester.pump(kDoubleTapTimeout);
 }
 
-final _s9Cols = bigTableColumns();
+final List<MzColumnNode> _s9Cols = bigTableColumns();
 
 /// A group row every 100 rows.
 final List<Object> _s9Entries = [
@@ -324,12 +331,9 @@ final Map<Object, int> _s9Index = {
     if (_s9Entries[i] case final PRow r) r.id: i,
 };
 
-final List<int> _s9Starts = [
-  for (var i = 0; i < _s9Entries.length; i++)
-    if (_s9Entries[i] is MzTableGroup) i,
-];
+final MzTableRowRuns _s9Runs = matrixRunsOf(_s9Entries);
 
-final _s10Cols = bigTableColumns();
+final List<MzColumnNode> _s10Cols = bigTableColumns();
 
 Future<(DelegateCalls, MzSelectedRows Function())> _s10Pump(
   WidgetTester tester, {
@@ -449,13 +453,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       final all = _events.single;
       expect(all.cause, SelectionChangedCause.tap);
-      // One "all except none" change in the default (loaded) scope: no row
-      // is read; the app resolves it.
-      expect(all.allExcept, isEmpty);
+      // The default (loaded) scope: the keys of the shown rows.
+      expect(all.allExcept, isNull);
       expect(all.scope, MzSelectAllScope.loaded);
       expect(
-        all.applyTo(const MzSelectedRows({3})),
-        const MzSelectedRows.allExcept(),
+        all.applyTo(const MzSelectedRows({3, 'hidden'})),
+        const MzSelectedRows({0, 1, 2, 3, 4, 5, 'hidden'}),
       );
     });
 
@@ -475,7 +478,7 @@ void main() {
       await tester.pump();
       final all = _events.single;
       expect(all.cause, SelectionChangedCause.keyboard);
-      expect(all.allExcept, isEmpty);
+      expect(all.selected, [0, 1, 2, 3, 4, 5]);
       expect(all.scope, MzSelectAllScope.loaded);
     });
 
@@ -525,57 +528,21 @@ void main() {
       );
     });
 
-    // Audit 8, item 11: select all, applied with the app's keys and rule.
-    test("applyTo: select all with the app's keys and enabled rule", () {
-      const keys = [1, 2, 3, 4];
-      bool selectable(Object key) => key != 3;
-      const loaded = MzRowSelectionChange(
-        allExcept: {4},
-        scope: MzSelectAllScope.loaded,
-      );
-      const all = MzRowSelectionChange(
-        allExcept: {4},
-        scope: MzSelectAllScope.all,
+    test('applyTo: the rows a filter hides keep their ticks', () {
+      const held = MzSelectedRows({1, 'hidden'});
+      expect(
+        const MzRowSelectionChange(
+          selected: [1, 2],
+          scope: .loaded,
+        ).applyTo(held),
+        const MzSelectedRows({1, 2, 'hidden'}),
       );
       expect(
-        loaded.applyTo(MzSelectedRows.none, keys: keys, selectable: selectable),
-        const MzSelectedRows({1, 2}),
-      );
-      expect(
-        loaded.applyTo(MzSelectedRows.none, keys: keys),
-        const MzSelectedRows({1, 2, 3}),
-        reason: 'the loaded keys, every row selectable',
-      );
-      expect(
-        all.applyTo(MzSelectedRows.none, keys: keys, selectable: selectable),
-        const MzSelectedRows.allExcept({3, 4}),
-      );
-      expect(
-        all.applyTo(MzSelectedRows.none, keys: keys),
-        const MzSelectedRows.allExcept({4}),
-      );
-      expect(
-        loaded.applyTo(MzSelectedRows.none),
-        const MzSelectedRows.allExcept({4}),
-        reason: 'no keys: every row',
-      );
-      // Audit 9 M9-7 (R4): the rule alone has no rows to be read on, so the
-      // wrong call throws, in release too (audit 10 Low), instead of
-      // selecting the refused rows.
-      for (final change in [loaded, all]) {
-        expect(
-          () => change.applyTo(MzSelectedRows.none, selectable: selectable),
-          throwsArgumentError,
-        );
-      }
-      // Other changes name their rows: the rule is not read.
-      expect(
-        const MzRowSelectionChange(selected: [3]).applyTo(
-          MzSelectedRows.none,
-          keys: keys,
-          selectable: (_) => fail('read'),
-        ),
-        const MzSelectedRows({3}),
+        const MzRowSelectionChange(
+          deselected: [1, 2],
+          scope: .loaded,
+        ).applyTo(held),
+        const MzSelectedRows({'hidden'}),
       );
     });
 
@@ -630,8 +597,8 @@ void main() {
         );
       });
 
-      test('selectAllState for loaded scope skips disabled rows and clamps '
-          'multi-page selectableRowCount to the loaded page', () {
+      test('selectAllState for loaded scope reads the enabled rows shown, '
+          'whatever the selectableRowCount', () {
         // Disabled row on page: selecting all enabled rows returns true.
         final withDisabled = _rows(4, disabled: {2});
         expect(
@@ -706,17 +673,151 @@ void main() {
           ),
           isFalse,
         );
-        // App-provided selectableRowCount smaller than loaded enabled rows.
+        // Two enabled rows show no tick.
         expect(
           MzRowSelect.selectAllState(
             paged(const MzSelectedRows({0, 1, 2}), count: 3),
             page,
           ),
-          isTrue,
+          isNull,
         );
       });
 
-      test('select all needs multiple mode and is one all-except change', () {
+      test('rows hidden in a closed group count as the ones shown', () {
+        final rows = _rows(2, disabled: {1}, hidden: ['x', 'y', 'x']);
+        final state = {
+          for (final selected in const [
+            MzSelectedRows.none,
+            MzSelectedRows({0}),
+            MzSelectedRows({'y'}),
+            MzSelectedRows({1, 5, 6, 7}),
+            MzSelectedRows({0, 'x', 'y'}),
+            MzSelectedRows.allExcept(),
+            MzSelectedRows.allExcept({'x'}),
+            MzSelectedRows.allExcept({0, 'x', 'y'}),
+          ])
+            selected: MzRowSelect.selectAllState(_selection(selected), rows),
+        };
+        expect(state.values, [
+          false,
+          null,
+          null,
+          false,
+          true,
+          true,
+          null,
+          false,
+        ]);
+        final none = _selection(MzSelectedRows.none);
+        expect(
+          MzRowSelect.selectAllCount(none, rows),
+          3,
+          reason: 'a row in two groups is one row',
+        );
+        expect(MzRowSelect.canSelectAll(none, _rows(0, hidden: ['x'])), isTrue);
+        expect(MzRowSelect.keysBetween(rows, 0, 1), [0]);
+      });
+
+      for (final seed in fuzzSeeds(60)) {
+        test('the header box shows the state of the rows after any changes '
+            '(seed $seed)', () {
+          final random = math.Random(seed);
+          final input = MzRowSelectionInput();
+          final delegate = CountingDelegate(bigRows.sublist(0, 6), .new());
+          var disabled = {random.nextInt(6)};
+          MzRowStyle? style(int row) =>
+              MzRowStyle(enabled: !disabled.contains(row));
+          var selected = MzSelectedRows.none;
+          var stamp = 0;
+          for (var step = 0; step < 40; step++) {
+            final table = MzTableSelection.rows(
+              selected: selected,
+              checkboxColumn: const MzCheckboxColumn(),
+              onChanged: (change) => selected = change.applyTo(selected),
+            );
+            final row = random.nextInt(6);
+            switch (random.nextInt(6)) {
+              case 0:
+                stamp++;
+                disabled = {row, random.nextInt(6)};
+              case 1:
+                selected = MzSelectedRows({
+                  for (var key = 0; key < 8; key++)
+                    if (random.nextInt(4) > 0) key,
+                });
+              case 2:
+                selected = MzSelectedRows.allExcept({row});
+              default:
+                if (disabled.contains(row)) continue;
+                input.tap(
+                  table,
+                  delegate,
+                  MzTableStyle(row: style),
+                  row,
+                  checkbox: true,
+                  shift: random.nextInt(4) == 0,
+                  command: false,
+                );
+            }
+            final now = MzTableSelection.rows(
+              selected: selected,
+              checkboxColumn: const MzCheckboxColumn(),
+            );
+            final open = {
+              for (var i = 0; i < 6; i++)
+                if (!disabled.contains(i)) selected.contains(i),
+            };
+            expect(
+              input
+                  .selectAllBox(
+                    now,
+                    delegate,
+                    MzTableStyle(row: style),
+                    stamp: stamp,
+                  )
+                  .value,
+              open.length == 2 ? isNull : open.contains(true),
+              reason: 'step $step: $selected, disabled $disabled',
+            );
+          }
+        });
+      }
+
+      test('the all scope speaks for the rows of the source the app '
+          'counts, else for the rows shown', () {
+        bool? state(
+          MzSelectedRows selected, {
+          int? count,
+          Set<int> disabled = const {},
+        }) => MzRowSelect.selectAllState(
+          MzTableSelection.rows(
+            selected: selected,
+            selectAll: MzSelectAllScope.all,
+            selectableRowCount: count,
+          ),
+          _rows(5, disabled: disabled),
+        );
+        const page = MzSelectedRows({0, 1, 2, 3, 4});
+        expect(state(page), isTrue);
+        expect(state(const MzSelectedRows({9})), isFalse);
+        expect(state(const MzSelectedRows.allExcept({9})), isTrue);
+
+        expect(state(MzSelectedRows.none, count: 25), isFalse);
+        expect(state(page, count: 25), isNull);
+        expect(state(const MzSelectedRows({9}), count: 25), isNull);
+        expect(state(const MzSelectedRows.allExcept(), count: 25), isTrue);
+        expect(state(const MzSelectedRows.allExcept({9}), count: 25), isNull);
+        expect(state(page, count: 5), isTrue);
+        // A disabled row is no row to select, left out or not.
+        expect(
+          state(const MzSelectedRows.allExcept({2}), count: 24, disabled: {2}),
+          isTrue,
+        );
+        expect(state(page, count: 5, disabled: {2}), isNull);
+      });
+
+      test('select all needs multiple mode and names the shown enabled rows, '
+          'or every row in the all scope', () {
         final rows = _rows(4, disabled: {2});
         expect(
           MzRowSelect.canSelectAll(
@@ -725,22 +826,32 @@ void main() {
           ),
           isFalse,
         );
-        // Every row but none, in the selection's scope, read by no row (the
-        // table leaves a disabled row out wherever it reads one).
-        final all = MzRowSelect.toggleAll(
-          _selection(MzSelectedRows.none),
-          rows,
-        );
-        expect(all.allExcept, isEmpty);
+        MzRowSelectionChange tapBox(MzTableSelection s) =>
+            MzRowSelect.toggleAll(
+              s,
+              rows,
+              value: MzRowSelect.selectAllState(s, rows),
+            );
+        final all = tapBox(_selection(MzSelectedRows.none));
         expect(all.scope, MzSelectAllScope.loaded);
+        expect(all.selected, [0, 1, 3]);
+        final ticked = all.applyTo(const MzSelectedRows({9}));
+        expect(ticked, const MzSelectedRows({0, 1, 3, 9}));
+        // The box takes back what it gave, not the row it does not show.
         expect(
-          all.applyTo(MzSelectedRows.none),
-          const MzSelectedRows.allExcept(),
+          tapBox(_selection(ticked)).applyTo(ticked),
+          const MzSelectedRows({9}),
         );
-        final none = MzRowSelect.toggleAll(
-          _selection(all.applyTo(MzSelectedRows.none)),
-          rows,
-        );
+
+        MzTableSelection source(MzSelectedRows selected) =>
+            MzTableSelection.rows(
+              selected: selected,
+              selectAll: MzSelectAllScope.all,
+            );
+        final every = tapBox(source(MzSelectedRows.none));
+        expect(every.allExcept, isEmpty);
+        expect(every.scope, MzSelectAllScope.all);
+        final none = tapBox(source(every.applyTo(MzSelectedRows.none)));
         expect(
           none.applyTo(const MzSelectedRows.allExcept()),
           MzSelectedRows.none,
@@ -1241,12 +1352,10 @@ void main() {
           await tester.pump();
         }
 
-        // Both scopes ask for every row (one "all except none" change, no
-        // row read); the change names the scope, and the app resolves it.
         await pump(tester, rowCount: 5);
         await selectAll();
-        expect(rows.allRows, isTrue);
-        expect(rows.rows, isEmpty);
+        expect(rows.allRows, isFalse);
+        expect(rows.rows, {0, 1, 2, 3, 4});
         expect(shownSelected(tester), {0, 1, 2, 3, 4});
 
         rows.value = MzSelectedRows.none;
@@ -1319,11 +1428,6 @@ void main() {
                   selected.take(change.applyTo(rowsSelected)),
               selectAll: scope,
               checkboxColumn: const MzCheckboxColumn(),
-              // The header shows none, some or all from the app's count of
-              // the rows select all selects (O(1), no row read): in the
-              // loaded scope the four enabled rows. Legacy counted them by
-              // reading every row's style.
-              selectableRowCount: scope == MzSelectAllScope.loaded ? 4 : null,
             ),
           ),
         );
@@ -1363,11 +1467,14 @@ void main() {
           await pumpTable(tester, table());
           await ctrlA(tester);
           expect(shownSelected(tester), {0, 1, 3, 4});
-          // Both scopes ask for every row without reading them (the app
-          // resolves it), and the table never shows, copies or clears a
-          // disabled row as selected.
-          expect(selectedOf([0, 1, 2, 3, 4]), {0, 1, 2, 3, 4});
-          expect(selected.allRows, isTrue);
+          // The all scope asks for every row without reading them, and the
+          // table never shows, copies or clears a disabled row as selected.
+          final loaded = scope == MzSelectAllScope.loaded;
+          expect(
+            selectedOf([0, 1, 2, 3, 4]),
+            loaded ? {0, 1, 3, 4} : {0, 1, 2, 3, 4},
+          );
+          expect(selected.allRows, !loaded);
         }, variant: linux);
 
         testWidgets('the header checkbox selects the enabled rows, shows them '
@@ -1377,25 +1484,18 @@ void main() {
             await tester.tapAt(header(tester));
             await tester.pump();
             expect(shownSelected(tester), {0, 1, 3, 4});
-            expect(selected.allRows, isTrue);
+            expect(selected.allRows, scope == MzSelectAllScope.all);
             expect(headerNode(tester), isSemantics(isChecked: true));
             await tester.tapAt(header(tester));
             await tester.pump(kDoubleTapTimeout);
             expect(selected.value.isEmpty, isTrue);
-            // The enabled rows one by one: in the loaded scope all of them
-            // make the header all; in the all scope the source may hold more
-            // rows, so the header shows some.
+            // The enabled rows one by one: all of them make the header all.
             for (final row in [0, 1, 3, 4]) {
               await tester.tapAt(checkboxOf(tester, row));
               await tester.pump(kDoubleTapTimeout);
             }
             expect(selectedOf([0, 1, 2, 3, 4]), {0, 1, 3, 4});
-            expect(
-              headerNode(tester),
-              scope == MzSelectAllScope.loaded
-                  ? isSemantics(isChecked: true)
-                  : isSemantics(isCheckStateMixed: true),
-            );
+            expect(headerNode(tester), isSemantics(isChecked: true));
           });
         }, variant: linux);
       });
@@ -1410,6 +1510,7 @@ void main() {
     });
     tearDown(() => selected.dispose());
 
+    // With [appRule] the app leaves the row it disables out of every row.
     Widget table(MzSelectAllScope scope, {bool appRule = false}) =>
         AppRowsBuilder(
           rows: selected,
@@ -1430,12 +1531,8 @@ void main() {
             selection: MzTableSelection.rows(
               selected: rowsSelected,
               onChanged: (change) => selected.take(
-                appRule
-                    ? change.applyTo(
-                        rowsSelected,
-                        keys: const [0, 1, 2, 3, 4],
-                        selectable: (key) => key != 2,
-                      )
+                appRule && change.allExcept != null
+                    ? const MzSelectedRows.allExcept({2})
                     : change.applyTo(rowsSelected),
               ),
               selectAll: scope,
@@ -1467,9 +1564,7 @@ void main() {
       await pumpTable(tester, table(MzSelectAllScope.loaded));
       await tapRow0(tester);
       await ctrl(tester, LogicalKeyboardKey.keyA);
-      // One "all except none" change, as the all scope: the table shows
-      // the disabled row unselected.
-      expect(selected.value.all, isTrue);
+      expect(selected.value, const MzSelectedRows({0, 1, 3, 4}));
       expect(shownSelected(tester), {0, 1, 3, 4});
     }, variant: linux);
 
@@ -1494,9 +1589,9 @@ void main() {
       expect(shownSelected(tester), {0, 1, 3, 4});
     }, variant: linux);
 
-    testWidgets("loaded scope with the app's rule: the app's rows are the "
-        'enabled ones it has, as the screen shows', (tester) async {
-      await pumpTable(tester, table(MzSelectAllScope.loaded, appRule: true));
+    testWidgets('loaded scope: the header box clears the rows select all '
+        'took', (tester) async {
+      await pumpTable(tester, table(MzSelectAllScope.loaded));
       await tapRow0(tester);
       await ctrl(tester, LogicalKeyboardKey.keyA);
       expect(selected.value, const MzSelectedRows({0, 1, 3, 4}));
@@ -1516,6 +1611,10 @@ void main() {
       expect(selected.value, const MzSelectedRows.allExcept({2}));
       expect(selected.value.contains(2), isFalse);
       expect(shownSelected(tester), {0, 1, 3, 4});
+      final header = tester.getRect(dataRow(0)).topLeft + const Offset(20, -10);
+      await tester.tapAt(header);
+      await tester.pump();
+      expect(selected.value.isEmpty, isTrue, reason: 'the box shows all');
     }, variant: linux);
 
     // The all scope's rows hold the disabled one (allExcept): the selected
@@ -1557,26 +1656,37 @@ void main() {
     }, variant: linux);
   });
   group('mz_table_selection_select_all_cost_test', () {
-    for (final scope in MzSelectAllScope.values) {
-      testWidgets('Ctrl+A in the ${scope.name} scope reads only the rows that '
-          'show it', (tester) async {
-        final (shown, _) = await _s7SelectAll(tester, scope, keys: false);
-        final (calls, selected) = await _s7SelectAll(tester, scope, keys: true);
-        expect(selected.all, isTrue);
-        expect(selected.keys, isEmpty);
-        // The rebuild of the rows on screen, as when the app selects all
-        // rows itself, and a few reads more.
-        expect(calls.total, lessThan(shown.total + 16), reason: '$calls');
-        expect(calls.total, lessThan(visibleRows * 8), reason: '$calls');
-        // The matrix's O(visible) read budget (before: 100,319 in the loaded
-        // scope).
-        expect(
-          _s7StyleReads,
-          lessThanOrEqualTo(const ActionBudget().limit(visibleRows).reads),
-          reason: '$_s7StyleReads',
-        );
-      });
-    }
+    testWidgets('Ctrl+A in the all scope reads only the rows that show it', (
+      tester,
+    ) async {
+      const scope = MzSelectAllScope.all;
+      final (shown, _) = await _s7SelectAll(tester, scope, keys: false);
+      final (calls, selected) = await _s7SelectAll(tester, scope, keys: true);
+      expect(selected.all, isTrue);
+      expect(selected.keys, isEmpty);
+      // The rebuild of the rows on screen, as when the app selects all
+      // rows itself, and a few reads more.
+      expect(calls.total, lessThan(shown.total + 16), reason: '$calls');
+      expect(calls.total, lessThan(visibleRows * 8), reason: '$calls');
+      expect(
+        _s7StyleReads,
+        lessThanOrEqualTo(const ActionBudget().limit(visibleRows).reads),
+        reason: '$_s7StyleReads',
+      );
+    });
+
+    testWidgets('Ctrl+A in the loaded scope reads each row once, as the app '
+        'takes the keys', (tester) async {
+      final (calls, selected) = await _s7SelectAll(
+        tester,
+        MzSelectAllScope.loaded,
+        keys: true,
+      );
+      expect(selected.all, isFalse);
+      expect(selected.keys, hasLength(bigRows.length));
+      expect(calls.rowKey, lessThan(bigRows.length + visibleRows * 16));
+      expect(_s7StyleReads, lessThan(bigRows.length + visibleRows * 16));
+    });
   });
   group('mz_table_selection_cost_test', () {
     group('select all', () {
@@ -1673,6 +1783,51 @@ void main() {
             );
           },
         );
+      }
+    }
+
+    // The header checkbox tells "some" from the rows that told it before, or
+    // from the row ticked last; the rows are read through only where every one
+    // of them is ticked.
+    for (final scope in MzSelectAllScope.values) {
+      for (final (name, open) in [
+        ('half of the rows', bigRows.length ~/ 2),
+        ('all rows but the last', bigRows.length - 1),
+        ('all rows', bigRows.length),
+      ]) {
+        testWidgets('$scope: a box tapped with $name ticked reads O(shown) '
+            'rows', (tester) async {
+          final calls = DelegateCalls();
+          final delegate = CountingDelegate(bigRows, calls);
+          var selected = MzSelectedRows({
+            for (final row in bigRows.take(open)) row.id,
+          });
+          await pumpBigTable(
+            tester,
+            StatefulBuilder(
+              builder: (context, setState) => MzTable(
+                delegate: delegate,
+                columns: _s8Cols,
+                selection: MzTableSelection.rows(
+                  selected: selected,
+                  selectAll: scope,
+                  selectableRowCount: bigRows.length,
+                  checkboxColumn: const MzCheckboxColumn(),
+                  onChanged: (change) =>
+                      setState(() => selected = change.applyTo(selected)),
+                ),
+              ),
+            ),
+          );
+          // Off, and with an open row left elsewhere on again.
+          for (final now in [open - 1, if (open < bigRows.length) open]) {
+            calls.reset();
+            await tester.tapAt(_s8OnRow(tester, 3, dx: 20));
+            await tester.pump(kDoubleTapTimeout);
+            expect(selected.keys, hasLength(now));
+            expect(calls.total, lessThan(visibleRows * 16), reason: '$calls');
+          }
+        });
       }
     }
 
@@ -1874,7 +2029,7 @@ void main() {
                 calls,
                 keys: ActionKeys.keyed,
                 index: _s9Index,
-                starts: _s9Starts,
+                runs: _s9Runs,
               ),
               columns: _s9Cols,
               grouping: const MzTableGrouping(),
@@ -1908,9 +2063,14 @@ void main() {
         final changed = !identical(before, selected);
         final count = selected.keys.length;
         await unmount(tester);
+        // That every row is ticked shows by reading them all, once as the
+        // selection becomes that; the parent's rebuild reads none again.
+        final once = name == 'programmatic select one more'
+            ? _s9Entries.length * 3
+            : 0;
         expect(
           calls.total + keyReads,
-          lessThan(budget),
+          lessThan(budget + once),
           reason: '$calls rowKey()=$keyReads changed=$changed selected=$count',
         );
         // Each action changed the selection; Ctrl+A does not select rows on
@@ -2059,6 +2219,7 @@ void main() {
           selection: MzTableSelection.rows(
             selected: MzSelectedRows.none,
             onChanged: changes.add,
+            selectAll: MzSelectAllScope.all,
             selectableRowCount: 0,
           ),
         ),

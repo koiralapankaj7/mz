@@ -70,7 +70,6 @@ Future<void> _run(WidgetTester tester, int rows, {required bool mid}) async {
           delegate: MzSliverChildBuilderDelegate(
             childCount: scene.collapsed ? rows - (_sectionRows - 1) : rows,
             itemKindBuilder: (i) => _kind(scene.itemAt(i)),
-            itemSectionBuilder: scene.sectionOf,
             itemExtentBuilder: (_) => _extent,
             dataVersion: version,
             findChildIndexCallback: scene.indexOfKey,

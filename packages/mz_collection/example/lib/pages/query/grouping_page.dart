@@ -204,7 +204,10 @@ class _GroupingPageState extends State<GroupingPage>
             'setExpanded(Sales, false)',
             () => run(
               'controller.setExpanded(Sales, expanded: false)',
-              () => _controller.setExpanded('Sales', expanded: false),
+              () => _controller.setExpanded(
+                _controller.groupIdFor(['Sales']),
+                expanded: false,
+              ),
             ),
           ),
         ]),

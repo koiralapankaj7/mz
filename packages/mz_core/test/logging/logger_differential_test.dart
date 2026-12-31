@@ -36,13 +36,18 @@ List<String> _walk(int seed) {
     final syncOut = _Recording();
     final asyncOut = _Recording();
     final limits = random.nextBool();
+    var titles = 0;
+    var rejected = 0;
+    var entries = 0;
     final syncLogger = MZLogger(
       output: syncOut,
       minimumLevel: LogLevel.debug,
       groupTimeout: const Duration(milliseconds: 100),
       maxActiveGroups: limits ? 2 : null,
       maxEntriesPerGroup: limits ? 3 : null,
-      onError: (_, _) {},
+      onError: (e, _) {
+        if (e is StateError) rejected++;
+      },
     );
     final asyncLogger = AsyncLogger(
       output: asyncOut,
@@ -54,9 +59,6 @@ List<String> _walk(int seed) {
       turnScheduler: (callback) => Timer(Duration.zero, callback).cancel,
       onError: (_, _) {},
     );
-    var titles = 0;
-    var rejected = 0;
-    var entries = 0;
     for (var step = 0; step < 150 && failures.isEmpty; step++) {
       final id = _ids[random.nextInt(_ids.length)];
       switch (random.nextInt(10)) {

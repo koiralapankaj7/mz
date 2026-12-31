@@ -1,26 +1,25 @@
-// coverage:ignore-file
-// Fixes require an analysis server context to test, which is not available
-// in unit tests. These are tested through integration tests with the IDE.
-
 /// @docImport 'package:mz_lints/src/rules/controller_listen_in_callback.dart';
 library;
 
 import 'package:analysis_server_plugin/edit/dart/correction_producer.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
-/// A quick fix producer that adds `listen: false` to `Controller` lookup
-/// calls inside callbacks.
+/// A quick fix producer that adds `listen: false` to inherited controller
+/// lookup calls inside callbacks.
 ///
-/// Triggered by [ControllerListenInCallback] when `Controller.ofType` or
-/// `Controller.maybeOfType` is called from a callback without `listen: false`.
+/// Triggered by [ControllerListenInCallback] when a lookup with a `bool listen`
+/// parameter (such as `ControllerProvider.of`, `CVController.of`,
+/// `CollectionView.of`, or `Controller.ofType`) is called from a callback
+/// without `listen: false`.
 ///
 /// Before fix:
 ///
 /// ```dart
 /// onPressed: () {
-///   final ctrl = Controller.ofType<MyController>(context);
+///   final ctrl = ControllerProvider.of<MyController>(context);
 /// }
 /// ```
 ///
@@ -28,7 +27,7 @@ import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 ///
 /// ```dart
 /// onPressed: () {
-///   final ctrl = Controller.ofType<MyController>(context, listen: false);
+///   final ctrl = ControllerProvider.of<MyController>(context, listen: false);
 /// }
 /// ```
 ///
@@ -64,31 +63,37 @@ class AddListenFalse extends ResolvedCorrectionProducer {
 
   @override
   Future<void> compute(ChangeBuilder builder) async {
-    // Find the MethodInvocation node
     final node = this.node;
-    if (node is! SimpleIdentifier) return;
+    final MethodInvocation invocation;
+    if (node is MethodInvocation) {
+      invocation = node;
+    } else if (node is SimpleIdentifier && node.parent is MethodInvocation) {
+      invocation = node.parent! as MethodInvocation;
+    } else {
+      return;
+    }
 
-    final parent = node.parent;
-    if (parent is! MethodInvocation) return;
-
-    final args = parent.argumentList;
+    final args = invocation.argumentList;
     final rightParen = args.rightParenthesis;
 
+    NamedArgument? existingListenArg;
+    for (final arg in args.arguments) {
+      if (arg is NamedArgument && arg.name.lexeme == 'listen') {
+        existingListenArg = arg;
+        break;
+      }
+    }
+
     await builder.addDartFileEdit(file, (builder) {
-      // Check if there are existing arguments
-      if (args.arguments.isEmpty) {
-        // No arguments - should have context, so add after it
-        // Actually, ofType/maybeOfType always has context as first arg
-        // So we need to add the named parameter after
-        final lastArg = args.arguments.lastOrNull;
-        if (lastArg != null) {
-          builder.addSimpleInsertion(lastArg.end, ', listen: false');
-        } else {
-          // Shouldn't happen, but just in case
-          builder.addSimpleInsertion(rightParen.offset, 'listen: false');
-        }
+      if (existingListenArg != null) {
+        final expr = existingListenArg.argumentExpression;
+        builder.addSimpleReplacement(
+          SourceRange(expr.offset, expr.length),
+          'false',
+        );
+      } else if (args.arguments.isEmpty) {
+        builder.addSimpleInsertion(rightParen.offset, 'listen: false');
       } else {
-        // Has arguments, add after the last one
         final lastArg = args.arguments.last;
         builder.addSimpleInsertion(lastArg.end, ', listen: false');
       }

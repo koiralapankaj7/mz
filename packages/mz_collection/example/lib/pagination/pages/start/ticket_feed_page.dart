@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mz_collection/pagination.dart';
 import 'package:mz_collection_example/pagination/data/fake_server.dart';
@@ -83,7 +84,7 @@ class _TicketFeedDemoState extends State<TicketFeedDemo> {
       _log.warn('Trailing edge already ended (EndToken)');
       return;
     }
-    _fetcher.fetch(request);
+    unawaited(_fetcher.fetch(request));
   }
 
   void _reset() {

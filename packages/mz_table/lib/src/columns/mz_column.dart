@@ -1,4 +1,4 @@
-/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:mz_table/src/cells/mz_cell_tooltips.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column_hiding.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column_menu.dart';
@@ -157,14 +157,17 @@ final class MzCellMeasure {
 
   /// Measures the single-line width of [text] in logical pixels using [style]
   /// merged over [MzCellMeasure.style].
-  double text(String text, {TextStyle? style}) => textCache
-      .paragraph(
-        text,
-        style == null ? this.style : this.style.merge(style),
-        direction,
-        scaler,
-      )
-      .width;
+  double text(String text, {TextStyle? style}) {
+    final p = textCache.paragraph(
+      text,
+      style == null ? this.style : this.style.merge(style),
+      direction,
+      scaler,
+    );
+    final w = p.width;
+    p.discard();
+    return w;
+  }
 }
 
 /// Signature for a predicate ([MzColumn.spanRowsWhen]) that returns whether
@@ -195,7 +198,8 @@ enum MzColumnAction {
   /// Excluded from [defaults] by default.
   minimize,
 
-  /// Permits column selection on header tap ([MzColumnIntent.select]).
+  /// Permits selecting the column on a header tap ([MzColumnIntent.select]) and
+  /// its cells: without it no copy, cut, clear, paste or fill takes them.
   select,
 
   /// Permits opening the column menu via header button, long press, or
@@ -591,6 +595,11 @@ class MzColumn extends MzColumnNode {
   /// style. Returning `null` (or leaving this `null`) falls back to [text].
   /// Clipboard copy, export, filtering, and overflow tooltips still read [text]
   /// (or formatted [value]), and cells with pending edits render as plain text.
+  ///
+  /// Because painted text lays out a `dart:ui` paragraph without child widgets,
+  /// [WidgetSpan] children are not supported (an [ArgumentError] is thrown) and
+  /// gesture recognizers on spans are ignored; use [cellBuilder] when inline
+  /// widgets or tap links are needed.
   final TextSpan? Function(int row)? richText;
 
   /// The effective alignment of painted [text] inside the cell's padding.
@@ -629,6 +638,10 @@ class MzColumn extends MzColumnNode {
   /// resolves to `false` for single-line text columns (`maxLines == 1`) and
   /// paint-only columns, and `true` otherwise. Setting this to `false` on
   /// fixed-height widget columns allows them to window horizontally as well.
+  ///
+  /// The text, [cellFormat] and cell style of a driving column are read for
+  /// every row in view whenever the table builds, wherever the column is. In a
+  /// table with many columns, let only those with long texts drive the height.
   final bool? drivesHeight;
 
   /// Whether this column's header cell remains built while scrolled outside the
@@ -746,6 +759,12 @@ class MzColumn extends MzColumnNode {
   /// cell value ([MzTableEditing.pending]) into the initial editor value.
   Object? Function(Object? value)? get editValue => type?.editValue;
 
+  /// Raw per-row value accessor from [MzColumnType.rawEditValue], unless this
+  /// column's own [value] replaces the type's.
+  @internal
+  Object? Function(int row)? get rawEditValue =>
+      _value == null ? type?.rawEditValue : null;
+
   /// Callback that returns per-row conditional formatting for painted cells,
   /// or `null` for default styling.
   ///
@@ -826,11 +845,13 @@ class MzColumn extends MzColumnNode {
   /// Whether adjacent rows with equal values merge vertically into a single
   /// spanned cell.
   ///
-  /// Compares rows by [value] (falling back to [text]); see [spanRowsWhen] for
-  /// a custom predicate. Runs follow visible display order and break at group
-  /// or open detail rows. Applies only to painted cells ([text], [value], or
-  /// [MzTableStyle.painter]), fills with [MzTableCellThemeData.rowSpanColor],
-  /// and keeps taps, cursor, and semantics per row. Defaults to `false`.
+  /// Compares rows by [value] (falling back to [text]), a row with staged or
+  /// just edited values by those ([MzTableEditing.pending]); see [spanRowsWhen]
+  /// for a custom predicate. Runs follow visible display order and break at
+  /// group or open detail rows. Applies only to painted cells ([text], [value],
+  /// or [MzTableStyle.painter]), fills with
+  /// [MzTableCellThemeData.rowSpanColor], and keeps taps, cursor, and semantics
+  /// per row. Defaults to `false`.
   final bool spanRows;
 
   /// Predicate that merges vertically adjacent rows when it returns `true`.
@@ -874,11 +895,14 @@ class MzColumn extends MzColumnNode {
   String get label => title ?? '$id';
 
   /// Returns the user-facing column name for menus, chips, strips, and
-  /// announcements, falling back to [untitled] when a custom [headerBuilder]
-  /// has no [title].
+  /// announcements, falling back to [untitled] when [title] is empty or a
+  /// custom [headerBuilder] has none.
   @internal
-  String labelOr(String untitled) =>
-      title ?? (headerBuilder == null ? '$id' : untitled);
+  String labelOr(String untitled) => switch (title) {
+    null when headerBuilder == null => '$id',
+    null || '' => untitled,
+    final title => title,
+  };
 
   /// Callback that formats a typed value into display text for aggregates,
   /// exports, and [value]-only columns.
@@ -911,7 +935,7 @@ class MzColumn extends MzColumnNode {
   };
 
   // No operator ==: a column, like `DataColumn`, is compared by nothing.
-  // A new columns list makes a new plan (blueprint §2.3, R13); the rows
+  // A new columns list makes a new plan; the rows
   // read the cells again as they lay out, and no closure is compared.
 
   @override
@@ -1022,24 +1046,34 @@ List<MzColumn> mzLeavesOf(List<MzColumnNode> nodes) => [
     },
 ];
 
+/// [columns] in display order, each in the region [pinOf] gives for it.
+@internal
+List<MzColumn> mzDisplayOrder(
+  List<MzColumn> columns,
+  MzColumnPin Function(MzColumn column) pinOf,
+) {
+  // Each pin's place in the display order (MzColumnPin's order of values).
+  int side(MzColumn c) => const [2, 0, 4, 2, 2, 1, 3][pinOf(c).index];
+  return [for (var s = 0; s < 5; s++) ...columns.where((c) => side(c) == s)];
+}
+
 /// Returns the `(before, after)` display index pair of column [id] among
 /// [shown] columns, or `null` when [all] contains no column [id].
 ///
 /// When [id] is visible, returns `(place, place)`. When [id] is hidden or
 /// collapsed, returns the gap `(after - 1, after)` between its visible
-/// neighbors in pin-grouped order.
+/// neighbors in the order of [solution], without one in pin-grouped order.
 @internal
 (int, int)? mzColumnPlaceOf(
   Object id,
   List<MzColumn> shown,
-  List<MzColumn> all,
-) {
+  List<MzColumn> all, [
+  MzColumnSolution? solution,
+]) {
   int placeOf(Object id) => shown.indexWhere((c) => c.id == id);
   final place = placeOf(id);
   if (place >= 0) return (place, place);
-  // Each pin's place in the display order (MzColumnPin's order of values).
-  int side(MzColumn c) => const [2, 0, 4, 2, 2, 1, 3][c.pin.index];
-  final order = [for (var s = 0; s < 5; s++) ...all.where((c) => side(c) == s)];
+  final order = mzDisplayOrder(all, solution?.pinOf ?? (c) => c.pin);
   final at = order.indexWhere((c) => c.id == id);
   if (at < 0) return null;
   for (var i = at + 1; i < order.length; i++) {
@@ -1164,8 +1198,7 @@ String? mzCellText(
   int Function(int row)? itemIndexOf,
 }) => switch (mzCellContent(column, row, itemIndexOf: itemIndexOf)) {
   final InlineSpan span => span.toPlainText(),
-  final String text => text,
-  _ => null,
+  final text => text as String?,
 };
 
 // Default horizontal text padding (8 px each side) when no cellStyle padding
@@ -1251,8 +1284,13 @@ double Function(MzColumn column, Iterable<int> rows) mzColumnMeasurer({
     final indicator = sorting != null && sorting.sorts(column)
         ? cells.sortIconSize ?? 20
         : 0.0;
-    double text(String s, TextStyle st) =>
-        cache.paragraph(s, st, direction, scaler).width;
+    double text(String s, TextStyle st) {
+      final p = cache.paragraph(s, st, direction, scaler);
+      final w = p.width;
+      p.discard();
+      return w;
+    }
+
     final pad =
         (column.headerStyle?.padding ?? cells.labelPadding ?? _kFitTextPadding)
             .horizontal;

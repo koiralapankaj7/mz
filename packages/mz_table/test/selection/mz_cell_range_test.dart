@@ -1,16 +1,23 @@
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart'
     show MzRangeSelect, mzShownRanges;
+import 'package:mz_table/src/table/mz_table_controller.dart'
+    show MzTableViewClient;
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/table_harness.dart';
 
 const _leaves = [MzColumn(id: 'a'), MzColumn(id: 'b'), MzColumn(id: 'c')];
 
-final _s1Columns = [
+final List<MzColumn> _s1Columns = [
   for (final id in ['a', 'b', 'c', 'd'])
     MzColumn(
       id: id,
@@ -19,6 +26,40 @@ final _s1Columns = [
       text: (i) => '$id$i',
     ),
 ];
+
+/// The user's input on [ranges] in a table of 10 rows and [columns].
+MzRangeSelect _input(
+  MzTableSelection selection,
+  MzCellRangeController ranges, {
+  required List<String> columns,
+}) {
+  final plan = MzColumnPlan([for (final id in columns) MzColumn(id: id)]);
+  return MzRangeSelect(
+    selection,
+    ranges,
+    plan: plan,
+    leaves: plan.leaves,
+    table: _Table()..columnOrder = columns,
+  );
+}
+
+class _Table extends Fake implements MzTableViewClient {
+  @override
+  MzTableDelegate delegate = const MzTableBuilderDelegate(rowCount: 10);
+
+  @override
+  List<Object>? columnOrder;
+
+  /// Shows rows of these [keys], null for one that is still to load.
+  void show(List<String?> keys) => delegate = MzTableBuilderDelegate(
+    rowCount: keys.length,
+    rowKey: (i) => keys[i],
+    indexOfRowKey: (key) => switch (keys.indexOf(key as String)) {
+      -1 => null,
+      final at => at,
+    },
+  );
+}
 
 void main() {
   group('mz_cell_range_test', () {
@@ -32,6 +73,7 @@ void main() {
         const range = MzCellRange(1, 'a', MzCellRange.lastRow, 'c');
         expect(range.clampTo(10), const MzCellRange(1, 'a', 9, 'c'));
         expect(range.clampTo(0), isNull);
+        expect(const MzCellRange(-2, 'a', 3, 'c').clampTo(0), isNull);
         const inside = MzCellRange(1, 'a', 2, 'b');
         expect(inside.clampTo(10), same(inside));
       });
@@ -97,7 +139,7 @@ void main() {
         expect(ranges.ranges, hasLength(2));
         ranges.startRange(0, 'a');
         expect(ranges.ranges, [const MzCellRange.cell(0, 'a')]);
-        ranges.clearRanges();
+        ranges.clear();
         expect(ranges.isEmpty, isTrue);
       });
 
@@ -108,19 +150,187 @@ void main() {
         expect(notes, 1);
       });
 
-      test('columns and cells by mode', () {
-        expect(ranges.selectColumn('a'), isTrue);
-        expect(ranges.selectColumn('b'), isTrue);
-        expect(ranges.columns, {'a', 'b'});
-        expect(ranges.selectColumn('c', mode: MzSelectionMode.single), isTrue);
-        expect(ranges.columns, {'c'});
-        expect(ranges.selectColumn('a', mode: MzSelectionMode.none), isFalse);
-        expect(ranges.selectCell(1, 'a'), isTrue);
-        expect(ranges.isCellSelected(1, 'a'), isTrue);
-        expect(ranges.selectCell(1, 'a'), isTrue, reason: 'toggles off');
-        expect(ranges.isCellSelected(1, 'a'), isFalse);
+      test('a whole column is a range over every row', () {
+        const column = MzCellRange.column('a');
+        expect(column.isColumn, isTrue);
+        expect(column.clampTo(3), const MzCellRange(0, 'a', 2, 'a'));
+        expect(column.clampTo(0), isNull);
+        expect(const MzCellRange(0, 'a', 2, 'a').isColumn, isFalse);
+        expect(
+          column.withFocus(MzCellRange.lastRow, 'c').isColumn,
+          isTrue,
+          reason: 'several columns are one range too',
+        );
+      });
+
+      test('setRanges replaces them once; remove takes one out', () {
+        ranges.setRanges(const [
+          MzCellRange.column('a'),
+          MzCellRange.cell(1, 'b'),
+        ]);
+        expect(notes, 1);
+        expect(ranges.range, const MzCellRange.cell(1, 'b'));
+        expect(ranges.remove(const MzCellRange.cell(2, 'b')), isFalse);
+        expect(notes, 1);
+        expect(ranges.remove(const MzCellRange.cell(1, 'b')), isTrue);
+        expect(ranges.ranges, const [MzCellRange.column('a')]);
+        expect(notes, 2);
+        expect(() => ranges.ranges.clear(), throwsUnsupportedError);
+      });
+
+      test('hasSelection tracks the ranges', () {
+        expect(ranges.hasSelection, isFalse);
+        ranges.startRange(0, 'a');
+        expect(ranges.hasSelection, isTrue);
         ranges.clear();
-        expect(ranges.isEmpty, isTrue);
+        expect(ranges.hasSelection, isFalse);
+        ranges.setRange(const MzCellRange.column('a'));
+        expect(ranges.hasSelection, isTrue);
+        ranges.remove(const MzCellRange.column('a'));
+        expect(ranges.hasSelection, isFalse);
+      });
+
+      test('cellCount returns the exact de-duplicated count', () {
+        const order = ['a', 'b', 'c', 'd'];
+
+        // Empty selection or empty table/columns -> 0.
+        expect(ranges.cellCount(rowCount: 10, columnOrder: order), 0);
+        ranges.startRange(0, 'a');
+        expect(ranges.cellCount(rowCount: 0, columnOrder: order), 0);
+        expect(ranges.cellCount(rowCount: -5, columnOrder: order), 0);
+        expect(ranges.cellCount(rowCount: 10, columnOrder: const []), 0);
+
+        // Single rectangular range (reversed endpoints).
+        ranges.setRange(const MzCellRange(3, 'c', 1, 'a'));
+        expect(ranges.cellCount(rowCount: 10, columnOrder: order), 9);
+
+        // Overlapping multi-ranges are de-duplicated.
+        ranges
+          ..setRange(const MzCellRange(0, 'a', 3, 'b')) // 4x2 = 8
+          ..startRange(2, 'b', add: true)
+          ..extendRange(5, 'c'); // 4x2 = 8, overlap (2,b),(3,b) = 2 -> 14
+        expect(ranges.cellCount(rowCount: 10, columnOrder: order), 14);
+
+        // Whole column subsumes overlapping ranges and cells in that column.
+        ranges.setRanges([
+          ...ranges.ranges,
+          const MzCellRange.column('b'), // 10 rows in 'b'
+          const MzCellRange.cell(2, 'b'), // covered by whole column 'b'
+          const MzCellRange.cell(1, 'a'), // covered by range 0..3 in 'a'
+          const MzCellRange.cell(9, 'a'), // disjoint +1
+          const MzCellRange.cell(4, 'a'), // adjacent to 0..3 -> +1
+          const MzCellRange.cell(0, 'missing'), // unknown column -> ignored
+          const MzCellRange.cell(-1, 'a'), // negative row -> ignored
+          const MzCellRange.cell(10, 'a'), // past rowCount -> ignored
+        ]);
+        // 'a': 0..3 + 4 + 9 = 6; 'b': 10; 'c': 2..5 = 4 -> total 20.
+        expect(ranges.cellCount(rowCount: 10, columnOrder: order), 20);
+
+        // Unknown column in whole-column selection or range is ignored.
+        ranges.setRanges(const [
+          MzCellRange.column('missing'),
+          MzCellRange(0, 'a', 2, 'missing'),
+        ]);
+        expect(ranges.cellCount(rowCount: 10, columnOrder: order), 0);
+
+        // Select-all sentinel clamps to large rowCount in O(columns).
+        ranges
+          ..clear()
+          ..setRange(const MzCellRange(0, 'a', MzCellRange.lastRow, 'd'));
+        expect(ranges.cellCount(rowCount: 100000, columnOrder: order), 400000);
+
+        // Duplicate column ids in columnOrder are counted once.
+        ranges.setRange(const MzCellRange.column('a'));
+        expect(
+          ranges.cellCount(rowCount: 5, columnOrder: const ['a', 'a', 'b']),
+          5,
+        );
+      });
+    });
+
+    group('a range whose rows change', () {
+      MzCellRange follow(
+        MzCellRange range,
+        List<String?> rows,
+        List<String?> next,
+      ) {
+        final (table, ranges) = (_Table()..show(rows), MzCellRangeController());
+        addTearDown(ranges.dispose);
+        ranges.put([range], on: table);
+        table.show(next);
+        ranges.follow(table, MzCellCursor(), rows: true, width: null);
+        return ranges.ranges.single;
+      }
+
+      test('stays at its places when it ends on a row still to load, a row in '
+          'it goes and the rows do not reach its end any more', () {
+        const range = MzCellRange(1, 'a', 4, 'b');
+        const rows = ['0', '1', '2', '3', null];
+        expect(follow(range, rows, ['0', '1', '3', null]), range);
+        expect(
+          follow(range, rows, ['0', '1', '3', '4', null]),
+          const MzCellRange.cell(1, 'a'),
+          reason: 'the rows reach its end, and another one is in it',
+        );
+      });
+
+      test('stays on its rows or at its places, else on its anchor cell', () {
+        for (final seed in fuzzSeeds(2000)) {
+          final random = Random(seed);
+          final rows = [
+            for (var i = 0; i < 2 + random.nextInt(7); i++)
+              if (random.nextInt(4) == 0) null else '$i',
+            if (random.nextBool()) null,
+          ];
+          var next = [...rows];
+          for (var i = random.nextInt(3); i >= 0; i--) {
+            switch (random.nextInt(4)) {
+              case 0:
+                next.insert(random.nextInt(next.length + 1), 'new $i');
+              case 1:
+                next = [...next.reversed];
+              default:
+                if (next.isNotEmpty) next.removeAt(random.nextInt(next.length));
+            }
+          }
+          int row() => random.nextInt(rows.length + (seed % 5 == 0 ? 2 : 0));
+          final range = MzCellRange(row(), 'a', row(), 'b');
+          final (first, last) = range.rows;
+          int? placeOf(int row) => switch (rows.elementAtOrNull(row)) {
+            final key? when last < rows.length =>
+              next.contains(key) ? next.indexOf(key) : null,
+            _ => row,
+          };
+          final (anchor, focus) = (
+            placeOf(range.anchorRow),
+            placeOf(range.focusRow),
+          );
+          var stays =
+              anchor != null &&
+              focus != null &&
+              focus - anchor == range.focusRow - range.anchorRow;
+          if (stays) {
+            final top = min(anchor, focus);
+            final (gone, came) = (<String>{}, <String>{});
+            for (var i = 1; i < last - first; i++) {
+              final was = last < rows.length ? rows[first + i] : null;
+              final now = top + last - first < next.length
+                  ? next[top + i]
+                  : null;
+              if (was == null || now == null || was == now) continue;
+              gone.add(was);
+              came.add(now);
+            }
+            stays = setEquals(gone, came);
+          }
+          expect(
+            follow(range, rows, next),
+            stays
+                ? MzCellRange(anchor!, 'a', focus!, 'b')
+                : MzCellRange.cell(anchor ?? -1, 'a'),
+            reason: 'seed $seed: $range of $rows in $next',
+          );
+        }
       });
     });
 
@@ -146,7 +356,7 @@ void main() {
       expect(change.range, const MzCellRange.cell(1, 'a'));
     });
 
-    group('MzRangeSelect.move with Shift', () {
+    group('MzRangeSelect.extend', () {
       const selection = MzTableSelection.cells();
       late MzCellRangeController ranges;
       setUp(() => ranges = MzCellRangeController());
@@ -156,15 +366,14 @@ void main() {
         int row,
         Object column, {
         Set<Object>? hidden,
-      }) => MzRangeSelect.move(
+      }) => _input(
         selection,
         ranges,
-        row,
-        column,
-        extend: true,
-        from: from,
-        shows: (id) => !(hidden?.contains(id) ?? false),
-      );
+        columns: [
+          for (final id in ['a', 'b', 'c'])
+            if (!(hidden?.contains(id) ?? false)) id,
+        ],
+      ).extend(row, column, from: from);
 
       test("from the range's end it grows the range", () {
         ranges.setRange(const MzCellRange(0, 'a', 1, 'b'));
@@ -197,6 +406,7 @@ void main() {
       int? onlyRow,
       TextDirection direction = TextDirection.ltr,
       bool fresh = true,
+      MzTableContextMenuBuilder? contextMenuBuilder,
     }) async {
       if (fresh) {
         controller = MzTableController();
@@ -225,7 +435,13 @@ void main() {
           ),
           clipboard: MzTableClipboard(onClear: clears.add),
           selection: MzTableSelection.cells(onRangeChanged: changes.add),
-          gestures: MzTableGestures(onRowSecondaryTap: secondaries.add),
+          gestures: MzTableGestures(
+            onRowSecondaryTap: (d) {
+              secondaries.add(d);
+              return .forwarded;
+            },
+          ),
+          contextMenuBuilder: contextMenuBuilder,
         ),
         size: const Size(400, 400),
         direction: direction,
@@ -243,11 +459,13 @@ void main() {
       final at = _s1Columns.indexWhere((c) => c.id == column);
       final span = column == 'b' ? 1 : 0;
       final merged = renderRow(tester, dataRow(row)).debugCellRects;
-      return marks.isSelected(
+      return marks.isSelectedIn(
         row,
-        _s1Columns[at],
         at,
         _s1Columns,
+        marks.resolveRects(_s1Columns, marks.shownRanges, {
+          for (final (i, c) in _s1Columns.indexed) c.id: i,
+        }),
         end: merged[column]?.width == 200 ? at + span : at,
       );
     }
@@ -295,7 +513,8 @@ void main() {
       await pump(tester);
       await click(tester, cell(tester, 1, 'c'));
       expect(shown(tester), [const MzCellRange(1, 'b', 1, 'c')]);
-      expect(changes.last.ranges, [const MzCellRange(1, 'b', 1, 'c')]);
+      expect(changes.last.ranges, [const MzCellRange(1, 'b', 1, 'b')]);
+      expect(changes.last.widened, [const MzCellRange(1, 'b', 1, 'c')]);
     });
 
     testWidgets('Shift+Right onto the merged cell takes it whole, and a '
@@ -305,7 +524,8 @@ void main() {
       expect(shown(tester), [const MzCellRange(1, 'a', 1, 'a')]);
       await shiftKey(tester, LogicalKeyboardKey.arrowRight);
       expect(shown(tester), [const MzCellRange(1, 'a', 1, 'c')]);
-      expect(changes.last.ranges, [const MzCellRange(1, 'a', 1, 'c')]);
+      expect(changes.last.ranges, [const MzCellRange(1, 'a', 1, 'b')]);
+      expect(changes.last.widened, [const MzCellRange(1, 'a', 1, 'c')]);
       await shiftKey(tester, LogicalKeyboardKey.arrowRight);
       expect(shown(tester), [const MzCellRange(1, 'a', 1, 'd')]);
     });
@@ -352,7 +572,7 @@ void main() {
     // does.
     testWidgets('a right click on the merged cell names the merged cell and '
         'selects it whole', (tester) async {
-      await pump(tester);
+      await pump(tester, contextMenuBuilder: (_, _) => const SizedBox.shrink());
       await click(tester, cell(tester, 6, 'c'), buttons: kSecondaryButton);
       expect(secondaries.single.column, 'b');
       expect(shown(tester), [const MzCellRange(6, 'b', 6, 'c')]);
@@ -363,7 +583,7 @@ void main() {
 
     testWidgets('a right click inside the range keeps it; outside, the '
         'clicked cell becomes the range and the cursor first', (tester) async {
-      await pump(tester);
+      await pump(tester, contextMenuBuilder: (_, _) => const SizedBox.shrink());
       await drag(tester, cell(tester, 1, 'a'), cell(tester, 3, 'd'));
       expect(controller.range.ranges, [const MzCellRange(1, 'a', 3, 'd')]);
       final reported = changes.length;
@@ -394,12 +614,12 @@ void main() {
       expect(shown(tester), [const MzCellRange(1, 'a', 1, 'c')]);
       expect(selected(tester, 1, 'b'), isTrue);
       expect(selected(tester, 1, 'd'), isFalse);
-      // Clearing acts on the range as shown.
+      // Clearing takes the merged cell once, at the column it starts in.
       await click(tester, cell(tester, 5, 'a'));
       controller.range.setRange(const MzCellRange(1, 'a', 1, 'b'));
       await tester.sendKeyEvent(LogicalKeyboardKey.delete);
       await tester.pump();
-      expect(clears.single.ranges, [const MzCellRange(1, 'a', 1, 'c')]);
+      expect(clears.single.ranges, [const MzCellRange(1, 'a', 1, 'b')]);
     });
 
     testWidgets('a merged cell inside the range is selected whole in its row; '
@@ -446,67 +666,37 @@ void main() {
       for (var i = 0; i < 70; i++) {
         ctrl
           ..startRange(i, 'a', add: true)
-          ..selectColumn('c$i')
-          ..selectCell(i, 'c$i');
+          ..setRanges([...ctrl.ranges, MzCellRange.column('c$i')]);
       }
-      expect(ctrl.toString(), contains('70 ranges, 70 columns, 70 cells'));
+      expect(ctrl.toString(), contains('140 ranges'));
       ctrl.clear();
       expect(ctrl.isEmpty, isTrue);
 
-      // Selection mode edge cases (_apply in single / none).
-      ctrl
-        ..selectColumn('a')
-        ..selectColumn('b');
-      expect(
-        ctrl.selectColumn('a', selected: true, mode: MzSelectionMode.single),
-        isTrue,
-      );
-      expect(ctrl.columns, {'a'});
-      expect(
-        ctrl.selectColumn('a', selected: true, mode: MzSelectionMode.single),
-        isFalse,
-      );
-      expect(
-        ctrl.selectColumn('z', selected: true, mode: MzSelectionMode.none),
-        isFalse,
-      );
-
       // tapHeader in MzSelectionMode.none is a no-op; in multiple mode it
       // replaces 70 selected columns in ONE notification.
-      for (var i = 0; i < 70; i++) {
-        ctrl.selectColumn('k$i');
-      }
+      ctrl.setRanges([for (var i = 0; i < 70; i++) MzCellRange.column('k$i')]);
       var notifications = 0;
       ctrl.addListener(() => notifications++);
       final changes = <MzCellRangeChange>[];
-      MzRangeSelect.tapHeader(
+      const order = ['x', 'y'];
+      _input(
         const MzTableSelection.cells(mode: MzSelectionMode.none),
         ctrl,
-        'x',
-        10,
-        add: false,
-      );
+        columns: order,
+      ).tapHeader('x', add: false);
       expect(notifications, 0);
-      MzRangeSelect.tapHeader(
+      final input = _input(
         MzTableSelection.cells(onRangeChanged: changes.add),
         ctrl,
-        'x',
-        10,
-        add: false,
-      );
+        columns: order,
+      )..tapHeader('x', add: false);
       expect(notifications, 1);
-      expect(ctrl.columns, {'x'});
+      expect(columnsOf(ctrl), {'x'});
       expect(changes.single.toString(), contains('MzCellRangeChange('));
       expect(changes.single.toString(), contains('1 columns'));
       final snapshot = changes.single.columns;
-      MzRangeSelect.tapHeader(
-        MzTableSelection.cells(onRangeChanged: changes.add),
-        ctrl,
-        'y',
-        10,
-        add: true,
-      );
-      expect(ctrl.columns, {'x', 'y'});
+      input.tapHeader('y', add: true);
+      expect(columnsOf(ctrl), {'x', 'y'});
       // Previous change's columns is an immutable snapshot, not a live view.
       expect(snapshot, {'x'});
       expect(() => snapshot.add('z'), throwsUnsupportedError);
@@ -523,51 +713,62 @@ void main() {
       final ctrl = MzCellRangeController();
       addTearDown(ctrl.dispose);
       final changes = <MzCellRangeChange>[];
-      final sel = MzTableSelection.columns(onRangeChanged: changes.add);
-      const order = ['a', 'b', 'c', 'd', 'e'];
+      final input = _input(
+        MzTableSelection.columns(onRangeChanged: changes.add),
+        ctrl,
+        columns: const ['a', 'b', 'c', 'd', 'e'],
+      )..tapHeader('b', add: false);
 
       // Plain tap sets anchor to 'b'.
-      MzRangeSelect.tapHeader(
-        sel,
-        ctrl,
-        'b',
-        5,
-        add: false,
-        columnOrder: order,
-      );
-      expect(ctrl.columns, {'b'});
+      expect(changes.last.columns, {'b'});
 
       // Shift+tap 'd' extends contiguous range b..d.
-      MzRangeSelect.tapHeader(
-        sel,
-        ctrl,
-        'd',
-        5,
-        add: false,
-        extend: true,
-        columnOrder: order,
-      );
-      expect(ctrl.columns, {'b', 'c', 'd'});
+      input.tapHeader('d', add: false, extend: true);
+      expect(changes.last.columns, {'b', 'c', 'd'});
 
       // Shift+tap 'a' keeps anchor at 'b' and selects a..b.
-      MzRangeSelect.tapHeader(
-        sel,
-        ctrl,
-        'a',
-        5,
-        add: false,
-        extend: true,
-        columnOrder: order,
-      );
-      expect(ctrl.columns, {'a', 'b'});
+      input.tapHeader('a', add: false, extend: true);
+      expect(changes.last.columns, {'a', 'b'});
 
       // Ctrl/Cmd+tap 'e' adds non-contiguous 'e'.
-      MzRangeSelect.tapHeader(sel, ctrl, 'e', 5, add: true, columnOrder: order);
-      expect(ctrl.columns, {'a', 'b', 'e'});
+      input.tapHeader('e', add: true);
+      expect(changes.last.columns, {'a', 'b', 'e'});
 
       // Ctrl/Cmd+tap 'a' toggles 'a' off.
-      MzRangeSelect.tapHeader(sel, ctrl, 'a', 5, add: true, columnOrder: order);
-      expect(ctrl.columns, {'b', 'e'});
+      input.tapHeader('a', add: true);
+      expect(changes.last.columns, {'b', 'e'});
+      expect(ctrl.ranges, const [
+        MzCellRange.column('b'),
+        MzCellRange.column('e'),
+      ]);
+
+      // A plain tap on one of several keeps it alone, on the only one none.
+      input.tapHeader('e', add: false);
+      expect(changes.last.columns, {'e'});
+      input.tapHeader('e', add: false);
+      expect(ctrl.isEmpty, isTrue);
+    });
+
+    test('single mode keeps one column, whatever is held', () {
+      final ctrl = MzCellRangeController();
+      addTearDown(ctrl.dispose);
+      _input(
+          const MzTableSelection.cells(
+            columns: true,
+            mode: MzSelectionMode.single,
+          ),
+          ctrl,
+          columns: const ['a', 'b', 'c'],
+        )
+        ..tapHeader('a', add: false)
+        ..tapHeader('b', add: true);
+      expect(columnsOf(ctrl), {'b'});
+      _input(
+        const MzTableSelection.cells(mode: MzSelectionMode.single),
+        ctrl,
+        columns: const ['a', 'b', 'c'],
+      ).press(1, 'c', extend: false, add: true);
+      expect(ctrl.ranges, const [MzCellRange.cell(1, 'c')]);
     });
 
     testWidgets('column header Meta+click toggles and Shift+click selects '

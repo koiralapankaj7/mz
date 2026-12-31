@@ -1,6 +1,6 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:mz_lints/src/rules/remove_listener.dart';
+import 'package:mz_lints/src/utils/target_name.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -42,6 +42,12 @@ void main() {
       // (getHolder()).controller is a PropertyAccess where target is
       // a ParenthesizedExpression (not handled by getTargetName)
       expect(getTargetName(invocation.target), equals('controller'));
+    });
+
+    test('unwraps null-assertion PostfixExpression', () {
+      final expr = _parseExpression('_s!.addListener(_onChange)');
+      final invocation = expr as MethodInvocation;
+      expect(getTargetName(invocation.target), equals('_s'));
     });
 
     test('returns null for unhandled expression types', () {

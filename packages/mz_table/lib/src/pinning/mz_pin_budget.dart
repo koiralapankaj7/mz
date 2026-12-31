@@ -96,7 +96,9 @@ final class _MzPinFraction extends MzPinExtent {
   String toString() => 'MzPinExtent.fraction($value)';
   @override
   double resolve(double viewportWidth) =>
-      viewportWidth.isNaN || value == 0 ? 0 : value * viewportWidth;
+      viewportWidth.isNaN || viewportWidth <= 0 || value == 0
+      ? 0
+      : value * viewportWidth;
   @override
   bool operator ==(Object other) =>
       other is _MzPinFraction && other.value == value;

@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 
 /// Separately attributable original-renderer presentation workloads.
@@ -130,14 +131,17 @@ final class SliverRenderingFixture {
   bool get _dragging => controller.currentState?.isDragging ?? false;
 
   /// Caller domain source; not stored in metadata items.
-  final entities = List.generate(100000, BenchmarkEntity.new);
+  final List<BenchmarkEntity> entities = List.generate(
+    100000,
+    BenchmarkEntity.new,
+  );
 
   /// Actual mounted child states, bounded by viewport virtualization.
   final cells = <State>{};
   final _scroll = ScrollController();
   final _hostKey = GlobalKey<_HostState>();
-  final _handleKey = GlobalKey();
-  final _paintKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _handleKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _paintKey = GlobalKey();
   final _phases = <String, int>{
     for (final name in [
       'scroll',
@@ -652,6 +656,18 @@ final class SliverRenderingFixture {
     _closed = true;
     await present(const SizedBox.shrink());
     await frame();
+    // Flutter 3.47+ (flutter/flutter#182024) retains the last closed
+    // TextInputConnection in TextInput._instance._lastConnection without
+    // clearing it on close(), pinning the previous cycle's disposed
+    // EditableTextState (and via AutofillGroup / FocusNode._ancestors, the
+    // unmounted cycle tree). Overwrite that SDK singleton slot with a
+    // stateless closed connection after teardown so weak probes measure
+    // mz_slivers retention rather than Flutter's global slot.
+    TextInput.attach(
+      const _NoopTextInputClient(),
+      const TextInputConfiguration(),
+    ).close();
+    await frame();
     final positions = _scroll.positions.length;
     final attached = controller.currentState != null;
     _scroll.dispose();
@@ -698,8 +714,11 @@ class _Cell extends StatefulWidget {
 }
 
 class _CellState extends State<_Cell> {
-  final _texts = List.generate(3, (_) => TextEditingController());
-  final _focus = List.generate(3, (_) => FocusNode());
+  final List<TextEditingController> _texts = List.generate(
+    3,
+    (_) => TextEditingController(),
+  );
+  final List<FocusNode> _focus = List.generate(3, (_) => FocusNode());
   bool _checked = false;
   @override
   void initState() {
@@ -793,4 +812,32 @@ class _PaintProbe extends RenderProxySliver {
     super.paint(context, offset);
     fixture._paint();
   }
+}
+
+final class _NoopTextInputClient with TextInputClient {
+  const _NoopTextInputClient();
+
+  @override
+  TextEditingValue? get currentTextEditingValue => null;
+
+  @override
+  AutofillScope? get currentAutofillScope => null;
+
+  @override
+  void updateEditingValue(TextEditingValue value) {}
+
+  @override
+  void performAction(TextInputAction action) {}
+
+  @override
+  void performPrivateCommand(String action, Map<String, dynamic> data) {}
+
+  @override
+  void updateFloatingCursor(RawFloatingCursorPoint point) {}
+
+  @override
+  void showAutocorrectionPromptRect(int start, int end) {}
+
+  @override
+  void connectionClosed() {}
 }

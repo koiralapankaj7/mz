@@ -1,4 +1,4 @@
-// ignore_for_file: implementation_imports, invalid_use_of_internal_member
+// ignore_for_file: invalid_use_of_internal_member, a test of internals
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart'
@@ -91,7 +91,6 @@ Map<RenderMzSliver, List<int>> _layoutCounts(WidgetTester tester) => {
       list.debugItemsLaidOut,
       list.debugItemArraysAllocated,
       list.debugOffsetsShifted,
-      list.debugItemsReadWalked,
       list.debugFullLayouts,
     ],
 };
@@ -108,7 +107,7 @@ Future<FrameCount> _countFrame(
   final counters = debugMzSliverCounters = MzSliverCounters();
   try {
     final count = await countActionFrame(tester, action, rows: rows);
-    final layout = List.filled(5, 0);
+    final layout = List.filled(4, 0);
     for (final MapEntry(key: list, value: now) in _layoutCounts(
       tester,
     ).entries) {
@@ -117,13 +116,12 @@ Future<FrameCount> _countFrame(
       }
     }
     _listWork = {
-      ...counters.toMap()..remove('indexItemsCopied'),
-      'indexesMade': (counters.indexItemsCopied / rowCount).round(),
+      ...counters.toMap()..remove('indexItemsRead'),
+      'indexesMade': (counters.indexItemsRead / rowCount).round(),
       for (final (i, name) in const [
         'itemsLaidOut',
         'itemArraysAllocated',
         'offsetsShifted',
-        'itemsReadWalked',
         'fullLayouts',
       ].indexed)
         name: layout[i],
@@ -143,8 +141,8 @@ ActionTarget _counted(ActionTarget target, int rowCount) => ActionTarget(
       _countFrame(rowCount, tester, action, rows: rows),
 );
 
-final _small = _counted(matrixTarget, rowCountBig);
-final _large = _counted(matrixTargetHuge, rowCountHuge);
+final ActionTarget _small = _counted(matrixTarget, rowCountBig);
+final ActionTarget _large = _counted(matrixTargetHuge, rowCountHuge);
 
 /// Every key, row and form kind, each in some case.
 const _cases = [

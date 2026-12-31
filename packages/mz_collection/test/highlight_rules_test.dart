@@ -4,9 +4,12 @@
 // change instead of read again over every row (review M5).
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
+
+import '_fuzz/fuzz_seeds.dart';
 
 typedef _Row = ({String id, int? amount, DateTime? due, String note});
 
@@ -307,6 +310,55 @@ void main() {
     });
   });
 
+  test('the average forgets a number that was put right', () {
+    for (final seed in fuzzSeeds(200)) {
+      final random = Random(seed);
+      final values = <int, num>{
+        for (var i = 0; i < 8; i++) i: random.nextInt(20),
+      };
+      final collection = CollectionController<int>(keyOf: (i) => '$i')
+        ..addAll(values.keys);
+      final rules = HighlightRules<int, String>.collection(
+        collection,
+        valueOf: (i, _) => values[i],
+        rules: const [
+          HighlightRule(
+            field: 'value',
+            condition: HighlightCondition.aboveAverage(),
+            style: 'high',
+          ),
+        ],
+      );
+      addTearDown(() {
+        rules.dispose();
+        collection.dispose();
+      });
+      List<int> high() => [
+        for (final i in collection.items)
+          if (rules.rulesAt(i, 'value').isNotEmpty) i,
+      ];
+      expect(high(), isNotNull);
+      // Items are their own keys here, so a change removes and adds one.
+      void type(int i, num value) {
+        collection.remove('$i');
+        values[i] = value;
+        collection.add(i);
+        high();
+      }
+
+      for (var step = 0; step < 20; step++) {
+        final i = random.nextInt(8);
+        type(i, [1e22, -1e300, 1e16, double.maxFinite][random.nextInt(4)]);
+        type(i, random.nextInt(20));
+        final average = values.values.reduce((a, b) => a + b) / 8;
+        expect(high().toSet(), {
+          for (final MapEntry(:key, :value) in values.entries)
+            if (value > average) key,
+        }, reason: 'seed $seed');
+      }
+    }
+  });
+
   test('JSON round trip, and the JSON mz_table wrote', () {
     bool even(Object? value, Object? item) => value is int && value.isEven;
     final rules = <HighlightRule<String>>[
@@ -449,4 +501,473 @@ void main() {
     _styles(rules, rows[1], 'due');
     expect(tests, 4);
   });
+
+  group('R3-4: mutable items moving across groups in one batch', () {
+    test('non-adjacent Removed/Inserted pairs for >= 2 mutable items moving '
+        'across groups keep stats exact with zero ghost values', () {
+      var reads = 0;
+      final group = GroupManager<_MutableRow>(
+        options: [
+          GroupOption<_MutableRow, String>(
+            id: 'group',
+            valueBuilder: (r) => r.group,
+          ),
+        ],
+      );
+      final m1 = _MutableRow('m1', 'A', 100);
+      final m2 = _MutableRow('m2', 'A', 200);
+      final bystanders = [
+        for (var i = 0; i < 10; i++) _MutableRow('a$i', 'A', 10),
+        for (var i = 0; i < 14; i++) _MutableRow('b$i', 'B', 10),
+        for (var i = 0; i < 13; i++) _MutableRow('c$i', 'C', 10),
+        _MutableRow('c_max', 'C', 20),
+      ];
+      final controller = CollectionController<_MutableRow>(
+        keyOf: (r) => r.id,
+        group: group,
+      )..addAll([m1, m2, ...bystanders]);
+      final rules = HighlightRules<_MutableRow, String>.collection(
+        controller,
+        valueOf: (row, _) {
+          reads++;
+          return row.score;
+        },
+        rules: const [
+          HighlightRule(
+            field: 'score',
+            condition: HighlightCondition.aboveAverage(),
+            style: 'above',
+          ),
+          HighlightRule(
+            field: 'score',
+            condition: HighlightCondition.top(1),
+            style: 'top',
+          ),
+          HighlightRule(
+            field: 'score',
+            condition: HighlightCondition.bottom(1),
+            style: 'bottom',
+          ),
+        ],
+      );
+      addTearDown(() {
+        rules.dispose();
+        controller.dispose();
+        group.close();
+      });
+
+      final maxBystander = bystanders.last; // score 20
+      final tenBystander = bystanders.first; // score 10
+
+      // Prime stats: [10 x 37, 20, 100, 200], avg = 17.25, max = 200.
+      expect(rules.barFraction(m2, 'score'), 1.0);
+      expect(rules.barFraction(maxBystander, 'score'), closeTo(20 / 200, 1e-9));
+      expect(
+        [for (final r in rules.rulesAt(tenBystander, 'score')) r.style],
+        ['bottom'],
+      );
+
+      late List<CollectionChange> observedChanges;
+      void captureChanges() => observedChanges = [...controller.changes];
+      controller.addChangeListener(captureChanges);
+      addTearDown(() => controller.removeChangeListener(captureChanges));
+
+      // Remove m1 & m2 together, mutate both in place (both group and score
+      // drop sharply), and re-insert both in one batch so the merged change
+      // list is [Removed(A, m2), Removed(A, m1), Inserted(B, m1),
+      // Inserted(C, m2)] — non-adjacent same-object pairs with no rebuild.
+      reads = 0;
+      controller.batch(() {
+        controller.removeAll(['m1', 'm2']);
+        m1
+          ..group = 'B'
+          ..score = 2;
+        m2
+          ..group = 'C'
+          ..score = 4;
+        controller.addAll([m1, m2]);
+      });
+
+      expect(
+        observedChanges.map((c) => c.runtimeType).toList(),
+        [
+          CollectionItemRemoved,
+          CollectionItemRemoved,
+          CollectionItemInserted,
+          CollectionItemInserted,
+        ],
+      );
+      expect(reads, 0, reason: 'stats invalidated lazily with zero reads');
+
+      // New scores = [2, 4, 10 x 37, 20]: sum = 396, count = 40, avg = 9.9,
+      // min = 2, max = 20. If ghost 100/200 lingered in _stats.sorted,
+      // barFraction(maxBystander) would be 0.1 instead of 1.0 and score=10
+      // would not be aboveAverage.
+      expect(rules.barFraction(maxBystander, 'score'), closeTo(1.0, 1e-9));
+      expect(rules.barFraction(tenBystander, 'score'), closeTo(10 / 20, 1e-9));
+      expect(rules.barFraction(m1, 'score'), closeTo(2 / 20, 1e-9));
+      expect(rules.barFraction(m2, 'score'), closeTo(4 / 20, 1e-9));
+      expect(
+        [for (final r in rules.rulesAt(maxBystander, 'score')) r.style],
+        ['above', 'top'],
+      );
+      expect(
+        [for (final r in rules.rulesAt(tenBystander, 'score')) r.style],
+        ['above'],
+      );
+      expect(
+        [for (final r in rules.rulesAt(m1, 'score')) r.style],
+        ['bottom'],
+      );
+      expect(
+        [for (final r in rules.rulesAt(m2, 'score')) r.style],
+        isEmpty,
+      );
+    });
+
+    test('batch moving >= 2 mutable items across groups via remove/add and '
+        're-sorting via update keeps average, min, max and barFraction '
+        'exact', () {
+      var reads = 0;
+      final group = GroupManager<_MutableRow>(
+        options: [
+          GroupOption<_MutableRow, String>(
+            id: 'group',
+            valueBuilder: (r) => r.group,
+          ),
+        ],
+      );
+      final sort = SortManager<_MutableRow>(
+        options: [
+          ValueSortOption<_MutableRow, int>(
+            id: 'score',
+            sortIdentifier: (r) => r.score,
+          ),
+        ],
+      );
+      final m1 = _MutableRow('m1', 'A', 50);
+      final m2 = _MutableRow('m2', 'A', 60);
+      final m3 = _MutableRow('m3', 'B', 10);
+      final keepA = _MutableRow('a0', 'A', 12);
+      final keepB = _MutableRow('b_max', 'B', 30);
+      final bystanders = [
+        keepA,
+        for (var i = 1; i < 12; i++) _MutableRow('a$i', 'A', 12),
+        for (var i = 0; i < 12; i++) _MutableRow('b$i', 'B', 12),
+        keepB,
+        for (var i = 0; i < 12; i++) _MutableRow('c$i', 'C', 12),
+      ];
+      final controller = CollectionController<_MutableRow>(
+        keyOf: (r) => r.id,
+        group: group,
+        sort: sort,
+      )..addAll([m1, m2, m3, ...bystanders]);
+      final rules = HighlightRules<_MutableRow, String>.collection(
+        controller,
+        valueOf: (row, _) {
+          reads++;
+          return row.score;
+        },
+        rules: const [
+          HighlightRule(
+            field: 'score',
+            condition: HighlightCondition.aboveAverage(),
+            style: 'above',
+          ),
+          HighlightRule(
+            field: 'score',
+            condition: HighlightCondition.top(1),
+            style: 'top',
+          ),
+          HighlightRule(
+            field: 'score',
+            condition: HighlightCondition.bottom(1),
+            style: 'bottom',
+          ),
+        ],
+      );
+      addTearDown(() {
+        rules.dispose();
+        controller.dispose();
+        group.close();
+        sort.close();
+      });
+
+      // Prime stats: [10, 12 x 36, 30, 50, 60], max = 60.
+      expect(rules.barFraction(m2, 'score'), 1.0);
+      expect(rules.barFraction(keepB, 'score'), closeTo(30 / 60, 1e-9));
+
+      late List<CollectionChange> observedChanges;
+      void captureChanges() => observedChanges = [...controller.changes];
+      controller.addChangeListener(captureChanges);
+      addTearDown(() => controller.removeChangeListener(captureChanges));
+
+      // Move m1, m2, and m3 across existing groups in one batch (all removals
+      // precede all insertions -> non-adjacent same-object move pairs).
+      reads = 0;
+      controller.batch(() {
+        controller
+          ..remove('m1')
+          ..remove('m2')
+          ..remove('m3');
+        m1
+          ..group = 'C'
+          ..score = 4;
+        m2
+          ..group = 'B'
+          ..score = 6;
+        m3
+          ..group = 'A'
+          ..score = 20;
+        controller
+          ..add(m1)
+          ..add(m2)
+          ..add(m3);
+      });
+
+      expect(observedChanges.whereType<CollectionRebuilt>(), isEmpty);
+      expect(
+        observedChanges
+            .where((c) => c is! CollectionSectionMoved)
+            .map((c) => c.runtimeType)
+            .toList(),
+        [
+          CollectionItemRemoved,
+          CollectionItemRemoved,
+          CollectionItemRemoved,
+          CollectionItemInserted,
+          CollectionItemInserted,
+          CollectionItemInserted,
+        ],
+      );
+      expect(reads, 0, reason: 'stats invalidated lazily with zero reads');
+
+      // New scores = [4, 6, 12 x 36, 20, 30]: sum = 492, count = 40,
+      // avg = 12.3, min = 4, max = 30.
+      expect(rules.barFraction(keepB, 'score'), closeTo(1.0, 1e-9));
+      expect(rules.barFraction(m3, 'score'), closeTo(20 / 30, 1e-9));
+      expect(rules.barFraction(m2, 'score'), closeTo(6 / 30, 1e-9));
+      expect(rules.barFraction(m1, 'score'), closeTo(4 / 30, 1e-9));
+      expect(
+        [for (final r in rules.rulesAt(keepB, 'score')) r.style],
+        ['above', 'top'],
+      );
+      expect(
+        [for (final r in rules.rulesAt(m3, 'score')) r.style],
+        ['above'],
+      );
+      expect(
+        [for (final r in rules.rulesAt(keepA, 'score')) r.style],
+        isEmpty,
+      );
+      expect(
+        [for (final r in rules.rulesAt(m2, 'score')) r.style],
+        isEmpty,
+      );
+      expect(
+        [for (final r in rules.rulesAt(m1, 'score')) r.style],
+        ['bottom'],
+      );
+
+      // Also verify in-place sort moves of >= 2 mutable items via update() in
+      // one batch stay exact with zero ghost values.
+      reads = 0;
+      controller.batch(() {
+        m1.score = 100;
+        m2.score = 200;
+        controller
+          ..update('m1', (item) => item)
+          ..update('m2', (item) => item);
+      });
+      expect(observedChanges.whereType<CollectionRebuilt>(), isEmpty);
+      expect(reads, 0);
+      expect(rules.barFraction(m2, 'score'), closeTo(1.0, 1e-9));
+      expect(rules.barFraction(keepB, 'score'), closeTo(30 / 200, 1e-9));
+      expect(
+        [for (final r in rules.rulesAt(m2, 'score')) r.style],
+        ['above', 'top'],
+      );
+    });
+  });
+
+  group('Round-9 Blocker 3: earlier listener reading rulesAt/barFraction', () {
+    test('listener registered before HighlightRules calling rulesAt() during '
+        'controller.add() does not suppress HighlightRules notification', () {
+      final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll([_row(1, amount: 10), _row(2, amount: 20)]);
+      late HighlightRules<_Row, String> rules;
+      var earlierRan = false;
+      List<String>? seenDuringEarlyListener;
+
+      // Register listener BEFORE HighlightRules.collection!
+      controller.addChangeListener(() {
+        earlierRan = true;
+        seenDuringEarlyListener = _styles(
+          rules,
+          controller['r2']!,
+          'amount',
+        );
+      });
+
+      rules = HighlightRules<_Row, String>.collection(
+        controller,
+        valueOf: _valueOf,
+        rules: const [
+          HighlightRule(
+            field: 'amount',
+            condition: HighlightCondition.top(1),
+            style: 'top',
+          ),
+        ],
+      );
+      addTearDown(() {
+        rules.dispose();
+        controller.dispose();
+      });
+
+      // Prime field statistics.
+      expect(_styles(rules, controller['r2']!, 'amount'), ['top']);
+
+      var rulesNotified = 0;
+      rules.addChangeListener(() => rulesNotified++);
+
+      // Adding a new maximum changes field stats. Earlier listener reads
+      // rulesAt() before HighlightRules._catchUp runs.
+      controller.add(_row(3, amount: 100));
+
+      expect(earlierRan, isTrue);
+      expect(seenDuringEarlyListener, isEmpty);
+      expect(rulesNotified, 1);
+      expect(_styles(rules, controller['r3']!, 'amount'), ['top']);
+    });
+
+    test(
+      'listener registered before HighlightRules calling barFraction() '
+      'during controller.add() does not suppress HighlightRules notification',
+      () {
+        final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+          ..addAll([_row(1, amount: 10), _row(2, amount: 20)]);
+        late HighlightRules<_Row, String> rules;
+        double? seenFraction;
+
+        controller.addChangeListener(() {
+          seenFraction = rules.barFraction(controller['r2']!, 'amount');
+        });
+
+        rules = HighlightRules<_Row, String>.collection(
+          controller,
+          valueOf: _valueOf,
+          rules: const [
+            HighlightRule(
+              field: 'amount',
+              condition: HighlightCondition.aboveAverage(),
+              style: 'above',
+            ),
+          ],
+        );
+        addTearDown(() {
+          rules.dispose();
+          controller.dispose();
+        });
+
+        // Prime field statistics via barFraction.
+        expect(rules.barFraction(controller['r2']!, 'amount'), 1.0);
+
+        var rulesNotified = 0;
+        rules.addChangeListener(() => rulesNotified++);
+
+        controller.add(_row(3, amount: 100));
+
+        expect(seenFraction, closeTo(20 / 100, 1e-9));
+        expect(rulesNotified, 1);
+      },
+    );
+
+    test('does not notify when all field-reading rules are disabled', () {
+      final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll([_row(1, amount: 10), _row(2, amount: 20)]);
+      late HighlightRules<_Row, String> rules;
+
+      controller.addChangeListener(() {
+        rules.barFraction(controller['r2']!, 'amount');
+      });
+
+      rules = HighlightRules<_Row, String>.collection(
+        controller,
+        valueOf: _valueOf,
+        rules: const [
+          HighlightRule(
+            field: 'amount',
+            condition: HighlightCondition.top(1),
+            style: 'top',
+            enabled: false,
+          ),
+          HighlightRule(
+            field: 'amount',
+            condition: HighlightCondition.value(
+              ValueFilter.compare(ValueOperator.greaterThan, 5),
+            ),
+            style: 'gt5',
+          ),
+        ],
+      );
+      addTearDown(() {
+        rules.dispose();
+        controller.dispose();
+      });
+
+      // Prime stats via barFraction.
+      expect(rules.barFraction(controller['r2']!, 'amount'), 1.0);
+
+      var rulesNotified = 0;
+      rules.addChangeListener(() => rulesNotified++);
+
+      controller.add(_row(3, amount: 100));
+      expect(rulesNotified, 0);
+    });
+
+    test('earlier listener calling rulesAt() then rules.refresh() does not '
+        'double-notify when _catchUp runs', () {
+      final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll([_row(1, amount: 10), _row(2, amount: 20)]);
+      late HighlightRules<_Row, String> rules;
+
+      controller.addChangeListener(() {
+        rules.rulesAt(controller['r2']!, 'amount');
+        rules.refresh();
+      });
+
+      rules = HighlightRules<_Row, String>.collection(
+        controller,
+        valueOf: _valueOf,
+        rules: const [
+          HighlightRule(
+            field: 'amount',
+            condition: HighlightCondition.top(1),
+            style: 'top',
+          ),
+        ],
+      );
+      addTearDown(() {
+        rules.dispose();
+        controller.dispose();
+      });
+
+      expect(_styles(rules, controller['r2']!, 'amount'), ['top']);
+
+      var rulesNotified = 0;
+      rules.addChangeListener(() => rulesNotified++);
+
+      controller.add(_row(3, amount: 100));
+      expect(rulesNotified, 1);
+    });
+  });
+}
+
+class _MutableRow {
+  _MutableRow(this.id, this.group, this.score);
+
+  final String id;
+  String group;
+  int score;
 }

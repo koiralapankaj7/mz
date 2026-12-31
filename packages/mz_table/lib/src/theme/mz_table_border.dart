@@ -9,6 +9,10 @@ import 'package:mz_table/src/header/mz_header_cell.dart' show MzBandLayout;
 import 'package:mz_table/src/rows/mz_row_decoration.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 /// Grid line configuration for an [MzTable] or [MzSliverTable].
 ///
 /// Primary lines draw [column] dividers between cells, [row] dividers under
@@ -216,35 +220,37 @@ class MzTableBorder with Diagnosticable {
   /// Defaults to `false`.
   final bool columnBeforeGap;
 
-  /// Creates a copy of this border with the given fields replaced by the
-  /// non-null argument values.
+  /// Creates a copy of this border with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable border sides to clear them; omit them
+  /// to preserve the existing sides.
   MzTableBorder copyWith({
-    BorderSide? column,
-    BorderSide? row,
-    BorderSide? header,
-    BorderSide? footer,
-    BorderSide? pinned,
+    Object? column = _unset,
+    Object? row = _unset,
+    Object? header = _unset,
+    Object? footer = _unset,
+    Object? pinned = _unset,
     bool? skipFirst,
-    BorderSide? rowTop,
-    BorderSide? headerTop,
-    BorderSide? footerBottom,
-    BorderSide? group,
-    BorderSide? groupTop,
+    Object? rowTop = _unset,
+    Object? headerTop = _unset,
+    Object? footerBottom = _unset,
+    Object? group = _unset,
+    Object? groupTop = _unset,
     bool? outerColumns,
     bool? columnAtRegionEnds,
     bool? columnBeforeGap,
   }) => MzTableBorder(
-    column: column ?? this.column,
-    row: row ?? this.row,
-    header: header ?? this.header,
-    footer: footer ?? this.footer,
-    pinned: pinned ?? this.pinned,
+    column: _opt(column, this.column),
+    row: _opt(row, this.row),
+    header: _opt(header, this.header),
+    footer: _opt(footer, this.footer),
+    pinned: _opt(pinned, this.pinned),
     skipFirst: skipFirst ?? this.skipFirst,
-    rowTop: rowTop ?? this.rowTop,
-    headerTop: headerTop ?? this.headerTop,
-    footerBottom: footerBottom ?? this.footerBottom,
-    group: group ?? this.group,
-    groupTop: groupTop ?? this.groupTop,
+    rowTop: _opt(rowTop, this.rowTop),
+    headerTop: _opt(headerTop, this.headerTop),
+    footerBottom: _opt(footerBottom, this.footerBottom),
+    group: _opt(group, this.group),
+    groupTop: _opt(groupTop, this.groupTop),
     outerColumns: outerColumns ?? this.outerColumns,
     columnAtRegionEnds: columnAtRegionEnds ?? this.columnAtRegionEnds,
     columnBeforeGap: columnBeforeGap ?? this.columnBeforeGap,

@@ -105,10 +105,12 @@ sealed class MzColumnWidth {
   /// Creates an [MzFitColumnWidth] sized to the widest measured content in the
   /// column, clamped to `[minExtent, maxExtent]`.
   ///
-  /// The table measures the header title, the sampled data rows (those returned
-  /// by [MzTableDelegate.fitRows], or the first [sampleSize] data rows when
-  /// none are specified), and the currently visible data rows on each build,
-  /// then adds [padding]. When resolved outside a table (without rows to
+  /// The table measures the header title and the sampled data rows (those
+  /// returned by [MzTableDelegate.fitRows], or the first [sampleSize] data
+  /// rows when none are specified) when the rows, the columns, or the text
+  /// style change, then adds [padding]. The width never depends on where the
+  /// table is scrolled: name rows with wider content further down in
+  /// [MzTableDelegate.fitRows]. When resolved outside a table (without rows to
   /// measure), [initial] is used as the fallback width.
   ///
   /// Measurement reads row data rather than mounting cell widgets; columns

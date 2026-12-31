@@ -965,7 +965,7 @@ void main() {
     /// Whether the app's focus manager calls listeners on a focus change:
     /// the table's, the only one in these tests.
     bool heard() =>
-        // ignore: invalid_use_of_protected_member
+        // ignore: invalid_use_of_protected_member, the test calls it as the class does
         FocusManager.instance.hasListeners;
 
     testWidgets('focus changes outside the table run none of its code', (
@@ -1071,12 +1071,9 @@ void main() {
             // Revealed at the viewport's end, clear of the pinned rows.
             (0.0, 6, 60.0),
             // Revealed at its top, under them; where they leave less room
-            // than the row, its end shows at the viewport's end. The list's
-            // own header that would leave no room for a row does not pin
-            // (MzSliver), so the row shows at the top, or stays where it
-            // shows whole.
-            (1200.0, 26, pinned == 40 ? 40.0 : (before ? 60.0 : 0.0)),
-            (400.0, 9, pinned == 40 ? 40.0 : (before ? 60.0 : 40.0)),
+            // than the row, its end shows at the viewport's end.
+            (1200.0, 26, pinned == 40 ? 40.0 : 60.0),
+            (400.0, 9, pinned == 40 ? 40.0 : 60.0),
           ]) {
             testWidgets('$pinned px pinned ${before ? 'before the list' : 'by '
                           'the list'}, scrolled $from, row $to: the row shows '
@@ -1446,6 +1443,62 @@ void main() {
     });
   });
   group('mz_table_navigation_widget_cells_test', () {
+    testWidgets('Escape closes the menu of a widget cell, then returns to the '
+        'cell', (tester) async {
+      final menus = [MenuController(), MenuController()];
+      final controller = MzTableController();
+      addTearDown(controller.dispose);
+      var left = 0;
+      await pumpKeys(
+        tester,
+        CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () => left++,
+          },
+          child: MzTable.builder(
+            rowCount: 2,
+            rowKey: (i) => i,
+            controller: controller,
+            navigation: const MzTableNavigation.cells(),
+            columns: [
+              MzColumn(
+                id: 'action',
+                width: const MzColumnWidth.fixed(120),
+                cellBuilder: (_, at) => RawMenuAnchor(
+                  controller: menus[at.row],
+                  overlayBuilder: (_, _) => const Focus(child: Text('Item')),
+                  builder: (_, menu, _) => TextButton(
+                    onPressed: menu.open,
+                    child: Text('More ${at.row}'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await key(tester, LogicalKeyboardKey.tab);
+      await key(tester, LogicalKeyboardKey.arrowDown);
+      final cell = FocusManager.instance.primaryFocus;
+      final row = controller.cursor.value!.row;
+      await key(tester, LogicalKeyboardKey.enter);
+      final button = Focus.of(tester.element(find.text('More $row')));
+      expect(button.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(find.text('Item'))).requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Item'), findsNothing);
+      expect(button.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, cell);
+      expect(left, 0);
+    });
+
     testWidgets('Enter on a focused widget cell focuses its button, Escape '
         'returns', (tester) async {
       _s9Pressed.clear();

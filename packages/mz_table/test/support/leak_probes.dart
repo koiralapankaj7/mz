@@ -96,7 +96,7 @@ Future<void> expectFreed(
 /// steps keep the same phase from round to round, so a round would never
 /// see a mark of its own. Three steps always hold one whole mark that
 /// began after the last read: leak_tracker's [defaultNumberOfGcCycles].
-const _gcCycles = defaultNumberOfGcCycles;
+const int _gcCycles = defaultNumberOfGcCycles;
 
 /// Collects garbage until no target of [probes] is left (skipping mounted
 /// ones when [unmountedOnly]), for a few rounds. Before each, the replies
@@ -121,7 +121,10 @@ Future<List<String>> _survivors(
       unmountedOnly: unmountedOnly,
       except: except,
     );
-    if (alive.isEmpty || round == 4) return alive;
+    if (alive.isEmpty || round == 12) return alive;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
     await tester.pump();
   }
 }

@@ -286,8 +286,12 @@ enum ActionEvent {
 
 /// The selection a table of an action has.
 enum ActionSelection {
-  /// Rows, Ctrl+A selects every row (keyed cases only).
+  /// Rows, Ctrl+A lists the rows it ticks (keyed cases only).
   rows,
+
+  /// Rows, Ctrl+A selects every row of the query and reads none
+  /// (`MzSelectAllScope.all`; keyed cases only).
+  every,
 
   /// A cell range (Shift+arrows, Ctrl+A selects every cell).
   range,
@@ -420,6 +424,7 @@ final selectionActions = <MatrixAction>[
   MatrixAction(
     'ctrl+a (rows)',
     fires: ActionEvent.rowSelection,
+    selection: ActionSelection.every,
     needsKeys: true,
     setUp: _clicked,
     run: (tester, table) => ctrl(tester, LogicalKeyboardKey.keyA),
@@ -471,6 +476,16 @@ final dataActions = <MatrixAction>[
     run: (tester, table) async =>
         table.host.update(() => table.entries = table.inserted()),
     budget: const ActionBudget(reads: 11, layouts: 4, paints: 7.25),
+  ),
+  MatrixAction(
+    'move the first row to the end',
+    fires: ActionEvent.rowsChanged,
+    setUp: _clicked,
+    run: (tester, table) async =>
+        table.host.update(() => table.entries = table.movedToEnd()),
+    // Every row on screen is one place up; a table without a key index finds
+    // each anew.
+    budget: const ActionBudget(reads: 7, rowBuilds: 0, layouts: 3, paints: 2.5),
   ),
   MatrixAction(
     'remove the focused row',
@@ -680,6 +695,10 @@ abstract class ActionTable {
   /// grouped).
   List<Object> inserted();
 
+  /// [entries] with the first data row last: the group rows below it move,
+  /// while the number of rows stays.
+  List<Object> movedToEnd();
+
   /// [entries] without the row at [index].
   List<Object> withoutRowAt(int index);
 
@@ -687,6 +706,10 @@ abstract class ActionTable {
   /// rows left out), reported as a data layer with a change log reports
   /// it: its rows removed when it collapses, inserted when it opens.
   void showFirstGroup({required bool collapsed});
+
+  /// Expects that the table has every row of [entries] as what it is: a group
+  /// row as a header, any other as an item.
+  void expectRowKinds(WidgetTester tester, {required String reason});
 
   Widget build(BuildContext context, HostState host);
 }
@@ -808,8 +831,11 @@ Future<(ActionCost, int)> measureAction(
     contains(action.fires),
     reason: '${action.name} @ $actionCase fired no ${action.fires.name}',
   );
+  final reads = table.calls.total;
+  // A cost says nothing of a table that goes on with the rows it had.
+  table.expectRowKinds(tester, reason: '${action.name} @ $actionCase');
   final cost = ActionCost(
-    reads: table.calls.total,
+    reads: reads,
     rowBuilds: probe.rowBuildItems.where((item) => item != null).length,
     layouts: probe.layouts,
     paints: probe.paints,
@@ -890,7 +916,7 @@ void actionCostTests(
                   elements: visible.elements,
                 )
               : visible;
-          // ignore: avoid_print
+          // ignore: avoid_print, the numbers are the result
           print(
             'ACTION COST ${action.name} @ $actionCase: $cost (shown $shown)',
           );

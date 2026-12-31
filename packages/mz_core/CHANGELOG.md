@@ -1,5 +1,200 @@
 # Changelog
 
+## 3.0.0
+
+### Breaking changes
+
+**Events**
+
+- `EventManager` is no longer a `Controller`. It never notified its listeners.
+  Listen to `manager.operations`, to an event (`BaseEvent.listen`) or to the
+  manager's `EventLogger`.
+- An event failure that nobody received is reported once to the new
+  `BaseError.onError`, which prints it (`BaseError.presentError`) unless you
+  replace it, as `FlutterError.onError` does. It no longer surfaces as an
+  uncaught zone error. The dartdoc of `BaseError.onError` lists what counts as
+  receiving a failure.
+- A canceled or timed out event no longer holds back the next event of its key or
+  queue until its action ends, and `maxConcurrency` does not count it. Dart cannot
+  abort the action, so it can run beside the next one;
+  `EventManager.physicalActionCount` counts it until it ends. This was what
+  `releaseSlotOnTimeout` and `releaseSlotOnCancel` asked for: remove them.
+- `UndoRedoManager.undo` and `redo` no longer fail while events run. They wait for
+  the undoable events that were added before them and for the undos and redos
+  before them, and undoable events that are added later wait for them, also in a
+  batch. Other events go on, but in a `Sequential` queue, and for the same key of
+  a `Keyed` one, what was added after a waiting event keeps its place behind it.
+  An undoable event must not await an undo. This was what
+  `UndoRedoManager(queueOperations: true)` asked for: remove it.
+- What a `BatchEvent` has done is one step to undo, also when it failed or was
+  canceled half-way, not one step per event.
+- The events of a `BatchEvent` run as they would on their own. Canceling one of
+  them, or its token, ends it with the result `null`, and one that already runs in
+  a manager is waited for, not run twice. They end with their batch: canceled when
+  it is canceled or times out, and when it fails before they started. A batch that
+  its `retryPolicy` runs again leaves out what has succeeded, and
+  `BatchError.onRetry` leaves out what was canceled too. `BatchEvent.buildAction`
+  throws outside of a manager.
+- A `RateLimited` manager counts the events of the last `window` at any moment. It
+  used to count from fixed starting points, so twice as many could run around one
+  of them.
+- `OptimisticEvent<T>` is now `OptimisticEvent<T, K, V>` and keeps its values in an
+  `OptimisticLedger<K, V>`, which all events that write the same values share. What
+  an event shows after a failure, a timeout or a cancel is the value the server is
+  known to hold, and no longer a copy the event made before, so an older save that
+  fails late does not undo a newer one. Saves of one `scopeOf`, such as the cells of
+  a row, go out one after the other, in every `ExecutionMode` and whatever their
+  priority. A reply that arrives after a timeout or a cancel still counts. When
+  `show` throws for the values of an event, nothing is sent and the event fails as
+  when its call does. Refused values that an event keeps on screen go back when its
+  operation is dismissed (`OperationTracker.dismissKey`), and the operation is
+  failed again when its retry is canceled. To migrate:
+
+  | Before | Now |
+  |---|---|
+  | `applyOptimistic(manager)` | `values`, `read(key)` and `show(values)` |
+  | `commit(manager)` | `commit(manager, write)`: send `write.values` |
+  | `rollback(manager, snapshot, error)` | `show(values)`, which gets the values to go back to, and `onFailed(manager, error)`; override `showRefused` to tell these calls of `show` apart |
+  | writing the reply in `onConfirmed` | `returned(result)` |
+  | `isOptimisticApplied`, `isSuperseded` | the records of the `ledger` |
+  | `copyOptimisticStateTo(clone)` in `cloneForRetry` | nothing: a clone goes on with the write by itself |
+
+**State and listeners**
+
+- `Controller.notifyListeners` has no `debugKey` any more, and the classes of
+  `EventState` are final.
+- `mz_core.dart` exports `MzListenable` and `MzValueListenable`, no longer
+  `Listenable` and `ValueListenable`, which collided with the classes of Flutter.
+  The README shows how a Flutter widget listens to a controller.
+
+**Logging**
+
+- `LogSanitizer` masks every key that contains the name of a secret
+  (`userPassword`, `x-api-key`), also in `key=value`, `key: value` and JSON text
+  inside messages, with a mask of a fixed length. Pass `sensitiveFields` to replace
+  the names; `LogSanitizer.defaultSensitiveFields` holds the default ones.
+- `JsonOutput` writes no colors unless you pass `colorize: true`, so that its
+  default output is valid JSON.
+- `EventLogTracking.completeTrackedEventGroup` returns whether the output wrote the
+  group. `MZLogger.completeGroup` and `logEntry` return `false` as well when the
+  output fails.
+
+### Added
+
+- `OptimisticLedger`, the record of values shown before the server has stored them:
+  what to show and what to mark as saving or failed, whatever order the replies
+  arrive in. `onSettled` tells what became of each value: stored, or refused or
+  given up under a newer one or as what the server holds already, and refused after
+  all when the answer to one that was given up comes late. `rename` is for a ledger
+  whose keys get other names while writes are under way; with `scopes` it costs the
+  values of those scopes only.
+- `BaseEvent.keylessLane`: an event without a key waits for the earlier events of its
+  lane only, not for every other event without a key.
+- `EventManager.detachLedger`: detaches active, queued, and future
+  `OptimisticEvent`s of an `OptimisticLedger` from `operations` and frees their
+  public `concurrencyKey` lanes while keeping those saves running in their
+  original order, retry policy, timeouts, pauses, cancellations, and
+  cross-event waits.
+- `OperationTracker.changeLedger`, for an application that writes to the ledger of
+  its events by itself: the operations of its failed saves stay in step with it.
+- `LogOutput.isBuffered`. An event failure that only reached a buffered output
+  (queued or file) or a logger with `AsyncLogProcessing` also goes to
+  `BaseError.onError`, because it can still be lost there.
+- `BaseError.toJson()`.
+- `MZLogger` has two new methods for subclasses: `hasOpenLogGroup` and
+  `endLogGroup`, which ends the group of an event in place of `completeGroup`.
+- `EventLogger` takes `onError`.
+- `retryDelay` and `droppedCount` of `BufferedFileOutput` and
+  `RotatingFileOutput`: how long to wait before a failed write is tried again, and
+  how many entries were given up.
+
+### Changed
+
+**Events**
+
+- An event added with `onDone` starts as fast as one without: two to three times as
+  fast as before when its action is synchronous.
+- Thousands of listeners on a controller, queued events with a priority and keyed
+  events are added and removed without a walk through all others.
+- The key of an event (`concurrencyKey`) is read once, as the event is accepted.
+  So is the priority of queued work (`EventQueueWork.priority`).
+- A long queue of events with one busy key takes time in proportion to its events:
+  10,000 of them ran in 23 seconds, now in 0.1.
+- An event of a batch that never started counts as failed when the batch fails. A
+  batch inside a batch goes on where it stopped when the outer one runs again, and a
+  save that was stored after its timeout is not sent once more.
+- Listeners of `EventManager.operations` hear of an event once it has its place, so
+  what they add cannot get between the events of a batch.
+
+**Logging**
+
+- `LogSanitizer` also masks
+  - the value of an option in a printed list of arguments (`[login, --password, x]`),
+    the value of a name behind an option or `Bearer` (`Bearer token: x`), and what an
+    option reads from the input (`--password-stdin <<< x`, `<<EOF`) or from `<(…)`,
+  - values of names such as `password?`, `{{password}}` and `password (bob, admin)`,
+    and of names behind an escaped line break (`"ok\npin: x"`),
+  - values joined from several strings, strings in triple quotes, quoted values with a
+    doubled quote in them that go on over several lines, and what a shell command
+    inside a value holds over several lines (`PASSWORD=$(cat <<EOF`),
+  - YAML blocks and lists, the whole value behind a YAML tag or anchor, and what
+    stands below a YAML comment, tag or anchor or below a line such as
+    `token at 10:41:07:`.
+
+  In JSON inside a JSON string it masks the value only. An IPv6 address in a URL and a
+  position in a source file (`token.dart:12:5`) stay readable beside a sensitive name.
+  Its work grows with the length of the text only, whatever the text holds.
+- `QueuedLogOutput` and the file outputs write an entry as soon as their destination
+  is free, and a `fatal` one at once; what arrives meanwhile is the next batch. Pass
+  `flushInterval` to wait for larger batches. A destination that fails for a while is
+  tried again by itself, with growing pauses of up to 30 seconds, and `onError` hears
+  of every failed try. While a file cannot be written, its output keeps the newest
+  10,000 entries. `retryDelay: null` waits for the next flush instead.
+- An entry is written whatever its values are: errors, dates, enums, infinite numbers,
+  objects that contain themselves, and values whose `toString` or `toJson` throws.
+  Such a value also no longer fails the event that logs it.
+- Text output holds the name, the id and the metadata of an entry.
+- An error in a `filter`, an `observer` or an output of a logger goes to its `onError`,
+  not to the code that logs.
+- An `EventLogger` with `AsyncLogProcessing` writes each event with all its entries,
+  also a delayed one, and `close()` completes when all that was accepted is written. An
+  entry that arrives after its group has expired is written without the group.
+- `RotatingFileOutput` creates the folders of its file.
+
+### Fixed
+
+- `UndoRedoManager` no longer copies the entire undo stack on every
+  `UndoableEvent` run, `ListMZX.replaceAll` runs in O(N + M) via `HashMap`, and
+  `EventManager.addEventStream` avoids wrapping synchronous event results in
+  extra `Future.value` allocations.
+- An `OptimisticEvent` that was canceled as its batch failed: trying the batch again
+  wrote its values over what later events had stored.
+- An operation that stayed failed, with nothing left to dismiss or to try again, when
+  another event had taken the place of its refused value. Dismissing it dropped the
+  refused value of an earlier event too, and left the value of one under way hidden.
+- `OptimisticLedger.onSettled` is told again when a value that timed out under a
+  newer one is refused after all, and `OptimisticEvent.showRefused` is called for a
+  late refusal.
+- `UndoableEvent.captureState` ran again on a retry of an event, after its failed
+  attempt can have changed the state: when it is retried by hand, by its batch, and on
+  the first retry in a manager without an undo history.
+- An undoable event that is added again while it is on the undo stack keeps the state
+  it captured first.
+- `undo()` and `redo()` complete with their count also when
+  `UndoHistoryStore.onChanged` throws.
+- A resumed event of a `Concurrent` or `Keyed` manager did not start before another
+  running event ended.
+- An operation that is canceled as it starts no longer runs.
+- The operation of a retry that a full queue drops stays failed, so that it can be
+  tried again.
+- Event handlers (`onDone`, `onError`) did not run when a listener of the event or its
+  logger threw.
+- Event failures were lost when the logger was disabled, filtered them out or failed
+  itself, when the event had a key, or when the log was sanitized.
+- `LogSanitizer.sanitizeJson` keeps every entry when masked keys are the same.
+- `MemoizationCache` and `Memoizer` keep the last good value when a refresh fails, also
+  when several of them overlap.
+
 ## 2.1.0
 
 - **Keyed execution mode (`Keyed` / `ExecutionMode.keyed`) & `KeyConflictPolicy`**:

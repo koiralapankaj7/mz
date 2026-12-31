@@ -7,6 +7,8 @@
 /// @docImport 'filter_manager.dart';
 library;
 
+import 'dart:collection';
+
 import 'package:meta/meta.dart';
 
 import 'sort_manager.dart' show compareSortValues;
@@ -341,10 +343,26 @@ final class ValueBlankFilter extends ValueFilter {
   String toString() => blank ? 'ValueFilter.blank()' : 'ValueFilter.notBlank()';
 }
 
+/// Whether [a] and [b] are one entry in a list of values: `==`, and NaN is one
+/// too.
+@internal
+bool isSameValue(Object? a, Object? b) =>
+    a == b || a is double && b is double && a.isNaN && b.isNaN;
+
+/// The hash code that goes with [isSameValue].
+@internal
+int valueHash(Object? value) =>
+    value is double && value.isNaN ? 0 : value.hashCode;
+
 /// A [ValueFilter] matching membership in a fixed set of [values].
 final class ValueSetFilter extends ValueFilter {
   /// Creates a [ValueSetFilter] matching any value contained in [values].
-  ValueSetFilter(Set<Object?> values) : values = Set.unmodifiable(values);
+  ///
+  /// Values are compared with `==`, and NaN equals NaN.
+  ValueSetFilter(Set<Object?> values)
+    : values = UnmodifiableSetView(
+        LinkedHashSet(equals: isSameValue, hashCode: valueHash)..addAll(values),
+      );
 
   /// Unmodifiable set of accepted values.
   final Set<Object?> values;
@@ -366,7 +384,7 @@ final class ValueSetFilter extends ValueFilter {
       other.values.containsAll(values);
 
   @override
-  int get hashCode => Object.hashAllUnordered(values);
+  int get hashCode => Object.hashAllUnordered(values.map(valueHash));
 
   @override
   String toString() => 'ValueFilter.values($values)';
@@ -677,17 +695,20 @@ abstract final class ValueFilterParser {
   /// Parses date filter expression [input] into a [ValueFilter], or returns
   /// `null` when [input] is blank.
   ///
-  /// Uses [parse] to decode individual dates (defaulting to [DateTime.tryParse]
-  /// when `null`) and normalizes parsed dates to calendar days. Throws a
-  /// [FormatException] when an operand cannot be parsed.
+  /// Uses [parse] to decode individual dates (defaulting to the ISO 8601 dates
+  /// that [DateTime.tryParse] reads when `null`) and normalizes parsed dates to
+  /// calendar days. Throws a [FormatException] when an operand cannot be parsed
+  /// or, without [parse], names a day that does not exist, such as
+  /// `2026-02-30`.
   static ValueFilter? date(
     String input, {
     DateTime? Function(String text)? parse,
   }) => _parse(input, (text) {
     final date =
-        (parse ?? DateTime.tryParse)(text) ??
+        (parse ?? readIsoDate)(text) ??
         (throw FormatException('Not a date: $text'));
-    return DateTime(date.year, date.month, date.day);
+    return _localCalendarDay(date) ??
+        (throw FormatException('Not a date: $text'));
   });
 
   /// Formats [filter] back into filter-box text (the inverse of [text],
@@ -786,6 +807,8 @@ abstract final class ValueFilterParser {
 /// Returns the sorted distinct values extracted by [valueOf] from [items], or
 /// `null` when more than [limit] distinct values exist.
 ///
+/// Values are compared with `==`, and NaN equals NaN.
+///
 /// Sorts values case-sensitively via [compareSortValues]. [limit] defaults to
 /// `200`. For per-value counts, see [FilterManager.countValues].
 List<Object?>? distinctValues<T>(
@@ -793,7 +816,10 @@ List<Object?>? distinctValues<T>(
   Object? Function(T item) valueOf, {
   int limit = 200,
 }) {
-  final distinct = <Object?>{};
+  final distinct = LinkedHashSet<Object?>(
+    equals: isSameValue,
+    hashCode: valueHash,
+  );
   for (final item in items) {
     distinct.add(valueOf(item));
     if (distinct.length > limit) return null;
@@ -822,6 +848,73 @@ int? compareToOperand(Object value, Object operand) {
     return value.compareTo(operand);
   }
   return null;
+}
+
+final RegExp _isoDay = RegExp(
+  r'^([+-]?\d{4,6})-?(\d\d)-?(\d\d)(?:[T ](\d\d))?',
+);
+
+const int _maxDateTimeDayNumber = 100000000;
+
+int _daysInMonth(int year, int month) => switch (month) {
+  4 || 6 || 9 || 11 => 30,
+  2 => year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28,
+  _ => 31,
+};
+
+// Normalizes date to local midnight, returning null when that calendar day
+// falls outside the local representable range of DateTime at the ±100,000,000
+// day endpoints.
+DateTime? _localCalendarDay(DateTime date) {
+  final dayNumber = civilDayNumber(date.year, date.month, date.day);
+  if (dayNumber.abs() < _maxDateTimeDayNumber) {
+    return DateTime(date.year, date.month, date.day);
+  }
+  if (dayNumber == _maxDateTimeDayNumber) {
+    return DateTime.tryParse('+275760-09-13');
+  }
+  if (dayNumber == -_maxDateTimeDayNumber) {
+    return DateTime.tryParse('-271821-04-20');
+  }
+  return null;
+}
+
+/// Returns the date [text] holds in ISO 8601, or `null`.
+///
+/// Unlike [DateTime.tryParse], which counts on from a day or an hour that does
+/// not exist (2026-02-30 is 2 March to it), it reads no date in such a text.
+@internal
+DateTime? readIsoDate(String text) {
+  final parsed = DateTime.tryParse(text);
+  if (parsed == null) return null;
+  final parts = _isoDay.firstMatch(text);
+  if (parts == null) return null;
+  int at(int group) => int.parse(parts.group(group) ?? '0');
+  final year = at(1);
+  final month = at(2);
+  final dayOfMonth = at(3);
+  final hour = at(4);
+  // Dart's DateTime spans -271821-04-20 to +275760-09-13 UTC (±100,000,000
+  // days). Validate calendar and range bounds explicitly so out-of-range
+  // 6-digit years (which can wrap on 64-bit VMs) and boundary offsets never
+  // pass or throw ArgumentError.
+  if (year < -271821 ||
+      year > 275760 ||
+      month < 1 ||
+      month > 12 ||
+      dayOfMonth < 1 ||
+      dayOfMonth > _daysInMonth(year, month) ||
+      hour < 0 ||
+      hour > 23) {
+    return null;
+  }
+  final dayNumber = civilDayNumber(year, month, dayOfMonth);
+  if (dayNumber < -_maxDateTimeDayNumber ||
+      dayNumber > _maxDateTimeDayNumber ||
+      (dayNumber == _maxDateTimeDayNumber && hour > 0)) {
+    return null;
+  }
+  return parsed;
 }
 
 /// Returns whether [date] has a zero time-of-day component (calendar date).
@@ -935,9 +1028,10 @@ bool _endsWithAsciiIgnoreCase(String haystack, String needleLower) {
 }
 
 // Normalizes a date range read from legacy JSON where a day's end was written
-// as 23:59:59.999999 into a calendar-date bound or equals filter.
+// as 23:59:59.999999 local time into a calendar-date bound or equals filter.
 ValueFilter _dateRange(DateTime? min, DateTime? max) {
   if (max == null ||
+      max.isUtc ||
       max.hour != 23 ||
       max.minute != 59 ||
       max.second != 59 ||

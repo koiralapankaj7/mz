@@ -169,6 +169,8 @@ import '../core/query_string.dart';
 export '../core/core.dart'
     show ChangeListenable, ChangeListener, TransformSource;
 
+const Object _unset = Object();
+
 /// {@template mz_collection.sort_identifier}
 /// A function type that extracts a comparable value from an item.
 ///
@@ -299,14 +301,16 @@ class SortValue<T> {
   const SortValue({
     required this.id,
     required this.value,
-    this.label,
-  });
+    String? label,
+  }) : label = label ?? id;
 
   /// Unique identifier for this sort value.
   final String id;
 
-  /// Optional display label.
-  final String? label;
+  /// Display label for UI presentation.
+  ///
+  /// Defaults to [id] when not specified or `null`.
+  final String label;
 
   /// Function to extract the comparable value from an item.
   final Comparable<dynamic>? Function(T item) value;
@@ -329,6 +333,10 @@ class SortValue<T> {
 /// "date") with a type-safe value extractor. Sort options can be mutable
 /// (tracking their own sort order) or used with [SortManager] for
 /// centralized state management.
+///
+/// An option holds its state, the [sortOrder], as a `ScrollController` holds
+/// its offset. Make one for each [SortManager] or controller: those that share
+/// an option turn round together.
 ///
 /// ## Architecture
 ///
@@ -405,6 +413,8 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
     SortOrder? sortOrder,
     TransformSource source,
     bool enabled,
+    bool nullsLast,
+    bool caseSensitive,
   }) = ValueSortOption<T, SortBy>;
 
   /// Creates a sort option using multiple comparable values.
@@ -428,6 +438,8 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
     SortOrder? sortOrder,
     TransformSource source,
     bool enabled,
+    bool nullsLast,
+    bool caseSensitive,
   }) = ComparableSortOption<T>;
 
   /// Creates a sort option using a custom comparator.
@@ -483,17 +495,20 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
     SortOrder? sortOrder,
     TransformSource source,
     bool enabled,
+    bool nullsLast,
+    bool caseSensitive,
   }) = CustomSortOption<T>;
 
   SortOption._({
     required this.id,
-    this.label,
+    String? label,
     this.enabled = true,
     this.source = TransformSource.local,
     this.nullsLast = false,
     this.caseSensitive = false,
     SortOrder? sortOrder,
-  }) : _sortOrder = sortOrder ?? SortOrder.ascending;
+  }) : label = label ?? id,
+       _sortOrder = sortOrder ?? SortOrder.ascending;
 
   /// Whether `null` values sort after non-`null` values when ascending (and
   /// before them when descending).
@@ -518,10 +533,10 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
   /// Used in API sort strings and for option lookup.
   final String id;
 
-  /// Optional display label for UI presentation.
+  /// Display label for UI presentation.
   ///
-  /// If `null`, the [id] can be used as a fallback.
-  final String? label;
+  /// Defaults to [id] when not specified or `null`.
+  final String label;
 
   /// Whether this sort option is enabled.
   final bool enabled;
@@ -604,9 +619,12 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
   Object? sortKeyOf(T item) => null;
 
   /// Creates a copy of this option with optional overrides.
+  ///
+  /// Pass `null` explicitly for [label] to reset it to [id]; omit it to
+  /// preserve the existing value.
   SortOption<T, SortBy> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,
@@ -716,7 +734,7 @@ class ValueSortOption<T, SortBy> extends SortOption<T, SortBy> {
   @override
   SortOption<T, SortBy> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,
@@ -724,7 +742,7 @@ class ValueSortOption<T, SortBy> extends SortOption<T, SortBy> {
   }) {
     return ValueSortOption<T, SortBy>(
       id: id ?? this.id,
-      label: label ?? this.label,
+      label: identical(label, _unset) ? this.label : label as String?,
       sortOrder: sortOrder ?? this.sortOrder,
       source: source ?? this.source,
       nullsLast: nullsLast,
@@ -827,7 +845,7 @@ class ComparableSortOption<T> extends SortOption<T, Never> {
   @override
   SortOption<T, Never> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,
@@ -835,7 +853,7 @@ class ComparableSortOption<T> extends SortOption<T, Never> {
   }) {
     return ComparableSortOption<T>(
       id: id ?? this.id,
-      label: label ?? this.label,
+      label: identical(label, _unset) ? this.label : label as String?,
       sortOrder: sortOrder ?? this.sortOrder,
       source: source ?? this.source,
       nullsLast: nullsLast,
@@ -979,25 +997,27 @@ class ComparatorSortOption<T> extends SortOption<T, Never> {
   @override
   SortOption<T, Never> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,
     SortComparator<T>? comparator,
     String? secondaryId,
     SortOrder? secondarySortOrder,
-    SortComparator<T>? secondaryComparator,
+    Object? secondaryComparator = _unset,
   }) {
     return ComparatorSortOption<T>(
       id: id ?? this.id,
-      label: label ?? this.label,
+      label: identical(label, _unset) ? this.label : label as String?,
       sortOrder: sortOrder ?? this.sortOrder,
       source: source ?? this.source,
       enabled: enabled ?? this.enabled,
       comparator: comparator ?? this.comparator,
       secondaryId: secondaryId ?? this.secondaryId,
       secondarySortOrder: secondarySortOrder ?? this.secondarySortOrder,
-      secondaryComparator: secondaryComparator ?? this.secondaryComparator,
+      secondaryComparator: identical(secondaryComparator, _unset)
+          ? this.secondaryComparator
+          : secondaryComparator as SortComparator<T>?,
     );
   }
 
@@ -1142,7 +1162,7 @@ class CustomSortOption<T> extends SortOption<T, Never> {
   @override
   SortOption<T, Never> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,
@@ -1151,7 +1171,7 @@ class CustomSortOption<T> extends SortOption<T, Never> {
   }) {
     return CustomSortOption<T>(
       id: id ?? this.id,
-      label: label ?? this.label,
+      label: identical(label, _unset) ? this.label : label as String?,
       sortOrder: sortOrder ?? this.sortOrder,
       source: source ?? this.source,
       nullsLast: nullsLast,
@@ -1184,9 +1204,22 @@ class _NoSort extends SortOption<Never, Never> {
   _NoSort() : super._(id: '', label: null, enabled: false);
 
   @override
-  set sortOrder(SortOrder value) {
-    ensureActive();
-  }
+  set sortOrder(SortOrder value) {}
+
+  @override
+  void silentUpdate(SortOrder? value) {}
+
+  @override
+  void toggle({bool triState = true}) {}
+
+  @override
+  void addListener(ChangeListener listener) {}
+
+  @override
+  void dispose() {}
+
+  @override
+  void close() {}
 
   @override
   int compare(Object? a, Object? b) => 0;
@@ -1194,7 +1227,7 @@ class _NoSort extends SortOption<Never, Never> {
   @override
   SortOption<Never, Never> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,
@@ -1347,11 +1380,20 @@ class SortManager<T> with ChangeListenable {
     this.onSortChanged,
   }) {
     if (options == null) return;
+    SortOption<T, dynamic>? initial;
     for (final (index, option) in options.indexed) {
       _options[option.id] = option;
       if (index == currentOptionIndex) {
-        setCurrent(option, silent: true);
+        initial = option;
       }
+    }
+    if (initial != null) {
+      add(
+        _options[initial.id]!,
+        reset: true,
+        order: initial.sortOrder,
+        silent: true,
+      );
     }
   }
 
@@ -1522,8 +1564,12 @@ class SortManager<T> with ChangeListenable {
     }
 
     // Add to registry and chain
-    _options.putIfAbsent(option.id, () => option);
-    if (order != null) option.silentUpdate(order);
+    _options[option.id] = option;
+    if (order != null) {
+      option.silentUpdate(order);
+    } else if (reset && option.sortOrder.isNone) {
+      option.silentUpdate(SortOrder.ascending);
+    }
     _activeSorts.add(option);
     _addOptionListener(option);
     if (!silent) {
@@ -1930,8 +1976,10 @@ class SortManager<T> with ChangeListenable {
     for (var i = 0; i < n; i++) {
       order[i] = i;
     }
+    _insertionSortRuns(order, values, n, _insertionRunWidth);
+    if (!await keepGoing()) return null;
     var buffer = Int32List(n);
-    for (var width = 1; width < n; width *= 2) {
+    for (var width = _insertionRunWidth; width < n; width *= 2) {
       _mergePass(order, buffer, values, width);
       final swap = order;
       order = buffer;
@@ -2015,10 +2063,12 @@ class SortManager<T> with ChangeListenable {
   SortSnapshot captureState() {
     // Sorts in the chain without an order are kept too, so restoring the
     // snapshot keeps them in the chain.
-    return SortSnapshot._([
-      for (final option in _activeSorts)
-        SortEntry(id: option.id, order: option.sortOrder),
-    ]);
+    return SortSnapshot._(
+      List<SortEntry>.unmodifiable([
+        for (final option in _activeSorts)
+          SortEntry(id: option.id, order: option.sortOrder),
+      ]),
+    );
   }
 
   /// Restores sort state from a [SortSnapshot].
@@ -2598,8 +2648,8 @@ int _sortKind(Object value) => switch (value) {
 /// Compares two lists of sort values element by element with
 /// [compareSortValues], in ascending order; the first difference decides.
 ///
-/// Only the elements both lists have are compared: lists equal over that
-/// length compare as equal.
+/// When one list is a prefix of the other, the shorter list compares less than
+/// the longer list, preserving a strict transitive total order.
 int compareSortValueLists(
   List<Object?> a,
   List<Object?> b, {
@@ -2616,7 +2666,7 @@ int compareSortValueLists(
     );
     if (result != 0) return result;
   }
-  return 0;
+  return a.length.compareTo(b.length);
 }
 
 /// Compares [a] and [b] by the rule of [ComparatorSortOption]: with
@@ -2824,14 +2874,16 @@ class SortSnapshot {
     }
 
     final entries = <SortEntry>[];
-    final pairs = sortValue.split(',');
-    for (final pair in pairs) {
-      final parts = pair.split(':');
-      final id = decodeQueryPart(parts[0]);
-      if (id == null) continue;
-      final orderCode = parts.length > 1 ? parts[1] : 'asc';
-      final order = SortEntry._parseOrder(orderCode);
-      entries.add(SortEntry(id: id, order: order));
+    for (final pair in readQueryList(sortValue).nonNulls) {
+      final colon = pair.lastIndexOf(':');
+      entries.add(
+        colon < 0
+            ? SortEntry(id: pair, order: SortOrder.ascending)
+            : SortEntry(
+                id: pair.substring(0, colon),
+                order: SortEntry._parseOrder(pair.substring(colon + 1)),
+              ),
+      );
     }
 
     return SortSnapshot._(List.unmodifiable(entries));
@@ -2870,10 +2922,8 @@ class SortSnapshot {
   String toQueryString() {
     if (_entries.isEmpty) return '';
 
-    final sortParts = _entries.map(
-      (e) => '${Uri.encodeComponent(e.id)}:${e.order.code}',
-    );
-    return 'sort=${sortParts.join(',')}';
+    final sorts = _entries.map((e) => '${e.id}:${e.order.code}');
+    return 'sort=${writeQueryList(sorts)}';
   }
 
   @override

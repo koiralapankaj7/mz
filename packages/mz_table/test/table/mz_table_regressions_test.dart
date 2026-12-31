@@ -2,14 +2,13 @@ import 'dart:async';
 import 'dart:ui' show CheckedState;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
-import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/columns/mz_column_reordering.dart';
 import 'package:mz_table/src/header/mz_header_drag.dart';
@@ -21,6 +20,8 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
+
+import '../support/table_harness.dart' show columnsOf;
 
 void main() {
   testWidgets(
@@ -2914,7 +2915,7 @@ void main() {
         // Header 'a' sits after the checkbox column (44px wide).
         await tester.tapAt(const Offset(90, 20));
         await tester.pumpAndSettle();
-        expect(controller.range.columns, contains('a'));
+        expect(columnsOf(controller.range), contains('a'));
       },
     );
 
@@ -3036,7 +3037,7 @@ void main() {
         // Tap header 'a' to select column 'a' (cursor stays null).
         await tester.tapAt(const Offset(75, 20));
         await tester.pumpAndSettle();
-        expect(controller.range.columns, {'a'});
+        expect(columnsOf(controller.range), {'a'});
 
         await tester.tapAt(
           const Offset(75, 60),
@@ -3049,9 +3050,7 @@ void main() {
 
         // Individual cell selection also copies cleanly.
         copiedText = null;
-        controller.range
-          ..clear()
-          ..selectCell(1, 'b');
+        controller.range.startRange(1, 'b');
         await tester.pumpAndSettle();
         await tester.tapAt(
           const Offset(200, 100),
@@ -3292,7 +3291,10 @@ void main() {
                     ),
                   ],
                   gestures: MzTableGestures(
-                    onRowTap: (d) => rowTaps.add(d.index),
+                    onRowTap: (d) {
+                      rowTaps.add(d.index);
+                      return .forwarded;
+                    },
                   ),
                   contextMenuBuilder: (_, d) {
                     menuCalls.add(d.index);
@@ -3381,7 +3383,7 @@ void main() {
         );
         await tester.tapAt(const Offset(50, 20));
         await tester.pumpAndSettle();
-        expect(controller.range.columns, equals({'a'}));
+        expect(columnsOf(controller.range), equals({'a'}));
       },
     );
 
@@ -4605,8 +4607,14 @@ void main() {
                   rowCount: 3,
                   rowKey: (i) => 'r$i',
                   gestures: MzTableGestures(
-                    onRowSecondaryTap: (d) => secondaryTaps.add(d.index),
-                    onRowLongPress: (d) => longPresses.add(d.index),
+                    onRowSecondaryTap: (d) {
+                      secondaryTaps.add(d.index);
+                      return .forwarded;
+                    },
+                    onRowLongPress: (d) {
+                      longPresses.add(d.index);
+                      return .forwarded;
+                    },
                   ),
                   rowSwiping: MzRowSwiping(
                     end: [
@@ -5200,7 +5208,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
 
-      expect(controller.range.isColumnSelected('locked'), isFalse);
+      expect(columnsOf(controller.range), isEmpty);
 
       // Selectable column still responds to Ctrl+Space.
       await tester.tapAt(const Offset(200, 70));
@@ -5210,7 +5218,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
 
-      expect(controller.range.isColumnSelected('normal'), isTrue);
+      expect(columnsOf(controller.range), {'normal'});
     });
 
     test(
@@ -5813,7 +5821,10 @@ void main() {
                   ),
                 ],
                 gestures: MzTableGestures(
-                  onRowSecondaryTap: (d) => delegate.removeAt(d.index),
+                  onRowSecondaryTap: (d) {
+                    delegate.removeAt(d.index);
+                    return .forwarded;
+                  },
                 ),
                 contextMenuBuilder: (_, details) => MzTableContextMenu(
                   details: details,

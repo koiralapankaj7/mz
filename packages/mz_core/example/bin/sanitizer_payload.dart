@@ -12,7 +12,7 @@ void main() {
     'values': [1, true, null],
   };
   final result = sanitizer.sanitizeJson(source);
-  if (result['message'] != 'password: ******' ||
+  if (result['message'] != 'password: ********' ||
       source['message'] != 'password: hidden') {
     throw StateError('Masking must preserve caller data');
   }

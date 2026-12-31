@@ -1,4 +1,4 @@
-// ignore_for_file: avoid_print, library_private_types_in_public_api, lines_longer_than_80_chars
+// ignore_for_file: avoid_print, library_private_types_in_public_api, lines_longer_than_80_chars, the numbers are the result
 
 import 'dart:convert' show jsonEncode;
 import 'dart:io' show Platform;
@@ -23,7 +23,7 @@ import 'package:mz_table/src/rows/mz_table_row_shape.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 
 import '../support/action_cost_budgets.dart' show ActionKeys;
-import '../support/action_table.dart' show MatrixRows;
+import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
 import '../support/cost_probe.dart';
 import '../support/counting_delegate.dart';
 import '../support/feature_cost_budgets.dart';
@@ -85,12 +85,14 @@ void main() {
         await unmount(tester);
         expect(p.rowPaints, lessThanOrEqualTo(visibleRows));
         // The rows of the cache area: Flutter's 250 px before and after.
+        // Rows occluded behind the pinned header are culled at paint, so
+        // `rowPaints` can be strictly smaller than `visibleRows`.
         final cached = cacheExtent == null
             ? 2 * (RenderAbstractViewport.defaultCacheExtent / rowH).ceil()
             : 0;
         expect(
           p.rowLayouts,
-          lessThanOrEqualTo(p.rowPaints + cached),
+          lessThanOrEqualTo(visibleRows + cached),
           reason: '$p',
         );
         expect(fitted, lessThanOrEqualTo(p.rowLayouts * 15), reason: '$p');
@@ -128,10 +130,7 @@ void main() {
           for (var i = 0; i < entries.length; i++)
             if (entries[i] case final PRow r) r.id: i,
         },
-        starts: [
-          for (var i = 0; i < entries.length; i++)
-            if (entries[i] is MzTableGroup) i,
-        ],
+        runs: matrixRunsOf(entries),
       );
       await pumpBigTable(
         tester,
@@ -154,7 +153,8 @@ void main() {
       }
       await unmount(tester);
       int avg(Iterable<int> xs) => xs.reduce((a, b) => a + b) ~/ xs.length;
-      final first = avg(kinds.take(40));
+      expect(kinds.first, 0, reason: 'the table is at that place already');
+      final first = avg(kinds.skip(1).take(40));
       final last = avg(kinds.skip(360));
       expect(last, lessThanOrEqualTo(first), reason: '$first then $last');
       // O(visible): the rows a jump shows and its cache area, a few reads
@@ -640,7 +640,7 @@ void _noop(int index) {}
 void _move(MzRowReorderEvent event) {}
 void _resize(MzColumnResizeEvent event) {}
 void _reorder(MzColumnReorderEvent event) {}
-void _rowTap(MzRowTapDetails details) {}
+MzGestureResult _rowTap(MzRowTapDetails details) => .forwarded;
 void _sort(MzSortChange change) {}
 void _rows(MzRowSelectionChange change) {}
 void _edit(MzCellEditEvent edit) {}
@@ -676,14 +676,16 @@ List<MzColumnNode> cols({
     ),
 ];
 
-final _plain = cols();
-final _wide = cols(width: const MzColumnWidth.fixed(200));
-final _tooltips = cols(tooltip: _tip);
-final _noMenu = cols(showMenu: false);
-final _resizable = cols(width: const MzColumnWidth.resizable(120));
-final _editors = cols(editable: true);
-final _widgetCells = cols(cellBuilder: true);
-final _fit = cols(fit: const MzColumnWidth.fit());
+final List<MzColumnNode> _plain = cols();
+final List<MzColumnNode> _wide = cols(width: const MzColumnWidth.fixed(200));
+final List<MzColumnNode> _tooltips = cols(tooltip: _tip);
+final List<MzColumnNode> _noMenu = cols(showMenu: false);
+final List<MzColumnNode> _resizable = cols(
+  width: const MzColumnWidth.resizable(120),
+);
+final List<MzColumnNode> _editors = cols(editable: true);
+final List<MzColumnNode> _widgetCells = cols(cellBuilder: true);
+final List<MzColumnNode> _fit = cols(fit: const MzColumnWidth.fit());
 
 class _Variant {
   _Variant(this.name, this.build, {this.horizontal = false});
@@ -726,7 +728,7 @@ Widget table({
   MzTableFooter? footer,
   MzPinBudget? budget,
   MzCellTooltips? tooltips,
-  ValueChanged<MzRowTapDetails>? onRowTap,
+  MzRowGestureCallback? onRowTap,
   MzRowDetails? rowDetails,
   bool header = true,
 }) => MzTable(
@@ -1162,18 +1164,18 @@ class _Grouped extends MzTableDelegate {
   int get rowCount => 100000;
 
   @override
-  MzTableRowKind rowKindAt(int index) => index % 10 == 0
-      ? const MzTableRowKind.group(level: 0)
-      : MzTableRowKind.row;
+  final MzTableRowRuns rowRuns = MzTableRowRuns.build((add) {
+    for (var g = 0; g < 10000; g++) {
+      add(1, kind: const MzTableRowKind.group(level: 0));
+      add(9);
+    }
+  });
 
   @override
   Object? rowKey(int index) => index;
 
   @override
   int? indexOfRowKey(Object key) => key is int ? key : null;
-
-  @override
-  int? groupRowOf(int index) => index % 10 == 0 ? null : index - index % 10;
 
   @override
   MzTableGroup? groupAt(int index) => index % 10 == 0

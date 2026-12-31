@@ -52,7 +52,6 @@ class PaginatorStatePanel extends StatelessWidget {
                 'maxOffset': p.maxOffset,
                 'isFirstOffset': p.isFirstOffset,
                 'isLastOffset': p.isLastOffset,
-                'ignoreError': p.ignoreError,
                 if (p is InfinitePaginator<Object?>) ...{
                   'hasPrev': p.hasPrev,
                   'direction': p.direction.id,

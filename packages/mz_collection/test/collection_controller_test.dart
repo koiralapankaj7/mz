@@ -6,6 +6,7 @@
 // ignore_for_file: unreachable_from_main, unnecessary_ignore
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
@@ -531,21 +532,31 @@ void main() {
       expect([for (final i in controller.items) i.id], ['a1', 'b2']);
     });
 
-    test('a loader cannot be added or removed', () {
-      final plain = CollectionController<TestItem>(keyOf: (item) => item.id);
-      addTearDown(plain.dispose);
-      expect(
-        () =>
-            plain.dataLoader = (request) async =>
-                const PageResponse<TestItem>(items: []),
-        throwsStateError,
-      );
-      final paged = CollectionController<TestItem>(
+    test('a loader can come later, and its loads end when it goes', () async {
+      final controller = CollectionController<TestItem>(
         keyOf: (item) => item.id,
-        dataLoader: (request) async => const PageResponse<TestItem>(items: []),
+      )..add(const TestItem(id: 'own', name: 'own'));
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.length, 1);
+
+      final late = Completer<PageResponse<TestItem>>();
+      controller.dataLoader = (request) => late.future;
+      var isDone = false;
+      final load = controller.load().then((_) => isDone = true);
+      expect(controller.pagination.isAnyLoading, isTrue);
+
+      controller.dataLoader = null;
+      expect(controller.pagination.isAnyLoading, isFalse);
+      await load;
+      expect(isDone, isTrue);
+      late.complete(
+        const PageResponse(
+          items: [TestItem(id: 'late', name: 'late')],
+        ),
       );
-      addTearDown(paged.dispose);
-      expect(() => paged.dataLoader = null, throwsStateError);
+      await Future<void>.delayed(Duration.zero);
+      expect([for (final item in controller.items) item.id], ['own']);
     });
   });
 
@@ -1061,21 +1072,24 @@ void main() {
       linkManager.add(
         const NodeLink(
           id: 'link1',
-          sourceId: 'A',
-          targetId: 'B',
+          sourceId: 'category:A',
+          targetId: 'category:B',
           type: 'related',
         ),
       );
       linkManager.add(
         const NodeLink(
           id: 'link2',
-          sourceId: 'A',
-          targetId: 'C',
+          sourceId: 'category:A',
+          targetId: 'category:C',
           type: 'related',
         ),
       );
 
-      final linkedNodes = linkManager.getLinkedNodes('A', controller.root);
+      final linkedNodes = linkManager.getLinkedNodes(
+        'category:A',
+        controller.root,
+      );
 
       expect(linkedNodes.length, equals(2));
     });
@@ -1090,27 +1104,27 @@ void main() {
       linkManager.add(
         const NodeLink(
           id: 'link1',
-          sourceId: 'A',
-          targetId: 'B',
+          sourceId: 'category:A',
+          targetId: 'category:B',
           type: 'blocks',
         ),
       );
       linkManager.add(
         const NodeLink(
           id: 'link2',
-          sourceId: 'A',
-          targetId: 'C',
+          sourceId: 'category:A',
+          targetId: 'category:C',
           type: 'related',
         ),
       );
 
       final blocksNodes = linkManager.getLinkedNodes(
-        'A',
+        'category:A',
         controller.root,
         type: 'blocks',
       );
       final relatedNodes = linkManager.getLinkedNodes(
-        'A',
+        'category:A',
         controller.root,
         type: 'related',
       );
@@ -1138,21 +1152,24 @@ void main() {
       linkManager.add(
         const NodeLink(
           id: 'link1',
-          sourceId: 'A',
-          targetId: 'B',
+          sourceId: 'category:A',
+          targetId: 'category:B',
           type: 'related',
         ),
       );
       linkManager.add(
         const NodeLink(
           id: 'link2',
-          sourceId: 'A',
-          targetId: 'C',
+          sourceId: 'category:A',
+          targetId: 'category:C',
           type: 'related',
         ),
       );
 
-      final linkedItems = linkManager.getLinkedItems('A', controller.root);
+      final linkedItems = linkManager.getLinkedItems(
+        'category:A',
+        controller.root,
+      );
 
       expect(linkedItems.length, equals(2));
       expect(linkedItems.any((item) => item.id == '2'), isTrue);
@@ -1169,22 +1186,22 @@ void main() {
       linkManager.add(
         const NodeLink(
           id: 'link1',
-          sourceId: 'A',
-          targetId: 'B',
+          sourceId: 'category:A',
+          targetId: 'category:B',
           type: 'dependency',
         ),
       );
       linkManager.add(
         const NodeLink(
           id: 'link2',
-          sourceId: 'A',
-          targetId: 'C',
+          sourceId: 'category:A',
+          targetId: 'category:C',
           type: 'related',
         ),
       );
 
       final dependencies = linkManager.getLinkedItems<TestItem>(
-        'A',
+        'category:A',
         controller.root,
         type: 'dependency',
       );
@@ -1666,7 +1683,24 @@ void main() {
         sort: sort,
         dataLoader: (request) async {
           requests.add(request);
-          return const PageResponse(items: [], nextToken: EndToken());
+          final isFilteredA =
+              request.filters?.any((f) => f.values.contains('A')) ?? false;
+          final isDesc =
+              request.sort?.any((s) => s.order == SortOrder.descending) ??
+              false;
+          if (isFilteredA && isDesc) {
+            return const PageResponse(
+              items: [
+                TestItem(id: 'a2', name: 'Zeta', category: 'A'),
+                TestItem(id: 'a1', name: 'Alpha', category: 'A'),
+              ],
+              nextToken: PageToken.offset(2),
+            );
+          }
+          return const PageResponse(
+            items: [TestItem(id: 'u1', name: 'Unfiltered', category: 'B')],
+            nextToken: PageToken.offset(1),
+          );
         },
       );
       addTearDown(() {
@@ -1678,17 +1712,196 @@ void main() {
       sort.add(sort.allOptions.single, order: SortOrder.descending);
       await controller.load();
       final snapshot = controller.captureState();
+      expect(snapshot.pagination?.offsets, {'trailing': 2});
       category.clear();
       sort.clearSorts();
       await Future<void>.delayed(Duration.zero);
+      expect([for (final item in controller.items) item.id], ['u1']);
       requests.clear();
 
       controller.restoreState(snapshot);
       await Future<void>.delayed(Duration.zero);
 
       expect(requests, hasLength(1));
+      expect(requests.single.token, PageToken.empty);
       expect(requests.single.filters?.single.values, {'A'});
       expect(requests.single.sort?.single.order, SortOrder.descending);
+      expect([for (final item in controller.items) item.id], ['a2', 'a1']);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(2));
+    });
+
+    test('R4-1: restoreState with remote filter/sort and non-null pagination '
+        'keeps the live refresh across captureState, JSON, and query string '
+        'while preserving offsets when remote query is unchanged', () async {
+      final category = Filter<TestItem, String>(
+        id: 'category',
+        test: (item, value) => item.category == value,
+        source: TransformSource.remote,
+      );
+      final filter = FilterManager<TestItem>(filters: [category]);
+      final sort = SortManager<TestItem>(
+        options: [
+          ValueSortOption<TestItem, String>(
+            id: 'name',
+            sortIdentifier: (item) => item.name,
+            source: TransformSource.remote,
+          ),
+        ],
+      );
+      final pending = <(PageRequest, Completer<PageResponse<TestItem>>)>[];
+      final controller = CollectionController<TestItem>(
+        keyOf: (item) => item.id,
+        filter: filter,
+        sort: sort,
+        dataLoader: (request) {
+          final completer = Completer<PageResponse<TestItem>>();
+          pending.add((request, completer));
+          return completer.future;
+        },
+      );
+      addTearDown(() {
+        controller.dispose();
+        filter.dispose();
+        sort.dispose();
+      });
+
+      // Capture a realistic state with remote filter, remote sort, inverted
+      // selection, and non-null pagination offset.
+      final seedRefreshes = <Future<void>>[];
+      controller.addRemoteRefreshListener(seedRefreshes.add);
+      controller.batch(() {
+        category.add('A');
+        sort.add(sort.allOptions.single, order: SortOrder.descending);
+      });
+      expect(pending, hasLength(1));
+      pending
+          .removeAt(0)
+          .$2
+          .complete(
+            const PageResponse(
+              items: [TestItem(id: 'seed', name: 'Seed', category: 'A')],
+              nextToken: PageToken.offset(10),
+            ),
+          );
+      await seedRefreshes.single;
+      controller.removeRemoteRefreshListener(seedRefreshes.add);
+      controller.selection.restoreState(
+        SelectionSnapshot.allExcept(const {'skip'}),
+      );
+      final captured = controller.captureState();
+      expect(captured.pagination?.offsets, {'trailing': 10});
+
+      final variants = <String, CollectionSnapshot>{
+        'captureState': captured,
+        'fromJson': CollectionSnapshot.fromJson(
+          jsonDecode(jsonEncode(captured.toJson())) as Map<String, dynamic>,
+        ),
+        'fromQueryString': CollectionSnapshot.fromQueryString(
+          captured.toQueryString(),
+        ),
+      };
+
+      for (final MapEntry(key: label, value: snapshot) in variants.entries) {
+        // Switch away to an unfiltered query and let its refresh settle.
+        final clearRefreshes = <Future<void>>[];
+        controller.addRemoteRefreshListener(clearRefreshes.add);
+        controller.batch(() {
+          category.clear();
+          sort.clearSorts();
+        });
+        expect(pending, hasLength(1), reason: label);
+        pending
+            .removeAt(0)
+            .$2
+            .complete(
+              const PageResponse(
+                items: [TestItem(id: 'other', name: 'Other', category: 'B')],
+                nextToken: PageToken.offset(1),
+              ),
+            );
+        await clearRefreshes.single;
+        controller.removeRemoteRefreshListener(clearRefreshes.add);
+        expect([for (final e in controller.items) e.id], ['other']);
+
+        // Restore the remote query + non-null pagination snapshot.
+        final refreshes = <Future<void>>[];
+        var refreshCompleted = false;
+        void onRefresh(Future<void> future) {
+          refreshes.add(future);
+          unawaited(future.then((_) => refreshCompleted = true));
+        }
+
+        controller.addRemoteRefreshListener(onRefresh);
+        controller.restoreState(snapshot);
+
+        // Wait a turn while the server response is still in flight: the
+        // refresh MUST NOT be retired or completed prematurely.
+        await Future<void>.delayed(Duration.zero);
+        expect(refreshes, hasLength(1), reason: label);
+        expect(refreshCompleted, isFalse, reason: label);
+        expect(
+          controller.pagination.isLoading('trailing'),
+          isTrue,
+          reason: label,
+        );
+        expect(pending, hasLength(1), reason: label);
+        final (req, completer) = pending.removeAt(0);
+        expect(req.token, PageToken.empty, reason: label);
+        expect(req.filters?.single.values, {'A'}, reason: label);
+        expect(req.sort?.single.order, SortOrder.descending, reason: label);
+
+        // Complete the server response: items populate, pagination advances,
+        // inverted selection stays intact, and listener future completes now.
+        completer.complete(
+          const PageResponse(
+            items: [
+              TestItem(id: 'a2', name: 'Zeta', category: 'A'),
+              TestItem(id: 'a1', name: 'Alpha', category: 'A'),
+            ],
+            nextToken: PageToken.offset(20),
+          ),
+        );
+        await refreshes.single;
+        controller.removeRemoteRefreshListener(onRefresh);
+
+        expect(refreshCompleted, isTrue, reason: label);
+        expect(
+          controller.pagination.isLoading('trailing'),
+          isFalse,
+          reason: label,
+        );
+        expect(
+          [for (final e in controller.items) e.id],
+          ['a2', 'a1'],
+          reason: label,
+        );
+        expect(
+          controller.pagination.getToken('trailing'),
+          const OffsetToken(20),
+          reason: label,
+        );
+        expect(controller.selection.isInverted(), isTrue, reason: label);
+        expect(controller.selection.isSelected('skip'), isFalse, reason: label);
+        expect(controller.selection.isSelected('a1'), isTrue, reason: label);
+      }
+
+      // When remote filter/sort did NOT change, restoreState must preserve
+      // restored pagination offsets without triggering a remote refresh.
+      final noOpRefreshes = <Future<void>>[];
+      controller.addRemoteRefreshListener(noOpRefreshes.add);
+      controller.restoreState(
+        CollectionSnapshot(
+          filter: captured.filter,
+          sort: captured.sort,
+          pagination: PaginationSnapshot.fromOffsets(const {'trailing': 40}),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      controller.removeRemoteRefreshListener(noOpRefreshes.add);
+
+      expect(noOpRefreshes, isEmpty);
+      expect(pending, isEmpty);
+      expect(controller.pagination.getToken('trailing'), const OffsetToken(40));
     });
 
     test('should refetch when sort has remote source', () async {
@@ -1815,6 +2028,69 @@ void main() {
       );
     });
 
+    test('a listener of the refresh that a remote sort starts can change the '
+        'local sort: it is sorted once, and stays so', () async {
+      SortOption<TestItem, String> byName(TransformSource source) => SortOption(
+        id: source.name,
+        sortIdentifier: (item) => item.name,
+        source: source,
+        sortOrder: SortOrder.ascending,
+      );
+      final sort = SortManager<TestItem>(
+        options: [byName(TransformSource.local)],
+      );
+      final filter = FilterManager<TestItem>(
+        filters: [
+          Filter<TestItem, String>(
+            id: 'not',
+            test: (item, value) => item.name != value,
+          ),
+        ],
+      );
+      final controller = CollectionController<TestItem>(
+        keyOf: (item) => item.id,
+        sort: sort,
+        filter: filter,
+        dataLoader: (request) async => const PageResponse(
+          items: [
+            TestItem(id: '1', name: 'a'),
+            TestItem(id: '2', name: 'b'),
+            TestItem(id: '3', name: 'c'),
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      List<String> names() => [for (final it in controller.items) it.name];
+      expect(names(), ['a', 'b', 'c']);
+      final refreshes = <Future<void>>[];
+      final sorted = <List<String>>[];
+      controller
+        ..addRemoteRefreshListener((refresh) {
+          refreshes.add(refresh);
+          sort['local']!.sortOrder = SortOrder.descending;
+        })
+        ..addChangeListener(() {
+          final changes = controller.changes;
+          if (changes.whereType<CollectionRebuilt>().any(
+            (it) => it.cause == CollectionRebuildCause.sort,
+          )) {
+            sorted.add(names());
+          }
+        });
+
+      sort.add(byName(TransformSource.remote));
+
+      expect(refreshes, hasLength(1));
+      expect(sorted, [
+        ['c', 'b', 'a'],
+      ]);
+      filter['not']!.add('b');
+      expect(names(), ['c', 'a']);
+      await refreshes.single;
+      expect(names(), ['c', 'a']);
+    });
+
     test('should not refetch when filter has local source', () async {
       var fetchCount = 0;
 
@@ -1904,9 +2180,9 @@ void main() {
       final groupNodes = controller.root.children.toList();
 
       // Groups should be sorted alphabetically (A, B, C)
-      expect(groupNodes[0].id, equals('A'));
-      expect(groupNodes[1].id, equals('B'));
-      expect(groupNodes[2].id, equals('C'));
+      expect(groupNodes[0].id, equals('category:A'));
+      expect(groupNodes[1].id, equals('category:B'));
+      expect(groupNodes[2].id, equals('category:C'));
     });
 
     test('should sort items within groups', () async {
@@ -2212,13 +2488,19 @@ void main() {
       expect(firstLevel.length, equals(2)); // Work, Home
 
       // Second level groups have hierarchical IDs
-      final workGroup = firstLevel.firstWhere((n) => n.id == 'Work');
+      final workGroup = firstLevel.firstWhere((n) => n.id == 'category:Work');
       final workChildren = workGroup.children.toList();
       expect(workChildren.length, equals(2)); // P1, P2
 
       // Verify hierarchical IDs
-      expect(workChildren.any((n) => n.id == 'Work/P1'), isTrue);
-      expect(workChildren.any((n) => n.id == 'Work/P2'), isTrue);
+      expect(
+        workChildren.any((n) => n.id == 'category:Work/priority-group:P1'),
+        isTrue,
+      );
+      expect(
+        workChildren.any((n) => n.id == 'category:Work/priority-group:P2'),
+        isTrue,
+      );
 
       controller.dispose();
     });
@@ -2399,7 +2681,11 @@ void main() {
         // Children are grouped with the existing item, each stored once:
         // 'default' (parent), A and B.
         final rootChildren = controller.root.children.toList();
-        expect(rootChildren.map((node) => node.id), ['default', 'A', 'B']);
+        expect(rootChildren.map((node) => node.id), [
+          'category:default',
+          'category:A',
+          'category:B',
+        ]);
         expect(controller.length, 4);
 
         controller.dispose();
@@ -2816,7 +3102,7 @@ void main() {
 
         // Create snapshot with group state (enabled)
         final snapshot = CollectionSnapshot(
-          group: GroupSnapshot.fromData(activeIds: ['category']),
+          group: GroupSnapshot.fromData(activeIds: const ['category']),
         );
 
         controller.restoreState(snapshot);
@@ -2849,7 +3135,9 @@ void main() {
         ]);
 
         // All groups are expanded by default
-        final groupA = controller.root.children.firstWhere((n) => n.id == 'A');
+        final groupA = controller.root.children.firstWhere(
+          (n) => n.id == 'category:A',
+        );
         expect(groupA.isCollapsed, isFalse);
 
         // Create snapshot with collapse state
@@ -2861,7 +3149,7 @@ void main() {
 
         // Group A should be collapsed
         final groupAAfter = controller.root.children.firstWhere(
-          (n) => n.id == 'A',
+          (n) => n.id == 'category:A',
         );
         expect(groupAAfter.isCollapsed, isTrue);
 

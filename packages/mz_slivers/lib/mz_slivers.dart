@@ -9,8 +9,8 @@
 /// ## Public Surface
 ///
 /// * **Data:** [MzSliverChildDelegate] ([MzSliverChildBuilderDelegate],
-///   [MzSliverChildListDelegate]), [MzSliverItemKind], [MzSliverHeader],
-///   [MzSliverFooter], and [MzSliverGroup].
+///   [MzSliverChildListDelegate]), [MzSliverItemKind], [MzSliverItemRuns],
+///   [MzSliverHeader], [MzSliverFooter], and [MzSliverGroup].
 /// * **Layout:** [MzSliverLayout] ([MzListLayout], [MzGridLayout],
 ///   [MzMasonryLayout]), [MzMasonryGridDelegate]
 ///   ([MzMasonryGridDelegateWithFixedCrossAxisCount],
@@ -18,15 +18,22 @@
 ///   [MzItemLayoutSink], [MzSliverPaintContext], and [MzSliverDivider].
 /// * **Widget & Features:** [MzSliver], [MzSliverState], [MzSliverPinning],
 ///   [MzPinRelease], [MzSliverFocus], [MzTabStopCallback],
-///   [MzSectionDecoration], [MzSectionSpacing], [MzSectionInfo],
+///   [MzDismissIntent], [MzSectionDecoration], [MzSectionSpacing],
+///   [MzSectionInfo],
 ///   [MzSliverSkeleton], [MzSliverItemReuse], [MzExtentEasing],
-///   [MzMountPacing], and [MzTreeGuides].
+///   [MzMountPacing], [MzTreeGuides], [MzSemanticsResolver],
+///   [MzSemanticsAnnotation], [MzSliverSemanticsAnnotation],
+///   [MzLazySemanticsMixin], [MzSliverSemantics],
+///   [MzSliverSemanticsResolver], and [MzSliverSemanticTarget]
+///   ([MzSliverViewTarget], [MzSliverDragHandleTarget]).
 /// * **Reorder:** [MzReorderConfig], [MzReorderMotion],
-///   [MzReorderableItemInfo], [MzReorderTarget], [MzReorderDrop],
-///   [MzReorderEnd], [MzIndexRange], [MzDragHandle], [MzOverlayDragHandle],
-///   [MzReorderSemanticActions], [MzProxyDecorators], [MzDragSourceMode], and
-///   [MzDropIndicator] ([MzLineDropIndicator], [MzHighlightDropIndicator],
-///   [MzSectionDropIndicator], [MzSectionDropArea]).
+///   [MzReorderableItemInfo], [MzItemPickup], [MzReorderTarget],
+///   [MzReorderDrop], [MzReorderEnd], [MzIndexRange], [MzDragHandle],
+///   [MzOverlayDragHandle], [MzEscapeHandler], [MzReorderSemanticActions],
+///   [MzProxyDecorators],
+///   [MzDragSourceMode], and [MzDropIndicator] ([MzLineDropIndicator],
+///   [MzHighlightDropIndicator], [MzSectionDropIndicator],
+///   [MzSectionDropArea]).
 /// * **Diagnostics:** [MzSliverCounters], [debugMzSliverCounters],
 ///   [debugMzSliverMountClock], and [debugAssertAllMzSliverVarsUnset].
 ///
@@ -35,20 +42,25 @@
 /// for unused pinning paths.
 ///
 /// @docImport 'src/data/mz_sliver_child_delegate.dart';
+/// @docImport 'src/data/mz_sliver_index.dart';
 /// @docImport 'src/data/mz_sliver_item_kind.dart';
 /// @docImport 'src/debug.dart';
 /// @docImport 'src/layout/item_extents.dart';
 /// @docImport 'src/layout/mz_sliver_layout.dart';
 /// @docImport 'src/reorder/config.dart';
+/// @docImport 'src/reorder/escape_handler.dart';
 /// @docImport 'src/reorder/handle.dart';
 /// @docImport 'src/reorder/reorderable_item.dart';
 /// @docImport 'src/reorder/types.dart';
+/// @docImport 'src/widgets/dismiss_intent.dart';
 /// @docImport 'src/widgets/extent_easing.dart';
 /// @docImport 'src/widgets/item_focus.dart';
 /// @docImport 'src/widgets/mount_pacing.dart';
+/// @docImport 'src/widgets/mz_semantics.dart';
 /// @docImport 'src/widgets/row_keeper.dart';
 /// @docImport 'src/widgets/section_decoration.dart';
 /// @docImport 'src/widgets/sliver.dart';
+/// @docImport 'src/widgets/sliver_semantics.dart';
 /// @docImport 'src/widgets/tree_guides.dart';
 library;
 
@@ -59,6 +71,7 @@ export 'src/data/mz_sliver_child_delegate.dart'
         MzSliverChildBuilderDelegate,
         MzSliverChildDelegate,
         MzSliverChildListDelegate;
+export 'src/data/mz_sliver_index.dart' show MzItemRunAdder, MzSliverItemRuns;
 export 'src/data/mz_sliver_item_kind.dart' show MzSliverItemKind;
 export 'src/debug.dart'
     show
@@ -81,6 +94,7 @@ export 'src/layout/mz_sliver_layout.dart'
         MzSliverPaintContext;
 export 'src/reorder/config.dart'
     show MzDragSourceMode, MzProxyDecorators, MzReorderConfig, MzReorderMotion;
+export 'src/reorder/escape_handler.dart' show MzEscapeHandler;
 export 'src/reorder/handle.dart' show MzDragHandle, MzOverlayDragHandle;
 export 'src/reorder/reorderable_item.dart' show MzReorderSemanticActions;
 export 'src/reorder/types.dart'
@@ -89,6 +103,7 @@ export 'src/reorder/types.dart'
         MzDropIndicator,
         MzHighlightDropIndicator,
         MzIndexRange,
+        MzItemPickup,
         MzLineDropIndicator,
         MzReorderDragPredicate,
         MzReorderDragSetResolver,
@@ -105,9 +120,21 @@ export 'src/reorder/types.dart'
         MzSectionDropArea,
         MzSectionDropIndicator,
         MzSectionDropIndicatorResolver;
+export 'src/widgets/dismiss_intent.dart' show MzDismissIntent;
 export 'src/widgets/extent_easing.dart' show MzExtentEasing;
 export 'src/widgets/item_focus.dart' show MzSliverFocus, MzTabStopCallback;
+export 'src/widgets/menu_focus.dart' show MzMenuFocus;
 export 'src/widgets/mount_pacing.dart' show MzMountPacing;
+export 'src/widgets/mz_semantics.dart'
+    show
+        MzLazySemanticsMixin,
+        MzSemanticsAnnotation,
+        MzSemanticsResolver,
+        MzSliverSemanticsAnnotation,
+        RenderMzSemanticsAnnotation,
+        RenderMzSliverSemanticsAnnotation,
+        mzApplySemanticsProperties,
+        mzMergeSemanticsProperties;
 export 'src/widgets/row_keeper.dart' show MzSliverItemReuse;
 export 'src/widgets/section_decoration.dart'
     show
@@ -127,6 +154,14 @@ export 'src/widgets/sliver.dart'
         MzSliverGroup,
         MzSliverHeader,
         MzSliverState;
+export 'src/widgets/sliver_semantics.dart'
+    show
+        MzSliverDragHandleTarget,
+        MzSliverSemanticTarget,
+        MzSliverSemantics,
+        MzSliverSemanticsResolver,
+        MzSliverViewTarget;
+export 'src/widgets/tree_guide_row_painter.dart' show MzTreeGuideRowPainter;
 export 'src/widgets/tree_guides.dart'
     show
         MzTreeGlowDirection,

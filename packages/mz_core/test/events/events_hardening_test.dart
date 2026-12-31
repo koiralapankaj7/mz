@@ -848,7 +848,7 @@ void main() {
 
           expect(resolved, isNull);
           expect(ev.state, isA<EventError>());
-          expect(onErrorCalled, isFalse);
+          expect(onErrorCalled, isTrue);
           expect(uncaught, [same(listenerBoom)]);
           expect(manager.activeEventCount, 0);
           expect(manager.ownedAdmissionCount, 0);
@@ -1268,7 +1268,7 @@ void main() {
       'all 4 fast paths release slots without deadlock when event.retryPolicy '
       'or event.timeout throws',
       () async {
-        // 1. Plain sync throw (_handleFastSyncThrowNoDone) with throwing
+        // 1. Plain sync throw (_handleFastSyncThrow) with throwing
         // retryPolicy.
         {
           final manager = EventManager<void>();
@@ -1305,7 +1305,7 @@ void main() {
           logger.dispose();
         }
 
-        // 3. onDone sync throw (_addFastEvent) with throwing retryPolicy.
+        // 3. onDone sync throw (_runFast) with throwing retryPolicy.
         {
           final manager = EventManager<void>();
           final policyBoom = StateError('onDone-retryPolicy-boom');
@@ -1324,7 +1324,7 @@ void main() {
           await manager.disposeAsync().timeout(const Duration(seconds: 2));
         }
 
-        // 4a. Fast async (_promoteFastAsyncNoDone) with throwing timeout.
+        // 4a. Fast async (_promoteFastAsync) with throwing timeout.
         {
           final manager = EventManager<void>();
           final gate = Completer<Object?>();
@@ -1344,7 +1344,7 @@ void main() {
           await manager.disposeAsync().timeout(const Duration(seconds: 2));
         }
 
-        // 4b. Fast async (_promoteFastAsyncNoDone) with throwing retryPolicy
+        // 4b. Fast async (_promoteFastAsync) with throwing retryPolicy
         // (both succeeding action and failing action).
         {
           final manager = EventManager<void>();
@@ -1563,30 +1563,38 @@ void main() {
       },
     );
 
-    for (final mode in ['name', 'description', 'toString']) {
+    for (final reasonThrows in [true, false]) {
       test(
-        'fast logged self-cancelling async action cleans up when cancel reason '
-        'throws in _logFastSyncCancel and ignores abandoned future rejection '
-        '($mode)',
+        'fast logged self-cancelling async action cleans up when '
+        '${reasonThrows ? 'the text of its reason' : 'its logger'} throws and '
+        'ignores abandoned future rejection',
         () async {
-          final logger = EventLogger<void>(output: const _SilentOutput());
+          final boom = StateError('self-cancel-async-boom');
+          final logger = EventLogger<void>(
+            output: reasonThrows
+                ? const _SilentOutput()
+                : _CancelRejectingOutput(boom),
+            onError: (_, _) => throw boom,
+          );
           final manager = EventManager<void>(logger: logger);
-          final boom = StateError('self-cancel-async-$mode-boom');
+          final reason = _SideEffectString(() {
+            if (reasonThrows) throw boom;
+          }, 'cancel');
           final abandonedGate = Completer<Object?>();
-          final cancelToken = EventToken()
-            ..cancel(
-              reason: _SideEffectString(() => throw boom, 'cancel-$mode'),
-            );
+          final cancelToken = EventToken()..cancel(reason: reason);
 
           // 1. Token cancel during buildAction returns the pending Future so
-          // _logFastSyncCancel runs after buildAction returns, throws `boom`,
-          // and ignores the abandoned Future's rejection.
+          // _logFastSyncCancel runs after buildAction returns, and ignores the
+          // abandoned Future's rejection.
           final ev = _ThrowingFastLoggedEvent((self, _) {
             self.overrideToken = cancelToken;
             return abandonedGate.future;
           });
 
-          expect(() => manager.enqueue(ev), throwsA(same(boom)));
+          expect(
+            () => manager.enqueue(ev),
+            reasonThrows ? returnsNormally : throwsA(same(boom)),
+          );
           abandonedGate.completeError(StateError('abandoned-self-cancel'));
           await Future<void>.delayed(Duration.zero);
 
@@ -1595,27 +1603,27 @@ void main() {
           expect(manager.ownedAdmissionCount, 0);
           expect(logger.trackedEventCount, 0);
 
-          // 2. Direct self.cancel(reason: throwingReason) inside buildAction
-          // throws `boom` synchronously inside cancel() (matching slow path)
-          // and cleans up cleanly.
+          // 2. When the logger throws, a direct self.cancel() inside
+          // buildAction throws `boom` as the slow path does, and cleans up.
           var reachedAfterCancel = false;
           final selfCancelEv = _ThrowingFastLoggedEvent((self, _) {
-            self.cancel(
-              reason: _SideEffectString(() => throw boom, 'self-$mode'),
-            );
+            self.cancel(reason: reason);
             reachedAfterCancel = true;
             return null;
           });
-          expect(() => manager.enqueue(selfCancelEv), throwsA(same(boom)));
-          expect(reachedAfterCancel, isFalse);
+          expect(
+            () => manager.enqueue(selfCancelEv),
+            reasonThrows ? returnsNormally : throwsA(same(boom)),
+          );
+          expect(reachedAfterCancel, reasonThrows);
           expect(selfCancelEv.isCancelled, isTrue);
           expect(manager.activeEventCount, 0);
           expect(manager.ownedAdmissionCount, 0);
           expect(logger.trackedEventCount, 0);
 
           expect(
-            manager.enqueue(_FnEvent(() => 'after-cancel-$mode')),
-            'after-cancel-$mode',
+            manager.enqueue(_FnEvent(() => 'after-cancel')),
+            'after-cancel',
           );
           await manager.disposeAsync().timeout(const Duration(seconds: 2));
           logger.dispose();
@@ -2322,6 +2330,20 @@ class _CountingGroupOutput extends LogOutput {
   @override
   void writeGroup(LogGroup group, List<LogEntry> entries) {
     groupWrites++;
+  }
+
+  @override
+  Future<void> flush() async {}
+}
+
+class _CancelRejectingOutput extends LogOutput {
+  _CancelRejectingOutput(this.error);
+
+  final Error error;
+
+  @override
+  void writeEntry(LogEntry entry) {
+    if (entry.name == 'Cancelled') throw error;
   }
 
   @override

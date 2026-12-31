@@ -89,13 +89,13 @@ void main() {
 
     test('sectionIdOf follows adds, moves, removals and regrouping', () {
       final controller = _grouped([_t('1', 'A'), _t('2', 'B')]);
-      expect(controller.sectionIdOf('1'), 'A');
-      expect(controller.sectionIdOf('2'), 'B');
+      expect(controller.sectionIdOf('1'), 'team:A');
+      expect(controller.sectionIdOf('2'), 'team:B');
       expect(controller.sectionIdOf('9'), isNull);
       controller.add(_t('3', 'A'));
-      expect(controller.sectionIdOf('3'), 'A');
+      expect(controller.sectionIdOf('3'), 'team:A');
       controller.update('1', (_) => _t('1', 'C'));
-      expect(controller.sectionIdOf('1'), 'C');
+      expect(controller.sectionIdOf('1'), 'team:C');
       controller.remove('3');
       expect(controller.sectionIdOf('3'), isNull);
       controller.group!.clear();
@@ -154,7 +154,7 @@ void main() {
         for (var i = 0; i < 40; i++) _t('$i', 'U${i % 2}'),
       ]);
       for (var i = 0; i < 40; i++) {
-        expect(controller.sectionIdOf('$i'), 'U${i % 2}');
+        expect(controller.sectionIdOf('$i'), 'team:U${i % 2}');
       }
     });
 

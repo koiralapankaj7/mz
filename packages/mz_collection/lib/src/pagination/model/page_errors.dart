@@ -1,4 +1,6 @@
-part of '../../../pagination.dart';
+part of '../pagination.dart';
+
+const Object _unset = Object();
 
 /// An error from a flat (edge-based) pagination attempt.
 ///
@@ -41,19 +43,23 @@ class PageError extends Error {
 
   /// Returns a copy of this error with the supplied fields replaced.
   ///
-  /// Allows attaching a different [onRetry] callback or [debugKey] without
-  /// rebuilding [asyncError].
+  /// Allows attaching, replacing, or clearing (by passing `null`) [onRetry] or
+  /// [debugKey] without rebuilding [asyncError].
   PageError copyWith({
     PaginationRequest? request,
     AsyncError? asyncError,
-    PageRetryCallback? onRetry,
-    String? debugKey,
+    Object? onRetry = _unset,
+    Object? debugKey = _unset,
   }) {
     return PageError(
       asyncError: asyncError ?? this.asyncError,
       request: request ?? this.request,
-      onRetry: onRetry ?? this.onRetry,
-      debugKey: debugKey ?? this.debugKey,
+      onRetry: identical(onRetry, _unset)
+          ? this.onRetry
+          : onRetry as PageRetryCallback?,
+      debugKey: identical(debugKey, _unset)
+          ? this.debugKey
+          : debugKey as String?,
     );
   }
 
@@ -104,4 +110,23 @@ class TriggerPageError extends Error {
 
   @override
   String toString() => '${asyncError.error}';
+}
+
+/// Thrown by a `DataLoader` to signal that a page load or refresh was
+/// intentionally cancelled rather than failing with an error.
+///
+/// Unlike an ordinary exception, [PageLoadCancelled] leaves the collection
+/// and [PaginationState] in their pre-request state rather than entering
+/// [LoadingStatus.error] or marking previously loaded pages stale.
+@immutable
+final class PageLoadCancelled implements Exception {
+  /// Creates a [PageLoadCancelled] exception with an optional [reason].
+  const PageLoadCancelled([this.reason]);
+
+  /// Optional human-readable cancellation reason for diagnostics.
+  final String? reason;
+
+  @override
+  String toString() =>
+      reason == null ? 'PageLoadCancelled' : 'PageLoadCancelled: $reason';
 }

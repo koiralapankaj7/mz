@@ -14,8 +14,8 @@ class GalleryApp extends StatefulWidget {
 }
 
 class _GalleryAppState extends State<GalleryApp> {
-  var _mode = ThemeMode.light;
-  var _direction = TextDirection.ltr;
+  ThemeMode _mode = ThemeMode.light;
+  TextDirection _direction = TextDirection.ltr;
   var _textScale = 1.0;
 
   ThemeData _theme(Brightness brightness) => ThemeData(

@@ -6,22 +6,30 @@ import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 
 import 'package:mz_lints/src/utils/ignore_info.dart';
 
-/// A lint rule that warns when `Controller.ofType` or `Controller.maybeOfType`
-/// is called inside a callback without `listen: false`.
+/// A lint rule that warns when inherited-widget controller lookups accepting
+/// `bool listen` (such as `ControllerProvider.of`, `CVController.of`,
+/// `CollectionView.of`, `CVDefaultController.of`, `CVScope.of`, or
+/// `Controller.ofType` / `maybeOf*` variants) are called inside callbacks
+/// without `listen: false`.
 ///
 /// Accessing a controller from event callbacks (`onPressed`, `onTap`,
-/// `onChanged`, and similar non-widget-returning functions) without
-/// `listen: false` registers unnecessary inherited-widget rebuild dependencies.
+/// `onChanged`), `initState`, `dispose`, or async handlers without
+/// `listen: false` registers unnecessary inherited-widget rebuild dependencies
+/// or throws in Flutter. Lookups in `build`, `didChangeDependencies`, getters,
+/// build helpers, and synchronous collection transforms like `.map(...)` inside
+/// `build` are intentionally allowed because they require reactive rebuilds.
 ///
 /// **BAD:**
 /// ```dart
 /// ElevatedButton(
 ///   onPressed: () {
-///     final ctrl = Controller.ofType<MyController>(context); // LINT
+///     final ctrl = ControllerProvider.of<MyController>(context); // LINT
 ///     ctrl.submit();
 ///   },
 ///   child: const Text('Submit'),
@@ -32,7 +40,7 @@ import 'package:mz_lints/src/utils/ignore_info.dart';
 /// ```dart
 /// ElevatedButton(
 ///   onPressed: () {
-///     final ctrl = Controller.ofType<MyController>(context, listen: false);
+///     final ctrl = ControllerProvider.of<MyController>(context, listen: false);
 ///     ctrl.submit();
 ///   },
 ///   child: const Text('Submit'),
@@ -57,7 +65,7 @@ class ControllerListenInCallback extends AnalysisRule {
     : super(
         name: 'controller_listen_in_callback',
         description:
-            'Controller.ofType and Controller.maybeOfType should use '
+            'Inherited controller lookups with a listen parameter should use '
             'listen: false when called from callbacks to avoid unnecessary '
             'widget rebuilds.',
       );
@@ -78,25 +86,54 @@ class ControllerListenInCallback extends AnalysisRule {
 class _Visitor extends SimpleAstVisitor<void> {
   final AnalysisRule rule;
 
+  static const _syncCollectionMethods = <String>{
+    'map',
+    'where',
+    'expand',
+    'fold',
+    'reduce',
+    'any',
+    'every',
+    'firstWhere',
+    'lastWhere',
+    'singleWhere',
+    'indexWhere',
+    'lastIndexWhere',
+    'forEach',
+    'sort',
+    'retainWhere',
+    'removeWhere',
+    'skipWhile',
+    'takeWhile',
+    'putIfAbsent',
+    'update',
+    'generate',
+    'fromIterable',
+  };
+
+  static final _eventParamPattern = RegExp(
+    r'^(on[A-Z]|callback|listener|handler|action|validator)',
+  );
+
   _Visitor(this.rule);
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    // Check if this is a call to Controller.ofType or Controller.maybeOfType
     final methodName = node.methodName.name;
-    if (methodName != 'ofType' && methodName != 'maybeOfType') return;
+    final isOfMethod = methodName == 'of' || methodName == 'maybeOf';
+    final isOfTypeMethod =
+        methodName == 'ofType' || methodName == 'maybeOfType';
+    if (!isOfMethod && !isOfTypeMethod) return;
 
-    // Check if the target is 'Controller'
-    final target = node.target;
-    if (target is! SimpleIdentifier || target.name != 'Controller') return;
+    if (!_isSupportedLookupCall(node, isOfTypeMethod: isOfTypeMethod)) return;
 
-    // Check if listen: false is already set
+    // Check if listen: false is already set.
     if (_hasListenFalse(node)) return;
 
-    // Check if we're inside a non-Widget-returning function (i.e., a callback)
+    // Only flag calls inside actual callbacks / non-listening lifecycle hooks.
     if (!_isInsideCallback(node)) return;
 
-    // Check ignore comments before reporting
+    // Check ignore comments before reporting.
     final unit = node.root as CompilationUnit;
     final ignoreInfo = IgnoreInfo.fromUnit(unit);
     final ruleName = ControllerListenInCallback.code.lowerCaseName;
@@ -104,59 +141,164 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (ignoreInfo.isIgnoredForFile(ruleName)) return;
     if (ignoreInfo.isIgnoredAtNode(ruleName, node.methodName, unit)) return;
 
-    // Report the lint
     rule.reportAtNode(node.methodName);
+  }
+
+  bool _isSupportedLookupCall(
+    MethodInvocation node, {
+    required bool isOfTypeMethod,
+  }) {
+    final target = node.target;
+    String? className;
+    if (target is SimpleIdentifier && target.element is InterfaceElement) {
+      className = target.name;
+    } else if (target is PrefixedIdentifier &&
+        target.identifier.element is InterfaceElement) {
+      className = target.identifier.name;
+    } else {
+      return false;
+    }
+
+    // Preserve legacy restriction for `ofType` / `maybeOfType` to
+    // Controller / Provider / Scope lookup types.
+    if (isOfTypeMethod &&
+        !className.contains('Controller') &&
+        !className.contains('Provider') &&
+        !className.contains('Scope')) {
+      return false;
+    }
+
+    // Verify the resolved static method actually declares a `bool listen`
+    // named parameter (defaulting to true or required) so `listen: false` is
+    // valid and meaningful.
+    final element = node.methodName.element;
+    if (element is! MethodElement || !element.isStatic) return false;
+
+    for (final param in element.formalParameters) {
+      if (param.isNamed &&
+          param.name == 'listen' &&
+          param.type.isDartCoreBool) {
+        if (param.defaultValueCode == 'false') return false;
+        return true;
+      }
+    }
+
+    return false;
   }
 
   // Returns true if the method call has a `listen: false` argument.
   bool _hasListenFalse(MethodInvocation node) {
     for (final arg in node.argumentList.arguments) {
-      if (arg is NamedExpression &&
-          arg.name.label.name == 'listen' &&
-          arg.expression is BooleanLiteral) {
-        final boolLiteral = arg.expression as BooleanLiteral;
-        if (!boolLiteral.value) {
-          return true; // listen: false is set
-        }
-      }
+      if (arg is! NamedArgument || arg.name.lexeme != 'listen') continue;
+      final value = arg.argumentExpression;
+      if (value is BooleanLiteral && !value.value) return true;
     }
     return false;
   }
 
-  // Returns true if node is inside a callback context.
+  // Returns true only when `node` is inside an event/async callback or
+  // non-listening lifecycle method (such as `initState`, `dispose`, `onPressed`
+  // closures, `async` functions, or `void` handler methods).
   //
-  // A function is considered a callback if it does not return Widget or
-  // List<Widget>: build methods return widgets, whereas callbacks (onPressed,
-  // onTap, etc.) return void or other non-widget types.
+  // Explicitly allows `build`, `didChangeDependencies`, getters, non-void
+  // synchronous helpers (e.g. `Color _color(context)`, `static My of(context)`),
+  // widget-returning builders, and synchronous collection transforms like
+  // `.map(...)` inside `build`.
   bool _isInsideCallback(AstNode node) {
     AstNode? current = node.parent;
 
     while (current != null) {
-      // Check function expressions (lambdas/closures)
       if (current is FunctionExpression) {
+        final parent = current.parent;
+        if (parent is FunctionDeclaration) {
+          current = parent;
+          continue;
+        }
+
         final returnType = _getFunctionExpressionReturnType(current);
-        if (!_isWidgetType(returnType)) {
+        if (_isWidgetDartType(returnType)) {
+          return false;
+        }
+
+        // Async closures are always callbacks.
+        if (current.body.isAsynchronous || _isFutureType(returnType)) {
           return true;
         }
+
+        // Synchronous collection transforms (e.g. `[1, 2].map((i) => ...)`):
+        // defer to the enclosing function/method so `.map()` inside `build()`
+        // is allowed while `.map()` inside `onPressed` is still flagged.
+        if (_isSyncCollectionTransformClosure(current)) {
+          current = current.parent;
+          continue;
+        }
+
+        // Closure passed to an event/handler named parameter (e.g. onPressed).
+        if (parent is NamedArgument &&
+            _eventParamPattern.hasMatch(parent.name.lexeme)) {
+          return true;
+        }
+
+        // Closure returning void (e.g. `runCallback(() { ... })`).
+        if (returnType is VoidType) {
+          return true;
+        }
+
+        // Other synchronous value-producing closures defer to enclosing scope.
+        current = current.parent;
+        continue;
       }
 
-      // Check method declarations
       if (current is MethodDeclaration) {
-        final returnType = current.returnType;
-        if (!_isWidgetType(returnType)) {
+        if (current.isGetter) return false;
+
+        final name = current.name.lexeme;
+        if (name == 'build' || name == 'didChangeDependencies') {
+          return false;
+        }
+        if (name == 'initState' || name == 'dispose' || name == 'deactivate') {
           return true;
         }
-        // If it returns Widget, this is likely a build method - stop here
-        return false;
+        if (current.isStatic &&
+            (name == 'of' ||
+                name == 'maybeOf' ||
+                name == 'ofType' ||
+                name == 'maybeOfType')) {
+          return false;
+        }
+
+        final returnDartType =
+            current.returnType?.type ??
+            current.declaredFragment?.element.returnType;
+        if (_isWidgetDartType(returnDartType) ||
+            _isWidgetTypeAnnotation(current.returnType)) {
+          return false;
+        }
+
+        if (current.body.isAsynchronous || _isFutureType(returnDartType)) {
+          return true;
+        }
+
+        return _isVoidType(returnDartType, current.returnType);
       }
 
-      // Check function declarations
       if (current is FunctionDeclaration) {
-        final returnType = current.returnType;
-        if (!_isWidgetType(returnType)) {
+        if (current.isGetter) return false;
+
+        final returnDartType =
+            current.returnType?.type ??
+            current.declaredFragment?.element.returnType;
+        if (_isWidgetDartType(returnDartType) ||
+            _isWidgetTypeAnnotation(current.returnType)) {
+          return false;
+        }
+
+        if (current.functionExpression.body.isAsynchronous ||
+            _isFutureType(returnDartType)) {
           return true;
         }
-        return false;
+
+        return _isVoidType(returnDartType, current.returnType);
       }
 
       current = current.parent;
@@ -165,46 +307,109 @@ class _Visitor extends SimpleAstVisitor<void> {
     return false;
   }
 
-  // Returns the return type annotation from a FunctionExpression if available.
-  TypeAnnotation? _getFunctionExpressionReturnType(FunctionExpression expr) {
-    // FunctionExpression doesn't directly have a return type,
-    // but its parent might give us context
+  bool _isSyncCollectionTransformClosure(FunctionExpression expr) {
     final parent = expr.parent;
-
-    // If it's a named expression argument, we can't easily get the type
-    // But we know callbacks like onPressed, onTap return void
-    if (parent is NamedExpression || parent is ArgumentList) {
-      // Function expressions passed as arguments are callbacks
-      return null; // null means non-Widget (callback)
+    if (parent is ArgumentList) {
+      final grandParent = parent.parent;
+      if (grandParent is MethodInvocation) {
+        return _syncCollectionMethods.contains(grandParent.methodName.name);
+      }
+      if (grandParent is InstanceCreationExpression) {
+        final ctorName = grandParent.constructorName.name?.name;
+        return ctorName != null && _syncCollectionMethods.contains(ctorName);
+      }
     }
-
-    // If it's part of a function declaration
-    if (parent is FunctionDeclaration) {
-      return parent.returnType;
-    }
-
-    return null;
+    return false;
   }
 
-  // Returns true if the type annotation represents Widget or List<Widget>.
-  bool _isWidgetType(TypeAnnotation? type) {
+  DartType? _getFunctionExpressionReturnType(FunctionExpression expr) {
+    final staticType = expr.staticType;
+    if (staticType is FunctionType) {
+      return staticType.returnType;
+    }
+    return expr.declaredFragment?.element.returnType;
+  }
+
+  bool _isVoidType(DartType? type, TypeAnnotation? annotation) {
+    if (type is VoidType) return true;
+    if (annotation is NamedType && annotation.name.lexeme == 'void') {
+      return true;
+    }
+    return false;
+  }
+
+  bool _isFutureType(DartType? type) {
+    if (type is InterfaceType) {
+      return type.isDartAsyncFuture || type.isDartAsyncFutureOr;
+    }
+    return false;
+  }
+
+  bool _isWidgetDartType(DartType? type) {
     if (type == null) return false;
-
-    if (type is NamedType) {
-      final typeName = type.name.lexeme;
-      if (typeName == 'Widget') return true;
-
-      // Check for List<Widget>, Iterable<Widget>, etc.
-      final typeArgs = type.typeArguments;
-      if (typeArgs != null && typeArgs.arguments.isNotEmpty) {
-        for (final arg in typeArgs.arguments) {
-          if (arg is NamedType && arg.name.lexeme == 'Widget') {
-            return true;
-          }
+    if (type is RecordType) {
+      for (final field in type.positionalFields) {
+        if (_isWidgetDartType(field.type)) return true;
+      }
+      for (final field in type.namedFields) {
+        if (_isWidgetDartType(field.type)) return true;
+      }
+      return false;
+    }
+    if (type is InterfaceType) {
+      if (_extendsWidget(type.element)) return true;
+      if (type.isDartCoreIterable ||
+          type.isDartCoreList ||
+          type.isDartCoreSet) {
+        for (final arg in type.typeArguments) {
+          if (_isWidgetDartType(arg)) return true;
         }
       }
     }
+    return false;
+  }
 
+  bool _extendsWidget(InterfaceElement element, [Set<InterfaceElement>? seen]) {
+    if (element.name == 'Widget') return true;
+    final visited = seen ?? <InterfaceElement>{};
+    if (!visited.add(element)) return false;
+    final supertype = element.supertype;
+    if (supertype != null && _extendsWidget(supertype.element, visited)) {
+      return true;
+    }
+    for (final iface in element.interfaces) {
+      if (_extendsWidget(iface.element, visited)) return true;
+    }
+    for (final mixin in element.mixins) {
+      if (_extendsWidget(mixin.element, visited)) return true;
+    }
+    return false;
+  }
+
+  // Fallback check on AST type annotations when static types are unresolved.
+  bool _isWidgetTypeAnnotation(TypeAnnotation? type) {
+    if (type == null) return false;
+    if (type is RecordTypeAnnotation) {
+      for (final field in type.positionalFields) {
+        if (_isWidgetTypeAnnotation(field.type)) return true;
+      }
+      final named = type.namedFields;
+      if (named != null) {
+        for (final field in named.fields) {
+          if (_isWidgetTypeAnnotation(field.type)) return true;
+        }
+      }
+      return false;
+    }
+    if (type is NamedType) {
+      if (type.name.lexeme == 'Widget') return true;
+      final typeArgs = type.typeArguments;
+      if (typeArgs != null) {
+        for (final arg in typeArgs.arguments) {
+          if (_isWidgetTypeAnnotation(arg)) return true;
+        }
+      }
+    }
     return false;
   }
 }

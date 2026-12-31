@@ -50,7 +50,7 @@ Future<double> _timePump(WidgetTester tester, [Widget? widget]) async {
 }
 
 void _report(String what, double total, int frames) {
-  // ignore: avoid_print
+  // ignore: avoid_print, the numbers are the result
   print('$what: ${(total / frames).toStringAsFixed(3)}ms per frame');
 }
 
@@ -138,7 +138,7 @@ Future<void> _scaling(
       total += t;
       if (t > worst) worst = t;
     }
-    // ignore: avoid_print
+    // ignore: avoid_print, the numbers are the result
     print(
       '$label n=$n first=${first.toStringAsFixed(2)}ms '
       'newData=${rebuild.toStringAsFixed(2)}ms '

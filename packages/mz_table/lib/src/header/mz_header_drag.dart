@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -49,6 +51,7 @@ class MzHeaderDraggable extends Draggable<Object> {
     required super.feedback,
     required this.delayed,
     required this.onPickedUp,
+    this.canStart,
     this.onDragHandle,
     this.onCancel,
     super.key,
@@ -79,6 +82,9 @@ class MzHeaderDraggable extends Draggable<Object> {
   /// after [onDragStarted].
   final ValueChanged<Offset> onPickedUp;
 
+  /// Optional guard returning whether a drag may begin at pointer pickup.
+  final bool Function()? canStart;
+
   /// Callback called with the active [Drag] handle once the drag starts, so the
   /// caller can cancel the drag programmatically (e.g. on Escape).
   final ValueChanged<Drag>? onDragHandle;
@@ -101,12 +107,13 @@ class MzHeaderDraggable extends Draggable<Object> {
         : ImmediateMultiDragGestureRecognizer(supportedDevices: _kAtOnce);
     return recognizer
       ..onStart = (position) {
+        if (!(canStart?.call() ?? true)) return null;
         final drag = onStart(position);
         if (drag == null) return null;
         final wrapped = _MzHeaderDrag(drag, onCancel);
         onDragHandle?.call(wrapped);
         onPickedUp(position);
-        if (delayed) HapticFeedback.selectionClick();
+        if (delayed) unawaited(HapticFeedback.selectionClick());
         return wrapped;
       };
   }

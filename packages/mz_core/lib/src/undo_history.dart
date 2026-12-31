@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:meta/meta.dart';
 import 'package:mz_core/src/scheduling/event_turn.dart';
 
 /// A bounded undo/redo history store whose entries move between stacks only
@@ -115,6 +116,16 @@ class UndoHistoryStore<E> {
 
   /// Snapshot of undo entries, oldest first.
   List<E> get undoEntries => _undo.toList();
+
+  /// Returns whether any entry in the undo stack satisfies [test] without
+  /// allocating a snapshot copy.
+  @internal
+  bool anyUndo(bool Function(E entry) test) {
+    for (final entry in _undo) {
+      if (test(entry)) return true;
+    }
+    return false;
+  }
 
   /// Snapshot of redo entries, oldest first.
   List<E> get redoEntries => _redo.toList();
@@ -240,12 +251,7 @@ class UndoHistoryStore<E> {
       }
       _busy = false;
       if (changed && !_disposed && _onChanged != null) {
-        try {
-          _onChanged!();
-        } on Object catch (error, stack) {
-          failure ??= error;
-          failureStack ??= stack;
-        }
+        _notifyChangedIsolated(hasActionFailure: failure != null);
       }
       if (failure case final error?) {
         return Future<int>.error(error, failureStack);
@@ -327,12 +333,7 @@ class UndoHistoryStore<E> {
     turnClock?.stop();
     _busy = false;
     if (changed && !_disposed) {
-      try {
-        _onChanged?.call();
-      } on Object catch (error, stack) {
-        failure ??= error;
-        failureStack ??= stack;
-      }
+      _notifyChangedIsolated(hasActionFailure: failure != null);
     }
     if (failure case final error?) {
       return Future<int>.error(error, failureStack);
@@ -443,12 +444,7 @@ class UndoHistoryStore<E> {
       clock?.stop();
       _busy = false;
       if (didChange && !_disposed) {
-        try {
-          _onChanged?.call();
-        } on Object catch (error, stack) {
-          failure ??= error;
-          failureStack ??= stack;
-        }
+        _notifyChangedIsolated(hasActionFailure: failure != null);
       }
     }
     if (failure case final error?) {
@@ -519,12 +515,7 @@ class UndoHistoryStore<E> {
       clock?.stop();
       _busy = false;
       if (didChange && !_disposed) {
-        try {
-          _onChanged?.call();
-        } on Object catch (error, stack) {
-          failure ??= error;
-          failureStack ??= stack;
-        }
+        _notifyChangedIsolated(hasActionFailure: failure != null);
       }
     }
     if (failure case final error?) {
@@ -533,14 +524,42 @@ class UndoHistoryStore<E> {
     return done;
   }
 
+  void _notifyChangedIsolated({required bool hasActionFailure}) {
+    final onChanged = _onChanged;
+    if (onChanged == null || _disposed) return;
+    try {
+      onChanged();
+    } on Object catch (error, stack) {
+      if (!hasActionFailure) {
+        Zone.current.handleUncaughtError(error, stack);
+      }
+    }
+  }
+
   Future<void> _yieldTurn() {
     final completer = Completer<void>();
     _turnCompleter = completer;
-    _cancelTurn = (turnScheduler ?? scheduleEventTurn)(() {
-      _cancelTurn = null;
-      _turnCompleter = null;
-      completer.complete();
-    });
+    var settled = false;
+    final void Function() cancel;
+    try {
+      cancel = (turnScheduler ?? scheduleEventTurn)(() {
+        settled = true;
+        if (identical(_turnCompleter, completer)) {
+          _cancelTurn = null;
+          _turnCompleter = null;
+        }
+        if (!completer.isCompleted) completer.complete();
+      });
+    } on Object {
+      if (identical(_turnCompleter, completer)) {
+        _cancelTurn = null;
+        _turnCompleter = null;
+      }
+      rethrow;
+    }
+    if (!settled && identical(_turnCompleter, completer)) {
+      _cancelTurn = cancel;
+    }
     return completer.future;
   }
 
@@ -549,8 +568,13 @@ class UndoHistoryStore<E> {
     final completer = _turnCompleter;
     _cancelTurn = null;
     _turnCompleter = null;
-    cancel?.call();
-    completer?.complete();
+    try {
+      cancel?.call();
+    } finally {
+      if (completer != null && !completer.isCompleted) {
+        completer.complete();
+      }
+    }
   }
 
   /// Clears both stacks and invalidates any pending transfer.

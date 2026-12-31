@@ -200,165 +200,168 @@ void main() {
     }
   });
 
-  testWidgets('2x text: chip and heavy row labels show in full', (
-    tester,
-  ) async {
-    await _loadRoboto();
-    setView(tester, wideView);
-    final settings = GallerySettings(
-      sampleCount: 20,
-      stressCount: 500,
-      textScale: 2,
-    );
-    addTearDown(settings.dispose);
-    await tester.pumpWidget(GalleryApp(settings: settings));
-    await tester.pump();
-    final clipped = <String>[];
-    void check(String page, Finder labels) {
-      for (final element in labels.evaluate()) {
-        final paragraph = element.renderObject! as RenderParagraph;
-        final full = paragraph.getMaxIntrinsicWidth(double.infinity);
-        if (full > paragraph.size.width + 0.5) {
-          clipped.add('$page: "${paragraph.text.toPlainText()}"');
-        }
-      }
-    }
+  group('real glyph widths:', () {
+    // Not in a test: the app hears of a new font after the test's last frame.
+    setUpAll(_loadRoboto);
 
-    for (final page in galleryPages) {
-      final entry = find.byKey(ValueKey('nav:${page.id}'));
-      await tester.ensureVisible(entry);
-      await tester.pump();
-      await tester.tap(entry);
-      await _settle(tester);
-      check(
-        page.id,
-        find.descendant(
-          of: find.byType(ChoiceChip),
-          matching: find.byType(RichText),
-        ),
-      );
-      if (page.id == 'heavy-rows') {
-        check(page.id, find.textContaining(RegExp(r'^Row \d+$')));
-      }
-      if (const {'large-data', 'focus'}.contains(page.id)) {
-        // Fixed-width id and amount columns must grow with the text.
-        check(page.id, find.textContaining(RegExp(r'^[#$]\d')));
-        for (final element
-            in find
-                .byWidgetPredicate(
-                  (w) => w is Text && RegExp(r'^[#$]\d').hasMatch(w.data ?? ''),
-                )
-                .evaluate()) {
-          final box = element.renderObject! as RenderBox;
-          if (box.getMaxIntrinsicWidth(double.infinity) >
-              box.size.width + 0.5) {
-            clipped.add('${page.id}: "${(element.widget as Text).data}"');
-          }
-        }
-      }
-    }
-    expect(clipped, isEmpty);
-  });
-
-  for (final (size, mode) in const [
-    (Size(360, 640), ThemeMode.dark),
-    (wideView, ThemeMode.light),
-  ]) {
-    testWidgets('$mode at $size: every tappable node has a label', (
+    testWidgets('2x text: chip and heavy row labels show in full', (
       tester,
     ) async {
-      await _loadRoboto();
-      final semantics = tester.ensureSemantics();
-      setView(tester, size);
-      final settings = GallerySettings(
-        sampleCount: 20,
-        stressCount: 200,
-        themeMode: mode,
-      );
-      addTearDown(settings.dispose);
-      final unlabeled = <String>[];
-      for (final page in galleryPages) {
-        await tester.pumpWidget(
-          GalleryApp(
-            key: UniqueKey(),
-            settings: settings,
-            initialPageId: page.id,
-          ),
-        );
-        await _settle(tester);
-        if (size.width < 900) {
-          final entry = find.byKey(ValueKey('nav:${page.id}'));
-          await tester.scrollUntilVisible(
-            entry,
-            200,
-            scrollable: find.descendant(
-              of: find.byKey(const ValueKey('nav-list')),
-              matching: find.byType(Scrollable),
-            ),
-          );
-          await tester.tap(entry, warnIfMissed: false);
-          await _settle(tester);
-        }
-        final result = await labeledTapTargetGuideline.evaluate(tester);
-        if (!result.passed) unlabeled.add('${page.id}: ${result.reason}');
-      }
-      expect(unlabeled, isEmpty);
-      semantics.dispose();
-    });
-  }
-
-  for (final (size, scale) in const [
-    (Size(360, 640), 1.0),
-    (Size(360, 640), 2.0),
-    (Size(768, 1024), 2.0),
-    (Size(1280, 560), 2.0),
-  ]) {
-    testWidgets('${scale}x text at $size: pages fit and keep their demo', (
-      tester,
-    ) async {
-      await _loadRoboto();
-      setView(tester, size);
+      setView(tester, wideView);
       final settings = GallerySettings(
         sampleCount: 20,
         stressCount: 500,
-        textScale: scale,
+        textScale: 2,
       );
       addTearDown(settings.dispose);
-      for (final page in galleryPages) {
-        await tester.pumpWidget(
-          GalleryApp(
-            key: UniqueKey(),
-            settings: settings,
-            initialPageId: page.id,
-          ),
-        );
-        await _settle(tester);
-        if (size.width < 900) {
-          // Narrow windows push the page from the navigation list.
-          final entry = find.byKey(ValueKey('nav:${page.id}'));
-          await tester.scrollUntilVisible(
-            entry,
-            200,
-            scrollable: find.descendant(
-              of: find.byKey(const ValueKey('nav-list')),
-              matching: find.byType(Scrollable),
-            ),
-          );
-          await tester.ensureVisible(entry);
-          await tester.pump();
-          await tester.tap(entry);
-          await _settle(tester);
-        }
-        expect(tester.takeException(), isNull, reason: page.id);
-        // The pinned lab lays out its own screen.
-        if (page.id != 'pinned-lab') {
-          expect(
-            tester.getSize(demoArea).height,
-            greaterThan(size.height / 4),
-            reason: page.id,
-          );
+      await tester.pumpWidget(GalleryApp(settings: settings));
+      await tester.pump();
+      final clipped = <String>[];
+      void check(String page, Finder labels) {
+        for (final element in labels.evaluate()) {
+          final paragraph = element.renderObject! as RenderParagraph;
+          final full = paragraph.getMaxIntrinsicWidth(double.infinity);
+          if (full > paragraph.size.width + 0.5) {
+            clipped.add('$page: "${paragraph.text.toPlainText()}"');
+          }
         }
       }
+
+      for (final page in galleryPages) {
+        final entry = find.byKey(ValueKey('nav:${page.id}'));
+        await tester.ensureVisible(entry);
+        await tester.pump();
+        await tester.tap(entry);
+        await _settle(tester);
+        check(
+          page.id,
+          find.descendant(
+            of: find.byType(ChoiceChip),
+            matching: find.byType(RichText),
+          ),
+        );
+        if (page.id == 'heavy-rows') {
+          check(page.id, find.textContaining(RegExp(r'^Row \d+$')));
+        }
+        if (const {'large-data', 'focus'}.contains(page.id)) {
+          // Fixed-width id and amount columns must grow with the text.
+          check(page.id, find.textContaining(RegExp(r'^[#$]\d')));
+          for (final element
+              in find
+                  .byWidgetPredicate(
+                    (w) =>
+                        w is Text && RegExp(r'^[#$]\d').hasMatch(w.data ?? ''),
+                  )
+                  .evaluate()) {
+            final box = element.renderObject! as RenderBox;
+            if (box.getMaxIntrinsicWidth(double.infinity) >
+                box.size.width + 0.5) {
+              clipped.add('${page.id}: "${(element.widget as Text).data}"');
+            }
+          }
+        }
+      }
+      expect(clipped, isEmpty);
     });
-  }
+
+    for (final (size, mode) in const [
+      (Size(360, 640), ThemeMode.dark),
+      (wideView, ThemeMode.light),
+    ]) {
+      testWidgets('$mode at $size: every tappable node has a label', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        setView(tester, size);
+        final settings = GallerySettings(
+          sampleCount: 20,
+          stressCount: 200,
+          themeMode: mode,
+        );
+        addTearDown(settings.dispose);
+        final unlabeled = <String>[];
+        for (final page in galleryPages) {
+          await tester.pumpWidget(
+            GalleryApp(
+              key: UniqueKey(),
+              settings: settings,
+              initialPageId: page.id,
+            ),
+          );
+          await _settle(tester);
+          if (size.width < 900) {
+            final entry = find.byKey(ValueKey('nav:${page.id}'));
+            await tester.scrollUntilVisible(
+              entry,
+              200,
+              scrollable: find.descendant(
+                of: find.byKey(const ValueKey('nav-list')),
+                matching: find.byType(Scrollable),
+              ),
+            );
+            await tester.tap(entry, warnIfMissed: false);
+            await _settle(tester);
+          }
+          final result = await labeledTapTargetGuideline.evaluate(tester);
+          if (!result.passed) unlabeled.add('${page.id}: ${result.reason}');
+        }
+        expect(unlabeled, isEmpty);
+        semantics.dispose();
+      });
+    }
+
+    for (final (size, scale) in const [
+      (Size(360, 640), 1.0),
+      (Size(360, 640), 2.0),
+      (Size(768, 1024), 2.0),
+      (Size(1280, 560), 2.0),
+    ]) {
+      testWidgets('${scale}x text at $size: pages fit and keep their demo', (
+        tester,
+      ) async {
+        setView(tester, size);
+        final settings = GallerySettings(
+          sampleCount: 20,
+          stressCount: 500,
+          textScale: scale,
+        );
+        addTearDown(settings.dispose);
+        for (final page in galleryPages) {
+          await tester.pumpWidget(
+            GalleryApp(
+              key: UniqueKey(),
+              settings: settings,
+              initialPageId: page.id,
+            ),
+          );
+          await _settle(tester);
+          if (size.width < 900) {
+            // Narrow windows push the page from the navigation list.
+            final entry = find.byKey(ValueKey('nav:${page.id}'));
+            await tester.scrollUntilVisible(
+              entry,
+              200,
+              scrollable: find.descendant(
+                of: find.byKey(const ValueKey('nav-list')),
+                matching: find.byType(Scrollable),
+              ),
+            );
+            await tester.ensureVisible(entry);
+            await tester.pump();
+            await tester.tap(entry);
+            await _settle(tester);
+          }
+          expect(tester.takeException(), isNull, reason: page.id);
+          // The pinned lab lays out its own screen.
+          if (page.id != 'pinned-lab') {
+            expect(
+              tester.getSize(demoArea).height,
+              greaterThan(size.height / 4),
+              reason: page.id,
+            );
+          }
+        }
+      });
+    }
+  });
 }

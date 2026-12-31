@@ -82,9 +82,17 @@ class _GroupPagingPageState extends State<GroupPagingPage>
   void _loadGroup(String groupId) =>
       launch('loadChildren($groupId)', () => _controller.loadChildren(groupId));
 
+  String _pagesOf(String groupId) {
+    final paging = _controller.pagination;
+    final pages = PaginationEdge.node(groupId).id;
+    if (paging.isLoading(pages)) return 'loading';
+    if (paging.hasError(pages)) return 'error';
+    if (paging.isExhausted(pages)) return 'done';
+    return 'hint ${paging.hasHint(pages)}';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final paging = _controller.pagination;
     return FeatureScaffold(
       title: 'Per-group paging',
       summary:
@@ -116,13 +124,7 @@ class _GroupPagingPageState extends State<GroupPagingPage>
       status: StatusLine({
         'items': _controller.sourceItems.length,
         for (final department in SampleData.departments)
-          department: paging.isLoading(department)
-              ? 'loading'
-              : paging.hasError(department)
-              ? 'error'
-              : paging.isExhausted(department)
-              ? 'done'
-              : 'hint ${paging.hasHint(department)}',
+          department: _pagesOf(department),
       }),
       body: ProjectionList<Employee>(
         projection: _projection,

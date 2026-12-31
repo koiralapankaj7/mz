@@ -14,9 +14,9 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 
@@ -701,11 +701,9 @@ final class _TreeGroupedDelegate extends MzTableDelegate {
       rows[index] is MzTableGroup ? rows[index] as MzTableGroup : null;
 
   @override
-  int? groupEndOf(int index) => switch (index) {
-    0 => 4,
-    4 => 7,
-    _ => null,
-  };
+  int? groupRowOf(int index) => rows[index] is MzTableGroup
+      ? null
+      : rows.lastIndexWhere((row) => row is MzTableGroup, index);
 
   @override
   MzTreeNode? treeAt(int index) => treeAtBuilder(index);

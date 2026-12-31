@@ -2,8 +2,8 @@
 // merge and debugFillProperties cover every field and keep the fields
 // apart (changing one field changes nothing else). The field lists below
 // name every field of each class: a new field goes into its list.
-// The suite runs 500 seeds (2000 passed); tool/fuzz/run.py runs more
-// (fuzz_seeds.dart).
+// The suite runs 500 seeds (2000 passed); fuzz_seeds.dart says how to run
+// more.
 //
 // Ported from legacy/theme/mz_table_theme_fuzz_test.dart on the 2.0 theme
 // types, its field lists rewritten to the fields that exist:
@@ -31,12 +31,11 @@
 //   by editorBoxBuilder). MzSwipeActionsStrip is gone (the plain strip is
 //   the table's own when swipeActionsBuilder is null).
 //
-// ignore_for_file: prefer_const_constructors, unnecessary_lambdas
 
 import 'dart:math';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 
@@ -49,12 +48,12 @@ const _cursors = <MouseCursor>[
   SystemMouseCursors.grab,
 ];
 
-const _color = fuzzColor;
-const _double = fuzzDouble;
+const Color Function(Random r) _color = fuzzColor;
+const double Function(Random r) _double = fuzzDouble;
 
 double _unit(Random r) => (r.nextInt(9) - 4) / 4;
 
-const _textStyle = fuzzTextStyle;
+const TextStyle Function(Random r) _textStyle = fuzzTextStyle;
 
 BorderSide _side(Random r) => BorderSide(color: _color(r), width: _double(r));
 

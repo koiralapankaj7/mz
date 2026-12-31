@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/index_table_data.dart';
 import 'package:mz_table_example/data/workflow_data.dart';
@@ -365,12 +365,8 @@ class _ShowcaseDocumentsPageState extends State<DocumentsPage> {
             ),
             selection: MzTableSelection.rows(
               selected: _selection,
-              onChanged: (change) => setState(
-                () => _selection = change.applyTo(
-                  _selection,
-                  keys: [for (final d in _rows.shown) '${d.id}'],
-                ),
-              ),
+              onChanged: (change) =>
+                  setState(() => _selection = change.applyTo(_selection)),
               checkboxColumn: const MzCheckboxColumn(
                 width: MzColumnWidth.fixed(72),
               ),
@@ -382,6 +378,7 @@ class _ShowcaseDocumentsPageState extends State<DocumentsPage> {
               onRowTap: (tap) {
                 final d = _itemAt(tap.index);
                 if (d != null && d.isFolder) _open(_path.length - 1, d);
+                return .forwarded;
               },
             ),
           ),

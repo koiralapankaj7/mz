@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 // ============================================================================
-// Edge auto-scroll of a table's drags (§2.11, FL-22): a column move, a cell
+// Edge auto-scroll of a table's drags: a column move, a cell
 // range and the fill handle held near an edge of what they scroll.
 // ============================================================================
 
@@ -56,6 +56,7 @@ class MzEdgeAutoScroller {
   bool get scrolling => _scrolling;
   bool _scrolling = false;
   int _epoch = 0;
+  ScrollPosition? _animating;
 
   static Offset _deltaToScrollOrigin(ScrollPosition position) =>
       switch (position.axisDirection) {
@@ -75,10 +76,21 @@ class MzEdgeAutoScroller {
     unawaited(_scroll());
   }
 
-  /// Stops any auto scroll in progress.
-  void stopAutoScroll() {
+  /// Stops any auto scroll in progress and, when [cancelAnimation] is `true`,
+  /// cancels any in-flight step animation on the scrolled position.
+  void stopAutoScroll({bool cancelAnimation = true}) {
     _epoch++;
     _scrolling = false;
+    final at = _animating;
+    _animating = null;
+    if (cancelAnimation &&
+        at != null &&
+        identical(position(), at) &&
+        at.hasPixels &&
+        (at.context.notificationContext?.mounted ?? false) &&
+        WidgetsBinding.instance.schedulerPhase != .persistentCallbacks) {
+      at.jumpTo(at.pixels);
+    }
   }
 
   Future<void> _scroll() async {
@@ -120,13 +132,18 @@ class MzEdgeAutoScroller {
       _scrolling = false;
       return;
     }
-    await at.animateTo(
-      newOffset,
-      duration: Duration(
-        milliseconds: math.max(1, (1000 / velocityScalar).round()),
-      ),
-      curve: Curves.linear,
-    );
+    _animating = at;
+    try {
+      await at.animateTo(
+        newOffset,
+        duration: Duration(
+          milliseconds: math.max(1, (1000 / velocityScalar).round()),
+        ),
+        curve: Curves.linear,
+      );
+    } finally {
+      if (epoch == _epoch) _animating = null;
+    }
     if (epoch != _epoch) return;
     if (!_scrolling || !identical(position(), at) || !at.hasPixels) {
       _scrolling = false;

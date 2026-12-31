@@ -79,7 +79,7 @@ class _S2HostState extends State<_S2Host> {
   );
 }
 
-final _s4Columns = clipColumns();
+final List<MzColumnNode> _s4Columns = clipColumns();
 
 void main() {
   group('mz_table_clipboard_actions_test', () {
@@ -122,6 +122,11 @@ void main() {
         await h.pump(
           tester,
           columns: [
+            MzColumn.rowNumber(
+              id: 'b',
+              width: const MzColumnWidth.fixed(100),
+              pin: MzColumnPin.none,
+            ),
             MzColumn(
               id: 'a',
               width: const MzColumnWidth.fixed(100),
@@ -129,11 +134,6 @@ void main() {
                 text: 'rich',
                 children: [TextSpan(text: '$row')],
               ),
-            ),
-            MzColumn.rowNumber(
-              id: 'b',
-              width: const MzColumnWidth.fixed(100),
-              pin: MzColumnPin.none,
             ),
           ],
         );
@@ -581,7 +581,7 @@ void main() {
           const MzCellRange(2, 'a', 3, 'a'),
         );
         setColumns((c) => c.id == 'a');
-        controller.range.clearRanges();
+        controller.range.clear();
         await tester.pump();
         controller.cursor.focusCell(5, 'select');
         await tester.pump();
@@ -589,37 +589,34 @@ void main() {
         expect(controller.range.ranges, isEmpty);
       }, variant: linux);
 
-      // Rewritten, for review: legacy collapsed the range to the column
-      // beside the checkbox; a plain move onto a feature column drops the
-      // range, as onto a group row (navigation/
-      // mz_table_intents_variants_test.dart "a range stays out of the
-      // checkbox column").
-      testWidgets('a plain arrow on the checkbox column drops the range', (
+      testWidgets('a plain arrow on the checkbox column leaves the range', (
         tester,
       ) async {
         final controller = await pump(tester, checkbox: true);
         await press(tester, down, shift: true);
-        expect(controller.range.ranges, isNotEmpty);
+        final ranges = controller.range.ranges;
+        expect(ranges, isNotEmpty);
         controller.cursor.focusCell(4, 'select');
         await tester.pump();
         await press(tester, down);
-        expect(controller.range.ranges, isEmpty);
+        expect(controller.range.ranges, ranges);
       }, variant: linux);
 
-      testWidgets('plain arrows make no range (no selection change)', (
+      testWidgets('each plain arrow selects the cell it lands on', (
         tester,
       ) async {
         final controller = await pump(tester);
         var changes = 0;
         controller.range.addListener(() => changes++);
         await press(tester, down, times: 3);
-        expect(controller.range.ranges, isEmpty);
-        expect(changes, 0);
+        expect(controller.range.ranges, [const MzCellRange(4, 'b', 4, 'b')]);
+        expect(changes, 3);
       }, variant: linux);
     });
 
-    testWidgets('a range hidden from view is not acted on: the keys take the '
-        'cursor cell', (tester) async {
+    testWidgets('with a range hidden from view the keys take no other cell', (
+      tester,
+    ) async {
       final controller = await pump(tester);
       controller.range
         ..startRange(3, 'c')
@@ -628,14 +625,14 @@ void main() {
       await tester.pump();
       await press(tester, LogicalKeyboardKey.delete);
       await press(tester, LogicalKeyboardKey.keyX, control: true);
-      expect(clears, [const MzCellRange(1, 'b', 1, 'b')]);
-      expect(cuts, [const MzCellRange(1, 'b', 1, 'b')]);
-      expect(clipboard.text, 'b1');
+      expect(clears, isEmpty);
+      expect(cuts, isEmpty);
+      expect(clipboard.text, 'x', reason: 'nothing copied');
       // The range stays, to show again with its column.
       expect(controller.range.ranges, [const MzCellRange(3, 'c', 4, 'c')]);
     }, variant: linux);
 
-    testWidgets('a group row cursor clears the ranges', (tester) async {
+    testWidgets('a move onto a group row leaves the ranges', (tester) async {
       final controller = await pump(
         tester,
         data: GroupedRows([
@@ -655,23 +652,27 @@ void main() {
       );
       await press(tester, down, shift: true);
       await press(tester, LogicalKeyboardKey.arrowUp, shift: true);
-      expect(controller.range.ranges, isNotEmpty);
+      expect(controller.range.ranges, [const MzCellRange(1, 'b', 1, 'b')]);
       await press(tester, down);
       expect(controller.cursor.value?.row, 2);
-      expect(controller.range.ranges, isEmpty);
+      expect(controller.range.ranges, [const MzCellRange(1, 'b', 1, 'b')]);
       clipboard.text = null;
       await press(tester, LogicalKeyboardKey.keyC, control: true);
       expect(clipboard.text, isNull);
     }, variant: linux);
 
-    testWidgets('without range selection the keys do nothing', (tester) async {
+    testWidgets('without range selection the keys select one cell', (
+      tester,
+    ) async {
       final controller = await pump(tester, range: false);
       controller.range.startRange(0, 'a');
-      await press(tester, down);
-      expect(controller.range.ranges, const [MzCellRange(0, 'a', 0, 'a')]);
-      clipboard.text = null;
+      for (final shift in [false, true]) {
+        await press(tester, down, shift: shift);
+        final row = shift ? 3 : 2;
+        expect(controller.range.ranges, [MzCellRange.cell(row, 'b')]);
+      }
       await press(tester, LogicalKeyboardKey.keyC, control: true);
-      expect(clipboard.text, isNull);
+      expect(clipboard.text, 'x', reason: 'the table has no clipboard');
     }, variant: linux);
   });
   group('mz_table_clipboard_actions_rebuild_test', () {
@@ -727,7 +728,7 @@ void main() {
         pastes: pastes,
         gate: gate.future,
       );
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.rows = host.rows.reversed.toList());
       await tester.pump();
       gate.complete();
@@ -748,7 +749,7 @@ void main() {
         pastes: pastes,
         gate: gate.future,
       );
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.rows = [...host.rows]..remove('k2'));
       await tester.pump();
       gate.complete();
@@ -1542,9 +1543,8 @@ void main() {
         (paste) {
           var failed = 0;
           for (final (k, line) in paste.values.indexed) {
-            final at = paste.row + k;
-            if (at >= qty.length) break;
-            final value = int.tryParse(line.first);
+            final at = paste.targetRows[k];
+            final value = int.tryParse(line.first ?? '');
             if (value == null) {
               errors[at] = 'Not a number: ${line.first}';
               failed++;
@@ -1900,13 +1900,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(clip.text, 'val');
       expect(pasted, hasLength(1));
-      expect(pasted.single.values, [
-        ['val'],
-      ]);
+      expect(pasted.single.values.length, 1000000);
+      expect(pasted.single.values.first, ['val', 'val']);
+      expect(pasted.single.values.last, ['val', 'val']);
     }, variant: linux);
 
-    testWidgets('copying selected whole columns copies side-by-side and '
-        'copying individual cells copies stacked', (tester) async {
+    testWidgets('selected whole columns copy side by side, and single cells '
+        'at their places in one grid', (tester) async {
       final clip = TestClipboard()..install(tester);
       final controller = MzTableController();
       addTearDown(controller.dispose);
@@ -1931,10 +1931,10 @@ void main() {
         ),
       );
       await clipTap(tester, 0, 0);
-      controller.range
-        ..clear()
-        ..selectColumn('a')
-        ..selectColumn('c');
+      controller.range.setRanges(const [
+        MzCellRange.column('a'),
+        MzCellRange.column('c'),
+      ]);
       await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
@@ -1943,15 +1943,14 @@ void main() {
       expect(clip.text, 'A\tC\na0\tc0\na1\tc1\na2\tc2');
 
       controller.range
-        ..clear()
-        ..selectCell(2, 'c')
-        ..selectCell(0, 'a');
+        ..startRange(2, 'c')
+        ..startRange(0, 'a', add: true);
       await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
-      expect(clip.text, 'A\na0\nc2');
+      expect(clip.text, 'A\tC\na0\t\n\tc2');
     }, variant: linux);
 
     testWidgets('merged cell copy drops covered columns, pending edit value '
@@ -2040,7 +2039,7 @@ void main() {
         (call) async {
           if (call.method == 'Clipboard.getData') {
             if (throwPlatform) throw PlatformException(code: 'denied');
-            return {'text': 'hi'};
+            return {'text': 'hi\nho'};
           }
           return null;
         },
@@ -2306,12 +2305,83 @@ void main() {
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pump();
         expect(tester.takeException(), isNull);
-        // Paste on covered column 'b' resolves merged start column 'a'.
+        // Paste on covered column 'b' resolves merged start column 'a' and
+        // moves the cursor into the pasted range.
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pumpAndSettle();
         expect(pastes.single.column, 'a');
+        expect(ctrl.cursor.value?.row, 0);
+        expect(ctrl.cursor.value?.column, 'a');
+      },
+      variant: linux,
+    );
+
+    testWidgets(
+      'paste moves cursor into pasted range when cursor was outside it',
+      (tester) async {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.getData') {
+              return <String, dynamic>{'text': 'x\ty\nz\tw'};
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+        final ctrl = MzTableController();
+        addTearDown(ctrl.dispose);
+        final pastes = <MzCellPaste>[];
+        await pumpTable(
+          tester,
+          MzTable.builder(
+            controller: ctrl,
+            autofocus: true,
+            rowCount: 4,
+            rowKey: (i) => i,
+            columns: [
+              MzColumn(
+                id: 'a',
+                title: 'A',
+                width: const MzColumnWidth.fixed(100),
+                text: (i) => 'a$i',
+              ),
+              MzColumn(
+                id: 'b',
+                title: 'B',
+                width: const MzColumnWidth.fixed(100),
+                text: (i) => 'b$i',
+              ),
+            ],
+            navigation: const MzTableNavigation.cells(),
+            selection: const MzTableSelection.cells(),
+            clipboard: MzTableClipboard(onPaste: pastes.add),
+          ),
+        );
+        // Cursor sits at row 3, col 'b', while selection range is at row 0,
+        // col 'a'.
+        await clipTap(tester, 3, 1);
+        ctrl.range.setRange(const MzCellRange.cell(0, 'a'));
+        await tester.pump();
+        expect(ctrl.cursor.value?.row, 3);
+        expect(ctrl.cursor.value?.column, 'b');
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+
+        expect(pastes.single.targetRows, [0, 1]);
+        expect(pastes.single.targetColumns, ['a', 'b']);
+        expect(ctrl.cursor.value?.row, 0);
+        expect(ctrl.cursor.value?.column, 'a');
       },
       variant: linux,
     );

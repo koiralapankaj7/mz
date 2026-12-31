@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
@@ -18,7 +18,7 @@ class DeferredEditorPage extends StatefulWidget {
 
 class _DeferredEditorPageState extends State<DeferredEditorPage> {
   static const _rowsPerGroup = 30;
-  static const _slotsPerGroup = _rowsPerGroup + 1;
+  static const int _slotsPerGroup = _rowsPerGroup + 1;
 
   final _log = EventLog();
   final _firstNoteFocus = FocusNode(debugLabel: 'first note');

@@ -13,6 +13,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/hygiene_rules.dart';
@@ -28,6 +30,19 @@ const _allowed = <String, Map<String, Allowed>>{
           'wait a Tooltip under a resting mouse keeps in its own State '
           "(RawTooltipState's timer), kept by the table's one tip so a "
           'hover across cells builds nothing (legacy budget 0); for ruling',
+    ),
+  },
+  'lib/src/columns/mz_column_reordering.dart': {
+    'addPostFrameCallback': (
+      1,
+      'defers Drag.cancel() out of persistentCallbacks (dispose / '
+          'didUpdateWidget) so sibling DragTarget.didLeave() never calls '
+          'setState while the widget tree is locked or building',
+    ),
+    'schedulerPhase': (
+      1,
+      'detects persistentCallbacks before deferring Drag.cancel() in '
+          '_dropMove to a post-frame callback',
     ),
   },
   'lib/src/rendering/render_mz_header_bands.dart': {
@@ -53,6 +68,14 @@ const _allowed = <String, Map<String, Allowed>>{
           "out after it (OverlayPortal's deferred layout, FA-18)",
     ),
   },
+  'lib/src/scrolling/mz_edge_auto_scroller.dart': {
+    'schedulerPhase': (
+      1,
+      'skips ScrollPosition.jumpTo during persistentCallbacks so stopping an '
+          'auto-scroll never dispatches ScrollEndNotification during build or '
+          'layout',
+    ),
+  },
   'lib/src/scrolling/mz_table_scrollbars.dart': {
     'runLayoutCallback': (
       1,
@@ -65,7 +88,7 @@ const _allowed = <String, Map<String, Allowed>>{
   // clipboard and menu anchor are each one mixin's, not the keys' State's.
   'lib/src/clipboard/mz_table_clipboard_actions.dart': {
     'keys role parts': (
-      3,
+      2,
       'the clipboard role: copy and cut write it, paste reads it',
     ),
   },
@@ -84,6 +107,15 @@ const _allowed = <String, Map<String, Allowed>>{
       'unmounting while editing notifies onEditingChanged(false) after '
           'finalizeTree unlocks the widget tree so parents calling setState '
           'do not throw',
+    ),
+  },
+  'lib/src/rows/mz_drag_report.dart': {
+    'addPostFrameCallback': (
+      1,
+      'a running drag whose row, column, feature or table goes while a frame '
+          'builds: its cancelled end is reported after that frame, when the '
+          'app may call setState (Draggable calls onDraggableCanceled when '
+          'its widget is gone too)',
     ),
   },
   'lib/src/filtering/mz_typed_filter_box.dart': {
@@ -158,6 +190,23 @@ const _allowed = <String, Map<String, Allowed>>{
           'page-global boolean toggle with no refcount; tracks mounted tables '
           'that disable it across sibling and nested subtrees',
     ),
+    'addPostFrameCallback': (
+      2,
+      '1) Flutter Web SemanticTextField calls DomElement.focusWithoutScroll '
+          'during PipelineOwner.flushSemantics(), synchronously notifying '
+          'FocusManager highlight-mode listeners; deferring _marks.value++ '
+          'out of persistentCallbacks avoids re-entrant '
+          'markNeedsSemanticsUpdate(); '
+          '2) shrinking rowCount below _guideHover.index in didUpdateWidget / '
+          '_rowsChanged defers onGuideHover(null, null) post-frame (guarded by '
+          'mounted && _guideHover?.index == null) so parents calling setState '
+          'inside onGuideHover do not throw setState-during-build',
+    ),
+    'schedulerPhase': (
+      1,
+      'detects persistentCallbacks before deferring _markChanged() out of '
+          'Flutter Web flushSemantics() re-entrancy',
+    ),
   },
   'lib/src/footer/mz_table_footer.dart': {
     'app data identity': (
@@ -171,6 +220,51 @@ const _allowed = <String, Map<String, Allowed>>{
       1,
       'caches mzTableTokensFromMaterial per ThemeData instance without '
           'retaining disposed themes',
+    ),
+  },
+  'lib/src/timeline/mz_timeline_cell.dart': {
+    'Timer': (
+      1,
+      "the hover card's wait (MzTimelineEditing.hoverCardWaitDuration): "
+          'a hover delay, as RawTooltip waits for its own with a Timer '
+          '(widgets/raw_tooltip.dart); the card follows a painted bar drag '
+          'preview, which no RawTooltip anchors to',
+    ),
+    'addPostFrameCallback': (
+      1,
+      'coalesces OverlayPortalController.show()/hide() triggered during '
+          'persistentCallbacks (didUpdateWidget / didChangeDependencies) so '
+          'toggling the hover/focus card never throws setState during build',
+    ),
+    'schedulerPhase': (
+      1,
+      'detects persistentCallbacks before deferring OverlayPortalController '
+          'visibility toggles to a coalesced post-frame callback',
+    ),
+  },
+  'lib/src/timeline/mz_timeline.dart': {
+    'addPostFrameCallback': (
+      1,
+      'defers disposing a replaced owned MzTimelineController in '
+          'didUpdateWidget until descendant headers and cells finish '
+          'detaching in the current frame',
+    ),
+  },
+  'lib/src/timeline/mz_timeline_controller.dart': {
+    'addPostFrameCallback': (
+      1,
+      'coalesces scroll listener notifications triggered during build-phase '
+          'attachColumn/detachColumn and layout-phase openAttached so '
+          'ListenableBuilders on controller.scroll never throw setState during '
+          'build or layout',
+    ),
+  },
+  'lib/src/timeline/mz_timeline_links.dart': {
+    'rows stamp': (
+      6,
+      'forwards MzTableDelegate.dataVersion into _RenderMzTimelineLinks to '
+          'invalidate off-screen row-geometry and link-bucket caches when row '
+          'order or bar dates change without changing rowCount',
     ),
   },
 };
@@ -187,6 +281,18 @@ const _resizeSession =
     "(pointers, the app's columns read through the plan's columnById at "
     'each step) and the pixels it started from, as the 1.x table resized '
     'from its start';
+const _escape =
+    'whether the Escape key is listened for and held, and the call that ends '
+    'the drag or closes the card of this State: no app value';
+const _dragReport =
+    'the one end of the drag that started last, which it sends once (then it '
+    "is silent until the next drag's takes its place): the app's callback is "
+    'read from the widget at each frame, and kept only for the end of a drag '
+    'whose feature the app took away';
+const _editStart =
+    "the draft's start (what the edit began from), as EditableText's value "
+    'starts from its controller: compared only to know whether the user '
+    'changed it';
 const _filterFocus =
     "column ids (pointers): the box that holds the focus, and each box's "
     'focus node by column';
@@ -199,10 +305,6 @@ const _dialogDraft =
 const _rowTheme =
     "the inherited theme, read again in didChangeDependencies as Flutter's "
     'widgets read Theme.of: no row data';
-const _rangeController =
-    "the app's own range controller (a TextEditingController of cells): the "
-    'row indexes and column ids it was given are its value, not screen '
-    'state';
 const _themeResolved =
     "the inherited theme, resolved in didChangeDependencies as Flutter's "
     'widgets read Theme.of: no row data';
@@ -221,8 +323,6 @@ const _stored = <String, String>{
       _columnPlan,
   'lib/src/columns/mz_column_plan.dart MzColumnPlanning._planCheckbox':
       _columnPlan,
-  'lib/src/columns/mz_column_plan.dart MzColumnPlanning._planSample':
-      _columnPlan,
   'lib/src/columns/mz_column_plan.dart MzColumnPlanning._planWidths':
       _columnPlan,
   'lib/src/columns/mz_column_plan.dart MzColumnPlanning._planLook': _columnPlan,
@@ -230,6 +330,10 @@ const _stored = <String, String>{
   'lib/src/columns/mz_column_plan.dart _MzSolved.solution': _solved,
   'lib/src/columns/mz_column_plan.dart _MzSolved.leaves': _solved,
   'lib/src/columns/mz_column_plan.dart _MzSolved.display': _solved,
+  'lib/src/columns/mz_column_reordering.dart MzColumnMoveSession._moveReport':
+      _dragReport,
+  'lib/src/columns/mz_column_resizing.dart MzColumnResizeSession._resizeReport':
+      _dragReport,
   'lib/src/columns/mz_column_resizing.dart MzColumnResizeSession._settling':
       _resizeSession,
   'lib/src/columns/mz_column_resizing.dart MzColumnResizeSession._resizing':
@@ -245,13 +349,19 @@ const _stored = <String, String>{
   'lib/src/context_menu/mz_table_context_menu.dart MzTableMenuAnchor._hideMenu':
       "the overlay's own hide callback (Flutter's, no app data), set while "
       "the menu's close animation runs",
-  'lib/src/editing/mz_table_editing.dart MzEditDraft._value':
-      "the draft's typed value (EditableText's value): screen state of the "
+  'lib/src/editing/mz_table_editing.dart MzEditDraft._chosen':
+      "the draft's chosen value (EditableText's value): screen state of the "
       "edit, not a row's",
-  'lib/src/editing/mz_table_editing.dart MzEditDraft._initialText':
-      "the draft's own seed (the text the edit started from), as "
-      "EditableText's value starts from its controller: compared only to "
-      'know there is nothing to commit',
+  'lib/src/editing/mz_table_editing.dart MzEditDraft._start': _editStart,
+  'lib/src/editing/mz_table_editing.dart MzEditDraft._told':
+      'what the cell held as the app last heard of an edit that goes on in it, '
+      'which tells whether the user changed it since: gone with the edit',
+  'lib/src/editing/mz_table_editing.dart MzEditDraft.reported':
+      'what the user made of the cells of the row that edits, told to the app: '
+      'each goes as the app stages or stores it, all with the edit',
+  'lib/src/editing/mz_table_editing.dart MzEditDraft._typed':
+      'the keys typed on the cell that opened the editor: a choice list '
+      'filters its options by them',
   'lib/src/editing/mz_table_editing.dart MzEditDraft._error':
       "the check's message for the typed value it refused, as FormFieldState "
       "keeps its validator's errorText: about the draft, gone as the user "
@@ -290,7 +400,23 @@ const _stored = <String, String>{
   'lib/src/material/mz_material_filter_dialog.dart '
           '_MzFilterSetInputState._values':
       "the menu's offered values, read when it opens (a dialog's draft)",
+  'lib/src/navigation/mz_cell_cursor.dart MzCellCursor._handed':
+      'a row key (a pointer): the gone row whose place the cursor took, read '
+      'only while the cursor is still there',
+  'lib/src/rows/mz_row_reordering.dart MzRowReorderSession._dragReport':
+      _dragReport,
+  'lib/src/rows/mz_row_reordering.dart MzRowReorderSession._takenRows':
+      'row keys (pointers), or row indexes where the app gives no keys: how '
+      'many rows the running drag took, the first and the last, compared with '
+      'those there at its end',
   'lib/src/rows/mz_table_app_row.dart _MzTableRowState._themeCache': _rowTheme,
+  'lib/src/rows/mz_table_rows.dart MzTableRowSlots._open':
+      'row keys (pointers): the open detail areas and where their rows are, '
+      'read again as the rows or the set of keys change, also one the app '
+      'changes in place',
+  'lib/src/rows/mz_table_rows.dart MzTableRowSlots._slots':
+      'the kinds and extents the list was handed, one object while '
+      'their version is the same: nothing a row shows',
   'lib/src/scrolling/mz_table_scroll_context.dart '
           'MzTableScrollContext.scrollbarStrip':
       'the scrollbar strip widget, made with the positions and kept while '
@@ -303,14 +429,26 @@ const _stored = <String, String>{
           '_MzTableScrollbarHostState._hostedStrip':
       'the hosted horizontal scrollbar strip widget, kept identical across '
       'table rebuilds so unrelated updates rebuild nothing in the strip',
-  'lib/src/selection/mz_cell_range.dart MzCellRangeController._columns':
-      _rangeController,
-  'lib/src/selection/mz_cell_range.dart MzCellRangeController._cells':
-      _rangeController,
+  'lib/src/rows/mz_table_rows.dart MzTableRowSlots.rowNames':
+      'row keys (pointers): those the widgets of a row were made with, for a '
+      'row that goes on under another one',
+  'lib/src/selection/mz_cell_range.dart MzCellRangeController._rows':
+      'row keys (pointers): the rows each range was made over, compared with '
+      'those between its ends as the rows change',
+  'lib/src/table/mz_sliver_table.dart _MzSliverTableState._escape': _escape,
+  'lib/src/table/mz_sliver_table.dart _MzSliverTableState._resizeColumn':
+      'a column id (a pointer): the column whose header was pressed last, read '
+      "through the plan's leavesById, which the resize keys go to",
   'lib/src/table/mz_sliver_table.dart _MzSliverTableState._rowOf':
       "the one key search's cache (rule 6): the pointer it searched for, the "
       'table it searched and the row it found, checked against the widget '
       'on every read',
+  'lib/src/table/mz_sliver_table.dart _MzSliverTableState._sectionDecorationMemo':
+      'memoized MzSectionDecoration.builder keyed on (grouping.decoration, '
+      'textDirection) so unrelated table rebuilds keep identity on MzSliver',
+  'lib/src/table/mz_sliver_table.dart _MzSliverTableState._sectionSpacingMemo':
+      'memoized MzSectionSpacing.builder keyed on grouping.spacing so '
+      'unrelated table rebuilds avoid spurious full sliver relayouts',
   'lib/src/table/mz_table_controller.dart MzTableController._filterDrafts':
       "the controller's filter drafts by column id (the app's controller "
       'holds its value)',
@@ -319,6 +457,32 @@ const _stored = <String, String>{
       'AnimatedWidgetBaseState.forEachTween',
   'lib/src/theme/mz_table_theme.dart MzTableThemeResolution._themeCache':
       _themeResolved,
+  'lib/src/timeline/mz_timeline_cell.dart _MzTimelineCellState._escape':
+      _escape,
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController.ambientLabels':
+      'ambient MzTimelineLocalizations propagated from MzTimeline / '
+      'MzTimelineHeader so MzTimeline.column formats title and dates in the '
+      'active locale without a BuildContext',
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController._painter':
+      "the controller's own painter of the bars (a CustomPainter it "
+      'repaints): no app value of its own',
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController._start':
+      "the app's controller value: the time range it shows, as a "
+      "ScrollController's offset",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController._end':
+      "the app's controller value: the time range it shows",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController._scale':
+      "the app's controller value: the zoom it shows",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController._attached':
+      'the timeline the controller is attached to now (as a '
+      "ScrollController's positions)",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController.linkDraft':
+      "a link drag's own draft, from its start to its end",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController.barDraft':
+      "a bar drag's own draft by row key (a pointer), with the times it shows",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController.linkFrom':
+      "the link drag's start cell (a vicinity: row key and column id) and its "
+      'label, shown while the drag runs',
 };
 
 void main() {
@@ -327,11 +491,18 @@ void main() {
       'lib/extension.dart',
       'lib/material.dart',
       'lib/mz_table.dart',
+      'lib/timeline.dart',
+      'lib/timeline_material.dart',
       for (final p in dartFiles('lib/src')) 'lib/src/$p',
     ],
     allowed: _allowed,
     stored: _stored,
-    material: const {'lib/material.dart', 'lib/src/material/'},
+    material: const {
+      'lib/material.dart',
+      'lib/src/material/',
+      'lib/timeline_material.dart',
+      'lib/src/timeline/material/',
+    },
     patterns: const {
       // The row that shows a gone cursor row's focus is the keys' one rule,
       // asked as the rows paint (MzCursorRangeMarks.standInRow) and kept by
@@ -423,4 +594,35 @@ class _MzMenuState extends State<MzMenu> {
 ''';
     expect(screenStateValues(source), isEmpty);
   });
+
+  test(
+    'core table barrels and non-timeline lib/src never import timeline code',
+    () {
+      final coreFiles = <String>[
+        'lib/mz_table.dart',
+        'lib/material.dart',
+        'lib/extension.dart',
+        for (final p in dartFiles('lib/src', skip: const {'timeline'}))
+          'lib/src/$p',
+      ];
+      final forbidden = RegExp(
+        r'''^\s*(?:import|export)\s+['"](?:package:mz_table/)?(?:timeline(?:_material)?\.dart|src/timeline/|(?:\.\./)*timeline/)''',
+        multiLine: true,
+      );
+      final breaches = <String>[];
+      for (final path in coreFiles) {
+        final content = File(path).readAsStringSync();
+        for (final m in forbidden.allMatches(content)) {
+          breaches.add('$path: ${m[0]!.trim()}');
+        }
+      }
+      expect(
+        breaches,
+        isEmpty,
+        reason:
+            'Timeline code must remain strictly isolated under '
+            'lib/timeline*.dart and lib/src/timeline/**',
+      );
+    },
+  );
 }

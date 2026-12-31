@@ -31,8 +31,10 @@ class DemoLayout extends StatefulWidget {
 class _DemoLayoutState extends State<DemoLayout> {
   // Global keys move the demo and the log between the two layouts instead
   // of rebuilding them.
-  final _demoKey = GlobalKey(debugLabel: 'demo');
-  final _logKey = GlobalKey(debugLabel: 'log');
+  final GlobalKey<State<StatefulWidget>> _demoKey = GlobalKey(
+    debugLabel: 'demo',
+  );
+  final GlobalKey<State<StatefulWidget>> _logKey = GlobalKey(debugLabel: 'log');
 
   @override
   Widget build(BuildContext context) {

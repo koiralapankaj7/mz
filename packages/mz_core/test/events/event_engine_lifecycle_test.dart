@@ -101,6 +101,21 @@ void main() {
     expect(await result, isNull);
   });
 
+  test('a resumed event starts while another one runs', () async {
+    final manager = EventManager<void>(mode: const Concurrent());
+    addTearDown(manager.dispose);
+    unawaited(
+      Future<Object?>.value(
+        manager.addEventToQueue(_Event(() => Completer<void>().future)),
+      ),
+    );
+    final event = _Event(() => 1)..pause();
+    final result = manager.addEventToQueue(event);
+    await Future<void>.delayed(Duration.zero);
+    event.resume();
+    expect(await result, 1);
+  });
+
   test('clear preserves work admitted by cancellation callbacks', () async {
     final manager = _manager()..pauseEvents();
     var calls = 0;
@@ -127,12 +142,13 @@ void main() {
       manager.dispose();
       expect(await result, isNull);
       expect(token.stateListenerCount, 0);
-      expect(manager.activeEventCount, 1);
+      expect(manager.activeEventCount, 0);
+      expect(manager.physicalActionCount, 1);
       source.complete(42);
       await Future<void>.delayed(Duration.zero);
       expect(done, 0);
       expect(event.state, isA<EventCancel>());
-      expect(manager.activeEventCount, 0);
+      expect(manager.physicalActionCount, 0);
       expect(
         manager.addEventToQueue(_Event(() => fail('disposed admission'))),
         isNull,

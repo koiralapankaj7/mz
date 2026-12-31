@@ -20,9 +20,9 @@ import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/rendering/render_mz_header_bands.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_gesture_builder.dart';
+import 'package:mz_table/src/rows/mz_row_reordering.dart';
 import 'package:mz_table/src/rows/mz_table_row_shape.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
-import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
@@ -92,19 +92,15 @@ mixin MzHeaderRowBuilder
   // The header's cell of a sorted column: its label with the sort
   // indicator, as `DataTable`'s heading shows an arrow.
   Widget? _headerCell(BuildContext context, MzColumn column) {
-    final cell = _headerContent(
-      context,
-      column,
-      labelled: _labelsHeaderCell(column),
-    );
+    final labelled = _labelsHeaderCell(column);
+    final cell = _headerContent(context, column, labelled: labelled);
     final moves = widget.columnReordering != null && movesColumn(column);
     final drags = moves || (widget.grouping != null && _isGroupDrag(column));
     final resizes = widget.columnResizing?.resizes(column) ?? false;
     if (!drags && !resizes) return cell;
-    final core = Semantics(
-      customSemanticsActions: drags ? columnMoveActions(context, column) : null,
-      child: cell ?? MzHeaderLabel(column: column),
-    );
+    // The cell's node says the label beside its sort tap and move actions:
+    // the label widget under the drag and resize sources says nothing again.
+    final core = cell ?? ExcludeSemantics(child: MzHeaderLabel(column: column));
     final result = resizes ? resizeSemantics(context, column, core) : core;
     return drags ? columnMoveSources(column, result, moves: moves) : result;
   }
@@ -179,22 +175,21 @@ mixin MzHeaderRowBuilder
   }
 
   // Whether [column]'s header cell node says its label itself
-  // (`MzHeaderCellWords.label`): the table's own sorted cell, not wrapped
-  // in a drag source or resize semantics, is one node with its name and
-  // its sort state, as the 1.x table's header cell was.
+  // (`MzHeaderCellWords.label`): the table's own label, drag source and
+  // resize semantics or not, is on the one node with its sort tap and
+  // state (labeledTapTargetGuideline), as the 1.x table's header cell was.
   bool _labelsHeaderCell(MzColumn column) =>
       widget.header?.cellBuilder == null &&
       widget.header?.partsBuilder == null &&
-      column.headerBuilder == null &&
-      (widget.columnReordering == null || !movesColumn(column)) &&
-      (widget.grouping == null || !_isGroupDrag(column)) &&
-      !(widget.columnResizing?.resizes(column) ?? false);
+      column.headerBuilder == null;
 
   /// The header row, under [bands] bands of column groups stacked by
   /// [MzHeaderBands].
   Widget headerRow(MzTableHeader header, int bands) {
     final strings = MzTableLocalizations.of(context);
-    final labels = strings.semanticsLabels.merge(header.semanticsLabels);
+    final labels = strings.semanticsLabels
+        .merge(widget.semanticsLabels)
+        .merge(header.semanticsLabels);
     final row = RawMzTableRow(
       role: .header,
       extent: header.height,
@@ -237,11 +232,23 @@ mixin MzHeaderRowBuilder
     final label = _labelsHeaderCell(column) ? column.label : null;
     final nav = widget.navigation;
     final focuses = (nav?.header ?? false) && nav!.focusMode != .none;
-    if (value.isEmpty && !sorts && !menu && label == null && !focuses) {
+    final moveActions = widget.columnReordering != null && movesColumn(column)
+        ? columnMoveActions(context, column)
+        : null;
+    if (value.isEmpty &&
+        !sorts &&
+        !menu &&
+        label == null &&
+        !focuses &&
+        (moveActions == null || moveActions.isEmpty)) {
       return null;
     }
     return (
-      label: label,
+      label: switch (label) {
+        '' when column.id == MzRowReordering.handleColumnId => strings.moveRow,
+        '' => column.labelOr(strings.untitledColumn),
+        _ => label,
+      },
       value: value.isEmpty ? null : value,
       tapHint: sorts ? labels.sortHint : null,
       onTap: sorts ? () => _semanticHeaderTap(column.id) : null,
@@ -250,6 +257,9 @@ mixin MzHeaderRowBuilder
       onFocus: focuses
           ? () => keys.currentState?.focusHeaderCell(column.id)
           : null,
+      moveActions: moveActions == null || moveActions.isEmpty
+          ? null
+          : moveActions,
     );
   }
 
@@ -260,9 +270,14 @@ mixin MzHeaderRowBuilder
       return;
     }
     final column = columnPlan.leavesById[columnId];
-    if (column == null ||
-        widget.header?.onColumnTap?.call(column) == .handled ||
-        !mounted) {
+    if (column == null) return;
+    final intent = widget.header?.onColumnTap?.call(column);
+    if (!mounted || intent == .handled) return;
+    if (intent == .select) {
+      if ((widget.selection?.cellSelection?.columns ?? false) &&
+          column.can(.select)) {
+        _selectHeader(keys.currentState!, columnId, false, false);
+      }
       return;
     }
     final sorting = widget.sorting;
@@ -273,7 +288,13 @@ mixin MzHeaderRowBuilder
   }
 }
 
-/// The header row's pointer input (§2.6), a part of the rows' gestures
+void _selectHeader(MzTableKeysState k, Object id, bool add, bool extend) {
+  k.rangeInput.tapHeader(id, add: add, extend: extend);
+  if (k.cursorOffCell) k.widget.controller.cursor.clear();
+  k.widget.focusNode.requestFocus();
+}
+
+/// The header row's pointer input, a part of the rows' gestures
 /// ([MzRowGestureBuilder]): a tap sorts or selects its column, a double tap, a
 /// right click and a hold report it or open its menu, and the mouse shows its
 /// tooltip, its menu button and its hovered label.
@@ -324,7 +345,8 @@ mixin MzHeaderGestures {
           table.sorting == null &&
               !strips &&
               settings?.onColumnTap == null &&
-              !(table.selection?.cellSelection?.columns ?? false)
+              !(table.selection?.cellSelection?.columns ?? false) &&
+              table.columnResizing == null
           ? null
           : _headerTap,
       onDoubleTap: settings?.onColumnDoubleTap == null
@@ -341,16 +363,18 @@ mixin MzHeaderGestures {
       onHover: trackMouse || budget != null || plan.hasMinimized
           ? _headerHover
           : null,
-      onExit: trackMouse ? (row, _) => _headerExit(row) : null,
+      onExit: trackMouse || budget != null || plan.hasMinimized
+          ? (row, _) => _headerExit(row)
+          : null,
       child: header,
     );
   }
 
   void _headerEnter(BuildContext row, PointerEnterEvent e) =>
-      _headerPointerAt(row, e.localPosition, e.position, e.kind);
+      _headerPointerAt(row, e.localPosition, e.position);
 
   void _headerHover(BuildContext row, PointerHoverEvent e) =>
-      _headerPointerAt(row, e.localPosition, e.position, e.kind);
+      _headerPointerAt(row, e.localPosition, e.position);
 
   bool _overBands(BuildContext row, Offset global) =>
       _scope(row).plan.firstGroup != null &&
@@ -359,15 +383,8 @@ mixin MzHeaderGestures {
         _ => false,
       };
 
-  void _headerPointerAt(
-    BuildContext row,
-    Offset local,
-    Offset global,
-    PointerDeviceKind kind,
-  ) {
-    final id = !_overBands(row, global) && MzRowGestureBuilder.hovers(kind)
-        ? columnAt(row, local)
-        : null;
+  void _headerPointerAt(BuildContext row, Offset local, Offset global) {
+    final id = _overBands(row, global) ? null : columnAt(row, local);
     showTip(row, -1, id);
     final scope = _scope(row);
     if (scope.table!.columnMenu == null &&
@@ -461,27 +478,12 @@ mixin MzHeaderGestures {
       case .sort:
         sorting?.onSort(sorting.changeFor(column.id, additive: shift));
       case null || .select:
-        final selection = table.selection;
-        if ((selection?.cellSelection?.columns ?? false) &&
+        if ((table.selection?.cellSelection?.columns ?? false) &&
             column.can(.select)) {
-          final order = shift
-              ? [
-                  for (final c in scope.plan.displayLeaves)
-                    if (c.can(.select) &&
-                        !c.minimized &&
-                        c.id != selection?.checkboxColumn?.id)
-                      c.id,
-                ]
-              : null;
-          MzRangeSelect.tapHeader(
-            selection!,
-            scope.controller!.range,
-            column.id,
-            table.delegate.rowCount,
-            add: add,
-            extend: shift,
-            columnOrder: order,
-          );
+          _selectHeader(delegate.keys.currentState!, column.id, add, shift);
+        } else if (table.columnResizing != null && table.navigation == null) {
+          delegate.selectResizeColumn(column.id);
+          delegate.keys.currentState?.widget.focusNode.requestFocus();
         }
     }
   }

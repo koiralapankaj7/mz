@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table_example/pages/showcase/showcase_widgets.dart';
 
 /// The tag cell: whole chips (text never wraps inside a chip) on at
@@ -25,7 +25,7 @@ class ShowcaseTags extends StatelessWidget {
   static const double _spacing = 8;
   static const double _chipHeight = 32;
   static const double _chipPadding = 16;
-  static const _style = ShowcaseText.label;
+  static const TextStyle _style = ShowcaseText.label;
 
   String _label(String tag) => tag.length <= maxLabel
       ? tag

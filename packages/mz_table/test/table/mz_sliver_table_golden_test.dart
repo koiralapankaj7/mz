@@ -22,9 +22,9 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 
@@ -81,7 +81,7 @@ const _columns = <MzColumnNode>[
 MzTableRowKind _kindAt(int i) =>
     i % 8 == 0 ? const MzTableRowKind.group(level: 0) : MzTableRowKind.row;
 
-final _starts = groupStartsOf(80, _kindAt);
+final List<int> _starts = groupStartsOf(80, _kindAt);
 
 /// A group row every 8 rows.
 final _delegate = MzTableBuilderDelegate(

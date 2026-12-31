@@ -8,10 +8,15 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_table/src/cells/mz_cell_style.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/sorting/mz_table_sorting.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
+
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
 
 // The looks of a header cell that the theme sets
 // ([MzTableHeaderCellThemeData]): the band layout, the sort indicator's
@@ -136,16 +141,19 @@ class MzHeaderLabelStyle with Diagnosticable {
 
   /// Returns a copy of this [MzHeaderLabelStyle] with the specified fields
   /// replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve the
+  /// existing value.
   MzHeaderLabelStyle copyWith({
-    TextStyle? sorted,
-    TextStyle? filtered,
-    TextStyle? hovered,
-    TextStyle? focused,
+    Object? sorted = _unset,
+    Object? filtered = _unset,
+    Object? hovered = _unset,
+    Object? focused = _unset,
   }) => MzHeaderLabelStyle(
-    sorted: sorted ?? this.sorted,
-    filtered: filtered ?? this.filtered,
-    hovered: hovered ?? this.hovered,
-    focused: focused ?? this.focused,
+    sorted: _opt(sorted, this.sorted),
+    filtered: _opt(filtered, this.filtered),
+    hovered: _opt(hovered, this.hovered),
+    focused: _opt(focused, this.focused),
   );
 
   /// Linearly interpolates between two [MzHeaderLabelStyle] objects [a] and
@@ -428,15 +436,23 @@ typedef MzHeaderPartsBuilder = Widget? Function(
   MzHeaderCellParts parts,
 );
 
-/// Resolves a header cell's alignment from [column] and [cells], projecting
+/// The style of [column]'s header cell: its own, else that of [theme].
+@internal
+MzCellStyle? mzHeaderStyleOf(MzColumn column, MzTableThemeData theme) =>
+    column.headerStyle ??
+    column.cellStyle ??
+    theme.headerTheme?.cellStyle ??
+    theme.headerCellTheme.style;
+
+/// Resolves a header cell's alignment from [column] and [theme], projecting
 /// inherited data-cell alignment onto vertical center (`y = 0`).
 @internal
-AlignmentGeometry mzHeaderAlignmentOf(
-  MzColumn column,
-  MzTableHeaderCellThemeData cells,
-) {
+AlignmentGeometry mzHeaderAlignmentOf(MzColumn column, MzTableThemeData theme) {
   if (column.headerAlignment case final own?) return own;
-  if (!(cells.alignsWithCells ?? true)) {
+  if (column.cellStyle == null) {
+    if (mzHeaderStyleOf(column, theme)?.alignment case final all?) return all;
+  }
+  if (!(theme.headerCellTheme.alignsWithCells ?? true)) {
     return AlignmentDirectional.centerStart;
   }
   return switch (column.textAlignment) {
@@ -457,18 +473,13 @@ mzHeaderLabelLook(
   bool inCell = true,
 }) {
   final cells = theme.headerCellTheme;
-  final cellPad =
-      (column.headerStyle ??
-              column.cellStyle ??
-              theme.headerTheme?.cellStyle ??
-              cells.style)
-          ?.padding;
+  final cellPad = mzHeaderStyleOf(column, theme)?.padding;
   final padding = inCell && cellPad != null
       ? EdgeInsets.zero
       : (inCell ? null : column.headerStyle?.padding) ??
             cells.labelPadding ??
             const EdgeInsets.symmetric(horizontal: 8);
-  final alignment = mzHeaderAlignmentOf(column, cells);
+  final alignment = mzHeaderAlignmentOf(column, theme);
   final style = (theme.headerTheme?.textStyle ?? const TextStyle())
       .merge(column.headerStyle?.textStyle?.resolve(const {}))
       .merge(cells.labelStyle?.resolve(state));
@@ -668,12 +679,14 @@ final class MzHeaderCellParts {
   /// properties replaced.
   ///
   /// State properties ([column], [sortOrder], [sortIndex], [filtered], and
-  /// [menuShown]) are preserved from this instance.
+  /// [menuShown]) are preserved from this instance. Pass `null` explicitly for
+  /// [sortIcon], [filterIcon], or [menuButton] to omit them; omit the
+  /// parameter to keep the existing widget.
   MzHeaderCellParts copyWith({
     Widget? label,
-    Widget? sortIcon,
-    Widget? filterIcon,
-    Widget? menuButton,
+    Object? sortIcon = _unset,
+    Object? filterIcon = _unset,
+    Object? menuButton = _unset,
     MzSortIconPosition? sortIconPosition,
     EdgeInsetsGeometry? padding,
     AlignmentGeometry? alignment,
@@ -683,9 +696,9 @@ final class MzHeaderCellParts {
     sortOrder: sortOrder,
     sortIndex: sortIndex,
     filtered: filtered,
-    sortIcon: sortIcon ?? this.sortIcon,
-    filterIcon: filterIcon ?? this.filterIcon,
-    menuButton: menuButton ?? this.menuButton,
+    sortIcon: _opt(sortIcon, this.sortIcon),
+    filterIcon: _opt(filterIcon, this.filterIcon),
+    menuButton: _opt(menuButton, this.menuButton),
     menuShown: menuShown,
     sortIconPosition: sortIconPosition ?? this.sortIconPosition,
     padding: padding ?? this.padding,

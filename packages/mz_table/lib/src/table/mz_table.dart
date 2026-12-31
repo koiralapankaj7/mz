@@ -1,3 +1,4 @@
+/// @docImport 'package:mz_slivers/mz_slivers.dart';
 /// @docImport 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 /// @docImport 'package:mz_table/src/navigation/mz_table_navigation.dart';
 /// @docImport 'package:mz_table/src/rendering/mz_table_node.dart';
@@ -25,6 +26,7 @@ import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/footer/mz_table_footer.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/header/mz_table_header.dart';
+import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_table_intents.dart';
 import 'package:mz_table/src/navigation/mz_table_navigation.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
@@ -40,6 +42,7 @@ import 'package:mz_table/src/selection/mz_table_selection.dart';
 import 'package:mz_table/src/sorting/mz_table_sorting.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
@@ -131,6 +134,9 @@ class MzTable extends StatelessWidget {
     this.columnReordering,
     this.columnHiding,
     this.rowReordering,
+    this.semantics,
+    this.semanticsId,
+    this.semanticsLabels,
   });
 
   /// Creates an [MzTable] with [rowCount] index-addressed data rows backed by
@@ -145,6 +151,8 @@ class MzTable extends StatelessWidget {
     int? Function(Object key)? indexOfRowKey,
     Iterable<int>? Function(Object columnId)? fitRows,
     MzTreeNode? Function(int index)? treeAt,
+    bool Function(int index)? isRowEnabled,
+    Iterable<Object> Function(int start, int end)? hiddenRowKeys,
     Object? dataVersion,
     super.key,
     this.verticalDetails = const ScrollableDetails.vertical(),
@@ -198,12 +206,17 @@ class MzTable extends StatelessWidget {
     this.columnReordering,
     this.columnHiding,
     this.rowReordering,
+    this.semantics,
+    this.semanticsId,
+    this.semanticsLabels,
   }) : delegate = MzTableBuilderDelegate(
          rowCount: rowCount,
          rowKey: rowKey,
          indexOfRowKey: indexOfRowKey,
          fitRows: fitRows,
          treeAt: treeAt,
+         isRowEnabled: isRowEnabled,
+         hiddenRowKeys: hiddenRowKeys,
          dataVersion: dataVersion,
        );
 
@@ -396,6 +409,15 @@ class MzTable extends StatelessWidget {
   /// {@macro mz_table.MzSliverTable.rowReordering}
   final MzRowReordering? rowReordering;
 
+  /// {@macro mz_table.MzSliverTable.semantics}
+  final MzTableSemanticsResolver? semantics;
+
+  /// {@macro mz_table.MzSliverTable.semanticsId}
+  final String? semanticsId;
+
+  /// {@macro mz_table.MzSliverTable.semanticsLabels}
+  final MzTableSemanticsLabels? semanticsLabels;
+
   /// The default keyboard shortcut bindings for a table on
   /// [defaultTargetPlatform].
   ///
@@ -428,11 +450,7 @@ class MzTable extends StatelessWidget {
     );
     final theme = MzTableTheme.of(context);
     final scaler = MediaQuery.textScalerOf(context);
-    final scaled = mzTableThemeWithTextScale(
-      theme,
-      DefaultTextStyle.of(context).style,
-      scaler,
-    );
+    final scaled = mzTableThemeWithTextScale(theme, context);
     final metrics = mzHeaderMetricsOf(columns);
     final rows = scrollBehavior ?? ScrollConfiguration.of(context);
     final textDirection = Directionality.of(context);
@@ -536,6 +554,9 @@ class MzTable extends StatelessWidget {
     columnReordering: columnReordering,
     columnHiding: columnHiding,
     rowReordering: rowReordering,
+    semantics: semantics,
+    semanticsId: semanticsId,
+    semanticsLabels: semanticsLabels,
   );
 
   @override

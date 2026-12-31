@@ -50,9 +50,8 @@ class _GalleryAppState extends State<GalleryApp> {
         builder: (context, child) => Directionality(
           textDirection: _settings.direction,
           child: MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(_settings.textScale)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(_settings.textScale)),
             child: child!,
           ),
         ),

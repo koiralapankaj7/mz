@@ -4,23 +4,20 @@
 // Build: flutter build web --release --no-web-resources-cdn
 //   --target lib/frame_gate.dart --output ../build/frame-gate-js
 //
-// The page exposes `mzFrameGate(scene, rows, warmup, frames, mounts)`: it
-// mounts one scene `mounts` times (unmounted in between), and shows the
-// last of `rows` rows by 30 columns, drives it for `warmup` and then
-// `frames` frames, and resolves with the engine's FrameTiming of every
-// measured frame as JSON (the same shape as mz_slivers' host, so the same
-// runner judges both), with, for each mount, the FrameTiming of every
-// frame from its start until the app stops asking for frames
-// (`mount_build_ms`, `mount_raster_ms`: a list a mount, each from an
-// empty image cache, as an app's first table), the same of a second
-// mount right after each (`warm_mount_build_ms`, `warm_mount_raster_ms`),
-// a scroll scene's first frames after each first mount
-// (`after_mount_build_ms`, `after_mount_raster_ms`), and the frames of the
-// jump to the middle where the measured frames start (`jump_build_ms`,
-// `jump_raster_ms`). A scene that mounts over frames
-// ([TableScene.heavyScrollPaced]) says how many it is set to take
-// (`paced_frames`).
-// `mzFrameGateScenes` lists the scenes.
+// The page exposes `mzFrameGate(scene, rows, warmup, frames, mounts, mountRows,
+// busyMs)`: it mounts one scene `mounts` times (unmounted in between), and
+// shows the last of `rows` rows by 30 columns, drives it for `warmup` and then
+// `frames` frames, and resolves with the engine's FrameTiming of every measured
+// frame as JSON (the same shape as mz_slivers' host, so the same runner judges
+// both), with, for each mount, the FrameTiming of every frame from its start
+// until the app stops asking for frames (`mount_build_ms`, `mount_raster_ms`: a
+// list a mount, each from an empty image cache, as an app's first table), a
+// scroll scene's first frames after each mount (`after_mount_build_ms`,
+// `after_mount_raster_ms`), and the frames of the jump to the middle where the
+// measured frames start (`jump_build_ms`, `jump_raster_ms`). A scene that
+// mounts over frames ([TableScene.heavyScrollPaced]) says how many it is set to
+// take (`paced_frames`). With `busyMs`, the processor works that long before
+// each mount and before the jump ([_work]).
 
 import 'dart:async';
 import 'dart:convert';
@@ -37,15 +34,14 @@ import 'package:flutter/gestures.dart'
         PointerMoveEvent,
         PointerRemovedEvent,
         PointerUpEvent;
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent, ViewportOffset;
 import 'package:flutter/scheduler.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
+import 'package:mz_table_example/frame_gate_groups.dart';
 
 @JS('mzFrameGate')
 external set _frameGate(JSFunction function);
-@JS('mzFrameGateScenes')
-external set _frameGateScenes(JSArray<JSString> scenes);
 @JS('performance.now')
 external double _performanceNow();
 
@@ -79,6 +75,10 @@ enum TableScene {
   /// [jump] without mount pacing (`pacing: null`, the table's
   /// default): every row the jump shows mounts in the frame it comes.
   jumpUnpaced,
+
+  /// [jumpUnpaced]'s Flutter frame twin: its texts and its thumb drag on the
+  /// `ListView` of [mountTwin].
+  jumpUnpacedTwin,
 
   /// [scroll] with a keyboard cell cursor
   /// (`navigation: MzTableNavigation.cells()`).
@@ -152,14 +152,6 @@ enum TableScene {
   /// [scroll] does.
   mountTwin,
 
-  /// [mountTwin] with the widget `Text`s of [widgetTextScroll]
-  /// ([_textCell]) in every column, the twin of those scenes' mounts.
-  mountTwinText,
-
-  /// [mountTwin] with the heavy cells of [heavyScroll] ([_heavyCell]) in
-  /// every column, the twin of the heavy scenes' mounts.
-  mountTwinHeavy,
-
   /// [mountTwin] with the heavy cells of [mixedScroll] in its columns 5
   /// and 11, the twin of the mixed scenes' mounts.
   mountTwinMixed,
@@ -190,10 +182,12 @@ enum TableScene {
 
   /// [widgetTextSideways]'s Flutter frame twin: the same cells, columns,
   /// rows and cache extents on Flutter's own scroll views ([_SidewaysTwin]),
-  /// scrolled sideways as [sideways] is.
+  /// scrolled sideways as [sideways] is. The twin of the mounts of both scenes
+  /// with these cells, too: a list that scrolls sideways, as the table does.
   widgetTextSidewaysTwin,
 
-  /// [heavySideways]'s Flutter frame twin ([_SidewaysTwin]).
+  /// [heavySideways]'s Flutter frame twin ([_SidewaysTwin]), and the twin of
+  /// the heavy scenes' mounts, as [widgetTextSidewaysTwin] is.
   heavySidewaysTwin,
 
   /// [heavyScroll] with `mountOverFrames: true` (owner ruling 2026-11-30):
@@ -306,7 +300,6 @@ Future<void> main() async {
   final host = GlobalKey<_HostState>();
   runApp(_Host(key: host));
   await binding.endOfFrame;
-  _frameGateScenes = [for (final s in TableScene.values) s.name.toJS].toJS;
   _frameGate =
       ((
             JSString scene,
@@ -314,8 +307,9 @@ Future<void> main() async {
             JSNumber warmup,
             JSNumber frames,
             JSNumber mounts,
-            JSString mountRows,
-          ) => _run(
+            JSString mountRows, [
+            JSNumber? busyMs,
+          ]) => _run(
             host.currentState!,
             scene.toDart,
             rows.toDartInt,
@@ -326,6 +320,7 @@ Future<void> main() async {
               for (final r in mountRows.toDart.split(','))
                 if (r.isNotEmpty) int.parse(r),
             ],
+            Duration(milliseconds: busyMs?.toDartInt ?? 0),
           ).then((result) => jsonEncode(result).toJS).toJS)
           .toJS;
 }
@@ -338,6 +333,7 @@ Future<Map<String, Object?>> _run(
   int frames,
   int mounts,
   List<int> mountRows,
+  Duration busy,
 ) async {
   // `scene` or `scene@look`: a TableScene and a TableLook (light when
   // left out), for example `heavySideways@medium`.
@@ -398,8 +394,6 @@ Future<Map<String, Object?>> _run(
           TableScene.treeGuides ||
           TableScene.treeGuidesGlow ||
           TableScene.mountTwin ||
-          TableScene.mountTwinText ||
-          TableScene.mountTwinHeavy ||
           TableScene.mountTwinMixed ||
           TableScene.mountTwinFilter ||
           TableScene.widgetTextScroll ||
@@ -537,10 +531,14 @@ Future<Map<String, Object?>> _run(
           to = position.pixels + direction * _step;
         }
         position.jumpTo(to);
-      case TableScene.jump || TableScene.jumpUnpaced:
+      case TableScene.jump ||
+          TableScene.jumpUnpaced ||
+          TableScene.jumpUnpacedTwin:
         if (frame % 16 < 8) {
           drag ??= position.drag(DragStartDetails(), () {});
-          var delta = direction * position.maxScrollExtent / 200;
+          // From the middle the end is no whole number of steps away, so the
+          // drags back rest at other rows than those on the way there.
+          var delta = direction * position.maxScrollExtent / 203;
           final to = position.pixels + delta;
           if (to < 0 || to > position.maxScrollExtent) {
             direction = -direction;
@@ -563,43 +561,36 @@ Future<Map<String, Object?>> _run(
     await binding.endOfFrame;
   }
 
-  // The scene mounts [mounts] times, unmounted in between: each judged
-  // (cold) mount starts from an empty image cache, as an app's first
-  // table, and a second mount right after it is the warm one (a second
-  // table, a route coming back), reported, not judged. The last mount
-  // stays. A mount is every frame from its start until the app stops
+  // The scene mounts [mounts] times, unmounted in between: each mount
+  // starts from an empty image cache, as an app's first table. The last
+  // mount stays. A mount is every frame from its start until the app stops
   // asking for frames ([_settle]), so work put off to a later frame is
   // still the mount's. A scroll scene (a mount twin too) then drives
-  // [_afterMountFrames] frames from where the cold mount showed, before it
-  // is unmounted: the first frames after the mount, where the rows of the
+  // [_afterMountFrames] frames from where the mount showed, before it is
+  // unmounted: the first frames after the mount, where the rows of the
   // cache area build, each judged on its own.
   final mountSpans = <(int, int)>[];
-  final warmSpans = <(int, int)>[];
   final afterSpans = <(int, int)>[];
   // With [mountRows], mount m shows mountRows[m] rows (the runner pairs
   // row counts in one page to compare their mounts; [rows] is the last).
   final sizes = mountRows.isEmpty ? List.filled(mounts, rows) : mountRows;
   for (var m = 0; m < sizes.length; m++) {
-    if (m > 0) await host.present(const SizedBox.shrink());
-    for (final spans in [mountSpans, warmSpans]) {
-      if (spans == warmSpans) await host.present(const SizedBox.shrink());
+    if (m > 0) await host.present(_nothing);
+    await _work(busy);
+    final start = _nowMicros();
+    await host.present(
+      _scene(scene, look, sizes[m], vertical, horizontal, controller),
+    );
+    mountSpans.add((start, await _settle()));
+    position = vertical.position;
+    if (_scrollsAfterMount.contains(scene) || _mountTwins.contains(scene)) {
       final start = _nowMicros();
-      await host.present(
-        _scene(scene, look, sizes[m], vertical, horizontal, controller),
-      );
-      spans.add((start, await _settle()));
-      position = vertical.position;
-      if (spans == mountSpans &&
-          (_scrollsAfterMount.contains(scene) || _mountTwins.contains(scene))) {
-        final start = _nowMicros();
-        for (var i = 0; i < _afterMountFrames; i++) {
-          await step();
-        }
-        afterSpans.add((start, await _settle()));
+      for (var i = 0; i < _afterMountFrames; i++) {
+        await step();
       }
+      afterSpans.add((start, await _settle()));
     }
   }
-  final firstFrameMs = (warmSpans.last.$2 - warmSpans.last.$1) / 1000;
   if (_resizes(scene)) {
     final grabY = scene == TableScene.headerBandsResize
         ? _headerBandsGrabY
@@ -617,6 +608,7 @@ Future<Map<String, Object?>> _run(
   }
   // Start in the middle, far from both ends: a far jump, whose frames
   // are judged each on its own too.
+  await _work(busy);
   final jumpStart = _nowMicros();
   position.jumpTo(position.maxScrollExtent / 2);
   if (_navigates(scene)) {
@@ -673,10 +665,15 @@ Future<Map<String, Object?>> _run(
       PointerRemovedEvent(pointer: pointer, kind: kind, position: fingerAt),
     );
   }
-  // FrameTimings are reported in batches about every 100 ms.
-  await Future<void>.delayed(const Duration(milliseconds: 300));
+  // The engine reports FrameTimings in batches: draw on until the one with
+  // the last measured frame is in.
+  while (timings.isEmpty ||
+      timings.last.timestampInMicroseconds(FramePhase.vsyncStart) < end) {
+    binding.scheduleFrame();
+    await binding.endOfFrame;
+  }
   binding.removeTimingsCallback(collect);
-  await host.present(const SizedBox.shrink());
+  await host.present(_nothing);
   vertical.dispose();
   horizontal.dispose();
   controller.dispose();
@@ -689,13 +686,11 @@ Future<Map<String, Object?>> _run(
   return {
     'scene': name,
     'rows': rows,
-    'first_frame_ms': firstFrameMs,
     'mount_rows': sizes,
     // A scene that mounts over frames: how many it is set to take.
     if (scene == TableScene.heavyScrollPaced)
       'paced_frames': MzSliverTable.mountFrames,
     ..._spanTimes('mount_', timings, mountSpans),
-    ..._spanTimes('warm_mount_', timings, warmSpans),
     ..._times('after_mount_', [
       for (final span in afterSpans) ..._framesIn(timings, span),
     ]),
@@ -711,11 +706,14 @@ Future<Map<String, Object?>> _run(
       'data_frames': _dataFrames(measured),
       if (scene == TableScene.filterTyping) 'twin': 'filterTypingTwin',
     },
-    // The sideways widget scenes: the runner runs their Flutter frame twin
-    // interleaved with them and judges their frames against its frames
-    // (within the budget, or no slower than the twin), as mz_slivers'
-    // text-row scenes are judged against Flutter's own list.
-    if (scene == TableScene.heavySideways)
+    // The sideways widget scenes and the scene that jumps in every frame: the
+    // runner runs their Flutter frame twin interleaved with them and judges
+    // their frames against its frames (within the budget, or no slower than
+    // the twin), as mz_slivers' text-row scenes are judged against Flutter's
+    // own list.
+    if (scene == TableScene.jumpUnpaced)
+      'twin': TableScene.jumpUnpacedTwin.name
+    else if (scene == TableScene.heavySideways)
       'twin': TableScene.heavySidewaysTwin.name
     else if (scene == TableScene.widgetTextSideways)
       'twin': TableScene.widgetTextSidewaysTwin.name,
@@ -725,14 +723,26 @@ Future<Map<String, Object?>> _run(
       'mount_twin': TableScene.mountTwinFilter.name
     else if (!_typing(scene) &&
         !_mountTwins.contains(scene) &&
-        !_sidewaysTwins.contains(scene))
+        !_frameTwins.contains(scene))
       'mount_twin': switch (_setOf(scene)) {
-        _ColumnSet.widgetText => TableScene.mountTwinText,
-        _ColumnSet.heavy => TableScene.mountTwinHeavy,
+        _ColumnSet.widgetText => TableScene.widgetTextSidewaysTwin,
+        _ColumnSet.heavy => TableScene.heavySidewaysTwin,
         _ColumnSet.mixed => TableScene.mountTwinMixed,
         _ => TableScene.mountTwin,
       }.name,
   };
+}
+
+/// Keeps the processor busy for [time]. Between cheap frames it rests and
+/// slows down, so the next dear frame takes longer than after dear ones. A
+/// scene and its Flutter twin start a mount and a jump alike after this. The
+/// last frame is drawn first: a frame lasts until its drawing ends, and would
+/// count this work as its own.
+Future<void> _work(Duration time) async {
+  if (time == Duration.zero) return;
+  await Future<void>.delayed(const Duration(milliseconds: 20));
+  final watch = Stopwatch()..start();
+  while (watch.elapsed < time) {}
 }
 
 /// Waits until the app stops asking for frames, at most [_settleFrames]
@@ -803,14 +813,16 @@ String _text(int row, int column) => switch (column % 5) {
   _ => _words[(row * 3 + column) % _words.length],
 };
 
-/// [_text] of [record], a text no other record shows in any column: the
-/// names, dates and words of [_text] come from a few hundred values, so
-/// they and the amounts take the record's number too (audit P-9). The
-/// filtered scene and its twin show these, so every report brings text
-/// neither has laid out.
-String _freshText(int record, int column) => column % 5 == 0
-    ? _text(record, column)
-    : '${_text(record, column)} $record';
+/// [_text] of [record], a text no other cell shows: the names, dates and
+/// words of [_text] come from a few hundred values, so they and the amounts
+/// take the record's number too (audit P-9), and an id, the same in each
+/// fifth column, takes its column's. The filtered scene and its twin show
+/// these, so every report brings text neither has laid out.
+String _freshText(int record, int column) => switch (column) {
+  0 => _text(record, column),
+  _ when column % 5 == 0 => '${_text(record, column)}/$column',
+  _ => '${_text(record, column)} $record',
+};
 
 const _names = [
   'Avery Johnson',
@@ -918,7 +930,7 @@ const _chipColors = [
   Color(0xFFC62828),
 ];
 
-const _icons = [
+const List<IconData> _icons = [
   Icons.check_circle,
   Icons.fiber_new,
   Icons.pause_circle,
@@ -1096,6 +1108,20 @@ final _columns = <MzColumnNode>[
     ),
 ];
 
+/// The painted columns with unique per-row strings ([_freshText]) for jump
+/// scenes ([TableScene.jump], [TableScene.jumpUnpaced]) so scrollbar thumb
+/// jumps exercise real text layout rather than cache hits on small pools.
+final _freshColumns = <MzColumnNode>[
+  for (var c = 0; c < _columnCount; c++)
+    MzColumn(
+      id: c,
+      title: 'Column $c',
+      width: MzColumnWidth.fixed(c % 5 == 1 ? 160 : 120),
+      pin: c < 2 ? MzColumnPin.leading : MzColumnPin.none,
+      text: (row) => _freshText(row, c),
+    ),
+];
+
 /// The columns of [TableScene.editSideways]:
 /// [_columns] with a text editor on every body column.
 final _editableColumns = <MzColumnNode>[
@@ -1177,7 +1203,7 @@ Widget _table(
   ),
   TableScene.jump || TableScene.jumpUnpaced => MzTable.builder(
     rowCount: rows,
-    columns: _columns,
+    columns: _freshColumns,
     itemExtent: _rowHeight,
     verticalDetails: ScrollableDetails.vertical(controller: vertical),
     horizontalDetails: horizontalDetails,
@@ -1452,17 +1478,22 @@ Widget _table(
     horizontal: horizontalDetails.controller!,
     set: _setOf(scene),
   ),
+  TableScene.jumpUnpacedTwin ||
   TableScene.mountTwin ||
-  TableScene.mountTwinText ||
-  TableScene.mountTwinHeavy ||
   TableScene.mountTwinMixed ||
   TableScene.mountTwinFilter => _MountTwin(
     rows: rows,
     vertical: vertical,
     filters: scene == TableScene.mountTwinFilter,
+    text: switch (scene) {
+      TableScene.jumpUnpacedTwin => _freshText,
+      TableScene.mountTwinFilter => (row, c) => _freshText(
+        _filteredRow(row, 1),
+        c,
+      ),
+      _ => _text,
+    },
     set: switch (scene) {
-      TableScene.mountTwinText => _ColumnSet.widgetText,
-      TableScene.mountTwinHeavy => _ColumnSet.heavy,
       TableScene.mountTwinMixed => _ColumnSet.mixed,
       _ => _ColumnSet.painted,
     },
@@ -1476,7 +1507,7 @@ const _afterMountFrames = 3;
 /// The scenes that scroll from where they mounted for
 /// [_afterMountFrames] frames before they start in the middle: those whose
 /// step is a scroll down or sideways (the mount twins too).
-const _scrollsAfterMount = {
+const Set<TableScene> _scrollsAfterMount = {
   TableScene.scroll,
   TableScene.sideways,
   TableScene.slivSideways,
@@ -1502,8 +1533,9 @@ const _scrollsAfterMount = {
   TableScene.heavySidewaysTwin,
 };
 
-/// The sideways scenes' Flutter frame twins ([_SidewaysTwin]).
-const _sidewaysTwins = {
+/// The Flutter frame twins of table scenes.
+const Set<TableScene> _frameTwins = {
+  TableScene.jumpUnpacedTwin,
   TableScene.widgetTextSidewaysTwin,
   TableScene.heavySidewaysTwin,
 };
@@ -1561,10 +1593,8 @@ MzTreeNode _gateTreeNodeAt(int index) {
 }
 
 /// The mount twins ([TableScene.mountTwin]).
-const _mountTwins = {
+const Set<TableScene> _mountTwins = {
   TableScene.mountTwin,
-  TableScene.mountTwinText,
-  TableScene.mountTwinHeavy,
   TableScene.mountTwinMixed,
   TableScene.mountTwinFilter,
 };
@@ -1612,6 +1642,7 @@ class _MountTwin extends StatelessWidget {
     required this.vertical,
     required this.set,
     required this.filters,
+    required this.text,
   });
 
   final int rows;
@@ -1622,8 +1653,11 @@ class _MountTwin extends StatelessWidget {
   /// [_heavyCell]).
   final _ColumnSet set;
 
-  /// Whether it shows [TableScene.filterTyping]'s filter row and texts.
+  /// Whether it shows [TableScene.filterTyping]'s filter row.
   final bool filters;
+
+  /// The text of a row's cell in a column.
+  final String Function(int row, int column) text;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -1646,8 +1680,7 @@ class _MountTwin extends StatelessWidget {
           itemExtent: _rowHeight,
           itemCount: rows,
           itemBuilder: (context, row) => _twinRow(
-            (c) =>
-                filters ? _freshText(_filteredRow(row, 1), c) : _text(row, c),
+            (c) => text(row, c),
             widget: (c) => switch (_kindOf(set, c)) {
               _CellKind.painted => null,
               _CellKind.widgetText => _textCell(row, c),
@@ -2044,56 +2077,38 @@ final _filteredColumns = <MzColumnNode>[
 int _identity(int index) => index;
 
 /// [rows] rows in groups of 1,000 (level 0) holding groups of 50 (level 1),
-/// each group row before its rows. Every answer is arithmetic on the
-/// index: no list of entries is built.
+/// each group row before its rows ([gateGroups]).
 MzTableDelegate _groupedDelegate(int rows) {
   const inner = 50;
   const perOuter = 20;
   const innerSpan = inner + 1;
   const outerSpan = 1 + perOuter * innerSpan;
-  final outers = (rows / (inner * perOuter)).ceil();
-  // (outer, inner group or -1, row in the inner group or -1) of a slot.
-  (int, int, int) place(int index) {
-    final outer = index ~/ outerSpan;
-    final at = index % outerSpan;
-    if (at == 0) return (outer, -1, -1);
-    final group = (at - 1) ~/ innerSpan;
-    return (outer, group, (at - 1) % innerSpan - 1);
-  }
-
-  return MzTableBuilderDelegate(
-    rowCount: outers * outerSpan,
-    // A region row is in no group, a store row in its region, a data row
-    // in its store.
-    groupRowOf: (index) => switch (place(index)) {
-      (_, -1, _) => null,
-      (final outer, _, -1) => outer * outerSpan,
-      (final outer, final group, _) =>
-        outer * outerSpan + 1 + group * innerSpan,
-    },
-    rowKindAt: (index) => switch (place(index)) {
-      (_, -1, _) => const MzTableRowKind.group(level: 0),
-      (_, _, -1) => const MzTableRowKind.group(level: 1),
-      _ => MzTableRowKind.row,
-    },
-    groupAt: (index) => switch (place(index)) {
-      (final outer, -1, _) => MzTableGroup(
-        key: 'r$outer',
-        columnId: 0,
-        value: 'Region $outer',
-        depth: 0,
-        count: inner * perOuter,
-        collapsed: false,
-      ),
-      (final outer, final group, -1) => MzTableGroup(
-        key: 'r$outer/$group',
-        columnId: 1,
-        value: 'Store $group',
-        depth: 1,
-        count: inner,
-        collapsed: false,
-      ),
-      _ => null,
+  return gateGroups(
+    outers: (rows / (inner * perOuter)).ceil(),
+    inners: perOuter,
+    rows: inner,
+    groupAt: (index) {
+      final (outer, at) = (index ~/ outerSpan, index % outerSpan);
+      final group = (at - 1) ~/ innerSpan;
+      return switch (at) {
+        0 => MzTableGroup(
+          key: 'r$outer',
+          columnId: 0,
+          value: 'Region $outer',
+          depth: 0,
+          count: inner * perOuter,
+          collapsed: false,
+        ),
+        _ when (at - 1) % innerSpan == 0 => MzTableGroup(
+          key: 'r$outer/$group',
+          columnId: 1,
+          value: 'Store $group',
+          depth: 1,
+          count: inner,
+          collapsed: false,
+        ),
+        _ => null,
+      };
     },
   );
 }
@@ -2104,8 +2119,12 @@ class _Host extends StatefulWidget {
   State<_Host> createState() => _HostState();
 }
 
+/// What the host shows without a scene. It is drawn, as the runner lets a frame
+/// begin once the last one is on the screen.
+const Widget _nothing = ColoredBox(color: Color(0xFFFFFFFF));
+
 class _HostState extends State<_Host> {
-  Widget _child = const SizedBox.shrink();
+  Widget _child = _nothing;
 
   Future<void> present(Widget child) async {
     setState(() => _child = child);

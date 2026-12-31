@@ -10,6 +10,7 @@ import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_gesture_builder.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/selection_harness.dart';
 import '../support/table_harness.dart';
 
@@ -134,7 +135,9 @@ void main() {
       await tapColumn(2);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       expect(log.last.columns, {'city', 'age'});
-      // Alone again, and toggled as Ctrl+Space toggles.
+      // Alone again, and off when it is the only one.
+      await tapColumn(1);
+      expect(log.last.columns, {'city'});
       await tapColumn(1);
       expect(log.last.columns, isEmpty);
       // Not selectable: nothing changes.
@@ -166,8 +169,14 @@ void main() {
               checkboxColumn: const MzCheckboxColumn(),
             ),
             gestures: MzTableGestures(
-              onRowTap: (d) => taps.add('row ${d.index}'),
-              onCellTap: (d) => taps.add('cell ${d.index}'),
+              onRowTap: (d) {
+                taps.add('row ${d.index}');
+                return .forwarded;
+              },
+              onCellTap: (d) {
+                taps.add('cell ${d.index}');
+                return .forwarded;
+              },
             ),
           ),
         ),
@@ -190,8 +199,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
-      // Select all: one "all except none" change (audit 7 P7-1).
-      expect(rows.value, const MzSelectedRows.allExcept());
+      expect(rows.value, MzSelectedRows({for (final p in people) p.id}));
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     // st9a: the cursor of the cell or row style under the mouse, chosen as
@@ -232,14 +240,11 @@ void main() {
   });
 
   group('hit fuzz', () {
-    const rounds = int.fromEnvironment('FUZZ_STEPS', defaultValue: 3);
-    const first = int.fromEnvironment('FUZZ_FIRST', defaultValue: 1);
-    const seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 200);
-    for (var seed = first; seed < first + seeds; seed++) {
+    for (final seed in fuzzSeeds(200, first: 1)) {
       testWidgets('a tap reports the cell under it (seed $seed)', (
         tester,
       ) async {
-        await _fuzz(tester, seed, rounds);
+        await _fuzz(tester, seed, 3);
       });
     }
 
@@ -288,8 +293,14 @@ void main() {
                   ),
                 ],
                 gestures: MzTableGestures(
-                  onCellTap: (_) => rebuild(() => mounted = false),
-                  onRowTap: (_) => rowTaps++,
+                  onCellTap: (_) {
+                    rebuild(() => mounted = false);
+                    return .forwarded;
+                  },
+                  onRowTap: (_) {
+                    rowTaps++;
+                    return .forwarded;
+                  },
                 ),
               );
             },
@@ -447,6 +458,9 @@ class _Actions implements MzRowGestureBuilderDelegate {
 
   @override
   void clearHover(int index) => calls.add('clearHover $index');
+
+  @override
+  void selectResizeColumn(Object columnId) => calls.add('resize $columnId');
 }
 
 // --- Helpers from mz_row_gesture_builder_hit_fuzz_test.dart ---
@@ -528,7 +542,10 @@ Future<void> _fuzz(WidgetTester tester, int seed, int rounds) async {
                 trailingExtent: MzPinExtent.pixels(30.0 + random.nextInt(120)),
               ),
               gestures: MzTableGestures(
-                onCellTap: (d) => taps.add((d.index, d.column)),
+                onCellTap: (d) {
+                  taps.add((d.index, d.column));
+                  return .forwarded;
+                },
               ),
             ),
           ),

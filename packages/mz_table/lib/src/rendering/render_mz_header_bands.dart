@@ -144,13 +144,13 @@ List<MzHeaderBandRow> _levels(
       <Object, MzColumnGroup>{},
     );
     for (var i = 0; i < leaves.length;) {
-      final group = groupAt(i, band);
+      final g = groupAt(i, band);
       var j = i + 1;
-      if (group != null) {
+      if (g != null) {
         final startId = leaves[i].id;
-        groups[startId] = group;
+        groups[startId] = g;
         while (j < leaves.length &&
-            identical(groupAt(j, band), group) &&
+            identical(groupAt(j, band), g) &&
             regionOf(j) == regionOf(i)) {
           startOf[leaves[j++].id] = startId;
         }
@@ -168,8 +168,7 @@ List<MzHeaderBandRow> _levels(
       ),
     );
   }
-  out.add(MzHeaderBandRow._(index: depth, spanned: false));
-  return out;
+  return [...out, MzHeaderBandRow._(index: depth, spanned: false)];
 }
 
 // One header cell of the spanned layout: a group (or a leaf when [group]
@@ -202,26 +201,24 @@ List<MzHeaderBandRow> _spanned(
   final rows = depth + 1;
   List<_MzBandNode> build(int start, int end, int level) {
     final nodes = <_MzBandNode>[];
-    var i = start;
-    while (i < end) {
-      final group = groupAt(i, level);
-      if (group == null) {
-        nodes.add(_MzBandNode(null, i, i + 1));
-        i++;
-        continue;
-      }
+    for (var i = start; i < end;) {
+      final g = groupAt(i, level);
       var j = i + 1;
-      while (j < end &&
-          identical(groupAt(j, level), group) &&
-          regionOf(j) == regionOf(i)) {
-        j++;
+      if (g == null) {
+        nodes.add(_MzBandNode(null, i, j));
+      } else {
+        while (j < end &&
+            identical(groupAt(j, level), g) &&
+            regionOf(j) == regionOf(i)) {
+          j++;
+        }
+        final node = _MzBandNode(g, i, j);
+        for (final c in build(i, j, level + 1)) {
+          node.children.add(c);
+          node.height = math.max(node.height, c.height + 1);
+        }
+        nodes.add(node);
       }
-      final node = _MzBandNode(group, i, j);
-      for (final child in build(i, j, level + 1)) {
-        node.children.add(child);
-        node.height = math.max(node.height, child.height + 1);
-      }
-      nodes.add(node);
       i = j;
     }
     return nodes;
@@ -231,68 +228,61 @@ List<MzHeaderBandRow> _spanned(
     for (var r = 0; r < rows; r++)
       List<_MzBandNode?>.filled(leaves.length, null),
   ];
-  void place(_MzBandNode node, int top) {
-    node.top = top;
-    if (node.group == null) {
-      node.bottom = rows - 1;
+  void place(_MzBandNode n, int top) {
+    n.top = top;
+    if (n.group == null) {
+      n.bottom = rows - 1;
     } else {
-      var tallest = 0;
-      for (final child in node.children) {
-        tallest = math.max(tallest, child.height);
-      }
-      final childTop = rows - tallest;
-      node.bottom = childTop - 1;
-      for (final child in node.children) {
-        place(child, childTop);
+      final cTop =
+          rows - n.children.fold<int>(0, (m, c) => math.max(m, c.height));
+      n.bottom = cTop - 1;
+      for (final c in n.children) {
+        place(c, cTop);
       }
     }
-    for (var r = node.top; r <= node.bottom; r++) {
-      for (var i = node.start; i < node.end; i++) {
-        owners[r][i] = node;
-      }
+    for (var r = n.top; r <= n.bottom; r++) {
+      owners[r].fillRange(n.start, n.end, n);
     }
   }
 
-  for (final node in build(0, leaves.length, 0)) {
-    place(node, 0);
+  for (final n in build(0, leaves.length, 0)) {
+    place(n, 0);
   }
-
-  final out = <MzHeaderBandRow>[];
-  for (var r = 0; r < rows; r++) {
-    final spans = <Object, int>{};
-    final startOf = <Object, Object>{};
-    final rowsAbove = <Object, int>{};
-    final groups = <Object, MzColumnGroup>{};
-    final row = owners[r];
-    for (var i = 0; i < leaves.length;) {
-      final owner = row[i];
-      final id = leaves[i].id;
-      var j = i + 1;
-      while (j < leaves.length && identical(row[j], owner)) {
-        startOf[leaves[j++].id] = id;
-      }
-      if (j - i > 1) spans[id] = j - i;
-      // A cell ending in a lower row leaves this one hollow.
-      if (owner == null || owner.bottom > r) {
-        rowsAbove[id] = -1;
-      } else {
-        if (r > owner.top) rowsAbove[id] = r - owner.top;
-        if (owner.group case final group?) groups[id] = group;
-      }
-      i = j;
-    }
-    out.add(
-      MzHeaderBandRow._(
-        index: r,
-        spanned: true,
-        spans: spans,
-        startOf: startOf,
-        rowsAbove: rowsAbove,
-        groups: groups,
-      ),
-    );
-  }
-  return out;
+  return [
+    for (var r = 0; r < rows; r++)
+      () {
+        final (spans, startOf, rowsAbove, groups) = (
+          <Object, int>{},
+          <Object, Object>{},
+          <Object, int>{},
+          <Object, MzColumnGroup>{},
+        );
+        final row = owners[r];
+        for (var i = 0; i < leaves.length;) {
+          final (owner, id) = (row[i], leaves[i].id);
+          var j = i + 1;
+          while (j < leaves.length && identical(row[j], owner)) {
+            startOf[leaves[j++].id] = id;
+          }
+          if (j - i > 1) spans[id] = j - i;
+          if (owner == null || owner.bottom > r) {
+            rowsAbove[id] = -1;
+          } else {
+            if (r > owner.top) rowsAbove[id] = r - owner.top;
+            if (owner.group case final g?) groups[id] = g;
+          }
+          i = j;
+        }
+        return MzHeaderBandRow._(
+          index: r,
+          spanned: true,
+          spans: spans,
+          startOf: startOf,
+          rowsAbove: rowsAbove,
+          groups: groups,
+        );
+      }(),
+  ];
 }
 
 /// The header rows of a table with column groups: the bands, then the
@@ -303,7 +293,7 @@ List<MzHeaderBandRow> _spanned(
 /// out; and `RenderTable` (rendering/table.dart), which works out its
 /// cells' places from its columns and the heights of the rows above. The
 /// band tops are a render property of each row ([RenderMzTableRow.band],
-/// [RenderMzTableRow.bandTops], FL-37 of the design), set before it lays
+/// [RenderMzTableRow.bandTops]), set before it lays
 /// out.
 @internal
 class MzHeaderBands extends MultiChildRenderObjectWidget {
@@ -404,28 +394,26 @@ class RenderMzHeaderBands extends RenderBox
       _rowsLayout = _layout;
       _rows = mzHeaderBandRows(_plan, solution, _layout);
     }
-    final rows = _rows;
-    final tops = Float64List(childCount);
-    var y = 0.0;
-    var index = 0;
-    var child = firstChild;
-    while (child != null) {
+    final (rows, tops) = (_rows, Float64List(childCount));
+    var (y, index) = (0.0, 0);
+    for (var child = firstChild; child != null; index++) {
       tops[index] = y;
       if (child case final RenderMzTableRow row) {
-        final band = index < rows.length ? rows[index] : null;
-        final above = Float64List.sublistView(tops, 0, index + 1);
-        invokeLayoutCallback<BoxConstraints>((_) {
-          row
+        final (band, above) = (
+          index < rows.length ? rows[index] : null,
+          Float64List.sublistView(tops, 0, index + 1),
+        );
+        invokeLayoutCallback<BoxConstraints>(
+          (_) => row
             ..band = band
-            ..bandTops = above;
-        });
+            ..bandTops = above,
+        );
       }
       child.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
       final data = child.parentData! as MzHeaderBandsParentData
         ..offset = Offset(0, y);
       y += child.size.height;
       child = data.nextSibling;
-      index++;
     }
     size = constraints.constrain(Size(width, y));
   }
@@ -447,15 +435,16 @@ class RenderMzHeaderBands extends RenderBox
       _sumHeight((c) => c.getMaxIntrinsicHeight(width));
 
   @override
-  Size computeDryLayout(covariant BoxConstraints constraints) {
-    final inner = BoxConstraints.tightFor(width: constraints.maxWidth);
-    return constraints.constrain(
-      Size(
-        constraints.maxWidth,
-        _sumHeight((c) => c.getDryLayout(inner).height),
-      ),
-    );
-  }
+  Size computeDryLayout(covariant BoxConstraints constraints) =>
+      constraints.constrain(
+        Size(
+          constraints.maxWidth,
+          _sumHeight(
+            (x) =>
+                x.getDryLayout(.tightFor(width: constraints.maxWidth)).height,
+          ),
+        ),
+      );
 
   @override
   void paint(PaintingContext context, Offset offset) =>
@@ -482,21 +471,19 @@ class RenderMzHeaderBands extends RenderBox
     for (var child = lastChild; child != null;) {
       final data = child.parentData! as MzHeaderBandsParentData;
       final row = child;
+      bool hit(bool Function(BoxHitTestResult, Offset) fn) =>
+          result.addWithPaintOffset(
+            offset: data.offset,
+            position: position,
+            hitTest: fn,
+          );
       if (position.dy >= data.offset.dy) {
-        return result.addWithPaintOffset(
-          offset: data.offset,
-          position: position,
-          hitTest: (r, p) => row.hitTest(r, position: p),
-        );
+        return hit((r, p) => row.hitTest(r, position: p));
       }
       if (row is RenderMzTableRow &&
           row.maxRise > 0 &&
           position.dy >= data.offset.dy - row.maxRise &&
-          result.addWithPaintOffset(
-            offset: data.offset,
-            position: position,
-            hitTest: (r, p) => row.hitTestChildren(r, position: p),
-          )) {
+          hit((r, p) => row.hitTestChildren(r, position: p))) {
         return true;
       }
       child = data.previousSibling;

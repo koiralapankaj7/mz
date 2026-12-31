@@ -6,12 +6,14 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 
 import 'action_cost_budgets.dart';
 import 'perf_harness.dart';
+import 'row_runs.dart';
 import 'table_harness.dart' show pumpBigTable, tableRows;
 
 /// The new table, for the shared matrix.
@@ -65,22 +67,48 @@ List<Object> _grouped(int size, int count, {bool firstCollapsed = false}) => [
   ],
 ];
 
+/// The rows of a table as its data layer keeps them: with their key index
+/// and their runs, each made once per list, outside the counts.
+final class _MatrixData {
+  _MatrixData(this.entries);
+
+  /// The [count] rows every table of [rows] starts with: one list, which no
+  /// table writes to.
+  factory _MatrixData.startOf(ActionRows rows, int count) =>
+      _starts[(rows, count)] ??= _MatrixData(
+        List.unmodifiable(matrixEntries(rows, count)),
+      );
+
+  static final _starts = <(ActionRows, int), _MatrixData>{};
+
+  final List<Object> entries;
+
+  late final Map<Object, int> index = {
+    for (var i = 0; i < entries.length; i++)
+      if (entries[i] case final PRow r) r.id: i,
+  };
+
+  late final MzTableRowRuns runs = matrixRunsOf(entries);
+}
+
 /// The rows of a case, its delegate and its features, on the new table.
 final class MatrixTable extends ActionTable {
   MatrixTable(super.actionCase, super.action, {this.rowCount = rowCountBig})
-    : entries = matrixEntries(actionCase.rows, rowCount);
+    : _data = _MatrixData.startOf(actionCase.rows, rowCount);
 
   /// The rows of the case: [rowCountBig] or [rowCountHuge].
   final int rowCount;
 
+  _MatrixData _data;
+  List<Object>? _built;
+
   @override
-  List<Object> entries;
+  List<Object> get entries => _data.entries;
+
+  @override
+  set entries(List<Object> value) => _data = _MatrixData(value);
 
   MzSelectedRows selected = MzSelectedRows.none;
-
-  List<Object>? _indexed;
-  Map<Object, int> _index = const {};
-  List<int> _starts = const [];
 
   /// The columns [hidden] leaves, a new list only when [hidden] changes
   /// (as an app keeps its columns in a field): a new list of the same
@@ -140,9 +168,39 @@ final class MatrixTable extends ActionTable {
       entries = _grouped(rowCount ~/ 2, rowCount, firstCollapsed: collapsed);
 
   @override
+  void expectRowKinds(WidgetTester tester, {required String reason}) {
+    // Read only, for the kinds the list lays out.
+    // ignore: invalid_use_of_internal_member
+    final lists = tester.allRenderObjects.whereType<RenderMzSliver>().toSet();
+    final list = lists.single;
+    const header = 1;
+    // The strip of the sideways scrollbar can follow the rows.
+    final after = list.itemCount - header - entries.length;
+    expect(after, anyOf(0, 1), reason: reason);
+    // The group rows and the rows beside them, where a kind that the list had
+    // before a change shows.
+    final places = {
+      0,
+      for (final (i, entry) in entries.indexed)
+        if (entry is MzTableGroup) ...[i - 1, i, i + 1],
+    }.where((i) => i >= 0 && i < entries.length);
+    expect(
+      {for (final i in places) i: list.kindOf(header + i).isItem},
+      {for (final i in places) i: entries[i] is PRow},
+      reason: reason,
+    );
+  }
+
+  @override
   List<Object> inserted() {
     final at = actionCase.grouped ? 1 : 0;
     return [...entries.take(at), PRow(rowCount + 1), ...entries.skip(at)];
+  }
+
+  @override
+  List<Object> movedToEnd() {
+    final at = actionCase.grouped ? 1 : 0;
+    return [...entries.take(at), ...entries.skip(at + 1), entries[at]];
   }
 
   @override
@@ -204,40 +262,33 @@ final class MatrixTable extends ActionTable {
     this.host = host;
     events.add(ActionEvent.rebuild);
     final c = actionCase;
-    if (!identical(_indexed, entries)) {
-      if (_indexed != null) events.add(ActionEvent.rowsChanged);
-      // The source's own key index and group starts, built once per list
-      // outside the counts (a data layer keeps them).
-      _indexed = entries;
-      _index = {
-        for (var i = 0; i < entries.length; i++)
-          if (entries[i] case final PRow r) r.id: i,
-      };
-      _starts = [
-        for (var i = 0; i < entries.length; i++)
-          if (entries[i] is MzTableGroup) i,
-      ];
+    if (!identical(_built, entries)) {
+      if (_built != null) events.add(ActionEvent.rowsChanged);
+      _built = entries;
     }
     final delegate = MatrixRows(
       entries,
       calls,
       keys: c.keys,
-      index: _index,
-      starts: _starts,
+      // Only a keyed case reads the index.
+      index: c.keys == ActionKeys.keyed ? _data.index : const {},
+      runs: _data.runs,
     );
     final style = action.inlineStyle ? MzTableStyle(row: (_) => null) : null;
     final columns = _shown(hidden);
-    // Row selection in its default select-all scope (audit 7 P7-1).
     final selection = switch (action.selection) {
-      ActionSelection.rows when c.keyed => MzTableSelection.rows(
+      ActionSelection.range => _range,
+      _ when c.keyed => MzTableSelection.rows(
         selected: selected,
+        selectAll: action.selection == ActionSelection.every
+            ? MzSelectAllScope.all
+            : MzSelectAllScope.loaded,
         onChanged: (change) {
           events.add(ActionEvent.rowSelection);
           host.update(() => selected = change.applyTo(selected));
         },
       ),
-      ActionSelection.rows => null,
-      ActionSelection.range => _range,
+      _ => null,
     };
     final navigation = _navigation;
     const clipboard = MzTableClipboard();
@@ -281,6 +332,16 @@ final class MatrixTable extends ActionTable {
   }
 }
 
+MzTableRowKind _kindOf(Object entry) => switch (entry) {
+  final MzTableGroup g => MzTableRowKind.group(level: g.depth),
+  _ => MzTableRowKind.row,
+};
+
+/// The runs of [MatrixRows] of [entries], the data layer's own (made outside
+/// the counts).
+MzTableRowRuns matrixRunsOf(List<Object> entries) =>
+    rowRunsOf(entries.map(_kindOf));
+
 /// The rows of [entries] ([PRow]s and [MzTableGroup] rows), counting
 /// every call into [calls]. A new one each parent build, as apps write
 /// it: the rows changed only when [entries] is another list. A row's
@@ -291,8 +352,8 @@ class MatrixRows extends MzTableDelegate {
     this.calls, {
     required this.keys,
     required this.index,
-    required this.starts,
-  });
+    required MzTableRowRuns runs,
+  }) : rowRuns = runs;
 
   final List<Object> entries;
   final DelegateCalls calls;
@@ -301,8 +362,8 @@ class MatrixRows extends MzTableDelegate {
   /// The source's key index of [entries].
   final Map<Object, int> index;
 
-  /// The group rows of [entries], ascending.
-  final List<int> starts;
+  @override
+  final MzTableRowRuns rowRuns;
 
   @override
   int get rowCount => entries.length;
@@ -313,10 +374,7 @@ class MatrixRows extends MzTableDelegate {
   @override
   MzTableRowKind rowKindAt(int index) {
     calls.rowKindAt++;
-    return switch (entries[index]) {
-      final MzTableGroup g => MzTableRowKind.group(level: g.depth),
-      _ => MzTableRowKind.row,
-    };
+    return super.rowKindAt(index);
   }
 
   @override
@@ -349,19 +407,6 @@ class MatrixRows extends MzTableDelegate {
   @override
   int? groupRowOf(int index) {
     calls.rowKindAt++;
-    if (starts.isEmpty) return null;
-    var lo = 0;
-    var hi = starts.length;
-    while (lo < hi) {
-      final mid = (lo + hi) >>> 1;
-      if (starts[mid] < index) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    // A group row is in no group (one level of groups).
-    if (lo < starts.length && starts[lo] == index) return null;
-    return lo == 0 ? null : starts[lo - 1];
+    return super.groupRowOf(index);
   }
 }

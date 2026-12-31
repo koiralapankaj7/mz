@@ -1,8 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/shell/catalog.dart';
 import 'package:mz_table_example/shell/gallery_app.dart';
@@ -11,7 +11,7 @@ import 'package:mz_table_example/shell/source_code.dart';
 
 /// The 2.0 table's state (the stateless MzTable keeps it in its sliver
 /// table).
-final _tableState = find.descendant(
+final Finder _tableState = find.descendant(
   of: find.byWidgetPredicate((w) => w is MzTable),
   matching: find.byWidgetPredicate((w) => w is MzSliverTable),
 );
@@ -90,7 +90,7 @@ GalleryPage(
 
     test('localImports skips the shell', () {
       const source = '''
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/pages/showcase/showcase_widgets.dart';
 import 'package:mz_table_example/shell/controls.dart';

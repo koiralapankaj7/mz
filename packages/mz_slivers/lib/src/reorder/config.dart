@@ -9,6 +9,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/reorder/types.dart';
+import 'package:mz_slivers/src/sentinel.dart';
 
 // Default opaque light surface fallback (light surface / white).
 const Color _kLightSurface = Color(0xFFFFFFFF);
@@ -287,10 +288,10 @@ class MzReorderConfig with Diagnosticable {
   /// Callback returning all item indices that move together when an item is
   /// picked up (for multi-selection drags).
   ///
-  /// Returning `null` or only the picked index drags a single item. Returned
-  /// indices are sorted, deduplicated, filtered to valid bounds, and always
-  /// include the picked item. The picked item follows the pointer while the
-  /// remaining items stay in place at [dragSourceOpacity] (unless
+  /// Returning an empty list or only the picked index drags a single item.
+  /// Returned indices are sorted, deduplicated, filtered to valid bounds, and
+  /// always include the picked item. The picked item follows the pointer while
+  /// the remaining items stay in place at [dragSourceOpacity] (unless
   /// [dragSourceMode] is [MzDragSourceMode.original]) and commit together in
   /// [MzReorderDrop.indices]. Ignored when [headerDragMovesSection] moves a
   /// section.
@@ -379,54 +380,65 @@ class MzReorderConfig with Diagnosticable {
   final MzReorderMotion motion;
 
   /// Returns a copy of this configuration with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzReorderConfig copyWith({
     bool? enabled,
-    MzReorderDropCallback? onReorder,
-    ValueChanged<int>? onReorderStart,
-    MzReorderDropCallback? onReorderUpdate,
-    MzReorderEndCallback? onReorderEnd,
-    MzReorderDragPredicate? canDrag,
-    MzReorderDropPredicate? canDropTo,
-    MzReorderMovePredicate? canMoveTo,
+    Object? onReorder = mzUnset,
+    Object? onReorderStart = mzUnset,
+    Object? onReorderUpdate = mzUnset,
+    Object? onReorderEnd = mzUnset,
+    Object? canDrag = mzUnset,
+    Object? canDropTo = mzUnset,
+    Object? canMoveTo = mzUnset,
     bool? allowDropInto,
-    ValueChanged<int>? onDropIntoHover,
-    MzReorderRangeResolver? rangeOf,
-    MzReorderDragSetResolver? dragSetOf,
+    Object? onDropIntoHover = mzUnset,
+    Object? rangeOf = mzUnset,
+    Object? dragSetOf = mzUnset,
     bool? headerDragMovesSection,
-    bool? longPressEnabled,
-    ReorderItemProxyDecorator? proxyDecorator,
+    Object? longPressEnabled = mzUnset,
+    Object? proxyDecorator = mzUnset,
     MzDragSourceMode? dragSourceMode,
     double? dragSourceOpacity,
-    MzDropIndicator? dropIndicator,
-    MzSectionDropIndicatorResolver? sectionDropIndicator,
-    ReorderDragBoundaryProvider? dragBoundaryProvider,
-    MzReorderSemanticAnnouncer? semanticAnnouncementBuilder,
+    Object? dropIndicator = mzUnset,
+    Object? sectionDropIndicator = mzUnset,
+    Object? dragBoundaryProvider = mzUnset,
+    Object? semanticAnnouncementBuilder = mzUnset,
     bool? semanticActionsOnChild,
     MzReorderMotion? motion,
   }) => MzReorderConfig(
     enabled: enabled ?? this.enabled,
-    onReorder: onReorder ?? this.onReorder,
-    onReorderStart: onReorderStart ?? this.onReorderStart,
-    onReorderUpdate: onReorderUpdate ?? this.onReorderUpdate,
-    onReorderEnd: onReorderEnd ?? this.onReorderEnd,
-    canDrag: canDrag ?? this.canDrag,
-    canDropTo: canDropTo ?? this.canDropTo,
-    canMoveTo: canMoveTo ?? this.canMoveTo,
+    onReorder: mzOpt(onReorder, this.onReorder),
+    onReorderStart: mzOpt(onReorderStart, this.onReorderStart),
+    onReorderUpdate: mzOpt(onReorderUpdate, this.onReorderUpdate),
+    onReorderEnd: mzOpt(onReorderEnd, this.onReorderEnd),
+    canDrag: mzOpt(canDrag, this.canDrag),
+    canDropTo: mzOpt(canDropTo, this.canDropTo),
+    canMoveTo: mzOpt(canMoveTo, this.canMoveTo),
     allowDropInto: allowDropInto ?? this.allowDropInto,
-    onDropIntoHover: onDropIntoHover ?? this.onDropIntoHover,
-    rangeOf: rangeOf ?? this.rangeOf,
-    dragSetOf: dragSetOf ?? this.dragSetOf,
+    onDropIntoHover: mzOpt(onDropIntoHover, this.onDropIntoHover),
+    rangeOf: mzOpt(rangeOf, this.rangeOf),
+    dragSetOf: mzOpt(dragSetOf, this.dragSetOf),
     headerDragMovesSection:
         headerDragMovesSection ?? this.headerDragMovesSection,
-    longPressEnabled: longPressEnabled ?? this.longPressEnabled,
-    proxyDecorator: proxyDecorator ?? this.proxyDecorator,
+    longPressEnabled: mzOpt(longPressEnabled, this.longPressEnabled),
+    proxyDecorator: mzOpt(proxyDecorator, this.proxyDecorator),
     dragSourceMode: dragSourceMode ?? this.dragSourceMode,
     dragSourceOpacity: dragSourceOpacity ?? this.dragSourceOpacity,
-    dropIndicator: dropIndicator ?? this.dropIndicator,
-    sectionDropIndicator: sectionDropIndicator ?? this.sectionDropIndicator,
-    dragBoundaryProvider: dragBoundaryProvider ?? this.dragBoundaryProvider,
-    semanticAnnouncementBuilder:
-        semanticAnnouncementBuilder ?? this.semanticAnnouncementBuilder,
+    dropIndicator: mzOpt(dropIndicator, this.dropIndicator),
+    sectionDropIndicator: mzOpt(
+      sectionDropIndicator,
+      this.sectionDropIndicator,
+    ),
+    dragBoundaryProvider: mzOpt(
+      dragBoundaryProvider,
+      this.dragBoundaryProvider,
+    ),
+    semanticAnnouncementBuilder: mzOpt(
+      semanticAnnouncementBuilder,
+      this.semanticAnnouncementBuilder,
+    ),
     semanticActionsOnChild:
         semanticActionsOnChild ?? this.semanticActionsOnChild,
     motion: motion ?? this.motion,
@@ -493,6 +505,62 @@ class MzReorderConfig with Diagnosticable {
     val('dropIndicator', dropIndicator);
     val('motion', motion, const MzReorderMotion());
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MzReorderConfig &&
+          other.runtimeType == runtimeType &&
+          other.enabled == enabled &&
+          other.onReorder == onReorder &&
+          other.onReorderStart == onReorderStart &&
+          other.onReorderUpdate == onReorderUpdate &&
+          other.onReorderEnd == onReorderEnd &&
+          other.canDrag == canDrag &&
+          other.canDropTo == canDropTo &&
+          other.canMoveTo == canMoveTo &&
+          other.allowDropInto == allowDropInto &&
+          other.onDropIntoHover == onDropIntoHover &&
+          other.rangeOf == rangeOf &&
+          other.dragSetOf == dragSetOf &&
+          other.headerDragMovesSection == headerDragMovesSection &&
+          other.longPressEnabled == longPressEnabled &&
+          other.proxyDecorator == proxyDecorator &&
+          other.dragSourceMode == dragSourceMode &&
+          other.dragSourceOpacity == dragSourceOpacity &&
+          other.dropIndicator == dropIndicator &&
+          other.sectionDropIndicator == sectionDropIndicator &&
+          other.dragBoundaryProvider == dragBoundaryProvider &&
+          other.semanticAnnouncementBuilder == semanticAnnouncementBuilder &&
+          other.semanticActionsOnChild == semanticActionsOnChild &&
+          other.motion == motion);
+
+  @override
+  int get hashCode => Object.hashAll([
+    enabled,
+    onReorder,
+    onReorderStart,
+    onReorderUpdate,
+    onReorderEnd,
+    canDrag,
+    canDropTo,
+    canMoveTo,
+    allowDropInto,
+    onDropIntoHover,
+    rangeOf,
+    dragSetOf,
+    headerDragMovesSection,
+    longPressEnabled,
+    proxyDecorator,
+    dragSourceMode,
+    dragSourceOpacity,
+    dropIndicator,
+    sectionDropIndicator,
+    dragBoundaryProvider,
+    semanticAnnouncementBuilder,
+    semanticActionsOnChild,
+    motion,
+  ]);
 }
 
 /// Motion and animation settings for reorder drags, used by
@@ -500,7 +568,9 @@ class MzReorderConfig with Diagnosticable {
 ///
 /// Controls item displacement, pickup and displacement animation durations,
 /// drop-into hover delay, and edge auto-scrolling speed. Defaults match
-/// Flutter's reorderable lists.
+/// Flutter's reorderable lists. A drag that starts while
+/// [MediaQueryData.disableAnimations] is true takes no time for either
+/// animation.
 @immutable
 class MzReorderMotion with Diagnosticable {
   /// Creates an [MzReorderMotion] configuration.

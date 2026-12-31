@@ -275,23 +275,88 @@ void main() {
     }
   });
 
+  group('an item measured above kept rows', () {
+    // Three columns of items at an estimate of 80; the rows from 9 on kept.
+    List<double> offsetsAfter(int item, double extent) {
+      final layout = MzMasonryLayout.count(
+        crossAxisCount: 3,
+        estimatedItemExtent: 80,
+      );
+      final measured = <int, double>{};
+      final items = FakeItems(extents: measured, defaultExtent: 80);
+      final sink = MzItemExtents();
+      sink
+        ..totalExtent = layout.computeLayout(
+          constraints: sliverConstraints(),
+          textDirection: TextDirection.ltr,
+          itemCount: 30,
+          items: items,
+          sink: sink,
+        )
+        ..resetRows(30);
+      for (var i = 9; i < 15; i++) {
+        sink
+          ..record(i, 80)
+          ..keptRows.add(i);
+      }
+      measured[item] = extent;
+      sink.record(item, extent);
+      layout.applyExtentChanges(
+        extents: measured,
+        constraints: sliverConstraints(),
+        textDirection: TextDirection.ltr,
+        itemCount: 30,
+        items: items,
+        sink: sink,
+      );
+      return [for (var i = 0; i < 15; i++) sink.offsetAt(i)];
+    }
+
+    test('grows up in its column, above the item before it', () {
+      expect(offsetsAfter(8, 100), [
+        for (final row in [0, 80]) ...[row, row, row],
+        // The estimate above it gives the 20 px.
+        ...[160, 160, 140],
+        for (final row in [240, 320]) ...[row, row, row],
+      ]);
+    });
+
+    test('moves every column alike where its run starts', () {
+      expect(offsetsAfter(2, 100), [
+        ...[0, 0, 0],
+        for (final row in [100, 180, 260, 340]) ...[row, row, row],
+      ]);
+    });
+
+    test('takes all but a pixel of an estimate', () {
+      expect(offsetsAfter(5, 80 + 79), [
+        ...[0, 0, 0],
+        ...[80, 80, 1],
+        for (final row in [160, 240, 320]) ...[row, row, row],
+      ]);
+      expect(offsetsAfter(5, 80 + 80), [
+        ...[0, 0, 0],
+        // The estimates of the other columns grow by the pixel left.
+        ...[80, 80, 1],
+        for (final row in [161, 241, 321]) ...[row, row, row],
+      ]);
+    });
+  });
+
   // What the renderer measures as the view moves: rows above the rows the
   // previous layout laid out ([MzItemExtents.keptRows]) and rows below
-  // them. Every item measured before keeps its column, the kept rows their
-  // places, the rows above them keep their ends (the estimates above take
-  // the change), and each column's items follow one another.
-  group('measured items keep their columns, kept rows their places', () {
+  // them. The kept rows keep their columns, and their places while the
+  // estimates above them in their run make room in every column: each can give
+  // all but a pixel. Each column's items follow one another without a gap.
+  group('kept rows keep their columns, and their places while there is room '
+      'above', () {
     for (final seed in fuzzSeeds(60)) {
       test('seed $seed', () {
         final random = math.Random(seed);
         final count = 200 + random.nextInt(200);
         final kindOf = <int, TestRowKind>{
           for (var i = 0; i < count; i++)
-            // No section starts by the view: a measured item at the top of
-            // a run, with no estimate above it in its column, moves the
-            // items after it (the renderer corrects by the first kept row).
-            if (random.nextInt(60) == 0 && (i < 90 || i >= 180))
-              i: TestRowKind.section,
+            if (random.nextInt(25) == 0) i: TestRowKind.section,
         };
         final layout = MzMasonryLayout(
           gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
@@ -300,7 +365,12 @@ void main() {
           mainAxisSpacing: random.nextInt(3) * 4.0,
           estimatedItemExtent: 80,
         );
-        final items = FakeItems(kinds: kindOf, defaultExtent: 80);
+        final measured = <int, double>{};
+        final items = FakeItems(
+          extents: measured,
+          kinds: kindOf,
+          defaultExtent: 80,
+        );
         final sink = MzItemExtents();
         sink
           ..totalExtent = layout.computeLayout(
@@ -327,6 +397,7 @@ void main() {
           for (var k = 0; k < random.nextInt(6); k++)
             last + random.nextInt(8): extent(),
         }..forEach(sink.record);
+        measured.addAll(changes);
         layout.applyExtentChanges(
           extents: changes,
           constraints: sliverConstraints(),
@@ -336,28 +407,52 @@ void main() {
           sink: sink,
         );
         final now = snapshotOf(sink);
+        double column(List<double> places, int i) => places[2 * count + i];
+        final moves = <double>{};
         for (var i = first; i < last; i++) {
-          expect(now[i], old[i], reason: 'offset of kept row $i');
+          expect(column(now, i), column(old, i), reason: 'column of $i');
         }
-        for (var i = 0; i < count; i++) {
-          // Rows measured as they come into view are placed anew.
-          if (!sink.estimatedAt(i) && !changes.containsKey(i)) {
-            expect(now[2 * count + i], old[2 * count + i], reason: 'column');
-          }
+        var start = first;
+        while (start > 0 && !kindOf.containsKey(start - 1)) {
+          start--;
+        }
+        // What the estimates above those that changed in the run of the first
+        // kept row can still give, by column.
+        final above = changes.keys.where(
+          (j) => j >= start && j < first && changes[j] != old[count + j],
+        );
+        final lowest = above.fold(start, math.max);
+        final room = <double, double>{};
+        for (var i = start; i < last && !kindOf.containsKey(i); i++) {
+          final own = room[column(now, i)] ?? 0;
+          if (i >= first) moves.add((now[i] - old[i]).roundToDouble());
+          final gives = i < lowest && sink.estimatedAt(i);
+          room[column(now, i)] = gives ? own + now[count + i] - 1 : own;
+          if (gives) expect(now[count + i], greaterThan(1 - 1e-9));
+        }
+        final inRun = changes.keys.every((j) => j >= start);
+        if (moves.length > 1 || inRun && moves.any((move) => move != 0)) {
+          expect(room.values, contains(closeTo(0, 1e-6)), reason: '$moves');
         }
         for (final MapEntry(key: j, value: extent) in changes.entries) {
           expect(now[count + j], extent);
         }
-        // Items of one column follow one another.
-        final bottoms = <double, double>{};
+        // Items of one column follow one another from the start of their run.
+        final ends = <double, double>{};
+        var runStart = 0.0;
+        var end = 0.0;
         for (var i = 0; i < count; i++) {
+          final bottom = now[i] + now[count + i];
           if (kindOf.containsKey(i)) {
-            bottoms.clear();
+            expect(now[i], closeTo(end, 1e-6), reason: 'header $i');
+            ends.clear();
+            runStart = end = bottom;
             continue;
           }
-          final column = now[2 * count + i];
-          expect(now[i], greaterThanOrEqualTo((bottoms[column] ?? 0) - 1e-9));
-          bottoms[column] = now[i] + now[count + i];
+          final top = ends[column(now, i)] ?? runStart;
+          expect(now[i], closeTo(top, 1e-6), reason: 'item $i');
+          ends[column(now, i)] = bottom + layout.mainAxisSpacing;
+          end = math.max(end, bottom);
         }
       });
     }
@@ -367,10 +462,16 @@ void main() {
   // read: frame after frame of measurements must still give the items read
   // the places a full layout gives them, and the full layout once all are.
   group('deferred placement matches a full layout', () {
-    const kinds = [TestRowKind.header, TestRowKind.section, TestRowKind.footer];
     for (final seed in fuzzSeeds(60)) {
       test('seed $seed', () {
         final random = math.Random(seed);
+        final indexed = seed % 4 < 2;
+        // An index takes no footer after a header that scrolls.
+        final kinds = [
+          TestRowKind.header,
+          if (!indexed) TestRowKind.section,
+          TestRowKind.footer,
+        ];
         final count = 1 + random.nextInt(400);
         final kindOf = <int, TestRowKind>{
           for (var i = 0; i < count; i++)
@@ -404,7 +505,14 @@ void main() {
         );
         // Live, as the renderer is: a deferred placement reads it later.
         FakeItems items() => FakeItems(extents: current, kinds: kindOf);
-        final sink = MzItemExtents()..spaceForLayout = space;
+        // With an index, as the renderer has one, the items are placed a run
+        // of columns at a time, and those not measured are left for later;
+        // the expected layout has none and places them one by one.
+        final sink = MzItemExtents()
+          ..spaceForLayout = space
+          ..index = indexed
+              ? testIndex(itemCount: count, kindAt: items().kindOf)
+              : null;
         void layOut() {
           sink
             ..dropShift()
@@ -417,8 +525,8 @@ void main() {
             );
         }
 
-        layOut();
         sink.resetRows(count);
+        layOut();
         void expectPlaced(MzItemLayoutSink expected, int upTo) {
           for (var i = 0; i < upTo; i++) {
             expect(
@@ -444,6 +552,7 @@ void main() {
           };
           // The source reads the new extents, as the renderer's does.
           current.addAll(changes);
+          changes.forEach(sink.record);
           layout.applyExtentChanges(
             extents: changes,
             constraints: constraints,
@@ -693,16 +802,13 @@ void main() {
           final max = 20.0 + random.nextInt(300);
           final spacing = random.nextInt(4) * 6.0;
           final constraints = sliverConstraints(crossAxisExtent: width);
-          final flutter =
-              SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: max,
-                    crossAxisSpacing: spacing,
-                  ).getLayout(constraints)
-                  as SliverGridRegularTileLayout;
+          final flutter = SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: max,
+            crossAxisSpacing: spacing,
+          ).getLayout(constraints) as SliverGridRegularTileLayout;
           expect(
-            MzMasonryGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: max,
-            ).getCrossAxisCount(constraints, spacing),
+            MzMasonryGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: max)
+                .getCrossAxisCount(constraints, spacing),
             flutter.crossAxisCount,
             reason: 'width $width, max $max, spacing $spacing',
           );
@@ -715,13 +821,11 @@ void main() {
         );
 
         MzMasonryLayout fixed(int c) => MzMasonryLayout(
-          // ignore: prefer_const_constructors
           gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: c,
           ),
         );
         MzMasonryLayout widest(double max) => MzMasonryLayout(
-          // ignore: prefer_const_constructors
           gridDelegate: MzMasonryGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: max,
           ),
@@ -816,7 +920,6 @@ void main() {
       (tester) async {
         Widget fixedHost(int count) => delegateHost(
           width: 800,
-          // ignore: prefer_const_constructors
           gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: count,
           ),
@@ -1199,4 +1302,91 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+    'masonry leaves zero inter-card column gaps after appending items and '
+    'scrolling back to top',
+    (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      var count = 20;
+      late StateSetter setPageState;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                setPageState = setState;
+                return CustomScrollView(
+                  controller: controller,
+                  slivers: [
+                    MzSliver(
+                      layout: MzMasonryLayout.count(
+                        crossAxisCount: 4,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                      ),
+                      delegate: MzSliverChildBuilderDelegate(
+                        builder: (context, index) => SizedBox(
+                          key: ValueKey<int>(index),
+                          height: 160 + (index % 5) * 65.0,
+                          child: ColoredBox(
+                            color: Colors.blue,
+                            child: Text('Item $index'),
+                          ),
+                        ),
+                        childCount: count,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Paginate 3 times while scrolled near bottom.
+      for (var page = 0; page < 3; page++) {
+        controller.jumpTo(controller.position.maxScrollExtent);
+        await tester.pump();
+        setPageState(() => count += 20);
+        await tester.pumpAndSettle();
+      }
+
+      // Scroll back to top in increments.
+      for (var y = controller.position.pixels; y >= 0; y -= 400) {
+        controller.jumpTo(y.clamp(0, controller.position.maxScrollExtent));
+        await tester.pump();
+      }
+      controller.jumpTo(0);
+      await tester.pumpAndSettle();
+
+      // Group mounted visible items by column (rounded x) and verify every
+      // adjacent pair in each column is separated by exactly 12 px (zero gaps).
+      final byCol = <int, List<Rect>>{};
+      for (var i = 0; i < count; i++) {
+        final f = find.byKey(ValueKey<int>(i));
+        if (f.evaluate().isEmpty) continue;
+        final rect = tester.getRect(f);
+        byCol.putIfAbsent(rect.left.round(), () => <Rect>[]).add(rect);
+      }
+      expect(byCol.length, 4);
+      for (final entry in byCol.entries) {
+        final rects = entry.value..sort((a, b) => a.top.compareTo(b.top));
+        expect(rects.first.top, closeTo(0, 1.0));
+        for (var k = 1; k < rects.length; k++) {
+          final gap = rects[k].top - rects[k - 1].bottom;
+          expect(
+            gap,
+            closeTo(12.0, 1.0),
+            reason:
+                'Column x=${entry.key} has gap $gap between '
+                '${rects[k - 1]} and ${rects[k]}',
+          );
+        }
+      }
+    },
+  );
 }

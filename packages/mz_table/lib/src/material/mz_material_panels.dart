@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:meta/meta.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_panel.dart';
@@ -54,12 +54,16 @@ Future<void> mzShowMaterialSideSheet(
           child: SizedBox(
             width: _kSideSheetWidth,
             height: double.infinity,
-            child: SafeArea(
-              child: details.builder(context, () {
-                if (closed) return;
-                closed = true;
-                mzPopMaterialDialog(context, ModalRoute.of(context));
-              }),
+            child: Padding(
+              // Clear of the keyboard, as a Dialog is.
+              padding: MediaQuery.viewInsetsOf(context),
+              child: SafeArea(
+                child: details.builder(context, () {
+                  if (closed) return;
+                  closed = true;
+                  mzPopMaterialDialog(context, ModalRoute.of(context));
+                }),
+              ),
             ),
           ),
         ),
@@ -98,9 +102,7 @@ Widget mzMaterialColumnChooser(
 ) {
   final strings = MzTableLocalizations.of(context);
   final setVisible = details.setVisible;
-  final visibleCount = details.columns
-      .where((c) => details.isVisible(c.id))
-      .length;
+  final visibleCount = details.visibleCount;
   return AlertDialog(
     title: Text(details.title),
     scrollable: true,
@@ -156,7 +158,7 @@ class MzMaterialColumnPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = MzTableLocalizations.of(context);
     final cols = details.columns;
-    final visibleCount = cols.where((c) => details.isVisible(c.id)).length;
+    final visibleCount = details.visibleCount;
     return Material(
       type: .transparency,
       child: LayoutBuilder(

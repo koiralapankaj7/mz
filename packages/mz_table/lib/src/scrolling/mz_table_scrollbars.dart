@@ -1,4 +1,4 @@
-/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
@@ -25,6 +25,12 @@ import 'package:mz_table/src/theme/mz_table_border.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
+
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+double? _optDouble(Object? value, double? current) =>
+    identical(value, _unset) ? current : (value as num?)?.toDouble();
 
 /// Signature for a builder that constructs a table scrollbar from [details].
 ///
@@ -350,12 +356,14 @@ class MzTableScrollbars with Diagnosticable {
     );
   }
 
-  /// Creates a copy of this configuration with the given fields replaced by
-  /// the non-null argument values.
+  /// Creates a copy of this configuration with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzTableScrollbars copyWith({
-    double? thickness,
-    bool? thumbVisibility,
-    bool? trackVisibility,
+    Object? thickness = _unset,
+    Object? thumbVisibility = _unset,
+    Object? trackVisibility = _unset,
     bool? vertical,
     bool? horizontal,
     MzScrollbarPlacement? horizontalPlacement,
@@ -364,17 +372,17 @@ class MzTableScrollbars with Diagnosticable {
     MzScrollbarSpan? verticalSpan,
     bool? horizontalBeforeFooter,
     bool? verticalClearsPinnedRows,
-    double? gutterExtent,
+    Object? gutterExtent = _unset,
     double? gutterSpacing,
-    Color? gutterColor,
-    Decoration? gutterDecoration,
+    Object? gutterColor = _unset,
+    Object? gutterDecoration = _unset,
     bool? gutterLines,
-    MzScrollbarStyle? style,
-    MzScrollbarBuilder? builder,
+    Object? style = _unset,
+    Object? builder = _unset,
   }) => MzTableScrollbars(
-    thickness: thickness ?? this.thickness,
-    thumbVisibility: thumbVisibility ?? this.thumbVisibility,
-    trackVisibility: trackVisibility ?? this.trackVisibility,
+    thickness: _optDouble(thickness, this.thickness),
+    thumbVisibility: _opt(thumbVisibility, this.thumbVisibility),
+    trackVisibility: _opt(trackVisibility, this.trackVisibility),
     vertical: vertical ?? this.vertical,
     horizontal: horizontal ?? this.horizontal,
     horizontalPlacement: horizontalPlacement ?? this.horizontalPlacement,
@@ -385,13 +393,13 @@ class MzTableScrollbars with Diagnosticable {
         horizontalBeforeFooter ?? this.horizontalBeforeFooter,
     verticalClearsPinnedRows:
         verticalClearsPinnedRows ?? this.verticalClearsPinnedRows,
-    gutterExtent: gutterExtent ?? this.gutterExtent,
+    gutterExtent: _optDouble(gutterExtent, this.gutterExtent),
     gutterSpacing: gutterSpacing ?? this.gutterSpacing,
-    gutterColor: gutterColor ?? this.gutterColor,
-    gutterDecoration: gutterDecoration ?? this.gutterDecoration,
+    gutterColor: _opt(gutterColor, this.gutterColor),
+    gutterDecoration: _opt(gutterDecoration, this.gutterDecoration),
     gutterLines: gutterLines ?? this.gutterLines,
-    style: style ?? this.style,
-    builder: builder ?? this.builder,
+    style: _opt(style, this.style),
+    builder: _opt(builder, this.builder),
   );
 
   @override
@@ -547,32 +555,34 @@ class MzScrollbarStyle with Diagnosticable {
   /// Whether the scrollbar thumb can be dragged and the track tapped to scroll.
   final bool? interactive;
 
-  /// Creates a copy of this style with the given fields replaced by the
-  /// non-null argument values.
+  /// Creates a copy of this style with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve
+  /// the existing value.
   MzScrollbarStyle copyWith({
-    WidgetStateProperty<bool?>? thumbVisibility,
-    WidgetStateProperty<double?>? thickness,
-    WidgetStateProperty<bool?>? trackVisibility,
-    Radius? radius,
-    WidgetStateProperty<Color?>? thumbColor,
-    WidgetStateProperty<Color?>? trackColor,
-    WidgetStateProperty<Color?>? trackBorderColor,
-    double? crossAxisMargin,
-    double? mainAxisMargin,
-    double? minThumbLength,
-    bool? interactive,
+    Object? thumbVisibility = _unset,
+    Object? thickness = _unset,
+    Object? trackVisibility = _unset,
+    Object? radius = _unset,
+    Object? thumbColor = _unset,
+    Object? trackColor = _unset,
+    Object? trackBorderColor = _unset,
+    Object? crossAxisMargin = _unset,
+    Object? mainAxisMargin = _unset,
+    Object? minThumbLength = _unset,
+    Object? interactive = _unset,
   }) => MzScrollbarStyle(
-    thumbVisibility: thumbVisibility ?? this.thumbVisibility,
-    thickness: thickness ?? this.thickness,
-    trackVisibility: trackVisibility ?? this.trackVisibility,
-    radius: radius ?? this.radius,
-    thumbColor: thumbColor ?? this.thumbColor,
-    trackColor: trackColor ?? this.trackColor,
-    trackBorderColor: trackBorderColor ?? this.trackBorderColor,
-    crossAxisMargin: crossAxisMargin ?? this.crossAxisMargin,
-    mainAxisMargin: mainAxisMargin ?? this.mainAxisMargin,
-    minThumbLength: minThumbLength ?? this.minThumbLength,
-    interactive: interactive ?? this.interactive,
+    thumbVisibility: _opt(thumbVisibility, this.thumbVisibility),
+    thickness: _opt(thickness, this.thickness),
+    trackVisibility: _opt(trackVisibility, this.trackVisibility),
+    radius: _opt(radius, this.radius),
+    thumbColor: _opt(thumbColor, this.thumbColor),
+    trackColor: _opt(trackColor, this.trackColor),
+    trackBorderColor: _opt(trackBorderColor, this.trackBorderColor),
+    crossAxisMargin: _optDouble(crossAxisMargin, this.crossAxisMargin),
+    mainAxisMargin: _optDouble(mainAxisMargin, this.mainAxisMargin),
+    minThumbLength: _optDouble(minThumbLength, this.minThumbLength),
+    interactive: _opt(interactive, this.interactive),
   );
 
   /// Linearly interpolates between two [MzScrollbarStyle] values [a] and [b]
@@ -1124,11 +1134,17 @@ class _RenderMzStrip extends RenderBox
     }
   }
 
+  void _dropEdges() {
+    _edges?.clear();
+    _edges = null;
+  }
+
   void _syncHorizontalListeners() {
     final s = _state;
     final want = attached && s != null && _paintsGutterLines(s)
         ? s.horizontal
         : null;
+    if (want == null) _dropEdges();
     if (want == _listenedHorizontal) return;
     if (_listenedHorizontal case final old?) _listen(old, add: false);
     _listenedHorizontal = want;
@@ -1167,6 +1183,7 @@ class _RenderMzStrip extends RenderBox
       _listen(old, add: false);
       _listenedHorizontal = null;
     }
+    _dropEdges();
     super.detach();
   }
 
@@ -1209,6 +1226,7 @@ class _RenderMzStrip extends RenderBox
     final next = _solveIfOverflows(constraints.maxWidth);
     if (!identical(next, _solution)) {
       _solution = next;
+      if (next == null || !next.hasAnyPinning) _dropEdges();
       markNeedsPaint();
     }
     runLayoutCallback();
@@ -1359,7 +1377,7 @@ class _RenderMzStrip extends RenderBox
 
   @override
   void dispose() {
-    _edges = null;
+    _dropEdges();
     super.dispose();
   }
 
@@ -1373,8 +1391,7 @@ class _RenderMzStrip extends RenderBox
         sol == null ||
         size.height <= 0 ||
         !_paintsGutterLines(s)) {
-      _edges = null;
-      return;
+      return _dropEdges();
     }
     final border = s.theme.border;
     final top = border?.row ?? border?.footer ?? border?.header;
@@ -1386,10 +1403,7 @@ class _RenderMzStrip extends RenderBox
         top.toPaint(),
       );
     }
-    if (!sol.hasAnyPinning) {
-      _edges = null;
-      return;
-    }
+    if (!sol.hasAnyPinning) return _dropEdges();
     final h = s.horizontal;
     (_edges ??= MzPinEdgePainter()).paint(
       () => context.canvas,
@@ -1638,23 +1652,19 @@ class _MzTableScrollbarHostState extends State<MzTableScrollbarHost> {
             strip.paintBounds.contains(strip.globalToLocal(globalPosition))) {
       return true;
     }
-    if (_vInStack && _vOverflows) {
-      if (_vScrollbarKey.currentContext?.findRenderObject()
-          case final RenderBox bar when bar.attached && bar.hasSize) {
-        final local = bar.globalToLocal(globalPosition);
-        if (bar.paintBounds.contains(local) &&
-            local.dy >= _vPadTop &&
-            local.dy <= bar.size.height - _vPadBottom) {
-          final hitW = math.max(
-            mzScrollbarStripExtent(widget.theme.scrollbars),
-            16,
-          );
-          if (bar.size.width <= hitW ||
-              (_rtl ? local.dx <= hitW : local.dx >= bar.size.width - hitW)) {
-            return true;
-          }
-        }
-      }
+    if (_vScrollbarKey.currentContext?.findRenderObject()
+        case final RenderBox bar
+        when _vInStack && _vOverflows && bar.attached && bar.hasSize) {
+      final local = bar.globalToLocal(globalPosition);
+      final hitW = math.max(
+        mzScrollbarStripExtent(widget.theme.scrollbars),
+        16,
+      );
+      return bar.paintBounds.contains(local) &&
+          local.dy >= _vPadTop &&
+          local.dy <= bar.size.height - _vPadBottom &&
+          (bar.size.width <= hitW ||
+              (_rtl ? local.dx <= hitW : local.dx >= bar.size.width - hitW));
     }
     return false;
   }
@@ -2219,10 +2229,8 @@ final class _MzEdgeBarLayout extends MultiChildLayoutDelegate {
 
   @override
   void performLayout(Size size) {
-    final needed = barWidth + gap;
-    final fits = barWidth > 0 && size.width >= needed;
-    final effBar = fits ? barWidth : 0.0;
-    final effGap = fits ? gap : 0.0;
+    final fits = barWidth > 0 && size.width >= barWidth + gap;
+    final (effBar, effGap) = fits ? (barWidth, gap) : (0.0, 0.0);
     final mainW = math.max<double>(0, size.width - effBar - effGap);
     layoutChild(
       _MzHostSlot.main,
@@ -2345,10 +2353,8 @@ final class _RenderMzShrinkEdgeBar extends RenderBox
     final main = firstChild!;
     final bar = childAfter(main)!;
     final maxW = constraints.maxWidth;
-    final needed = _barWidth + _gap;
-    final fits = _barWidth > 0 && maxW >= needed;
-    final effBar = fits ? _barWidth : 0.0;
-    final effGap = fits ? _gap : 0.0;
+    final fits = _barWidth > 0 && maxW >= _barWidth + _gap;
+    final (effBar, effGap) = fits ? (_barWidth, _gap) : (0.0, 0.0);
     final mainW = math.max<double>(0, maxW - effBar - effGap);
     main.layout(
       BoxConstraints(

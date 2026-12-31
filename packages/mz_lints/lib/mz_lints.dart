@@ -22,7 +22,7 @@
 ///
 /// ```yaml
 /// plugins:
-///   mz_lints: ^0.1.0
+///   mz_lints: ^0.2.0
 /// ```
 library;
 

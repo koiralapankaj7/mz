@@ -1,15 +1,12 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
-/// Query-string parsing helpers shared by snapshot `fromQueryString`
-/// factories.
+/// How the snapshots are written to and read from the query of a URL.
 ///
-/// Snapshot encoders encode each ID, key, or value with [Uri.encodeComponent]
-/// and join them with `,` (and `:` for sort directions). Because
-/// [Uri.splitQueryString] decodes the entire parameter value up front—turning
-/// an encoded `,` back into a separator and an encoded `%` into a malformed
-/// escape—these helpers split raw parameters first and decode each part
-/// individually.
+/// The value of a parameter is a list, with a comma between its parts. A router
+/// that takes a query apart and writes it again decodes and encodes each value
+/// as a whole, so an encoded comma can be one that divides. What is no divider
+/// has a backslash before it, which a router keeps.
 library;
 
 /// Extracts parameters from [query] with decoded names and still-encoded
@@ -47,10 +44,49 @@ String? decodeQueryPart(String part) {
 // Uri.decodeQueryComponent rejects raw non-ASCII with an ArgumentError.
 final _wellFormed = RegExp(r'^(?:[\x00-\x24\x26-\x7F]|%[0-9A-Fa-f]{2})*$');
 
-/// Splits a still-encoded comma-separated [value] and decodes each part.
+/// Writes [parts] as the value of a query parameter, see [readQueryList].
 ///
-/// Parts that are not properly percent-encoded are omitted from the returned
-/// list.
-List<String> decodeQueryList(String value) => [
-  for (final part in value.split(',')) ?decodeQueryPart(part),
-];
+/// A colon stays as it is: a query can hold one.
+String writeQueryList(Iterable<String?> parts) => [
+  for (final part in parts)
+    Uri.encodeComponent(
+      part == null ? _null : _escape(part),
+    ).replaceAll('%3A', ':'),
+].join(',');
+
+/// Reads the still-encoded [value] of a query parameter that [writeQueryList]
+/// wrote, also when a router has written it again.
+///
+/// Parts that are not properly percent-encoded are left out.
+List<String?> readQueryList(String value) {
+  final parts = value.split(',').map(decodeQueryPart).nonNulls;
+  // Where a comma is as it was written, an encoded one never divides: version
+  // 0.1 had no backslash before it.
+  final texts = value.contains(',') ? parts : parts.expand(_split);
+  return [
+    for (final text in texts)
+      if (text == _null) null else _unescape(text),
+  ];
+}
+
+const _null = r'\0';
+
+String _escape(String part) =>
+    part.replaceAllMapped(RegExp(r'[\\,]'), (char) => '\\${char[0]}');
+
+String _unescape(String text) =>
+    text.replaceAllMapped(RegExp(r'\\([\\,])'), (char) => char[1]!);
+
+// The parts of a decoded [list], with their backslashes.
+Iterable<String> _split(String list) sync* {
+  var start = 0;
+  for (var i = 0; i < list.length; i++) {
+    if (list[i] == r'\') {
+      i++;
+    } else if (list[i] == ',') {
+      yield list.substring(start, i);
+      start = i + 1;
+    }
+  }
+  yield list.substring(start);
+}

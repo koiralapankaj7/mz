@@ -191,6 +191,25 @@ void main() {
       expect(find.text('Edit'), findsNothing);
     });
 
+    testWidgets('mouse drags swipe when supportedDevices includes mouse', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        rowSwiping: MzRowSwiping(
+          start: [MzSwipeAction(label: 'Pin', onPressed: (_) {})],
+          end: [MzSwipeAction(label: 'Edit', onPressed: (_) {})],
+          supportedDevices: const {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.mouse,
+          },
+        ),
+      );
+      await drag(tester, 1, -120, kind: PointerDeviceKind.mouse);
+      expect(rowLeft(tester, 1), -80);
+      expect(find.text('Edit'), findsOneWidget);
+    });
+
     testWidgets('rows do not swipe while the table scrolls horizontally', (
       tester,
     ) async {
@@ -569,7 +588,7 @@ void main() {
         return frames + await tester.pumpAndSettle();
       });
       expect(rowTopLeft(tester, 1).dx, -160);
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print('open: $frames frames, $strips strip builds, $cells cell builds');
       expect(strips, 1, reason: 'built when the strip first shows');
       expect(frames, lessThanOrEqualTo(15), reason: 'the drag and the settle');
@@ -582,7 +601,7 @@ void main() {
         return tester.pumpAndSettle();
       });
       expect(rowTopLeft(tester, 1).dx, 0);
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print('close: $frames frames, $strips strip builds, $cells cell builds');
       expect(frames, lessThanOrEqualTo(3), reason: 'the slide back');
       expect(strips, 0);

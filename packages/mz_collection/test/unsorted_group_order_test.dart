@@ -1,7 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
+
+import '_fuzz/fuzz_seeds.dart';
 
 typedef _Row = ({String id, int a, int b, int v});
 
@@ -33,7 +36,7 @@ void main() {
 
   /// The sections (ids, in order) and the items of each, from the root.
   List<Object> shape(Node<_Row> node) => [
-    node.id,
+    if (node.hasParent) groupKeyOf(node.id) else node.id,
     [for (var i = 0; i < node.length; i++) node.at(i).id],
     for (final child in node.children) shape(child),
   ];
@@ -54,19 +57,51 @@ void main() {
       ..update('r5', (r) => (id: r.id, a: 1, b: 0, v: r.v)); // first of a5
     expect(kinds, [
       [CollectionItemRemoved, CollectionSectionMoved],
-      [CollectionItemRemoved, CollectionSectionMoved, CollectionItemInserted],
+      [CollectionItemRemoved, CollectionItemInserted, CollectionSectionMoved],
     ]);
     expect(
       [for (final s in c.root.children) s.id],
       [
-        '0',
-        '1',
-        '2',
-        '4',
-        '6',
-        '3',
-        '5',
+        'a:0',
+        'a:1',
+        'a:2',
+        'a:4',
+        'a:6',
+        'a:3',
+        'a:5',
       ],
+    );
+  });
+
+  test('a filter that answers differently by now hides no group', () {
+    var least = 0;
+    final c = CollectionController<_Row>(
+      keyOf: (r) => r.id,
+      group: GroupManager<_Row>(),
+      filter: FilterManager<_Row>(
+        filters: [
+          Filter<_Row, int>(
+            id: 'v',
+            test: (r, _) => r.v >= least,
+            values: const [0],
+          ),
+        ],
+      ),
+      sort: SortManager<_Row>(
+        options: [
+          ValueSortOption<_Row, int>(id: 'v', sortIdentifier: (r) => -r.v),
+        ],
+      ),
+    )..addAll([for (var i = 0; i < 6; i++) (id: 'r$i', a: i ~/ 2, b: 0, v: i)]);
+    addTearDown(c.dispose);
+    expect(c.root, hasLength(6));
+    c.declareSection([2]);
+    // Nobody told the collection of it, so it has all of its items still.
+    least = 2;
+    c.group!.add(GroupOption<_Row, int>(id: 'a', valueBuilder: (r) => r.a));
+    expect(
+      [for (final s in c.root.children) (s.id, s.length)],
+      [('a:2', 2), ('a:1', 2), ('a:0', 2)],
     );
   });
 
@@ -235,4 +270,83 @@ void main() {
       expect(rebuilt, lessThan(200), reason: 'most edits patch');
     });
   }
+
+  test('a group goes by the items its inner groups hold now', () {
+    final c = make(
+      sorted: true,
+      nested: true,
+      rows: [
+        (id: 'old', a: 1, b: 0, v: 0),
+        (id: 'gone', a: 1, b: 0, v: 1),
+      ],
+    );
+    addTearDown(c.dispose);
+    c
+      ..remove('gone')
+      ..add((id: 'other', a: 2, b: 0, v: 0))
+      ..add((id: 'new', a: 1, b: 0, v: 0))
+      ..remove('old');
+    expect([for (final s in c.root.children) s.id], ['a:2', 'a:1']);
+  });
+
+  test('a group goes before another one whose first item its own moves '
+      'before, where no rank is left between the items', () {
+    for (var inserts = 0; inserts < 60; inserts++) {
+      final c = make(
+        sorted: false,
+        nested: false,
+        rows: [
+          (id: 'first', a: 1, b: 0, v: 0),
+          (id: 'last of 2', a: 2, b: 0, v: 0),
+          for (var i = 0; i < 9; i++) (id: 'r$i', a: 1, b: 0, v: 0),
+          (id: 'moved', a: 2, b: 0, v: 0),
+        ],
+      );
+      for (var i = 0; i < inserts; i++) {
+        c.insert(1 + i, (id: 'inserted $i', a: 1, b: 0, v: 0));
+      }
+      c
+        ..insert(1 + inserts, (id: 'of 3', a: 3, b: 0, v: 0))
+        ..move(c.sourceIndexOf('moved'), c.sourceIndexOf('of 3'));
+      final fresh = make(sorted: false, nested: false, rows: c.sourceItems);
+      expect(shape(c.root), shape(fresh.root), reason: '$inserts inserts');
+      fresh.dispose();
+      c.dispose();
+    }
+  });
+
+  test('few items in nested groups under a sort match a rebuild', () {
+    for (final seed in fuzzSeeds(60)) {
+      final random = math.Random(seed);
+      var next = 0;
+      _Row row() => (
+        id: '${next++}',
+        a: random.nextInt(3),
+        b: random.nextInt(2),
+        v: random.nextInt(5),
+      );
+      final c = make(
+        sorted: true,
+        nested: true,
+        rows: [for (var i = 0; i < 4; i++) row()],
+      );
+      final log = <String>[];
+      for (var step = 0; step < 30; step++) {
+        final source = c.sourceItems;
+        if (source.length < 3 || random.nextInt(2) == 0) {
+          final added = row();
+          log.add('add $added');
+          c.add(added);
+        } else {
+          final gone = source[random.nextInt(source.length)].id;
+          log.add('remove $gone');
+          c.remove(gone);
+        }
+        final fresh = make(sorted: true, nested: true, rows: c.sourceItems);
+        expect(shape(c.root), shape(fresh.root), reason: 'seed $seed $log');
+        fresh.dispose();
+      }
+      c.dispose();
+    }
+  });
 }

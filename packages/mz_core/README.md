@@ -14,7 +14,7 @@
 ![Zero Flutter Deps](https://img.shields.io/badge/flutter%20deps-0-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-96%25-brightgreen)
 
-[Features](#features) • [Modules](#modules-at-a-glance) • [Installation](#installation) • [Quick Start](#quick-start) • [Recipes](#recipes) • [Public Barrels](#public-barrels) • [Docs & Examples](#documentation--examples) • [AI Skills](#bundled-ai-skills)
+[Features](#features) • [Modules](#modules-at-a-glance) • [Installation](#installation) • [Quick Start](#quick-start) • [Recipes](#recipes) • [Public Barrels](#public-barrels) • [Docs & Examples](#documentation--examples) • [AI Skills](#bundled-ai-skills) • [Flutter Widgets](#flutter-widgets)
 
 </div>
 
@@ -67,7 +67,7 @@
 
 | Module | Key APIs | When to Use |
 | --- | --- | --- |
-| **Controllers** | `Controller`, `ValueController`, `ValueState`, `Listenable`, `ValueListenable` | Lightweight reactive state & keyed notifications |
+| **Controllers** | `Controller`, `ValueController`, `ValueState`, `MzListenable`, `MzValueListenable` | Lightweight reactive state & keyed notifications |
 | **Disposal** | `DisposalScope`, `ListenerSubscription`, `DisposalRegistration`, `DisposalException` | Deterministic teardown of controllers, timers & listeners |
 | **Events** | `EventManager`, `BaseEvent`, `OptimisticEvent`, `ExecutionMode` (`Sequential`, `Concurrent`, `Keyed`, `RateLimited`), `KeyConflictPolicy`, `OperationTracker`, `OperationStatus`, `OperationSnapshot`, `EventToken`, `RetryPolicy`, `BatchEvent`, `UndoableEvent`, `UndoRedoManager`, `EventLogger` | Queued, keyed & optimistic async workflows with retries, cancellation & undo |
 | **Undo History** | `UndoHistoryStore`, `HistoryEntry` | Standalone bounded async undo/redo stack |
@@ -86,7 +86,7 @@ Or add it to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  mz_core: ^2.1.0
+  mz_core: ^3.0.0
 ```
 
 ## Quick Start
@@ -160,15 +160,23 @@ Future<void> runEventExample() async {
 <details>
 <summary><strong>⚡ Keyed concurrency, <code>OptimisticEvent</code> &amp; <code>OperationTracker</code></strong></summary>
 
-`ExecutionMode.keyed` runs distinct `BaseEvent.concurrencyKey` lanes in parallel while enforcing `KeyConflictPolicy` (`queue`, `supersede`, or `drop`) on the same key and letting keyless sync events (`concurrencyKey == null`) bypass in-flight keyed work with 0 Futures. `OptimisticEvent` applies local state synchronously at T=0ms, commits synchronously or asynchronously, and rolls back only on terminal non-superseded failure. `manager.operations` is allocated lazily and supports O(1) per-key listeners (`addKeyListener`) plus `retryKey`, `retryAllFailed`, `cancelKey`, and `dismissKey`.
+`ExecutionMode.keyed` runs distinct `BaseEvent.concurrencyKey` lanes in parallel while enforcing `KeyConflictPolicy` (`queue`, `supersede`, or `drop`) on the same key and letting keyless sync events (`concurrencyKey == null`) bypass in-flight keyed work with 0 Futures. `OptimisticEvent` shows its values at once, then sends them, and goes back to what the server holds when it refuses them. An `OptimisticLedger` keeps the record, so overlapping edits, late replies and retries end with the right value on screen. `manager.operations` is allocated lazily and supports O(1) per-key listeners (`addKeyListener`) plus `retryKey`, `retryAllFailed`, `cancelKey`, and `dismissKey`.
 
 ```dart
 import 'dart:async';
 import 'package:mz_core/mz_core.dart';
 
-class SaveCellEvent extends OptimisticEvent<void> {
-  SaveCellEvent(this.store, this.cellKey, this.nextValue, this.persist);
+class SaveCellEvent extends OptimisticEvent<void, String, String> {
+  SaveCellEvent(
+    this.ledger,
+    this.store,
+    this.cellKey,
+    this.nextValue,
+    this.persist,
+  );
 
+  @override
+  final OptimisticLedger<String, String> ledger;
   final Map<String, String> store;
   final String cellKey;
   final String nextValue;
@@ -178,23 +186,25 @@ class SaveCellEvent extends OptimisticEvent<void> {
   Object get concurrencyKey => cellKey;
 
   @override
-  Object? applyOptimistic(EventManager<void> manager) {
-    final previous = store[cellKey];
-    store[cellKey] = nextValue;
-    return previous;
-  }
+  Map<String, String> get values => {cellKey: nextValue};
 
   @override
-  FutureOr<Object?> commit(EventManager<void> manager) => persist(nextValue);
+  String read(String key) => store[key]!;
 
   @override
-  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
-    store[cellKey] = snapshot! as String;
-  }
+  void show(Map<String, String> values) => store.addAll(values);
+
+  @override
+  Future<String> commit(
+    EventManager<void> manager,
+    OptimisticWrite<String, String> write,
+  ) => persist(nextValue);
 }
 
 Future<void> runKeyedOptimisticExample() async {
   final store = <String, String>{'A1': 'draft', 'B1': 'draft'};
+  // The one record of what is being saved and what has failed.
+  final ledger = OptimisticLedger<String, String>();
   final manager = EventManager<void>(
     mode: const ExecutionMode.keyed(
       maxConcurrency: 4,
@@ -207,10 +217,10 @@ Future<void> runKeyedOptimisticExample() async {
 
   try {
     final saveA1 = manager.enqueue(
-      SaveCellEvent(store, 'A1', 'final', (v) async => v),
+      SaveCellEvent(ledger, store, 'A1', 'final', (v) async => v),
     );
     final saveB1 = manager.enqueue(
-      SaveCellEvent(store, 'B1', 'ready', (v) async => v),
+      SaveCellEvent(ledger, store, 'B1', 'ready', (v) async => v),
     );
     // Optimistic writes are immediately visible before any await.
     assert(store['A1'] == 'final' && store['B1'] == 'ready');
@@ -423,7 +433,29 @@ dart pub global activate skills
 dart pub global run skills get
 ```
 
-> **Flutter Integration:** `mz_core` stays 100% pure Dart. Controllers implement `package:listen`'s `Listenable` and `ValueListenable` interfaces; Flutter widget bindings live separately in `mz_core_flutter`.
+## Flutter Widgets
+
+`mz_core` has no Flutter dependency, so its controllers implement the `Listenable` and `ValueListenable` of `package:listen` (exported as `MzListenable` and `MzValueListenable`), which are other types than Flutter's. To give a `ValueController` to `ListenableBuilder`, `ValueListenableBuilder` or any other widget that listens, add this class to your app:
+
+```dart
+import 'package:flutter/foundation.dart';
+import 'package:mz_core/mz_core.dart';
+
+/// Lets Flutter listen to [source], which its owner disposes.
+class FlutterValueListenable<T> implements ValueListenable<T> {
+  const FlutterValueListenable(this.source);
+  final MzValueListenable<T> source;
+
+  @override
+  T get value => source.value;
+  @override
+  void addListener(VoidCallback listener) => source.addListener(listener);
+  @override
+  void removeListener(VoidCallback listener) => source.removeListener(listener);
+}
+```
+
+It holds nothing of its own, so it can be made in `build` and needs no `dispose`: `ValueListenableBuilder(valueListenable: FlutterValueListenable(counter), ...)`. For a `Controller` without a value, implement `Listenable` and leave `value` out. [collection_view](https://pub.dev/packages/collection_view) exports both as `FlutterValueListenableAdapter` and `FlutterListenableAdapter`.
 
 ## MZ Ecosystem
 

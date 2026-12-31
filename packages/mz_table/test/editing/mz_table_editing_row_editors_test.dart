@@ -108,6 +108,7 @@ Future<(_EditingRows, MzTableController)> _pump(
   bool choice = false,
   bool checkbox = false,
   FocusNode? outside,
+  ValueChanged<MzTableController>? onRange,
 }) async {
   final rows = _EditingRows(_items());
   final controller = MzTableController();
@@ -132,6 +133,11 @@ Future<(_EditingRows, MzTableController)> _pump(
           columns: rows.columns(choice: choice, checkbox: checkbox),
           itemExtent: editRowHeight,
           controller: controller,
+          selection: onRange == null
+              ? null
+              : MzTableSelection.cells(
+                  onRangeChanged: (_) => onRange(controller),
+                ),
           editing: MzTableEditing(
             mode: MzEditMode.row,
             rowEditors: rowEditors,
@@ -935,6 +941,66 @@ void main() {
       expect(_active(controller), isFalse);
       expect(_isAt(controller, first.id, 'qty'), isTrue);
       expect(find.byType(EditableText), findsNothing);
+    });
+
+    testWidgets('an open row edit leaves the keys but Tab to its field: none '
+        'moves it, only a page key scrolls the rows', (tester) async {
+      final controller = MzTableController();
+      final focusNode = FocusNode();
+      final rows = ScrollController();
+      final columns = ScrollController();
+      addTearDown(controller.dispose);
+      addTearDown(focusNode.dispose);
+      addTearDown(rows.dispose);
+      addTearDown(columns.dispose);
+      await pumpApp(
+        tester,
+        MzTable.builder(
+          controller: controller,
+          focusNode: focusNode,
+          rowCount: 200,
+          rowKey: (row) => row,
+          itemExtent: 40,
+          verticalDetails: ScrollableDetails.vertical(controller: rows),
+          horizontalDetails: ScrollableDetails.horizontal(controller: columns),
+          navigation: const MzTableNavigation.rows(),
+          editing: MzTableEditing(mode: MzEditMode.row, onEdit: (_) {}),
+          columns: [
+            for (var i = 0; i < 20; i++)
+              MzColumn(
+                id: 'c$i',
+                width: const MzColumnWidth.fixed(120),
+                text: (row) => 'c$i-$row',
+                editor: i == 0 ? textEditor : null,
+              ),
+          ],
+        ),
+      );
+      _activate(controller, 2, 2, 'c0');
+      await _settle(tester);
+      // The row's one editor: Tab stays in it.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await _settle(tester);
+      // The app gives the focus to the table, which holds the edit's keys.
+      focusNode.requestFocus();
+      await _settle(tester);
+      expect(focusNode.hasPrimaryFocus, isTrue);
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(_active(controller), isTrue, reason: '$key');
+        expect(_isAt(controller, 2, 'c0'), isTrue, reason: '$key');
+        expect(columns.offset, 0, reason: '$key');
+      }
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await press(LogicalKeyboardKey.arrowRight);
+      await press(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await press(LogicalKeyboardKey.arrowDown);
+      expect(rows.offset, 0);
+      await press(LogicalKeyboardKey.pageDown);
+      expect(rows.offset, greaterThan(0));
     });
   });
   group('mz_table_editing_modes_test', () {
@@ -2170,6 +2236,26 @@ void main() {
       },
     );
 
+    for (final (row, column) in [(0, 'name'), (1, 'done')]) {
+      testWidgets('a press on a shown checkbox toggles no other cell, when the '
+          'app opens $column of row $row as it hears of the press', (
+        tester,
+      ) async {
+        final (rows, controller) = await _pump(
+          tester,
+          checkbox: true,
+          onRange: (controller) => _activate(controller, row, row + 1, column),
+        );
+        _activate(controller, 0, 1, 'qty');
+        await _settle(tester);
+        await tester.tapAt(cellCenterOf(tester, 0, 'done'));
+        await _settle(tester);
+        expect(_isAt(controller, row + 1, column), isTrue);
+        expect(rows.app.ends.map((end) => end.columnId), ['qty']);
+        expect(rows.app.pending, isEmpty);
+      });
+    }
+
     testWidgets(
       'clicking an external Discard button calling endEdit(cancel: true) '
       'cancels cleanly without committing on PointerDown',
@@ -2258,6 +2344,114 @@ void main() {
         expect(_active(controller), isFalse);
         expect(rows.app.rowEnds, hasLength(1));
         expect(first.name, 'KEPT');
+      },
+    );
+
+    testWidgets(
+      'MzRowEditors.all skips cells disabled by MzColumn.enabledOf and '
+      'mounts/unmounts editors live when enabledOf toggles',
+      (tester) async {
+        final controller = MzTableController();
+        addTearDown(controller.dispose);
+        var bEnabled = false;
+        var cEnabled = false;
+        late StateSetter rebuild;
+
+        // Reused column instances so toggling enabledOf exercises
+        // RenderMzTableRow.readCells() without rebuilding the column plan.
+        final columns = <MzColumnNode>[
+          MzColumn(
+            id: 'a',
+            width: const MzColumnWidth.fixed(100),
+            text: (row) => 'a$row',
+            value: (row) => 'a$row',
+            editor: textEditor,
+          ),
+          MzColumn(
+            id: 'b',
+            width: const MzColumnWidth.fixed(100),
+            text: (row) => 'b$row',
+            value: (row) => 'b$row',
+            enabledOf: (row) => row != 0 || bEnabled,
+            editor: textEditor,
+          ),
+          MzColumn(
+            id: 'c',
+            width: const MzColumnWidth.fixed(100),
+            value: (row) => 'c$row',
+            cellBuilder: (_, cell) => Text('wc${cell.row}'),
+            enabledOf: (row) => row != 0 || cEnabled,
+            editor: textEditor,
+          ),
+        ];
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return MzTable.builder(
+                rowCount: 2,
+                rowKey: (row) => row + 1,
+                indexOfRowKey: (key) => (key as int) - 1,
+                columns: columns,
+                itemExtent: editRowHeight,
+                controller: controller,
+                navigation: _keysOff,
+                editing: MzTableEditing(
+                  mode: MzEditMode.row,
+                  rowEditors: MzRowEditors.all,
+                  onEdit: (_) {},
+                ),
+              );
+            },
+          ),
+        );
+
+        // Open row edit on row 0 column 'a': disabled columns 'b' (painted)
+        // and 'c' (widget) must NOT mount editors.
+        _activate(controller, 0, 1, 'a');
+        await _settle(tester);
+        expect(_field('a0'), findsOneWidget);
+        expect(_field('b0'), findsNothing);
+        expect(_field('c0'), findsNothing);
+        expect(find.byType(EditableText), findsOneWidget);
+        expect(find.text('wc0'), findsOneWidget);
+        expect(renderRow(tester, dataRow(0)).debugCellTexts['b'], 'b0');
+
+        // Enable 'b' and 'c' live while row editors are open -> both mount.
+        rebuild(() {
+          bEnabled = true;
+          cEnabled = true;
+        });
+        await _settle(tester);
+        expect(_field('a0'), findsOneWidget);
+        expect(_field('b0'), findsOneWidget);
+        expect(_field('c0'), findsOneWidget);
+        expect(find.byType(EditableText), findsNWidgets(3));
+        expect(find.text('wc0'), findsNothing);
+
+        // Disable 'b' and 'c' live -> both unmount cleanly back to painted and
+        // widget cells while 'a' stays open.
+        rebuild(() {
+          bEnabled = false;
+          cEnabled = false;
+        });
+        await _settle(tester);
+        expect(_field('a0'), findsOneWidget);
+        expect(_field('b0'), findsNothing);
+        expect(_field('c0'), findsNothing);
+        expect(find.byType(EditableText), findsOneWidget);
+        expect(find.text('wc0'), findsOneWidget);
+        expect(renderRow(tester, dataRow(0)).debugCellTexts['b'], 'b0');
+
+        // Row 1 has all columns enabled -> mounts all 3 editors.
+        _activate(controller, 1, 2, 'a');
+        await _settle(tester);
+        expect(_field('a1'), findsOneWidget);
+        expect(_field('b1'), findsOneWidget);
+        expect(_field('c1'), findsOneWidget);
+        expect(find.byType(EditableText), findsNWidgets(3));
       },
     );
   });

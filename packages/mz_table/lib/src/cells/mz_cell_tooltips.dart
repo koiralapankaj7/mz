@@ -9,10 +9,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
+import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/rendering/mz_table_node.dart';
+import 'package:mz_table/src/rendering/mz_text_cache.dart' show mzHoldMinus;
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_gesture_builder.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
@@ -249,10 +251,13 @@ class MzCellTooltips with Diagnosticable {
 @immutable
 class MzCellTip {
   /// Creates an [MzCellTip] targeting [at].
-  MzCellTip(this.at);
+  MzCellTip(this.at, {this.message});
 
   /// The targeted cell pointer.
   final MzScreenPointer at;
+
+  /// What the table says at the cell in place of its tooltip, or `null`.
+  final String? message;
 
   /// The key for this tip's [RawTooltip] widget.
   final GlobalKey<RawTooltipState> key = GlobalKey<RawTooltipState>();
@@ -307,7 +312,7 @@ class _MzInteractiveCellTip extends StatefulWidget {
 
   final bool visible;
   final Widget content;
-  final ValueChanged<bool> onHoverChanged;
+  final void Function({required bool entered, bool defer}) onHoverChanged;
 
   @override
   State<_MzInteractiveCellTip> createState() => _MzInteractiveCellTipState();
@@ -317,11 +322,30 @@ class _MzInteractiveCellTipState extends State<_MzInteractiveCellTip> {
   final OverlayPortalController _portal = OverlayPortalController(
     debugLabel: 'mz_table interactive cell tooltip',
   );
+  bool _hovered = false;
 
   @override
   void initState() {
     super.initState();
     _portal.show();
+  }
+
+  @override
+  void didUpdateWidget(_MzInteractiveCellTip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visible && !widget.visible && _hovered) {
+      _hovered = false;
+      widget.onHoverChanged(entered: false, defer: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_hovered) {
+      _hovered = false;
+      widget.onHoverChanged(entered: false, defer: true);
+    }
+    super.dispose();
   }
 
   @override
@@ -340,8 +364,8 @@ class _MzInteractiveCellTipState extends State<_MzInteractiveCellTip> {
             targetSize: cellRect.size,
           ),
           child: MouseRegion(
-            onEnter: (_) => widget.onHoverChanged(true),
-            onExit: (_) => widget.onHoverChanged(false),
+            onEnter: (_) => widget.onHoverChanged(entered: _hovered = true),
+            onExit: (_) => widget.onHoverChanged(entered: _hovered = false),
             child: widget.content,
           ),
         ),
@@ -404,7 +428,8 @@ Widget _cellTip(
 
 // Renders the default tooltip bubble using MzTableSlots.tooltipBuilder or
 // surface/onSurface theme tokens.
-Widget _bubbleOf(BuildContext context, String message) {
+Widget _bubbleOf(BuildContext context, String text) {
+  final message = mzHoldMinus(text, Directionality.of(context));
   if (MzTableSlots.maybeOf(context)?.tooltipBuilder case final build?) {
     return build(context, message);
   }
@@ -435,7 +460,6 @@ typedef _MzTipInfo = ({
   MzValidation? validation,
   bool isSaving,
   bool isDirty,
-  bool isHeader,
 });
 
 // Resolves the tooltip metadata for the cell of column [id] in [row].
@@ -457,19 +481,17 @@ _MzTipInfo? _tipData(
         : column.headerTooltip;
     return msg == null
         ? null
-        : (
-            message: msg,
-            validation: null,
-            isSaving: false,
-            isDirty: false,
-            isHeader: true,
-          );
+        : (message: msg, validation: null, isSaving: false, isDirty: false);
   }
   if (tooltips == null || row >= delegate.rowCount) return null;
   final identity = delegate.rowKey(row) ?? row;
   final editing = table.editing;
   final marks = table.cellMarks;
-  final pending = editing?.pending[identity];
+  final pending = MzTableEditScope.stagedOf(
+    editing,
+    MzTableEditScope.maybeOf(context)?.draft,
+    identity,
+  );
   final validation = editing?.errors[identity]?[column.id];
   final markHit = marks != null && marks.markedColumns.contains(column.id);
   final isSaving =
@@ -498,7 +520,6 @@ _MzTipInfo? _tipData(
     validation: validation,
     isSaving: isSaving,
     isDirty: isDirty,
-    isHeader: false,
   );
 }
 
@@ -518,6 +539,13 @@ MzTipSlot? mzShownTip(
   return MzTipSlot(
     cell: (row, id),
     builder: (context, info) {
+      if (tip!.message case final said?) {
+        return _MzCellTooltip.of(
+          tip,
+          _bubbleOf(context, said),
+          semanticsTooltip: said,
+        );
+      }
       final data = _tipData(
         context,
         host.widget,
@@ -530,7 +558,7 @@ MzTipSlot? mzShownTip(
       if (data == null) return const SizedBox.shrink();
       final tooltips = host.widget.tooltips;
       Widget? content;
-      if (!data.isHeader && tooltips?.builder != null) {
+      if (row >= 0 && tooltips?.builder != null) {
         content = tooltips!.builder!(
           context,
           MzCellTooltipDetails(
@@ -549,16 +577,17 @@ MzTipSlot? mzShownTip(
         content = _bubbleOf(context, data.message!);
       }
       if (content == null) return const SizedBox.shrink();
-      if (!data.isHeader && (tooltips?.interactive ?? false)) {
+      if (row >= 0 && (tooltips?.interactive ?? false)) {
         return _MzInteractiveCellTip(
-          key: ValueKey<MzCellTip>(tip!),
+          key: ValueKey<MzCellTip>(tip),
           visible: info.visible,
           content: content,
-          onHoverChanged: (entered) => host.onTipPopoverHover(entered: entered),
+          onHoverChanged: ({required entered, defer = false}) => host
+              .onTipPopoverHover(entered: entered, forTip: tip, defer: defer),
         );
       }
       return _MzCellTooltip.of(
-        tip!,
+        tip,
         content,
         semanticsTooltip: data.message,
         visible: info.visible,
@@ -604,7 +633,7 @@ MzCellTip? mzCursorTipOf(
   return data == null ? null : tip;
 }
 
-/// The wait of a table's cell tooltips (§2.16), a part of the rows'
+/// The wait of a table's cell tooltips, a part of the rows'
 /// gestures (`MzRowGestureBuilder`): a hover's tip, a long press's and the
 /// keyboard cursor's go into the table's one tip value
 /// (`MzTableScope.tip`), a hover's and a key's after the tooltips' wait,
@@ -633,12 +662,11 @@ mixin MzCellTipWait {
     if (table.tooltips == null &&
         !plan.headerTips &&
         table.pinning?.budget == null &&
-        !plan.hasMinimized) {
+        !plan.hasAnyMinimized) {
       return;
     }
     if (index < -1 || index >= table.delegate.rowCount) {
-      stopWaiting();
-      tips.value = null;
+      dismissTip(tips);
       return;
     }
     final at = MzScreenPointer.at(
@@ -673,17 +701,23 @@ mixin MzCellTipWait {
           !byPress) {
         scheduleTipExit(tips, table.tooltips!.exitDuration);
       } else {
-        tips.value = null;
+        _setTip(tips, null);
       }
       return;
     }
     _cancelExit();
     if (byPress || wait <= Duration.zero) {
-      tips.value = tip;
+      _setTip(tips, tip);
       return;
     }
-    if (!(table.tooltips?.interactive ?? false)) tips.value = null;
+    if (!(table.tooltips?.interactive ?? false)) _setTip(tips, null);
     _waitFor(tip, wait, tips);
+  }
+
+  void _setTip(ValueNotifier<MzCellTip?> tips, MzCellTip? next) {
+    _cancelExit();
+    _popoverHovered = false;
+    tips.value = next;
   }
 
   /// Immediately dismisses any shown or waiting tooltip and cancels any
@@ -702,25 +736,41 @@ mixin MzCellTipWait {
     required bool entered,
     required ValueNotifier<MzCellTip?> tips,
     required Duration exitDuration,
+    MzCellTip? forTip,
+    bool defer = false,
   }) {
+    if (forTip != null && !identical(tips.value, forTip)) {
+      if (!entered && tips.value == null) _popoverHovered = false;
+      return;
+    }
     _popoverHovered = entered;
     if (entered) {
+      stopWaiting();
       _cancelExit();
     } else {
-      scheduleTipExit(tips, exitDuration);
+      scheduleTipExit(tips, exitDuration, defer: defer);
     }
   }
 
   /// Schedules interactive popover dismissal after [exitDuration] unless the
   /// pointer enters the popover or returns to its cell.
-  void scheduleTipExit(ValueNotifier<MzCellTip?> tips, Duration exitDuration) {
-    _cancelExit();
+  void scheduleTipExit(
+    ValueNotifier<MzCellTip?> tips,
+    Duration exitDuration, {
+    bool defer = false,
+  }) {
     if (_popoverHovered || tips.value == null) return;
-    if (exitDuration <= Duration.zero) {
+    if (exitDuration <= Duration.zero && !defer) {
+      _cancelExit();
       tips.value = null;
       return;
     }
-    _exitTimer = _startTimer(exitDuration, () {
+    if (_exitTimer != null) {
+      if (exitDuration > Duration.zero) return;
+      _cancelExit();
+    }
+    final delay = exitDuration <= Duration.zero ? Duration.zero : exitDuration;
+    _exitTimer = _startTimer(delay, () {
       _exitTimer = null;
       if (!_popoverHovered) tips.value = null;
     });
@@ -735,25 +785,29 @@ mixin MzCellTipWait {
   }) {
     if (tip == null) {
       if (_waiting?.$1.at.by == MzOpenedBy.keys) stopWaiting();
-      if (tips.value?.at.by == MzOpenedBy.keys) tips.value = null;
+      if (tips.value?.at.by == MzOpenedBy.keys) _setTip(tips, null);
       return;
     }
     stopWaiting();
-    _cancelExit();
-    tips.value = null;
+    _setTip(tips, null);
     if (wait <= Duration.zero) {
-      tips.value = tip;
+      _setTip(tips, tip);
     } else {
       _waitFor(tip, wait, tips);
     }
   }
+
+  /// Shows [tip] at once, or with `null` dismisses the one shown or waiting.
+  void tell(ValueNotifier<MzCellTip?> tips, MzCellTip? tip) => tip == null
+      ? dismissTip(tips)
+      : showKeyTip(tips, tip, wait: Duration.zero);
 
   void _waitFor(MzCellTip tip, Duration wait, ValueNotifier<MzCellTip?> tips) {
     _waiting = (
       tip,
       _startTimer(wait, () {
         _waiting = null;
-        tips.value = tip;
+        _setTip(tips, tip);
       }),
     );
   }

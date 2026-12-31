@@ -559,6 +559,29 @@ void main() {
       await expectAllFreed(tester, probes);
     },
   );
+
+  testWidgets('RenderMzSliver.dispose drops direct children so retained child '
+      'RenderObjects cannot walk parent back to RenderMzSliver', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_list(_rows('ret', 20)));
+    expect(find.text('ret0'), findsOneWidget);
+    expect(find.text('ret1'), findsOneWidget);
+
+    final renderSliver = tester.renderObject(find.byType(MzSliver));
+    final directChildren = <RenderObject>[];
+    renderSliver.visitChildren(directChildren.add);
+    expect(directChildren, isNotEmpty);
+    expect(directChildren.first.parent, same(renderSliver));
+
+    await tester.pumpWidget(const SizedBox());
+    for (final child in directChildren) {
+      expect(child.parent, isNull);
+    }
+    final afterDispose = <RenderObject>[];
+    renderSliver.visitChildren(afterDispose.add);
+    expect(afterDispose, isEmpty);
+  });
 }
 
 List<WeakReference<Object>> _focusRowAndProbe(WidgetTester tester, String id) {

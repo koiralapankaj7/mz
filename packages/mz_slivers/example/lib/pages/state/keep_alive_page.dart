@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mz_sliver_example/data/people.dart';
 import 'package:mz_sliver_example/shell/controls.dart';
@@ -37,10 +39,12 @@ class RowLifecycle extends ChangeNotifier {
   void _notifyLater() {
     if (_scheduled) return;
     _scheduled = true;
-    Future<void>.microtask(() {
-      _scheduled = false;
-      if (hasListeners) notifyListeners();
-    });
+    unawaited(
+      Future<void>.microtask(() {
+        _scheduled = false;
+        if (hasListeners) notifyListeners();
+      }),
+    );
   }
 }
 

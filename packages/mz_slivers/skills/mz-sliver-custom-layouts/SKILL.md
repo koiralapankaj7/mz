@@ -77,7 +77,7 @@ per-item geometry arrays written by an `MzSliverLayout`. Import only
 12. **`layoutTransition` works out of the box (no `lerp` needed)**: swapping
     between any two `MzSliverLayout` subclasses (or changing geometry fields
     where `shouldRelayout` returns `true`) automatically FLIP-animates visible
-    rows at 120 FPS with zero widget rebuilds.
+    rows without rebuilding their widgets.
 
 ## Progressive-Disclosure References
 

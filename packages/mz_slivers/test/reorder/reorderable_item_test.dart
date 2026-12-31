@@ -1,7 +1,5 @@
 // Consolidated reorder tests: reorderable_item_test.dart.
 
-// ignore_for_file: public_member_api_docs
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -151,6 +149,113 @@ void _runSection0() {
       );
       expect(row(), (depth, 0));
       handle.dispose();
+    });
+
+    testWidgets('pickupOf tells how a press moves an item', (tester) async {
+      final pickups = <String, MzItemPickup?>{};
+      Widget host(MzReorderConfig? reorder) => MaterialApp(
+        home: CustomScrollView(
+          slivers: [
+            MzSliver(
+              delegate: testIndexed(
+                itemCount: 2,
+                idAt: (i) => 'r$i',
+                extentAt: (_) => 40,
+                itemBuilder: (context, i) => Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (event) => pickups['r$i'] =
+                      MzReorderableItemInfo.pickupOf(context, event),
+                  child: Row(
+                    children: [
+                      SizedBox(width: 60, height: 40, child: Text('r$i')),
+                      MzDragHandle(
+                        child: SizedBox(width: 60, child: Text('drag $i')),
+                      ),
+                      MzDragHandle.longPress(
+                        child: SizedBox(width: 60, child: Text('hold $i')),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              reorder: reorder,
+            ),
+          ],
+        ),
+      );
+      // How a press on the row, on its handle and on its handle that waits for
+      // a long press picks up each of the two rows.
+      Future<List<List<MzItemPickup?>>> presses(
+        MzReorderConfig? reorder, [
+        PointerDeviceKind kind = PointerDeviceKind.touch,
+      ]) async {
+        await tester.pumpWidget(host(reorder));
+        final result = <List<MzItemPickup?>>[];
+        for (final i in [0, 1]) {
+          final row = <MzItemPickup?>[];
+          for (final part in ['r$i', 'drag $i', 'hold $i']) {
+            pickups.clear();
+            final gesture = await tester.startGesture(
+              tester.getCenter(find.text(part)),
+              kind: kind,
+            );
+            row.add(pickups['r$i']);
+            await gesture.up();
+            await tester.pumpAndSettle();
+          }
+          result.add(row);
+        }
+        return result;
+      }
+
+      const drag = MzItemPickup.drag;
+      const hold = MzItemPickup.longPress;
+      const nothing = [null, null, null];
+      for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.stylus]) {
+        expect(
+          await presses(
+            MzReorderConfig(onReorder: (_) {}, longPressEnabled: true),
+            kind,
+          ),
+          [
+            [hold, drag, hold],
+            [hold, drag, hold],
+          ],
+        );
+      }
+      expect(
+        await presses(
+          MzReorderConfig(
+            onReorder: (_) {},
+            longPressEnabled: true,
+            canDrag: (index) => index == 1,
+          ),
+        ),
+        [
+          nothing,
+          [hold, drag, hold],
+        ],
+      );
+      expect(
+        await presses(
+          MzReorderConfig(onReorder: (_) {}, longPressEnabled: false),
+        ),
+        [
+          [null, drag, hold],
+          [null, drag, hold],
+        ],
+      );
+      expect(
+        await presses(
+          MzReorderConfig(
+            onReorder: (_) {},
+            longPressEnabled: true,
+            enabled: false,
+          ),
+        ),
+        [nothing, nothing],
+      );
+      expect(await presses(null), [nothing, nothing]);
     });
 
     testWidgets('MzReorderableItemInfo is a value', (tester) async {
@@ -376,7 +481,7 @@ void _runSection0() {
           isNotNull,
           reason: 'expected at least one Move-up action',
         );
-        // ignore: deprecated_member_use
+        // ignore: deprecated_member_use, no other way in this Flutter version
         tester.binding.pipelineOwner.semanticsOwner!.performAction(
           target!.id,
           SemanticsAction.customAction,
@@ -455,16 +560,15 @@ void _runSection0() {
         expect(find.text(id), findsOneWidget);
         nodes[id]!.requestFocus();
         await tester.pump();
-        final target = _actionableNodes(
-          tester,
-        ).firstWhere((n) => _subtreeContainsLabel(n, id));
+        final target = _actionableNodes(tester)
+            .firstWhere((n) => _subtreeContainsLabel(n, id));
         final action = target
             .getSemanticsData()
             .customSemanticsActionIds!
             .firstWhere(
               (a) => CustomSemanticsAction.getAction(a)!.label == label,
             );
-        // ignore: deprecated_member_use
+        // ignore: deprecated_member_use, no other way in this Flutter version
         tester.binding.pipelineOwner.semanticsOwner!.performAction(
           target.id,
           SemanticsAction.customAction,
@@ -558,9 +662,8 @@ void _runSection0() {
       );
       await tester.pump();
       Set<String> labelsOf(String item) {
-        final node = _actionableNodes(
-          tester,
-        ).firstWhere((n) => _subtreeContainsLabel(n, item));
+        final node = _actionableNodes(tester)
+            .firstWhere((n) => _subtreeContainsLabel(n, item));
         return {
           for (final id
               in node.getSemanticsData().customSemanticsActionIds ??
@@ -649,29 +752,29 @@ void _runSection0() {
         ),
       );
       await tester.pump();
-      return (String item, String label) {
-        final target = _actionableNodes(
-          tester,
-        ).firstWhere((n) => _subtreeContainsLabel(n, 'ITEM$item'));
+      void act(String item, String label) {
+        final target = _actionableNodes(tester)
+            .firstWhere((n) => _subtreeContainsLabel(n, 'ITEM$item'));
         final action = target
             .getSemanticsData()
             .customSemanticsActionIds!
             .firstWhere(
               (a) => CustomSemanticsAction.getAction(a)!.label == label,
             );
-        // ignore: deprecated_member_use
+        // ignore: deprecated_member_use, no other way in this Flutter version
         tester.binding.pipelineOwner.semanticsOwner!.performAction(
           target.id,
           SemanticsAction.customAction,
           action,
         );
-      };
+      }
+
+      return act;
     }
 
     Set<String> labelsOf(WidgetTester tester, String item) {
-      final node = _actionableNodes(
-        tester,
-      ).firstWhere((n) => _subtreeContainsLabel(n, 'ITEM$item'));
+      final node = _actionableNodes(tester)
+          .firstWhere((n) => _subtreeContainsLabel(n, 'ITEM$item'));
       return {
         for (final id
             in node.getSemanticsData().customSemanticsActionIds ??
@@ -754,7 +857,7 @@ void _runSection0() {
               child: MzPinnedSectionListView(
                 reorder: MzReorderConfig(
                   onReorder: (_) {},
-                  canDrag: (__) => false,
+                  canDrag: (_) => false,
                 ),
                 items: [
                   for (var i = 0; i < 3; i++)
@@ -2038,9 +2141,9 @@ void _runSection5() {
       );
 
       // 1. snapshotStartOffset before any drag (displaceAnim == null).
-      final itemState = tester.state<MzReorderableItemState>(
-        find.byType(MzReorderableItem).first,
-      );
+      final itemState = MzReorderableItemState.maybeOf(
+        tester.element(find.text('r0')),
+      )!;
       expect(itemState.engine.displaceAnim, isNull);
       itemState
         ..startOffset = Offset.zero

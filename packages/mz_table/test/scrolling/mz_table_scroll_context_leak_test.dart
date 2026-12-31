@@ -111,6 +111,81 @@ void main() {
     expect(controller.hasClients, isFalse);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
+  testWidgets(
+    'inside horizontal scrollbar strip with pinned columns leaks zero shaders '
+    'across gutterLines toggle, unpinning, widening, and unmount',
+    (tester) async {
+      Widget build({
+        bool gutterLines = true,
+        bool pinned = true,
+        double width = 300,
+      }) => MaterialApp(
+        home: Material(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: width,
+              height: 240,
+              child: MzTableTheme(
+                data: MzTableThemeData(
+                  dataRowHeight: 40,
+                  pinTheme: const MzTablePinThemeData(
+                    shadow: MzPinShadow(
+                      width: 4,
+                      visibility: MzPinShadowVisibility.always,
+                    ),
+                  ),
+                  scrollbars: MzTableScrollbars(
+                    horizontalPlacement: MzScrollbarPlacement.inside,
+                    gutterLines: gutterLines,
+                  ),
+                ),
+                child: MzTable.builder(
+                  rowCount: 10,
+                  rowKey: (i) => i,
+                  columns: [
+                    MzColumn(
+                      id: 'lead',
+                      width: const MzColumnWidth.fixed(60),
+                      pin: pinned ? MzColumnPin.leading : MzColumnPin.none,
+                      text: (i) => 'L$i',
+                    ),
+                    for (var c = 0; c < 6; c++)
+                      MzColumn(
+                        id: 'c$c',
+                        width: const MzColumnWidth.fixed(100),
+                        text: (i) => 'r$i-c$c',
+                      ),
+                    MzColumn(
+                      id: 'trail',
+                      width: const MzColumnWidth.fixed(60),
+                      pin: pinned ? MzColumnPin.trailing : MzColumnPin.none,
+                      text: (i) => 'T$i',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(build());
+      await tester.pumpAndSettle();
+      final tree = weakTree(tester);
+
+      await tester.pumpWidget(build(gutterLines: false));
+      await tester.pumpWidget(build());
+      await tester.pumpWidget(build(pinned: false));
+      await tester.pumpWidget(build());
+      await tester.pumpWidget(build(width: 1000));
+      await tester.pumpWidget(build());
+
+      await expectAllFreed(tester, tree);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   testWidgets('a new controller: the old one holds nothing of the table', (
     tester,
   ) async {

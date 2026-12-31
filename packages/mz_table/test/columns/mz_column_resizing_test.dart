@@ -693,8 +693,9 @@ void _run1() {
       final plan = planOf(tester);
       final solution = solutionOf(tester);
       final shown = plan.displayLeavesAt(800);
-      return (Object id) =>
+      ({List<MzColumn> before, List<MzColumn> after}) chain(Object id) =>
           mzResizeChainOf(plan, solution, shown, id, (_) => true);
+      return chain;
     }
 
     List<Object> ids(List<MzColumn> columns) => [for (final c in columns) c.id];
@@ -1551,9 +1552,9 @@ void _run4() {
 
 // Ported from the "handles disposed mid-gesture" group of
 // test/legacy/columns/mz_column_values_handles_test.dart: a resize whose
-// column goes mid-drag ends with its pointer, reported, not while the tree
-// is locked; a table that goes reports nothing more (as a Draggable
-// unmounted calls no onDragEnd; legacy's handles outlived their table).
+// column or whose table goes mid-drag is reported as cancelled, as a
+// Draggable tells onDraggableCanceled of an unmounted one: once the frame
+// is over, not while the tree is locked.
 void _goneMidGesture() {
   for (final how in ['its column', 'the table']) {
     testWidgets('a resize whose column goes mid-drag ($how)', (tester) async {
@@ -1593,13 +1594,12 @@ void _goneMidGesture() {
         }
       });
       await tester.pump();
-      expect(events.last, isA<MzColumnResizeUpdate>());
       await g.up();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      // Both removing the resized column and unmounting the table cancel the
-      // resize cleanly without emitting a bogus non-cancelled end.
-      expect(events.whereType<MzColumnResizeEnd>(), isEmpty);
+      final end = events.whereType<MzColumnResizeEnd>().single;
+      expect(end.cancelled, isTrue);
+      expect(end.widths, isEmpty);
     });
   }
 }
@@ -2029,7 +2029,7 @@ void _run6() {
         await g2.up();
         await tester.pumpAndSettle();
 
-        // 3. Removing columnResizing mid-drag cancels cleanly.
+        // 3. Removing columnResizing mid-drag cancels, reported.
         events.clear();
         final g3 = await tester.startGesture(
           const Offset(118, 15),
@@ -2041,7 +2041,7 @@ void _run6() {
         await tester.pump();
         await g3.up();
         await tester.pumpAndSettle();
-        expect(events.whereType<MzColumnResizeEnd>(), isEmpty);
+        expect(events.whereType<MzColumnResizeEnd>().single.cancelled, isTrue);
       },
     );
 
@@ -2316,12 +2316,13 @@ void _run6() {
         rebuild(() => showA = false);
         await tester.pump();
         // Move pointer after column 'a' disappeared -> resize already
-        // cancelled in didUpdateWidget; pointer-up emits no bogus end.
+        // cancelled in didUpdateWidget; pointer-up emits no other end.
         await g.moveBy(const Offset(10, 0));
         await tester.pump();
         await g.up();
         await tester.pumpAndSettle();
-        expect(ends, isEmpty);
+        expect(ends.single.cancelled, isTrue);
+        ends.clear();
         // Subsequent drag on column 'b' still works cleanly (not trapped).
         final rectB = cellRect(tester, headerRow(), 'b')!;
         final g2 = await tester.startGesture(
@@ -2666,7 +2667,12 @@ void _run6() {
               return MzTable.builder(
                 rowCount: 3,
                 itemExtent: 40,
-                gestures: MzTableGestures(onRowTap: (_) => rowTaps++),
+                gestures: MzTableGestures(
+                  onRowTap: (_) {
+                    rowTaps++;
+                    return .forwarded;
+                  },
+                ),
                 columnResizing: MzColumnResizing(onResize: events.add),
                 columns: [
                   MzColumnGroup(
@@ -2722,7 +2728,8 @@ void _run6() {
         await drag.up();
         await tester.pumpAndSettle();
 
-        expect(events.whereType<MzColumnResizeEnd>(), isEmpty);
+        expect(events.whereType<MzColumnResizeEnd>().single.cancelled, isTrue);
+        events.clear();
 
         // Hit-testing is not hijacked: tapping a data row succeeds.
         final rowCenter = cellRect(tester, dataRow(0), 'sum')!.center;
@@ -2744,6 +2751,95 @@ void _run6() {
         expect(ends, hasLength(1));
         expect(ends.single.columnId, 'sum');
         expect(ends.single.cancelled, isFalse);
+      },
+    );
+
+    testWidgets(
+      'live MzResizeBehavior.chain drag preview minimizing a column when no '
+      'column started minimized marks both windowSlotsOf and row cells '
+      'minimized',
+      (tester) async {
+        await pumpTable(
+          tester,
+          MzTable.builder(
+            rowCount: 3,
+            itemExtent: 40,
+            columnHiding: MzColumnHiding(onChanged: (_) {}),
+            columnResizing: MzColumnResizing(
+              behavior: MzResizeBehavior.chain,
+              onResize: (_) {},
+            ),
+            // Row 2 merges columns b+c so dataRow(2) exercises the non-fast
+            // _isMinimized path while dataRow(0) exercises windowSlotsOf.
+            mergedCells: MzMergedCells(
+              columnSpan: (row, col) => row == 2 && col.id == 'b' ? 2 : 1,
+            ),
+            columns: [
+              MzColumn(
+                id: 'a',
+                title: 'A',
+                actions: const {...MzColumnAction.defaults, .minimize},
+                width: const MzColumnWidth.resizable(140, minExtent: 80),
+                text: (i) => 'a$i',
+              ),
+              MzColumn(
+                id: 'b',
+                title: 'B',
+                width: const MzColumnWidth.resizable(140, minExtent: 80),
+                text: (i) => 'b$i',
+              ),
+              MzColumn(
+                id: 'c',
+                title: 'C',
+                width: const MzColumnWidth.resizable(140, minExtent: 80),
+                text: (i) => 'c$i',
+              ),
+            ],
+          ),
+          size: const Size(420, 220),
+        );
+
+        final row0 = renderRow(tester, dataRow(0));
+        final row2 = renderRow(tester, dataRow(2));
+        expect(row0.plan.hasMinimized, isFalse);
+        expect(row0.hasMinimized, isFalse);
+        expect(row0.isMinimizedAt('a'), isFalse);
+        expect(row2.isMinimizedAt('a'), isFalse);
+
+        // Drag column 'a' trailing handle left past minExtent (80) down to
+        // minimized strip width (44), keeping pointer held for live preview.
+        final aRect = cellRect(tester, headerRow(), 'a')!;
+        final drag = await tester.startGesture(
+          Offset(aRect.right - 2, aRect.center.dy),
+          kind: PointerDeviceKind.mouse,
+        );
+        await drag.moveBy(const Offset(-110, 0));
+        await tester.pump();
+
+        expect(row0.plan.hasMinimized, isFalse);
+        expect(row0.plan.isMinimized('a'), isTrue);
+        final sol = row0.solution!;
+        final slots = row0.plan.windowSlotsOf(sol, const ['a', 'b', 'c']);
+        expect(
+          slots.firstWhere((s) => s.column.id == 'a').minimized,
+          isTrue,
+          reason: 'windowSlotsOf must reflect live chain preview minimization',
+        );
+        expect(
+          row0.hasMinimized,
+          isTrue,
+          reason: 'fast-path data row must mark hasMinimized during preview',
+        );
+        expect(row0.isMinimizedAt('a'), isTrue);
+        expect(
+          row2.hasMinimized,
+          isTrue,
+          reason: 'merged-cell data row must mark hasMinimized during preview',
+        );
+        expect(row2.isMinimizedAt('a'), isTrue);
+
+        await drag.up();
+        await tester.pumpAndSettle();
       },
     );
   });

@@ -2,6 +2,7 @@
 /// @docImport 'package:mz_slivers/src/data/mz_sliver_child_delegate.dart';
 /// @docImport 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 /// @docImport 'package:mz_slivers/src/reorder/config.dart';
+/// @docImport 'package:mz_slivers/src/reorder/handle.dart';
 /// @docImport 'package:mz_slivers/src/widgets/section_decoration.dart';
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
@@ -38,6 +39,18 @@ enum MzDropEdge {
   /// moves the dragged item *into* the target (see
   /// [MzReorderConfig.allowDropInto]).
   onto,
+}
+
+/// How a press picks an item up to move it.
+///
+/// Returned by [MzReorderableItemInfo.pickupOf].
+enum MzItemPickup {
+  /// Once the item was held for a moment: the long press of the item, or an
+  /// [MzDragHandle] with [MzDragHandle.longPress].
+  longPress,
+
+  /// As soon as the pointer moves: an [MzDragHandle].
+  drag,
 }
 
 /// The active drop target — where the indicator renders and where the
@@ -150,6 +163,13 @@ class MzReorderDrop {
        assert(
          (intoIndex != null) == (edge == MzDropEdge.onto),
          'intoIndex must be non-null if and only if edge is MzDropEdge.onto',
+       ),
+       assert(
+         (intoIndex ?? 0) >= 0 &&
+             (beforeIndex ?? 0) >= 0 &&
+             (afterIndex ?? 0) >= 0 &&
+             (sectionIndex ?? 0) >= 0,
+         'optional drop indices must not be negative',
        );
 
   /// Index of the primary item picked up by the drag or move.
@@ -319,8 +339,9 @@ typedef MzReorderDragSetResolver = List<int> Function(int index);
 /// Signature for [MzReorderConfig.sectionDropIndicator], returning the
 /// indicator painted over [section] while a drag hovers over it, or `null` for
 /// none.
-typedef MzSectionDropIndicatorResolver =
-    MzDropIndicator? Function(MzSectionInfo section);
+typedef MzSectionDropIndicatorResolver = MzDropIndicator? Function(
+  MzSectionInfo section,
+);
 
 /// Signature for [MzReorderConfig.canDrag], returning whether the item at
 /// [index] may be picked up.
@@ -453,6 +474,10 @@ class MzLineDropIndicator extends MzDropIndicator {
     AxisDirection axisDirection,
     double devicePixelRatio,
   ) {
+    if (!devicePixelRatio.isFinite || devicePixelRatio <= 0) {
+      paint(canvas, itemRect, edge, axisDirection);
+      return;
+    }
     final pixels = math.max(1, (thickness * devicePixelRatio).round());
     _paintLine(
       canvas,
@@ -474,8 +499,10 @@ class MzLineDropIndicator extends MzDropIndicator {
   ) {
     final paint = Paint()..color = color;
     if (edge == .onto) {
+      final rect = itemRect.deflate(thickness / 2);
+      if (rect.isEmpty) return;
       canvas.drawRect(
-        itemRect.deflate(thickness / 2),
+        rect,
         paint
           ..style = .stroke
           ..strokeWidth = thickness,
@@ -726,9 +753,8 @@ enum MzReorderSemanticEvent {
 ///   },
 /// )
 /// ```
-typedef MzReorderSemanticAnnouncer =
-    String? Function(
-      MzReorderSemanticEvent event,
-      int sourceIndex,
-      int? destinationIndex,
-    );
+typedef MzReorderSemanticAnnouncer = String? Function(
+  MzReorderSemanticEvent event,
+  int sourceIndex,
+  int? destinationIndex,
+);

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -192,6 +190,10 @@ class _KrEditorState extends State<_KrEditor> {
     key: ValueKey('editor-${widget.id}'),
     controller: controller,
     focusNode: focus,
+    // The gaps of an input border equal each other, and the leak checker looks
+    // objects of one identity hash up by `==`: thousands of them give false
+    // leaks.
+    decoration: null,
   );
 }
 
@@ -396,7 +398,10 @@ class _TkRow extends StatefulWidget {
 }
 
 class _TkRowState extends State<_TkRow> with AutomaticKeepAliveClientMixin {
-  late final editors = List.generate(3, (_) => TextEditingController());
+  late final List<TextEditingController> editors = List.generate(
+    3,
+    (_) => TextEditingController(),
+  );
   final focus = FocusNode();
   @override
   bool get wantKeepAlive => widget.id == 'id0';
@@ -1045,13 +1050,9 @@ void main() {
       expect(controller!.text, 'kept edit');
     });
 
-    // Rewritten in slivers wave 2a (row identity): the list keeps no key of
-    // a row that is not mounted, so a new data version carries the measured
-    // heights of the mounted rows only (as RenderSliverList keeps the sizes
-    // of its children); it used to look up every measured row and carry all
-    // of them.
-    testWidgets('a keyed remap moves the measured heights of mounted rows '
-        'with them, and estimates the others', (tester) async {
+    testWidgets('a keyed remap moves every measured height with its row', (
+      tester,
+    ) async {
       const count = 2000;
       double heightOf(String id) => 20 + int.parse(id.substring(2)) % 5;
       final controller = ScrollController();
@@ -1094,9 +1095,8 @@ void main() {
       lookups[0] = 0;
       final reversed = ids.reversed.toList();
       await tester.pumpWidget(_krHost(rows(reversed), controller: controller));
-      // About two lookups per mounted row (its element and its height), not
-      // one per measured row.
-      expect(lookups[0], lessThan(200));
+      expect(lookups[0], count);
+      expect(controller.position.maxScrollExtent + 600, closeTo(total, 1e-6));
       // The rows on screen show their own heights, at their new places.
       var shownTop = 0.0;
       for (var i = 0; i < 10; i++) {
@@ -1107,18 +1107,6 @@ void main() {
         );
         shownTop += heightOf(reversed[i]);
       }
-      // The rows scrolled away take estimates until they lay out again;
-      // measuring them again makes the extent exact.
-      while (controller.offset < controller.position.maxScrollExtent) {
-        controller.jumpTo(
-          (controller.offset + 500).clamp(
-            0,
-            controller.position.maxScrollExtent,
-          ),
-        );
-        await tester.pump();
-      }
-      expect(controller.position.maxScrollExtent + 600, closeTo(total, 1e-6));
       // A far row sits where the reversed heights put it.
       var top = 0.0;
       for (var i = 0; i < 1500; i++) {
@@ -1460,28 +1448,23 @@ void main() {
     testWidgets('a bare list wraps its rows like a SliverList', (tester) async {
       late int notifiers;
       notifiers = await _notifiersCreated(
-        () => tester.pumpWidget(_rcHost(const MzSliver(delegate: _rcData))),
+        () => tester.pumpWidget(_rcHost(MzSliver(delegate: _rcData))),
       );
       final rows = find.byType(_RcCell, skipOffstage: false).evaluate().length;
       expect(rows, greaterThan(10));
       expect(_rowChain(tester), [
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
-        // The row, which builds the content and then its one render object,
-        // the row's semantic index and repaint boundary too. A stateless
-        // widget: no reorder wrapper in a list that does not reorder.
-        'MzItemRow',
-        '_MzBoundaryItemBox',
+        // One unified RenderObjectWidget per row: handles KeepAlive,
+        // optional reorder, semantic index, and repaint boundary directly.
+        '_MzBoundaryItemRow',
       ]);
       // Nothing per row: no reorder wrapper listening to the list, no ticker
       // mode of its own.
       expect(notifiers, lessThan(rows));
-      // One State per row, the keep-alive's, as in a SliverList.
-      expect(_rowStates(tester), 1);
+      // Zero StatefulElement States per row.
+      expect(_rowStates(tester), 0);
     });
 
-    testWidgets('a list that reorders wraps its rows for the drag', (
+    testWidgets('a list that reorders keeps the same single row element', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -1492,38 +1475,23 @@ void main() {
           ),
         ),
       );
-      expect(_rowChain(tester), [
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
-        // The reorder wrapper (with reorder only, as SliverReorderableList
-        // alone wraps its items), which builds the row: one render object,
-        // the row's semantic index and repaint boundary too.
-        'MzReorderableItem',
-        '_MzBoundaryItemBox',
-      ]);
-      // The reorder wrapper's State besides the keep-alive's.
-      expect(_rowStates(tester), 2);
+      expect(_rowChain(tester), ['_MzBoundaryItemRow']);
+      // Reorder state is lazily hosted on the row element without an extra
+      // StatefulElement wrapper.
+      expect(_rowStates(tester), 0);
     });
 
     testWidgets('addTickerModes gives each row a ticker mode of its own', (
       tester,
     ) async {
       await tester.pumpWidget(
-        _rcHost(const MzSliver(delegate: _rcData, addTickerModes: true)),
+        _rcHost(MzSliver(delegate: _rcData, addTickerModes: true)),
       );
       expect(_rowChain(tester), [
         // Outermost: a parked row updates only the wrappers that follow it.
         'TickerMode',
         '_EffectiveTickerMode',
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
-        // The row, which builds the content and then its one render object,
-        // the row's semantic index and repaint boundary too. A stateless
-        // widget: no reorder wrapper in a list that does not reorder.
-        'MzItemRow',
-        '_MzBoundaryItemBox',
+        '_MzBoundaryItemRow',
       ]);
     });
 
@@ -1531,7 +1499,7 @@ void main() {
         'no focus node of its own', (tester) async {
       await tester.pumpWidget(
         _rcHost(
-          const MzSliver(delegate: _rcData, itemReuse: MzSliverItemReuse()),
+          MzSliver(delegate: _rcData, itemReuse: const MzSliverItemReuse()),
         ),
       );
       expect(_rowChain(tester), [
@@ -1540,14 +1508,7 @@ void main() {
         // pooled row: no focus wrapper per row.
         'TickerMode',
         '_EffectiveTickerMode',
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
-        // The row, which builds the content and then its one render object,
-        // the row's semantic index and repaint boundary too. A stateless
-        // widget: no reorder wrapper in a list that does not reorder.
-        'MzItemRow',
-        '_MzBoundaryItemBox',
+        '_MzBoundaryItemRow',
       ]);
     });
 
@@ -1556,9 +1517,9 @@ void main() {
     ) async {
       await tester.pumpWidget(
         _rcHost(
-          const MzSliver(
+          MzSliver(
             delegate: _rcData,
-            pacing: MzMountPacing(mountBudgetIncludesLayout: true),
+            pacing: const MzMountPacing(mountBudgetIncludesLayout: true),
           ),
         ),
       );
@@ -1568,14 +1529,7 @@ void main() {
         // times its first layout and first paint.
         'TickerMode',
         '_EffectiveTickerMode',
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
-        // The row, which builds the content and then its one render object,
-        // the row's semantic index and repaint boundary too. A stateless
-        // widget: no reorder wrapper in a list that does not reorder.
-        'MzItemRow',
-        '_MzBoundaryItemBox',
+        '_MzBoundaryItemRow',
       ]);
     });
 
@@ -1585,13 +1539,13 @@ void main() {
       // past the first frame's budget wait as placeholders and fill in.
       await tester.pumpWidget(
         _rcHost(
-          const MzSliver(
-            delegate: MzSliverChildBuilderDelegate(
+          MzSliver(
+            delegate: const MzSliverChildBuilderDelegate(
               childCount: 1000,
               itemExtent: _rcRow,
               builder: _cell,
             ),
-            pacing: MzMountPacing(
+            pacing: const MzMountPacing(
               progressiveMounting: true,
               chunkedMountBudget: 1,
               mountBudgetIncludesLayout: true,
@@ -1619,13 +1573,9 @@ void main() {
       expect(chain.reversed, [
         'TickerMode',
         '_EffectiveTickerMode',
-        'AutomaticKeepAlive',
-        'KeepAlive',
-        'NotificationListener',
         // The placeholder's row, which builds the content once it is ready.
         'MzFillIn',
-        'MzItemRow',
-        '_MzBoundaryItemBox',
+        '_MzBoundaryItemRow',
       ]);
     });
 
@@ -1635,7 +1585,7 @@ void main() {
       final controller = ScrollController();
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        _rcHost(const MzSliver(delegate: _rcData), controller: controller),
+        _rcHost(MzSliver(delegate: _rcData), controller: controller),
       );
       // A scroll that mounts new rows schedules nothing either: no budget to
       // reset, nothing to promote or release.
@@ -1655,9 +1605,9 @@ void main() {
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         _rcHost(
-          const MzSliver(
+          MzSliver(
             delegate: _rcData,
-            pacing: MzMountPacing(progressiveMounting: true),
+            pacing: const MzMountPacing(progressiveMounting: true),
           ),
           controller: controller,
         ),
@@ -1737,7 +1687,7 @@ void main() {
       final probes = _probes(tester).toList();
       for (final probe in probes) {
         expect(probe.mode.value.forceFrames, isTrue);
-        unawaited(probe.animation.forward());
+        probe.animation.forward();
       }
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -1928,7 +1878,7 @@ void main() {
       expect(shown, hasLength(3));
       final pooledTicks = {for (final s in pooled) s: s.animation.value};
       await tester.pump(const Duration(milliseconds: 100));
-      for (final MapEntry(key: state, value: value) in pooledTicks.entries) {
+      for (final MapEntry(key: state, :value) in pooledTicks.entries) {
         expect(state.animation.value, value);
       }
       // Back in use, a pooled row animates again.
@@ -2027,10 +1977,22 @@ void main() {
     testWidgets('addAutomaticKeepAlives reaches the mounted items', (
       tester,
     ) async {
+      bool? rowKeepAlive() {
+        bool? value;
+        tester.element(find.text('row 2')).visitAncestorElements((e) {
+          if (e.widget case final MzItemRow row) {
+            value = row.keepAlive;
+            return false;
+          }
+          return true;
+        });
+        return value;
+      }
+
       await tester.pumpWidget(_wsHost());
-      expect(_above('row 2', AutomaticKeepAlive), findsOneWidget);
+      expect(rowKeepAlive(), isTrue);
       await tester.pumpWidget(_wsHost(addAutomaticKeepAlives: false));
-      expect(_above('row 2', AutomaticKeepAlive), findsNothing);
+      expect(rowKeepAlive(), isFalse);
     });
 
     testWidgets('the mount pacing settings keep the mounted items', (

@@ -1,4 +1,4 @@
-// ignore_for_file: avoid_print
+// ignore_for_file: avoid_print, the numbers are the result
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,7 +41,7 @@ void main() {
       expect(delegate.rowKey(0), isNull);
       expect(delegate.indexOfRowKey('x'), isNull);
       expect(delegate.groupRowOf(0), isNull);
-      expect(delegate.groupEndOf(0), isNull);
+      expect(delegate.rowRuns, isNull);
       expect(delegate.fitRows('a'), isNull);
       expect(delegate.toString(), contains('rowCount: 2'));
     });
@@ -218,7 +218,7 @@ void main() {
         await tester.pumpWidget(_Host(versioned: versioned));
         expect(columnTexts(tester, 'name'), ['ann', 'bob', 'cy']);
         final host = tester.state<_HostState>(find.byType(_Host));
-        // ignore: invalid_use_of_protected_member
+        // ignore: invalid_use_of_protected_member, as the class calls it
         host.setState(() {
           host.names = [...host.names]..[1] = 'BOBBY';
           host.version++;
@@ -1053,16 +1053,16 @@ void main() {
       expect(tester.getSize(find.text('id-1')).width, 500);
     });
 
-    test('default groupEndOf and fitRows return null', () {
+    test('default rowRuns and fitRows return null', () {
       const d = MzTableBuilderDelegate(rowCount: 1);
-      expect(d.groupEndOf(0), isNull);
+      expect(d.rowRuns, isNull);
       expect(d.fitRows('a'), isNull);
     });
   });
 }
 
 // --- Helpers from mz_table_delegate_key_index_cost_test.dart ---
-final _cols = bigTableColumns();
+final List<MzColumnNode> _cols = bigTableColumns();
 
 // --- Helpers from mz_table_delegate_rename_shows_test.dart ---
 class _Host extends StatefulWidget {

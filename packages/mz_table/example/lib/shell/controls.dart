@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 /// A titled block of controls in a page's control panel.
 class ControlSection extends StatelessWidget {

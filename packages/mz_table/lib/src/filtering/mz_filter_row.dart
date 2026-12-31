@@ -15,6 +15,7 @@ import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 
 /// The filter row under a table's header: one row over the table's
@@ -223,7 +224,7 @@ class MzFilterRowState extends State<MzFilterRow> {
     final slot = MzTableSlots.maybeOf(context)?.filterInputBuilder;
     return f.inputBuilder?.call(context, field) ??
         slot?.call(context, field) ??
-        mzPlainFilterField(field, widget.controller);
+        mzPlainFilterField(field, widget.controller, applySemantics: false);
   }
 
   @override
@@ -354,7 +355,15 @@ class _MzFilterCellState extends State<_MzFilterCell> {
         onFocusChange: (has) => row._focused.value = has
             ? id
             : (row._focused.value == id ? null : row._focused.value),
-        child: row._box(context, col) ?? const SizedBox.shrink(),
+        child: switch (row._box(context, col)) {
+          final box? => mzWrapTableSemantics(
+            context,
+            target: (scopeId) =>
+                MzTableFilterFieldTarget(scopeId: scopeId, columnId: id),
+            child: box,
+          ),
+          null => const SizedBox.shrink(),
+        },
       ),
     );
   }

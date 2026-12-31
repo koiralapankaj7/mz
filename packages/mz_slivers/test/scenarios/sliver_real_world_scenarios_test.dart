@@ -240,11 +240,10 @@ Widget _appShell({
   }
   return WidgetsApp(
     color: const Color(0xFF2563EB),
-    pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) =>
-        PageRouteBuilder<T>(
-          settings: settings,
-          pageBuilder: (context, _, _) => builder(context),
-        ),
+    pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+      settings: settings,
+      pageBuilder: (context, _, _) => builder(context),
+    ),
     home: body,
   );
 }
@@ -610,9 +609,7 @@ void main() {
                               for (final i in drop.indices) rows[i],
                             ];
                             final next = List<_Entry>.of(rows);
-                            for (final i in drop.indices.reversed) {
-                              next.removeAt(i);
-                            }
+                            drop.indices.reversed.forEach(next.removeAt);
                             final target = drop.toIndex.clamp(0, next.length);
                             next.insertAll(target, moved);
                             rows = next;
@@ -1362,9 +1359,7 @@ void main() {
                               for (final i in drop.indices) rows[i],
                             ];
                             final next = List<_Entry>.of(rows);
-                            for (final i in drop.indices.reversed) {
-                              next.removeAt(i);
-                            }
+                            drop.indices.reversed.forEach(next.removeAt);
                             next.insertAll(
                               drop.toIndex.clamp(0, next.length),
                               moved,
@@ -1937,8 +1932,8 @@ void main() {
       },
     );
 
-    testWidgets('Scenario 7: Multi-sliver CustomScrollView + lazy 3,000-row '
-        'itemSectionBuilder/itemSectionEndBuilder + MzSliver.list groups + '
+    testWidgets('Scenario 7: Multi-sliver CustomScrollView + 3,000 grouped '
+        'rows + MzSliver.list groups + '
         'committed allowDropInto, multi-item dragSetOf, moveSection, and '
         'MzOverlayDragHandle (0 leaks)', (tester) async {
       final scrollController = ScrollController();
@@ -2023,9 +2018,7 @@ void main() {
                         setHostState(() {
                           final moved = [for (final i in drop.indices) rows[i]];
                           final next = List<_Entry>.of(rows);
-                          for (final i in drop.indices.reversed) {
-                            next.removeAt(i);
-                          }
+                          drop.indices.reversed.forEach(next.removeAt);
                           next.insertAll(
                             drop.toIndex.clamp(0, next.length),
                             moved,
@@ -2065,14 +2058,6 @@ void main() {
                         return const MzSliverItemKind.footer(level: 0);
                       }
                       return MzSliverItemKind.item;
-                    },
-                    itemSectionBuilder: (i) => i % sectionLen == 0
-                        ? null
-                        : (i ~/ sectionLen) * sectionLen,
-                    itemSectionEndBuilder: (i) {
-                      final end =
-                          (i ~/ sectionLen) * sectionLen + sectionLen - 1;
-                      return end < lazyCount ? end : null;
                     },
                     itemBuilder: (context, i) =>
                         SizedBox(height: 40, child: Text('Lazy #$i')),

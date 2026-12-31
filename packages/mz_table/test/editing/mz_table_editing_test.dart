@@ -1,8 +1,8 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 
@@ -741,16 +741,35 @@ void main() {
 
     // Not const: two equal fills that are not one canonical object.
     // ignore_for_file: prefer_const_constructors
-    test('a fill is equal by source and target', () {
+    // ignore_for_file: prefer_const_literals_to_create_immutables
+    test('a fill is equal by source, target and rows', () {
       final a = MzCellFill(
         source: MzCellRange.cell(1, 'a'),
         target: MzCellRange(1, 'a', 4, 'a'),
+        sourceRows: [1],
+        sourceColumns: ['a'],
+        targetRows: [2, 3, 4],
+        targetColumns: ['a'],
       );
       final b = MzCellFill(
         source: MzCellRange.cell(1, 'a'),
         target: MzCellRange(1, 'a', 4, 'a'),
+        sourceRows: [1],
+        sourceColumns: ['a'],
+        targetRows: [2, 3, 4],
+        targetColumns: ['a'],
       );
       expect(a, b);
+      expect(a.hashCode, b.hashCode);
+      final skipping = MzCellFill(
+        source: a.source,
+        target: a.target,
+        sourceRows: a.sourceRows,
+        sourceColumns: a.sourceColumns,
+        targetRows: [2, 4],
+        targetColumns: a.targetColumns,
+      );
+      expect(a, isNot(skipping));
     });
 
     test('every editor of a row needs row mode', () {
@@ -1858,8 +1877,8 @@ void main() {
           // builds; the frame shows (the paint below).
           expect(counters.builds.keys, everyElement(3));
           expect(counters.layouts, 0);
-          // A painted cell frames its error; a widget cell shows its own.
-          expect(counters.paintedItems, widgets ? isEmpty : {3});
+          // Both painted and closed widget cells frame their error on row 3.
+          expect(counters.paintedItems, {3});
         });
 
         testWidgets('committing staged values rebuilds their rows ($name)', (
@@ -2515,7 +2534,7 @@ void main() {
           pastes.add(paste);
           // The app writes each line to the row under it.
           for (var i = 0; i < paste.values.length; i++) {
-            items[paste.row + i].name = paste.values[i].first;
+            items[paste.row + i].name = paste.values[i].first!;
           }
         },
       );
@@ -2848,6 +2867,7 @@ void main() {
         await tester.pump();
         expect(fills.single.source, const MzCellRange(1, 'a', 1, 'b'));
         expect(fills.single.target, const MzCellRange(1, 'a', 2, 'b'));
+        expect(fills.single.series, isFalse, reason: 'copied as it is');
       }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
       testWidgets('dragging the fill handle reports source and target', (
@@ -2870,6 +2890,7 @@ void main() {
         await tester.pump();
         expect(fills.single.source, const MzCellRange(1, 'a', 2, 'b'));
         expect(fills.single.target, const MzCellRange(1, 'a', 5, 'b'));
+        expect(fills.single.series, isTrue);
         // The source and what it filled end selected.
         expect(
           controller.range.ranges.single,
@@ -2941,10 +2962,18 @@ void main() {
             MzCellFill(
               source: MzCellRange(1, 'a', 2, 'b'),
               target: MzCellRange(1, 'a', 3, 'b'),
+              sourceRows: [1, 2],
+              sourceColumns: ['a', 'b'],
+              targetRows: [3],
+              targetColumns: ['a', 'b'],
             ),
             MzCellFill(
               source: MzCellRange(1, 'a', 3, 'b'),
               target: MzCellRange(1, 'a', 4, 'b'),
+              sourceRows: [1, 2, 3],
+              sourceColumns: ['a', 'b'],
+              targetRows: [4],
+              targetColumns: ['a', 'b'],
             ),
           ]);
           expect(
@@ -2958,6 +2987,10 @@ void main() {
             const MzCellFill(
               source: MzCellRange(1, 'a', 4, 'b'),
               target: MzCellRange(4, 'a', 0, 'b'),
+              sourceRows: [4, 3, 2, 1],
+              sourceColumns: ['a', 'b'],
+              targetRows: [0],
+              targetColumns: ['a', 'b'],
             ),
           );
         },
@@ -3715,7 +3748,7 @@ void main() {
       final controller = await _s18Pump(tester);
       expect(_S18Counter.created, 2);
       final state = _s18First(tester)
-        // ignore: invalid_use_of_protected_member
+        // ignore: invalid_use_of_protected_member, the test calls it as the class does
         ..setState(() {})
         ..n = 5;
       await tester.pump();
@@ -4049,6 +4082,10 @@ void main() {
       const fill1 = MzCellFill(
         source: MzCellRange(0, 'a', 0, 'a'),
         target: MzCellRange(0, 'a', 2, 'a'),
+        sourceRows: [0],
+        sourceColumns: ['a'],
+        targetRows: [1, 2],
+        targetColumns: ['a'],
       );
       expect(fill1.hashCode, fill1.hashCode);
       expect(fill1.toString(), contains('MzCellFill('));
@@ -4865,6 +4902,7 @@ void main() {
         rebuild(() => reject = true);
         await tester.pump();
         await sendKey(tester, LogicalKeyboardKey.f2);
+        await typeInEditor(tester, 'refused');
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pump();
         expect(
@@ -5013,6 +5051,111 @@ void main() {
         expect(editing.toString(), contains('selectAllOnEdit'));
       },
     );
+
+    testWidgets(
+      'endEdit(cancel: true) on a cellBuilder column unmounts the editor '
+      'without requiring a parent table rebuild',
+      (tester) async {
+        final controller = MzTableController();
+        addTearDown(controller.dispose);
+        final rows = ['alpha', 'beta'];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 200,
+                child: MzTable.builder(
+                  controller: controller,
+                  rowCount: rows.length,
+                  rowKey: (i) => 'r$i',
+                  itemExtent: 40,
+                  editing: MzTableEditing(
+                    trigger: MzEditTrigger.tap,
+                    onEdit: (_) {},
+                  ),
+                  columns: [
+                    MzColumn(
+                      id: 'name',
+                      title: 'Name',
+                      width: const MzColumnWidth.fixed(160),
+                      text: (row) => rows[row],
+                      value: (row) => rows[row],
+                      editor: textEditor,
+                      cellBuilder: (_, v) => Text('widget:${rows[v.row]}'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('widget:alpha'), findsOneWidget);
+        expect(find.byType(EditableText), findsNothing);
+
+        await tapCell(tester, 0, 'name');
+
+        expect(find.byType(EditableText), findsOneWidget);
+        expect(find.text('widget:alpha'), findsNothing);
+
+        expect(controller.endEdit(cancel: true), isTrue);
+        await tester.pump();
+
+        expect(find.byType(EditableText), findsNothing);
+        expect(find.text('widget:alpha'), findsOneWidget);
+      },
+    );
+
+    testWidgets('editsAt rejects cells disabled via column.enabledOf', (
+      tester,
+    ) async {
+      final controller = MzTableController();
+      addTearDown(controller.dispose);
+      final rows = ['locked', 'open'];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              height: 200,
+              child: MzTable.builder(
+                controller: controller,
+                rowCount: rows.length,
+                rowKey: (i) => 'r$i',
+                itemExtent: 40,
+                editing: MzTableEditing(
+                  trigger: MzEditTrigger.tap,
+                  onEdit: (_) {},
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'name',
+                    title: 'Name',
+                    width: const MzColumnWidth.fixed(160),
+                    text: (row) => rows[row],
+                    value: (row) => rows[row],
+                    enabledOf: (row) => row == 1,
+                    editor: textEditor,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tapCell(tester, 0, 'name');
+      await sendKey(tester, LogicalKeyboardKey.enter);
+      expect(find.byType(EditableText), findsNothing);
+
+      await tapCell(tester, 1, 'name');
+      expect(find.byType(EditableText), findsOneWidget);
+    });
   });
 }
 

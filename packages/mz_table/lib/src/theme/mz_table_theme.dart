@@ -1,4 +1,4 @@
-/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:mz_table/src/material/mz_material_table_slots.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 /// @docImport 'package:mz_table/src/theme/mz_animated_table_theme.dart';
@@ -134,20 +134,21 @@ mixin MzTableThemeResolution on State<MzSliverTable> {
 /// [TextScaler] via [mzTableThemeWithTextScale].
 ///
 /// Recomputes only when the ambient [MzTableTokens], [MzTableThemeData],
-/// [TextScaler], or [DefaultTextStyle] changes by value.
+/// [TextScaler], line height setting or [DefaultTextStyle] changes by value.
 @internal
 final class MzTableThemeCache {
   MzTableTokens? _tokens;
   MzTableThemeData? _tableTheme;
   TextScaler? _scaler;
-  TextStyle? _ambient;
+  double? _lineHeight;
+  late TextStyle _ambient;
   MzTableThemeData? _theme;
 
   /// The resolved theme from the most recent [resolve] call.
   MzTableThemeData get theme => _theme!;
 
   /// The ambient text style from the most recent [resolve] call.
-  TextStyle get textStyle => _ambient!;
+  TextStyle get textStyle => _ambient;
 
   /// The text scaler from the most recent [resolve] call, or
   /// [TextScaler.noScaling] before [resolve] has been called.
@@ -159,6 +160,7 @@ final class MzTableThemeCache {
     final tableTheme = MzTableTheme.maybeOf(context);
     final tokens = tableTheme?.tokens ?? mzAmbientTableTokensOf(context);
     final scaler = MediaQuery.textScalerOf(context);
+    final lineHeight = MediaQuery.maybeLineHeightScaleFactorOverrideOf(context);
     final ambient = DefaultTextStyle.of(context).style;
     // The tokens, the table theme and the ambient text style are values
     // (`==` by their fields), compared as `RichText.updateRenderObject`
@@ -168,18 +170,19 @@ final class MzTableThemeCache {
         when tokens == _tokens &&
             tableTheme == _tableTheme &&
             scaler == _scaler &&
+            lineHeight == _lineHeight &&
             ambient == _ambient) {
       return theme;
     }
     _tokens = tokens;
     _tableTheme = tableTheme;
     _scaler = scaler;
+    _lineHeight = lineHeight;
     _ambient = ambient;
     final base = MzTableThemeData.fromTokens(tokens);
     return _theme = mzTableThemeWithTextScale(
       tableTheme == null ? base : base.merge(tableTheme),
-      ambient,
-      scaler,
+      context,
     );
   }
 }

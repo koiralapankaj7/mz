@@ -1,14 +1,62 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_slivers/mz_slivers.dart'
+    show MzSliverItemKind, MzSliverItemRuns;
 import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/src/pinning/mz_table_pinning.dart' show MzRowSlotKinds;
+import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/grouped_rows.dart';
 import '../support/table_harness.dart';
 
 void main() {
+  // A phone in landscape is 320 to 360 px high, 264 px under an app bar.
+  for (final (height, filterRow) in [
+    (264.0, false),
+    (264.0, true),
+    (320.0, true),
+    (360.0, true),
+  ]) {
+    testWidgets('the header${filterRow ? ', its filter row' : ''} and a frozen '
+        'row stay in a view of $height px', (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await pumpApp(
+        tester,
+        MzTable.builder(
+          rowCount: 100,
+          rowKey: (i) => i,
+          pinning: const MzTablePinning(leadingRowCount: 1),
+          filtering: filterRow ? const MzTableFiltering() : null,
+          columns: [MzColumn(id: 'a', title: 'A', text: (i) => 'Row $i')],
+          verticalDetails: ScrollableDetails.vertical(controller: controller),
+        ),
+        size: Size(700, height),
+      );
+      List<Rect> pinned() => [
+        for (final role in [
+          MzTableRowRole.header,
+          if (filterRow) MzTableRowRole.filter,
+          MzTableRowRole.data,
+        ])
+          rowsOf(tester, role: role)
+              .where((row) => role != MzTableRowRole.data || row.index == 0)
+              .map((row) => row.localToGlobal(Offset.zero) & row.size)
+              .single,
+      ];
+      final top = pinned();
+      expect(top.last.bottom, filterRow ? 144 : 96);
+      controller.jumpTo(1000);
+      await tester.pump();
+      expect(pinned(), top);
+    });
+  }
+
   _run0(); // mz_table_pinning_rows
   _run1(); // mz_table_pinning_row_pin
 }
@@ -385,10 +433,12 @@ Future<(int, int) Function(int)> _pixels(
     image.dispose();
   });
   final mid = (50 * dpr).floor();
-  return (int main) {
+  (int, int) pixelAt(int main) {
     final i = (main * width + mid) * 4;
     return (bytes.getUint8(i), bytes.getUint8(i + 1));
-  };
+  }
+
+  return pixelAt;
 }
 
 // ---- pinning/mz_table_pinning_rows_test.dart ----
@@ -398,11 +448,49 @@ ScrollController _vertical_1() {
   return v;
 }
 
-MzTableGroup _group(String key, int count) => MzTableGroup(
+/// Rows whose groups are told, not found: a row can come after a group that is
+/// in its own.
+class _Told extends GroupedRows {
+  _Told(super.entries, this.groups);
+
+  final List<int?> groups;
+
+  @override
+  int? groupRowOf(int index) => groups[index];
+}
+
+/// The row whose section each of [entries] is in (for a footer, the one it
+/// closes), under a pinned header; null outside every one.
+List<int?> _sectionsOf(
+  List<Object?> entries,
+  List<int?> groups,
+  Map<int, MzRowPin> pins, {
+  bool footers = false,
+}) {
+  final rows = _Told(entries, groups);
+  final grouping = MzTableGrouping(pinFooters: footers);
+  final kinds = MzRowSlotKinds(rows, 0, grouping, (i) => pins[i]);
+  final index = MzSliverItemRuns.build((add) {
+    add(1, kind: const MzSliverItemKind.header(level: 0));
+    for (var i = 0; i < entries.length; i++) {
+      add(1, kind: kinds.of(i));
+    }
+    // ignore: invalid_use_of_internal_member, the test looks inside the package
+  }).index;
+  return [
+    for (var i = 0; i < entries.length; i++)
+      switch (index.sectionOf(i + 1)) {
+        final slot? when slot > 0 => slot - 1,
+        _ => null,
+      },
+  ];
+}
+
+MzTableGroup _group(String key, int count, {int depth = 0}) => MzTableGroup(
   key: key,
   columnId: 'name',
   value: key,
-  depth: 0,
+  depth: depth,
   count: count,
   collapsed: false,
 );
@@ -623,6 +711,133 @@ void _run1() {
     expect(tester.getTopLeft(find.text('Units 2')).dy, closeTo(120, 1));
   });
 
+  // A row of Group A after Group B, nested in it, with no footer between.
+  for (final level in [0, 1, 2]) {
+    for (final leading in [true, false]) {
+      testWidgets('${leading ? 'leading' : 'trailing'} pin level $level after '
+          'a nested group pins in its own group', (tester) async {
+        final pin = leading
+            ? MzRowPin.leading(level: level)
+            : MzRowPin.trailing(level: level);
+        final entries = <Object?>[
+          _group('Group A', 14),
+          for (var i = 0; i < 4; i++) 'A$i',
+          _group('Group B', 4, depth: 1),
+          for (var i = 0; i < 4; i++) 'B$i',
+          const Custom('KPI'),
+          for (var i = 4; i < 14; i++) 'A$i',
+        ];
+        final delegate = _Told(entries, [
+          null,
+          for (var i = 1; i < entries.length; i++)
+            if (i > 5 && i < 10) 5 else 0,
+        ]);
+        final v = _vertical_1();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                height: 300,
+                child: MzTableTheme.merge(
+                  data: const MzTableThemeData(
+                    headerTheme: MzTableRowThemeData(height: 40),
+                    dataRowHeight: 40,
+                    groupTheme: MzTableRowThemeData(height: 40),
+                  ),
+                  child: MzTable(
+                    delegate: delegate,
+                    columns: _columns_1(entries),
+                    verticalDetails: ScrollableDetails.vertical(controller: v),
+                    grouping: const MzTableGrouping(),
+                    pinning: MzTablePinning(
+                      rowPin: (i) => entries[i] is Custom ? pin : null,
+                    ),
+                    itemExtentBuilder: (i) => entries[i] is Custom ? 40 : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        double top() => tester.getTopLeft(find.text('KPI')).dy;
+
+        if (leading) {
+          // Right under the header (0..40) and Group A (40..80): Group B is
+          // over, whether it stacks above the row or not.
+          v.jumpTo(480);
+          await tester.pump();
+          expect(top(), 80);
+          expect(find.text('Group B').hitTestable(), findsNothing);
+        } else {
+          // At the bottom before Group B comes into view.
+          expect(find.text('Group B').hitTestable(), findsNothing);
+          expect(top(), 260);
+        }
+      });
+    }
+  }
+
+  test('a row is in the group its delegate tells, whatever pins above it', () {
+    for (final seed in fuzzSeeds(300)) {
+      final random = math.Random(seed);
+      final entries = <Object?>[];
+      final groups = <int?>[];
+      void add(Object? entry, int? group) {
+        entries.add(entry);
+        groups.add(group);
+      }
+
+      void rowsOf(int? group, int depth) {
+        for (var k = random.nextInt(5); k > 0; k--) {
+          if (depth < 3 && random.nextInt(3) == 0) {
+            final start = entries.length;
+            add(_group('$start', 1, depth: depth), group);
+            rowsOf(start, depth + 1);
+            if (random.nextInt(4) == 0) add(GroupEnd(depth), start);
+          } else {
+            add(random.nextBool() ? const Custom('') : '', group);
+          }
+        }
+      }
+
+      rowsOf(null, 0);
+      rowsOf(null, 0);
+      final rows = _Told(entries, groups);
+      final pins = {
+        for (final (i, entry) in entries.indexed)
+          if (entry is Custom)
+            i: switch (random.nextInt(4)) {
+              0 => MzRowPin.trailing(level: random.nextInt(3)),
+              1 => MzRowPin.none,
+              _ => MzRowPin.leading(level: random.nextInt(3)),
+            },
+      };
+      const grouping = MzTableGrouping();
+      final kinds = MzRowSlotKinds(rows, 0, grouping, (i) => pins[i]);
+      final index = MzSliverItemRuns.build((add) {
+        for (var i = 0; i < entries.length; i++) {
+          add(1, kind: kinds.of(i));
+        }
+        // ignore: invalid_use_of_internal_member, the test looks inside the package
+      }).index;
+      for (var i = 0; i < entries.length; i++) {
+        var section = index.sectionOf(i);
+        while (section != null && !rows.rowKindAt(section).isGroup) {
+          section = index.sectionOf(section);
+        }
+        // A trailing pin is the footer of no group, or of a pinned row above.
+        final trailing = pins[i]?.isTrailing ?? false;
+        expect(
+          section,
+          trailing ? anyOf(isNull, groups[i]) : groups[i],
+          reason: 'seed $seed, row $i of $entries, $groups, $pins',
+        );
+      }
+    }
+  });
+
   testWidgets('pins a data row in an ungrouped table', (tester) async {
     final rows = [for (var i = 0; i < 30; i++) 'Row $i'];
     final v = _vertical_1();
@@ -758,6 +973,222 @@ void _run1() {
     v.jumpTo(120);
     await tester.pump();
     expect(tester.getTopLeft(find.text('Group A Action')).dy, closeTo(240, 1));
+  });
+
+  testWidgets('a closing row pins at the bottom only while its group is in '
+      'view', (tester) async {
+    final entries = <Object?>[
+      _group('Group A', 12),
+      for (var i = 0; i < 12; i++) 'A$i',
+      _group('Group B', 12),
+      for (var i = 0; i < 12; i++) 'B$i',
+      const Custom('Group B Action'),
+    ];
+    final v = _vertical_1();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 300,
+            height: 280,
+            child: MzTableTheme.merge(
+              data: const MzTableThemeData(
+                headerTheme: MzTableRowThemeData(height: 40),
+                dataRowHeight: 40,
+                groupTheme: MzTableRowThemeData(height: 40),
+              ),
+              child: MzTable(
+                delegate: GroupedRows(entries),
+                columns: _columns_1(entries),
+                verticalDetails: ScrollableDetails.vertical(controller: v),
+                grouping: const MzTableGrouping(),
+                pinning: MzTablePinning(
+                  rowPin: (i) =>
+                      entries[i] is Custom ? const MzRowPin.trailing() : null,
+                ),
+                itemExtentBuilder: (i) => entries[i] is Custom ? 40 : null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final action = find.text('Group B Action');
+
+    expect(action.hitTestable(), findsNothing);
+    v.jumpTo(520);
+    await tester.pump();
+    expect(find.text('B0').hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(action).dy, closeTo(240, 1));
+  });
+
+  group('the section of a pinned row', () {
+    const leading = MzRowPin.leading();
+    const trailing = MzRowPin.trailing();
+
+    test('a row that ends its group is the footer of it', () {
+      final sections = _sectionsOf(
+        [_group('A', 1), 'a', _group('B', 2), 'b', 'total'],
+        [null, 0, null, 2, 2],
+        {4: trailing},
+      );
+      expect(sections[4], 2);
+    });
+
+    test('a trailing pin ends no leading one', () {
+      expect(
+        _sectionsOf([_group('A', 4), 'pinned', 'a', 'total'], [null, 0, 0, 0], {
+          1: leading,
+          3: trailing,
+        }),
+        [null, 0, 1, 0],
+      );
+      expect(
+        _sectionsOf(['pinned', 'a', 'total', 'b'], [null, null, null, null], {
+          0: leading,
+          2: trailing,
+        }),
+        [null, 0, null, 0],
+      );
+    });
+
+    test('is in its group, at whatever level the row of that pins', () {
+      const level1 = MzRowPin.leading(level: 1);
+      expect(
+        _sectionsOf(
+          [_group('A', 2), 'pinned', 'a', const GroupEnd(0)],
+          [null, 0, 0, 0],
+          {0: level1, 1: leading},
+          footers: true,
+        ),
+        [null, 0, 1, 0],
+      );
+      expect(
+        _sectionsOf(
+          [_group('A', 1), _group('B', 1, depth: 1), 'b'],
+          [null, 0, 1],
+          {0: level1},
+        ),
+        [null, 0, 1],
+      );
+    });
+
+    test('a group footer closes its group at whatever level it pins', () {
+      expect(
+        _sectionsOf([_group('A', 1), 'a', const GroupEnd(0)], [null, 0, 0], {
+          2: const MzRowPin.trailing(level: 1),
+        }, footers: true),
+        [null, 0, 0],
+      );
+    });
+
+    test('a footer scrolls with a group whose row does', () {
+      for (final entry in [const GroupEnd(0), 'total']) {
+        final sections = _sectionsOf(
+          [_group('A', 1), 'a', entry],
+          [null, 0, 0],
+          {0: MzRowPin.none, if (entry is String) 2: trailing},
+          footers: true,
+        );
+        expect(sections[1], 0);
+      }
+    });
+
+    test('is the group its delegate tells, and a trailing pin changes that of '
+        'no other row', () {
+      for (final seed in fuzzSeeds(300)) {
+        final random = math.Random(seed);
+        final entries = <Object?>[];
+        final groups = <int?>[];
+        void add(Object? entry, int? group) {
+          entries.add(entry);
+          groups.add(group);
+        }
+
+        void rowsOf(int? group, int depth) {
+          for (var k = random.nextInt(5); k > 0; k--) {
+            if (depth < 3 && random.nextInt(3) == 0) {
+              final start = entries.length;
+              add(_group('$start', 1, depth: depth), group);
+              rowsOf(start, depth + 1);
+              if (random.nextInt(3) == 0) add(GroupEnd(depth), start);
+            } else {
+              add('', group);
+            }
+          }
+        }
+
+        rowsOf(null, 0);
+        rowsOf(null, 0);
+        // The rows of the groups of one depth pin alike: they replace each
+        // other.
+        final depths = [
+          for (var i = 0; i < 3; i++)
+            switch (random.nextInt(4)) {
+              0 => null,
+              1 => MzRowPin.none,
+              _ => MzRowPin.leading(level: random.nextInt(3)),
+            },
+        ];
+        // Whether row [i] comes right after one of a group in its own.
+        bool returns(int i) =>
+            i > 0 &&
+            groups[i] !=
+                switch (entries[i - 1]) {
+                  MzTableGroup() => i - 1,
+                  GroupEnd() => groups[groups[i - 1]!],
+                  _ => groups[i - 1],
+                };
+        // Whether row [i] is the last one of a group whose row pins.
+        bool closes(int i) => switch (groups[i]) {
+          final group? when i + 1 == entries.length || groups[i + 1] != group =>
+            depths[(entries[group]! as MzTableGroup).depth]?.isLeading ?? true,
+          _ => false,
+        };
+        final pins = <int, MzRowPin>{};
+        for (final (i, entry) in entries.indexed) {
+          final level = random.nextInt(3);
+          final pin = switch (entry) {
+            MzTableGroup(:final depth) => depths[depth],
+            GroupEnd() =>
+              random.nextBool() ? MzRowPin.trailing(level: level) : null,
+            _ => switch (random.nextInt(4)) {
+              0 => MzRowPin.leading(level: returns(i) ? 0 : level),
+              1 when !returns(i) || closes(i) => MzRowPin.trailing(
+                level: level,
+              ),
+              _ => null,
+            },
+          };
+          if (pin != null) pins[i] = pin;
+        }
+        final reason = 'seed $seed: $entries, $groups, $pins';
+        final sections = _sectionsOf(entries, groups, pins, footers: true);
+        bool isTrailing(int i) => pins[i]?.isTrailing ?? false;
+        for (var i = 0; i < entries.length; i++) {
+          var section = sections[i];
+          while (section != null && entries[section] is! MzTableGroup) {
+            section = sections[section];
+          }
+          expect(
+            section,
+            isTrailing(i) && entries[i] is String
+                ? anyOf(isNull, groups[i])
+                : groups[i],
+            reason: '$reason, row $i',
+          );
+        }
+        final without = _sectionsOf(entries, groups, {
+          for (final MapEntry(key: i, value: pin) in pins.entries)
+            if (entries[i] is! String || !pin.isTrailing) i: pin,
+        }, footers: true);
+        for (var i = 0; i < entries.length; i++) {
+          if (isTrailing(i) && entries[i] is String) continue;
+          expect(sections[i], without[i], reason: '$reason, row $i');
+        }
+      }
+    });
   });
 
   testWidgets('toggling rowPin updates pinning live', (tester) async {

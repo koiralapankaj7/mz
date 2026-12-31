@@ -85,7 +85,7 @@ Future<void> expectFreed(
 /// steps keep the same phase from round to round, so a round would never
 /// see a mark of its own. Three steps always hold one whole mark that
 /// began after the last read: leak_tracker's [defaultNumberOfGcCycles].
-const _gcCycles = defaultNumberOfGcCycles;
+const int _gcCycles = defaultNumberOfGcCycles;
 
 /// Collects garbage until no target of [probes] is left (skipping mounted
 /// ones when [unmountedOnly]), for a few rounds. Between rounds, platform

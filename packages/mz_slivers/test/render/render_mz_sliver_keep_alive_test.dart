@@ -93,6 +93,104 @@ void _parentDataAndParkedTests() {
     },
   );
 
+  testWidgets(
+    'paintsChild returns false for offstage kept-alive, parked, and foreign '
+    'children and true for live visible rows',
+    (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final keep = ValueNotifier<Set<int>>({0});
+      addTearDown(keep.dispose);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 300,
+            height: 200,
+            child: CustomScrollView(
+              controller: controller,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+              slivers: [
+                MzSliver(
+                  itemReuse: const MzSliverItemReuse(maxPooled: 4),
+                  delegate: MzSliverChildBuilderDelegate(
+                    childCount: 11,
+                    itemExtentBuilder: (_) => 50,
+                    builder: (_, i) => _Row(index: i, keep: keep),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 400)),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+      final child0 = render.itemChildren[0]!;
+      expect(render.paintsChild(child0), isTrue);
+
+      // Scroll to 500 (only row 10 is visible in the sliver): row 0 enters
+      // _keptAlive, one leaving row is reused for row 10, and the remaining
+      // leaving rows stay parked in _parked.
+      controller.jumpTo(500);
+      await tester.pump();
+
+      expect(render.keptAliveChildren, contains(child0));
+      expect(render.isKeptAliveOffstage(child0), isTrue);
+      expect(render.paintsChild(child0), isFalse);
+
+      // Even if a kept-alive child's stale mainAxisOffset overlaps the visible
+      // viewport, paintsChild must still return false because keptAlive is true.
+      final pd0 = child0.parentData! as MzSliverParentData;
+      final savedOffset = pd0.mainAxisOffset;
+      pd0.mainAxisOffset = render.constraints.scrollOffset;
+      expect(render.paintsChild(child0), isFalse);
+      pd0.mainAxisOffset = savedOffset;
+
+      // Parked pooled children (itemIndex < 0) must return false from
+      // paintsChild, even if their stale mainAxisOffset lies in view.
+      final parked = <RenderBox>[];
+      render.visitChildren((child) {
+        final pd = child.parentData;
+        if (child is RenderBox &&
+            pd is MzSliverParentData &&
+            pd.itemIndex < 0) {
+          parked.add(child);
+        }
+      });
+      expect(parked, isNotEmpty);
+      for (final p in parked) {
+        final ppd = p.parentData! as MzSliverParentData;
+        final saved = ppd.mainAxisOffset;
+        ppd.mainAxisOffset = render.constraints.scrollOffset;
+        expect(render.paintsChild(p), isFalse);
+        ppd.mainAxisOffset = saved;
+      }
+
+      // Live visible mounted children still return true.
+      final visibleChild = render.itemChildren[10]!;
+      expect(render.paintsChild(visibleChild), isTrue);
+
+      // Foreign/detached RenderBox with MzSliverParentData returns false.
+      final foreign = RenderConstrainedBox(
+        additionalConstraints: const BoxConstraints.tightFor(
+          width: 300,
+          height: 50,
+        ),
+      )..parentData = (MzSliverParentData()..itemIndex = 0);
+      addTearDown(foreign.dispose);
+      expect(render.paintsChild(foreign), isFalse);
+
+      // Scrolling back unbuckets item 0 so paintsChild returns true again.
+      controller.jumpTo(0);
+      await tester.pump();
+      expect(render.isKeptAliveOffstage(child0), isFalse);
+      expect(render.paintsChild(child0), isTrue);
+    },
+  );
+
   testWidgets('active pinned header recovers from keep-alive bucket', (
     tester,
   ) async {
@@ -247,6 +345,26 @@ class _RowState extends State<_Row> with AutomaticKeepAliveClientMixin {
   }
 }
 
+/// Keeps [child] alive wherever it is.
+class _Kept extends StatefulWidget {
+  const _Kept({required this.child, super.key});
+  final Widget child;
+
+  @override
+  State<_Kept> createState() => _KeptState();
+}
+
+class _KeptState extends State<_Kept> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
 RenderMzSliver _render(WidgetTester tester) =>
     tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
 
@@ -388,6 +506,45 @@ void _keepAliveTests() {
     ];
     expect(items.toSet(), hasLength(items.length), reason: '$items');
   });
+
+  testWidgets('a kept-alive row a data update moves past the cache area lays '
+      'out with the values of its own item', (tester) async {
+    var ids = [for (var i = 0; i < 100; i++) i];
+    final read = <(int, int)>[];
+    Widget list() => MaterialApp(
+      home: CustomScrollView(
+        slivers: [
+          MzSliver(
+            delegate: testIndexed(
+              itemCount: ids.length,
+              idAt: (i) => ids[i].toString(),
+              extentAt: (_) => 40,
+              itemBuilder: (_, i) {
+                final id = ids[i];
+                return _Kept(
+                  key: ValueKey(id),
+                  // As a table row's cells do, it reads its values by index as
+                  // it lays out.
+                  child: LayoutBuilder(
+                    builder: (_, _) {
+                      read.add((id, ids[i]));
+                      return Text('$id');
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(list());
+    ids = [for (var i = -60; i < 100; i++) i];
+    await tester.pumpWidget(list());
+    expect(find.text('-60'), findsOneWidget);
+    expect(find.text('5', skipOffstage: false), findsOneWidget);
+    expect(read.where((e) => e.$1 != e.$2), isEmpty);
+  });
 }
 
 // ---- lifecycle ----
@@ -438,7 +595,7 @@ ScrollController _controller() {
 }
 
 Finder _inList(String text) => find.descendant(
-  of: find.byType(MzReorderableItem),
+  of: find.byWidgetPredicate((w) => w is MzItemRow),
   matching: find.text(text),
 );
 
@@ -1092,12 +1249,11 @@ void _lifecycleTests() {
           MzSliver(key: list, delegate: data(1001)),
         ], controller: controller),
       );
-      unawaited(
-        controller.animateTo(
-          2000,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.linear,
-        ),
+
+      controller.animateTo(
+        2000,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.linear,
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
@@ -1421,8 +1577,6 @@ Future<ScrollController> _measureAll(
 RenderMzSliver _renderer(WidgetTester tester) =>
     tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
 
-int _mounted(RenderMzSliver renderer) => renderer.itemChildren.length;
-
 int _measuredCount(RenderMzSliver renderer) {
   var count = 0;
   for (var i = 0; i < renderer.items.rowLength; i++) {
@@ -1435,7 +1589,7 @@ void _rowIdentityTests() {
   final forward = List<int>.generate(_n, (i) => i);
   final reversed = forward.reversed.toList(growable: false);
 
-  testWidgets('a new data version looks up the keys of mounted rows only', (
+  testWidgets('a new data version looks up each measured row once', (
     tester,
   ) async {
     final lookups = <int>[];
@@ -1445,51 +1599,34 @@ void _rowIdentityTests() {
     );
     final renderer = _renderer(tester);
     expect(_measuredCount(renderer), _n, reason: 'every row was measured');
-    final mounted = _mounted(renderer);
     lookups.clear();
     await tester.pumpWidget(
       _host(_data(reversed, version: 1, lookups: lookups), controller),
     );
-    // One lookup per mounted row in the renderer (their measurements) and
-    // one in the element (their elements), as SliverMultiBoxAdaptorElement
-    // looks up each mounted keyed child: not one per measured row.
-    debugPrint(
-      'row identity: ${lookups.length} lookups, $mounted mounted rows, '
-      '$_n measured',
-    );
-    expect(lookups.length, lessThanOrEqualTo(2 * mounted));
+    // The element takes the answers of the mounted rows from there.
+    expect(lookups.length, _n);
+    lookups.clear();
+    controller.jumpTo(600);
+    await tester.pump();
+    expect(lookups, isEmpty, reason: 'none to scroll');
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a new data version keeps the measured extents of mounted '
-      'rows, and estimates the others', (tester) async {
-    final lookups = <int>[];
+  testWidgets('a new data version keeps the measured extent of every row by '
+      'its key', (tester) async {
     final controller = await _measureAll(
       tester,
-      _data(forward, version: 0, lookups: lookups),
+      _data(forward, version: 0, lookups: []),
     );
     final renderer = _renderer(tester);
-    final before = _mounted(renderer);
+    final total = renderer.items.totalExtent;
     await tester.pumpWidget(
-      _host(_data(reversed, version: 1, lookups: lookups), controller),
+      _host(_data(reversed, version: 1, lookups: []), controller),
     );
-    // The rows mounted at the change kept theirs (they went to the end,
-    // where their keys are now), and the rows laid out since measured
-    // theirs; the rest wait to lay out, as a RenderSliverList forgets the
-    // sizes of children it no longer has.
-    expect(_measuredCount(renderer), before + _mounted(renderer));
-    for (var i = 0; i < before; i++) {
-      expect(
-        renderer.items.measuredAt(_n - 1 - i),
-        _heightOf(i),
-        reason: 'row-$i, now at ${_n - 1 - i}',
-      );
+    for (var i = 0; i < _n; i++) {
+      expect(renderer.items.measuredAt(_n - 1 - i), _heightOf(i));
     }
-    expect(renderer.items.measuredAt(_n ~/ 2).isNaN, isTrue);
-    for (final MapEntry(key: i, value: child)
-        in renderer.itemChildren.entries) {
-      expect(renderer.items.measuredAt(i), child.size.height, reason: 'row $i');
-    }
+    expect(renderer.items.totalExtent, total);
     // The rows on screen show their own heights, the new order's.
     for (var i = 0; i < 5; i++) {
       expect(
@@ -1497,39 +1634,22 @@ void _rowIdentityTests() {
         Size(800, _heightOf(reversed[i])),
       );
     }
-    // Scrolling measures the rest again, to the exact extent.
-    while (controller.offset < controller.position.maxScrollExtent) {
-      controller.jumpTo(
-        (controller.offset + 300).clamp(0, controller.position.maxScrollExtent),
-      );
-      await tester.pump();
-    }
-    expect(_measuredCount(renderer), _n);
-    var total = 0.0;
-    for (final id in forward) {
-      total += _heightOf(id);
-    }
-    expect(
-      controller.position.maxScrollExtent +
-          controller.position.viewportDimension,
-      moreOrLessEquals(total),
-    );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a new data version without a key lookup keeps the mounted '
-      "rows' extents by index, and estimates the others", (tester) async {
+  testWidgets('a new data version without a key lookup keeps the measured '
+      'extents by index', (tester) async {
     final controller = await _measureAll(tester, _data(forward, version: 0));
     final renderer = _renderer(tester);
     await tester.pumpWidget(_host(_data(forward, version: 1), controller));
-    expect(_measuredCount(renderer), _mounted(renderer));
+    expect(_measuredCount(renderer), _n);
     expect(tester.takeException(), isNull);
   });
 }
 
 // ---- swap ----
 
-// ignore_for_file: avoid_redundant_argument_values, lines_longer_than_80_chars
+// ignore_for_file: lines_longer_than_80_chars, tables of cases
 
 // RenderMzSliver behaviour: layout and delegate hot-swaps that keep item State. Split from the former
 // render_internals_test.dart; runs against the public surface
@@ -1832,9 +1952,6 @@ void _findChildNullTests() {
                 ? (i) => i % 10 == 0
                       ? const MzSliverItemKind.header(level: 0)
                       : MzSliverItemKind.item
-                : null,
-            itemSectionBuilder: grouped
-                ? (i) => i % 10 == 0 ? -1 : i - i % 10
                 : null,
             findChildIndexCallback: lookup
                 ? (key) {

@@ -3,10 +3,11 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSliver, MzSliverState;
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/filtering/mz_typed_filter_box.dart'
     show MzTypedFilterBox;
@@ -174,21 +175,25 @@ MzTableController _s2Controller() {
   return controller;
 }
 
-Widget _s2Table(MzTableController controller, {FocusNode? focusNode}) =>
-    SizedBox(
-      width: 400,
-      height: 300,
-      child: MzTable.builder(
-        rowCount: 60,
-        rowKey: (i) => i,
-        indexOfRowKey: (key) => key as int,
-        controller: controller,
-        focusNode: focusNode,
-        columns: _s2Columns,
-        navigation: const MzTableNavigation.cells(),
-        editing: const MzTableEditing(),
-      ),
-    );
+Widget _s2Table(
+  MzTableController controller, {
+  FocusNode? focusNode,
+  MzTableSelection? selection,
+}) => SizedBox(
+  width: 400,
+  height: 300,
+  child: MzTable.builder(
+    rowCount: 60,
+    rowKey: (i) => i,
+    indexOfRowKey: (key) => key as int,
+    controller: controller,
+    focusNode: focusNode,
+    columns: _s2Columns,
+    navigation: const MzTableNavigation.cells(),
+    selection: selection,
+    editing: const MzTableEditing(),
+  ),
+);
 
 ScrollPosition _s2Rows(WidgetTester tester) => tester
     .state<ScrollableState>(
@@ -201,14 +206,40 @@ ScrollPosition _s2Rows(WidgetTester tester) => tester
     )
     .position;
 
+/// Something beside the table that Escape closes, when it takes the key.
+class _Beside extends Action<MzDismissIntent> {
+  bool isOpen = false;
+  bool takesKey = true;
+
+  @override
+  bool isEnabled(MzDismissIntent intent) => isOpen;
+
+  @override
+  bool consumesKey(MzDismissIntent intent) => takesKey;
+
+  @override
+  void invoke(MzDismissIntent intent) => isOpen = false;
+}
+
 Future<void> _s2Key(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.sendKeyEvent(key);
   await tester.pump();
 }
 
-const _s3Before = ValueKey('before');
+Future<void> _s2HoldEscape(WidgetTester tester) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+  await tester.pump();
+  for (var i = 0; i < 3; i++) {
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+  }
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+  await tester.pump();
+}
 
-const _s3After = ValueKey('after');
+const ValueKey<String> _s3Before = ValueKey('before');
+
+const ValueKey<String> _s3After = ValueKey('after');
 
 /// Control+Tab leaves on every platform, also where the command key is
 /// Command.
@@ -348,9 +379,8 @@ void main() {
       expect(h.ranges.last.range, const MzCellRange(0, 'a', 19, 'c'));
     });
 
-    testWidgets('Ctrl+Space selects the focused column; Escape clears', (
-      tester,
-    ) async {
+    testWidgets('Ctrl+Space selects the focused column; Escape leaves the '
+        'focused cell, then does nothing', (tester) async {
       await h.pump(tester);
       await h.tap(tester, 0, 2);
       await h.chord(
@@ -358,9 +388,16 @@ void main() {
         LogicalKeyboardKey.controlLeft,
         LogicalKeyboardKey.space,
       );
-      expect(h.controller.range.columns, {'c'});
+      expect(h.controller.range.ranges, const [MzCellRange.column('c')]);
       await h.keys(tester, [LogicalKeyboardKey.escape]);
-      expect(h.controller.range.isEmpty, isTrue);
+      expect(h.controller.range.ranges, const [MzCellRange.cell(0, 'c')]);
+      final reported = h.ranges.length;
+      expect(
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape),
+        isFalse,
+        reason: 'a dialog around the table still closes',
+      );
+      expect(h.ranges, hasLength(reported));
     });
 
     testWidgets('Tab moves across the row and leaves the table past its end', (
@@ -505,7 +542,15 @@ void main() {
         tester,
       ) async {
         final taps = <MzRowTapDetails>[];
-        await h.pump(tester, gestures: MzTableGestures(onRowTap: taps.add));
+        await h.pump(
+          tester,
+          gestures: MzTableGestures(
+            onRowTap: (d) {
+              taps.add(d);
+              return .forwarded;
+            },
+          ),
+        );
         await h.tap(tester, 2, 1);
         expect(taps, hasLength(1));
         expect(taps.single.index, 2);
@@ -525,8 +570,14 @@ void main() {
           await h.pump(
             tester,
             gestures: MzTableGestures(
-              onRowTap: taps.add,
-              onRowDoubleTap: doubles.add,
+              onRowTap: (d) {
+                taps.add(d);
+                return .forwarded;
+              },
+              onRowDoubleTap: (d) {
+                doubles.add(d);
+                return .forwarded;
+              },
             ),
           );
           await h.tap(tester, 3, 0);
@@ -550,8 +601,14 @@ void main() {
           tester,
           menu: menu,
           gestures: MzTableGestures(
-            onRowTap: taps.add,
-            onRowSecondaryTap: secondary.add,
+            onRowTap: (d) {
+              taps.add(d);
+              return .forwarded;
+            },
+            onRowSecondaryTap: (d) {
+              secondary.add(d);
+              return .forwarded;
+            },
           ),
         );
         final row = rowsOf(
@@ -580,7 +637,12 @@ void main() {
         await h.pump(
           tester,
           menu: menu,
-          gestures: MzTableGestures(onRowLongPress: long.add),
+          gestures: MzTableGestures(
+            onRowLongPress: (d) {
+              long.add(d);
+              return .forwarded;
+            },
+          ),
         );
         final row = rowsOf(
           tester,
@@ -597,7 +659,10 @@ void main() {
       testWidgets('a press dragged down the rows grows the range', (
         tester,
       ) async {
-        await h.pump(tester, gestures: MzTableGestures(onRowTap: (_) {}));
+        await h.pump(
+          tester,
+          gestures: MzTableGestures(onRowTap: (_) => .forwarded),
+        );
         RenderMzTableRow rowAt(int i) => rowsOf(
           tester,
           role: MzTableRowRole.data,
@@ -967,6 +1032,329 @@ void main() {
       expect(controller.cursor.value, isNull);
       expect(bubbled, 1);
     });
+
+    testWidgets('Escape closes what is open beside the table before it drops '
+        'the ranges', (tester) async {
+      final controller = _s2Controller();
+      final beside = _Beside();
+      var left = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.escape): () => left++,
+              },
+              child: Actions(
+                actions: {MzDismissIntent: beside},
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: _s2Table(
+                    controller,
+                    selection: const MzTableSelection.cells(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tapAt(cellRect(tester, dataRow(1), 'name')!.center);
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await _s2Key(tester, LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      final ranges = controller.range.ranges;
+      expect(ranges.single.anchorRow, 1);
+      expect(ranges.single.focusRow, 2);
+
+      beside
+        ..isOpen = true
+        ..takesKey = false;
+      await _s2Key(tester, LogicalKeyboardKey.escape);
+      expect((beside.isOpen, left), (true, 1));
+      expect(controller.range.ranges, ranges);
+
+      beside.takesKey = true;
+      await _s2Key(tester, LogicalKeyboardKey.f2);
+      expect(find.byType(EditableText), findsOneWidget);
+      await _s2Key(tester, LogicalKeyboardKey.escape);
+      expect(find.byType(EditableText), findsNothing);
+      expect((beside.isOpen, left), (true, 1));
+
+      await _s2Key(tester, LogicalKeyboardKey.escape);
+      expect((beside.isOpen, left), (false, 1));
+      expect(controller.range.ranges, ranges);
+
+      await _s2Key(tester, LogicalKeyboardKey.escape);
+      expect(controller.range.ranges, isNot(ranges));
+      expect(left, 1);
+      await _s2Key(tester, LogicalKeyboardKey.escape);
+      expect(left, 2);
+    });
+
+    for (final clicked in ['id', null]) {
+      testWidgets('Escape in a control of a cell gives the keyboard back to '
+          'the table, ${clicked == null ? 'without a focused cell' : 'with '
+                    'the focused cell elsewhere'}', (tester) async {
+        final controller = _s2Controller();
+        final beside = _Beside()..isOpen = true;
+        final (table, control) = (FocusNode(), FocusNode());
+        addTearDown(table.dispose);
+        addTearDown(control.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Material(
+              child: Actions(
+                actions: {MzDismissIntent: beside},
+                child: MzTable.builder(
+                  rowCount: 4,
+                  rowKey: (i) => i,
+                  controller: controller,
+                  focusNode: table,
+                  columns: [
+                    ..._s2Columns,
+                    MzColumn(
+                      id: 'control',
+                      width: const MzColumnWidth.fixed(100),
+                      cellBuilder: (_, cell) => TextButton(
+                        focusNode: cell.row == 3 ? control : null,
+                        onPressed: () {},
+                        child: Text('do ${cell.row}'),
+                      ),
+                    ),
+                  ],
+                  navigation: const MzTableNavigation.cells(),
+                ),
+              ),
+            ),
+          ),
+        );
+        if (clicked != null) {
+          await tester.tapAt(cellRect(tester, dataRow(1), clicked)!.center);
+          await tester.pump(kDoubleTapTimeout);
+        }
+        final cursor = controller.cursor.value;
+        expect(cursor?.column, clicked);
+        control.requestFocus();
+        await tester.pump();
+
+        await _s2Key(tester, LogicalKeyboardKey.escape);
+        expect((table.hasPrimaryFocus, beside.isOpen), (true, true));
+        expect(controller.cursor.value, cursor);
+        await _s2Key(tester, LogicalKeyboardKey.escape);
+        expect(beside.isOpen, isFalse);
+      });
+    }
+
+    testWidgets('Escape held down does one thing, and the app around hears '
+        'nothing of the rest', (tester) async {
+      final controller = _s2Controller();
+      final beside = _Beside();
+      final (table, control) = (FocusNode(), FocusNode());
+      addTearDown(table.dispose);
+      addTearDown(control.dispose);
+      var left = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.escape): () => left++,
+              },
+              child: Actions(
+                actions: {MzDismissIntent: beside},
+                child: MzTable.builder(
+                  rowCount: 4,
+                  rowKey: (i) => i,
+                  controller: controller,
+                  focusNode: table,
+                  columns: [
+                    ..._s2Columns,
+                    MzColumn(
+                      id: 'choice',
+                      width: const MzColumnWidth.fixed(150),
+                      type: MzColumnType.choice<String>(
+                        value: (_) => 'open',
+                        options: const ['open', 'closed'],
+                        editable: true,
+                      ),
+                    ),
+                    MzColumn(
+                      id: 'control',
+                      width: const MzColumnWidth.fixed(100),
+                      cellBuilder: (_, cell) => TextButton(
+                        focusNode: cell.row == 3 ? control : null,
+                        onPressed: () {},
+                        child: Text('do ${cell.row}'),
+                      ),
+                    ),
+                  ],
+                  navigation: const MzTableNavigation.cells(),
+                  selection: const MzTableSelection.cells(),
+                  editing: const MzTableEditing(mode: MzEditMode.row),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> press(String column) async {
+        await tester.tapAt(cellRect(tester, dataRow(1), column)!.center);
+        await tester.pump(kDoubleTapTimeout);
+      }
+
+      beside.isOpen = true;
+      control.requestFocus();
+      await tester.pump();
+      await _s2HoldEscape(tester);
+      expect((table.hasPrimaryFocus, beside.isOpen, left), (true, true, 0));
+
+      await press('choice');
+      await _s2Key(tester, LogicalKeyboardKey.f2);
+      await tester.pumpAndSettle();
+      expect(find.text('closed'), findsOneWidget);
+      await _s2HoldEscape(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('closed'), findsNothing);
+      expect(controller.cursor.value?.active, isTrue);
+
+      await _s2HoldEscape(tester);
+      expect(controller.cursor.value?.active, isFalse);
+      expect((beside.isOpen, left), (true, 0));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await _s2Key(tester, LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      final ranges = controller.range.ranges;
+      await _s2HoldEscape(tester);
+      expect((beside.isOpen, left), (false, 0));
+      expect(controller.range.ranges, ranges);
+      await _s2HoldEscape(tester);
+      expect(controller.range.ranges, isNot(ranges));
+      expect(left, 0);
+      await _s2HoldEscape(tester);
+      expect(left, 1);
+    });
+
+    testWidgets('Escape that ends the drag of a row does nothing else', (
+      tester,
+    ) async {
+      final controller = _s2Controller();
+      final beside = _Beside()..isOpen = true;
+      final moves = <Object>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(disableAnimations: true),
+            child: Material(
+              child: Actions(
+                actions: {MzDismissIntent: beside},
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 400,
+                    height: 300,
+                    child: MzTable.builder(
+                      rowCount: 10,
+                      rowKey: (i) => i,
+                      controller: controller,
+                      columns: _s2Columns,
+                      navigation: const MzTableNavigation.cells(),
+                      rowReordering: MzRowReordering(onReorder: moves.add),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tapAt(cellRect(tester, dataRow(1), 'name')!.center);
+      await tester.pump(kDoubleTapTimeout);
+      final finger = await tester.startGesture(
+        cellRect(tester, dataRow(3), 'name')!.center,
+      );
+      await tester.pump(kLongPressTimeout + kPressTimeout);
+      final rows = tester.state<MzSliverState>(find.byType(MzSliver));
+      expect(rows.isDragging, isTrue);
+      await finger.moveBy(const Offset(0, 80));
+      await tester.pump();
+      await _s2HoldEscape(tester);
+      expect(rows.isDragging, isFalse);
+      expect(beside.isOpen, isTrue);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect((moves.last as MzRowReorderEnd).cancelled, isTrue);
+      await _s2Key(tester, LogicalKeyboardKey.escape);
+      expect(beside.isOpen, isFalse);
+    });
+
+    for (final focused in [true, false]) {
+      testWidgets('Escape held down ends the resize of a column and nothing '
+          'else ${focused ? 'with' : 'without'} the focus', (tester) async {
+        final controller = _s2Controller();
+        final beside = _Beside()..isOpen = true;
+        var left = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Material(
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): () =>
+                      left++,
+                },
+                child: Focus(
+                  autofocus: true,
+                  child: Actions(
+                    actions: {MzDismissIntent: beside},
+                    child: SizedBox(
+                      width: 400,
+                      height: 300,
+                      child: MzTable.builder(
+                        rowCount: 10,
+                        rowKey: (i) => i,
+                        controller: controller,
+                        columns: [
+                          MzColumn(
+                            id: 'name',
+                            width: const MzColumnWidth.resizable(150),
+                            text: (i) => _s2Names[i],
+                          ),
+                        ],
+                        navigation: const MzTableNavigation.cells(),
+                        columnResizing: MzColumnResizing(onResize: (_) {}),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        if (focused) {
+          await tester.tapAt(cellRect(tester, dataRow(1), 'name')!.center);
+          await tester.pump(kDoubleTapTimeout);
+        }
+        final name = cellRect(tester, headerRow(), 'name')!;
+        final drag = await tester.startGesture(
+          name.centerRight - const Offset(1, 0),
+          kind: PointerDeviceKind.mouse,
+        );
+        await drag.moveBy(const Offset(40, 0));
+        await tester.pump();
+        expect(controller.client!.hasActiveDrag, isTrue);
+        await _s2HoldEscape(tester);
+        expect(controller.client!.hasActiveDrag, isFalse);
+        expect((beside.isOpen, left), (true, 0));
+        await drag.up();
+        await tester.pump();
+        expect(cellRect(tester, headerRow(), 'name'), name);
+        await _s2Key(tester, LogicalKeyboardKey.escape);
+        expect((beside.isOpen, left), focused ? (false, 0) : (true, 1));
+      });
+    }
 
     testWidgets('Escape still drops a row edit validateRow rejected', (
       tester,
@@ -1386,10 +1774,13 @@ void main() {
           expect(controller.range.ranges, isEmpty, reason: 'no cells');
           final change = changes.single;
           expect(change.cause, SelectionChangedCause.keyboard);
-          // Every row but none in either scope (no row read), named by the
-          // scope; the app resolves it.
-          expect(change.allExcept, isEmpty);
           expect(change.scope, scope);
+          expect(
+            change.applyTo(MzSelectedRows.none),
+            scope == MzSelectAllScope.all
+                ? const MzSelectedRows.allExcept()
+                : const MzSelectedRows({'r0', 'r1', 'r2', 'r3'}),
+          );
         });
       }
 

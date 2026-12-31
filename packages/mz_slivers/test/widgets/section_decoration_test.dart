@@ -754,7 +754,7 @@ void main() {
         // New closures on each rebuild, the same answers.
         for (var frame = 0; frame < 3; frame++) {
           calls = 0;
-          // ignore: unnecessary_lambdas
+          // ignore: unnecessary_lambdas, the call reads its value late
           await tester.pumpWidget(list((s) => gap(s)));
           expect(calls, lessThanOrEqualTo(2));
         }

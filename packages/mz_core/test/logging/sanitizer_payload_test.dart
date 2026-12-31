@@ -224,7 +224,7 @@ void main() {
     );
     expect((source['value']! as List).first, 1);
     expect(sanitizer.sanitizeJson({'password': 'hidden'}), {
-      'password': '******',
+      'password': '********',
     });
     expect(
       const LogSanitizationException(

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/index_table_data.dart';
 import 'package:mz_table_example/shell/controls.dart';
@@ -92,7 +92,9 @@ const _chart = [
 ];
 
 /// The categories in statement order.
-final _categories = [for (final (category, _, _) in _chart) category];
+final List<String> _categories = [
+  for (final (category, _, _) in _chart) category,
+];
 
 List<_Account> _accounts() {
   final random = math.Random(7);

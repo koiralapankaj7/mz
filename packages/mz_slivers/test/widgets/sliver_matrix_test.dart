@@ -22,7 +22,7 @@ import '../support/test_rows.dart';
 
 const _count = 60;
 const _extent = 40.0;
-const _centerKey = ValueKey('center');
+const ValueKey<String> _centerKey = ValueKey('center');
 
 /// Where the list sits in the scroll view.
 enum _Placement {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:flutter/semantics.dart';
@@ -11,6 +12,7 @@ import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/grouping/mz_group_decoration.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
+import 'package:mz_table/src/rendering/mz_table_node.dart' show MzTableEdges;
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
@@ -143,7 +145,7 @@ class _MzGroupRowSlotState extends State<MzGroupRowSlot> {
         null => null,
       };
   EdgeInsets? insetOf(int? g) {
-    for (var cur = g; cur != null; cur = _parentOf(rows, cur)) {
+    for (var cur = g; cur != null; cur = mzGroupAround(rows, cur)) {
       if (dec(cur)?.rowInset case final inset?) return horiz(inset);
     }
     return null;
@@ -207,12 +209,28 @@ MzRowLines? mzGroupRowLines(
   );
 }
 
-// The group row around the group row at [groupRow], or null.
-int? _parentOf(MzTableDelegate rows, int groupRow) =>
-    switch (rows.groupRowOf(groupRow)) {
-      final parent? when parent >= 0 && parent < groupRow => parent,
+/// The group row around the row at [index], or null outside every group.
+@internal
+int? mzGroupAround(MzTableDelegate rows, int index) =>
+    switch (rows.groupRowOf(index)) {
+      final group? when group >= 0 && group < index => group,
       _ => null,
     };
+
+/// The row after the last one of the group at [groupRow], nested groups
+/// included.
+@internal
+int mzGroupEnd(MzTableDelegate rows, int groupRow) =>
+    mzSearch(groupRow + 1, rows.rowCount, (i) => _inGroup(rows, groupRow, i));
+
+// Whether the row at [index] is in the group at [groupRow] or one nested in it.
+bool _inGroup(MzTableDelegate rows, int groupRow, int index) {
+  var at = mzGroupAround(rows, index);
+  while (at != null && at > groupRow) {
+    at = mzGroupAround(rows, at);
+  }
+  return at == groupRow;
+}
 
 // The corners of the row at [index] in the group at [groupRow] styled
 // [style]: its rowRadius' top corners on the group's first row (the
@@ -242,14 +260,8 @@ BorderRadius? _radiusOf(
 
 // Whether the row at [index] is the last of the group at [groupRow]: the
 // row after it is outside that group.
-bool _endsGroup(MzTableDelegate rows, int groupRow, int index) {
-  if (index + 1 >= rows.rowCount) return true;
-  var g = rows.groupRowOf(index + 1);
-  while (g != null && g > groupRow) {
-    g = _parentOf(rows, g);
-  }
-  return g != groupRow;
-}
+bool _endsGroup(MzTableDelegate rows, int groupRow, int index) =>
+    index + 1 >= rows.rowCount || !_inGroup(rows, groupRow, index + 1);
 
 /// The group rows and the other special rows of a table's State
 /// ([MzSliverTable.grouping], [MzTableDelegate.buildSpecialRow]): the table
@@ -260,6 +272,9 @@ bool _endsGroup(MzTableDelegate rows, int groupRow, int index) {
 /// A State mixin.
 @internal
 mixin MzGroupRowBuilder on State<MzSliverTable> {
+  /// The table's row selection input, or null without a selection.
+  MzRowSelectionInput? get rowSelection;
+
   /// The table's columns as they show.
   @protected
   MzColumnPlan get columnPlan;
@@ -280,13 +295,14 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
   @protected
   int? rowAtSlot(int slot);
 
-  /// The laid-out data row [row], or null while not laid out.
-  @protected
-  RenderMzTableRow? renderRowOf(int row);
-
-  /// Height of the trailing pinned slot (footer / trailing pinned rows).
+  /// The height of the trailing rows and the footer from what they declare
+  /// (`mzPinnedBottomExtent`).
   @protected
   double get trailingPinnedExtent;
+
+  /// Where the rows around the body are, as last laid out.
+  @protected
+  MzTableEdges get bodyEdges;
 
   /// The row of [kind] (not a data row) at [index]: the grouping's
   /// builders, the delegate's ([MzTableDelegate.buildSpecialRow]), else
@@ -327,6 +343,7 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
         : RawMzTableRow(
             role: .placeholder,
             index: index,
+            rowKey: delegate.rowKey(index),
             extent: widget.itemExtentBuilder?.call(index),
             label: MzTableLocalizations.of(context).loadingRow,
           );
@@ -355,11 +372,13 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
         role: MzTableRowRole.group,
         index: index,
         rowKey: widget.delegate.rowKey(index),
+        groupKey: group.key,
+        rowDepth: group.depth,
         extent: widget.itemExtentBuilder?.call(index),
         checkboxColumn: checkbox ? widget.selection?.checkboxColumn?.id : null,
         selected: checkbox ? group.selected : false,
         onCheckboxTap: checkbox
-            ? () => MzRowSelectionInput.selectGroup(widget, index)
+            ? () => rowSelection!.selectGroup(widget, index)
             : null,
         label: mzGroupLabelText(
           group,
@@ -441,17 +460,11 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
     final range = rowList?.visibleRange();
     if (range == null || lastSlot < range.last) return false;
     if (lastSlot > range.last) return true;
-    final box = lastRow == null ? null : renderRowOf(lastRow);
+    final end = rowList?.itemSpan(lastSlot)?.end;
     final sliver = rowList?.context.findRenderObject();
-    if (box == null || !box.hasSize || sliver is! RenderSliver) return false;
-    final limit =
-        (sliver.geometry?.paintExtent ?? double.infinity) -
-        trailingPinnedExtent;
-    return MatrixUtils.transformPoint(
-          box.getTransformTo(sliver),
-          Offset(0, box.size.height),
-        ).dy >
-        limit + 0.5;
+    if (end == null || sliver is! RenderSliver) return false;
+    final painted = sliver.geometry?.paintExtent ?? double.infinity;
+    return end > math.min(painted, bodyEdges.bottom) + 0.5;
   }
 
   /// The group of the group row in [slot] of the list, or null.
@@ -471,7 +484,9 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
     final group = widget.delegate.groupAt(index);
     if (changed == null || group == null) return;
     if (!group.collapsed) {
-      if (rowSlotOf(index) case final slot?) rowList?.revealIndex(slot);
+      if (rowSlotOf(index) case final slot?) {
+        unawaited(rowList?.revealIndex(slot));
+      }
     }
     _foldAsked = group.key;
     changed(MzExpansionChange(group.key, expanded: group.collapsed));

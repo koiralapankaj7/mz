@@ -1,10 +1,11 @@
 // Declared sections (ADR-005 gap G6): groups the caller declares, which
-// stay while they hold no items; and the in-place patches of grouped
-// collections checked against rebuilds.
+// stay, where they were declared, while they hold no items; and the in-place
+// patches of grouped collections checked against rebuilds.
 
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 import '_fuzz/fuzz_seeds.dart';
@@ -28,9 +29,13 @@ GroupOption<_R, String> _bySize() =>
 String _shape(Node<_R> node) {
   final items = [for (final r in node) r.id].join(',');
   final children = [for (final child in node.children) _shape(child)];
-  final id = node.hasParent ? node.id : 'root';
+  final id = node.hasParent ? groupKeysOf(node.id).join('/') : 'root';
   return '$id[$items]${children.isEmpty ? '' : '(${children.join(' ')})'}';
 }
+
+List<SectionDeclaration> _named(List<String> teams) => [
+  for (final team in teams) SectionDeclaration([team]),
+];
 
 ({CollectionController<_R> controller, GroupManager<_R> group}) _setUp(
   List<GroupOption<_R, dynamic>> options, {
@@ -53,16 +58,16 @@ String _shape(Node<_R> node) {
 
 void main() {
   group('declareSection', () {
-    test('keeps empty sections after the others, in declaration order', () {
+    test('keeps sections in declaration order, before the others', () {
       final (:controller, group: _) = _setUp([_byTeam()]);
       expect(controller.declareSection(['done']), isTrue);
       expect(controller.declareSection(['todo']), isTrue);
       expect(controller.declareSection(['done']), isFalse);
       expect(_shape(controller.root), 'root[](done[] todo[])');
       controller.addAll([_r('1', 'b'), _r('2', 'todo')]);
-      expect(_shape(controller.root), 'root[](b[1] todo[2] done[])');
+      expect(_shape(controller.root), 'root[](done[] todo[2] b[1])');
       controller.remove('2');
-      expect(_shape(controller.root), 'root[](b[1] done[] todo[])');
+      expect(_shape(controller.root), 'root[](done[] todo[] b[1])');
       controller.remove('1');
       expect(_shape(controller.root), 'root[](done[] todo[])');
       expect(controller.declaredSections, [
@@ -82,9 +87,109 @@ void main() {
         ..add(_r('1', 'a'))
         ..declareSection(['a', 'xl'])
         ..declareSection(['b', 'm']);
-      expect(_shape(controller.root), 'root[](a[](a/s[1] a/xl[]) b[](b/m[]))');
+      expect(_shape(controller.root), 'root[](a[](a/xl[] a/s[1]) b[](b/m[]))');
       controller.upsert(_r('1', 'b', size: 'm'));
-      expect(_shape(controller.root), 'root[](b[](b/m[1]) a[](a/xl[]))');
+      expect(_shape(controller.root), 'root[](a[](a/xl[]) b[](b/m[1]))');
+    });
+
+    test('moves a section that holds items to its place', () {
+      final (:controller, group: _) = _setUp([_byTeam(), _bySize()]);
+      controller
+        ..addAll([_r('1', 'a'), _r('2', 'b'), _r('3', 'b', size: 'l')])
+        ..declareSection(['b', 'l']);
+      expect(
+        _shape(controller.root),
+        'root[](b[](b/l[3] b/s[2]) a[](a/s[1]))',
+      );
+      controller.undeclareSection(['b', 'l']);
+      expect(
+        _shape(controller.root),
+        'root[](a[](a/s[1]) b[](b/s[2] b/l[3]))',
+      );
+    });
+
+    test('several at once, in place of the ones before', () {
+      final (:controller, group: _) = _setUp([_byTeam()]);
+      controller.add(_r('1', 'c'));
+      final reported = <CollectionChange>[];
+      controller
+        ..addChangeListener(() => reported.addAll(controller.changes))
+        ..declareSections(_named(['a', 'b', 'a']));
+      expect(_shape(controller.root), 'root[](a[] b[] c[1])');
+      controller.declareSections(_named(['d', 'b']));
+      expect(_shape(controller.root), 'root[](a[] b[] d[] c[1])');
+      controller.declareSections(_named(['d', 'b']), replace: true);
+      expect(_shape(controller.root), 'root[](d[] b[] c[1])');
+      expect(controller.declaredSections, [
+        ['d'],
+        ['b'],
+      ]);
+      expect(reported, hasLength(3), reason: 'one rebuild each');
+      expect(
+        () => controller.declareSections([const SectionDeclaration([])]),
+        throwsArgumentError,
+      );
+    });
+
+    test('a section is there while what it was declared for groups', () {
+      final (:controller, :group) = _setUp([_byTeam(), _bySize()]);
+      controller
+        ..add(_r('1', 'a', size: 'l'))
+        ..declareSections(_named(['b', 'a']))
+        ..declareSection(['b', 'm']);
+      expect(_shape(controller.root), 'root[](b[](b/m[]) a[](a/l[1]))');
+
+      group['size']!.enabled = false;
+      expect(_shape(controller.root), 'root[](b[] a[1])');
+
+      group['size']!.enabled = true;
+      group['team']!.enabled = false;
+      expect(_shape(controller.root), 'root[](l[1])');
+      expect(controller.declaredSections, isEmpty);
+      expect(controller.undeclareSection(['b']), isFalse);
+      expect(controller.declareSection(['m']), isTrue);
+      expect(_shape(controller.root), 'root[](m[] l[1])');
+
+      group['team']!.enabled = true;
+      expect(_shape(controller.root), 'root[](b[](b/m[]) a[](a/l[1]))');
+      expect(controller.declaredSections, [
+        ['b'],
+        ['a'],
+        ['b', 'm'],
+      ]);
+
+      controller.clearDeclaredSections();
+      group['team']!.enabled = false;
+      expect(_shape(controller.root), 'root[](l[1])');
+    });
+
+    test('declared before the grouping, a section is for the one to come', () {
+      final (:controller, :group) = _setUp([_byTeam()..enabled = false]);
+      controller.declareSection(['b']);
+      expect(_shape(controller.root), 'root[]');
+      expect(controller.declaredSections, [
+        ['b'],
+      ]);
+      group['team']!.enabled = true;
+      expect(_shape(controller.root), 'root[](b[])');
+    });
+
+    test('an item joins and leaves a section without a rebuild', () {
+      final (:controller, group: _) = _setUp([_byTeam()]);
+      controller
+        ..declareSections(_named(['a', 'b']))
+        ..add(_r('1', 'b'));
+      final reported = <CollectionChange>[];
+      controller
+        ..addChangeListener(() => reported.addAll(controller.changes))
+        ..add(_r('2', 'a'))
+        ..upsert(_r('1', 'a'));
+      expect(_shape(controller.root), 'root[](a[1,2] b[])');
+      controller
+        ..remove('1')
+        ..remove('2');
+      expect(_shape(controller.root), 'root[](a[] b[])');
+      expect(reported, isNot(contains(isA<CollectionRebuilt>())));
     });
 
     test('with a group sort, empty sections take their sorted place', () {
@@ -172,8 +277,8 @@ void main() {
       controller
         ..add(_r('1', 'a', amount: 1))
         ..declareSection([2]);
-      expect(projection.headerAt(0)!.value, 1);
-      expect(projection.headerAt(2)!.value, 2, reason: 'not the label "2"');
+      expect(projection.headerAt(0)!.value, 2, reason: 'not the label "2"');
+      expect(projection.headerAt(1)!.value, 1);
     });
 
     test('kept while the collection is cleared', () {
@@ -219,19 +324,203 @@ void main() {
     });
   }
 
+  // The rule itself, without a rebuild to compare with.
+  test('sections stand where they were declared (random)', () async {
+    for (final seed in fuzzSeeds(60)) {
+      await _declaredOrderFuzz(seed);
+    }
+  });
+
   // Sorted sections are created and moved in place, also when sections tie
   // under the group sort (removals, prepends and moves change which of them
   // appears first) and many sections.
   test('sorted sections patched in place match rebuilds (fuzz)', () {
-    fuzzSeeds(_sortedFuzzSeeds).forEach(_sortedFuzz);
+    fuzzSeeds(120).forEach(_sortedFuzz);
   });
 }
 
-/// Seeds for the sorted-sections fuzz (`FUZZ_SEEDS=n` in the environment
-/// for more, see `_fuzz/fuzz_seeds.dart`).
-final int _sortedFuzzSeeds = int.parse(
-  const String.fromEnvironment('SORTED_FUZZ_SEEDS', defaultValue: '120'),
-);
+/// The structure of [items], in source order, below the section [place]: first
+/// the sections [declared] there, as they were declared, then the others as
+/// they appear.
+String _declaredShape(
+  List<_R> items,
+  List<List<String>> declared, {
+  required List<String> grouping,
+  required bool sorted,
+  List<String> place = const [],
+}) {
+  final level = place.length;
+  final id = place.isEmpty ? 'root' : place.join('/');
+  if (level == grouping.length) {
+    final own = [
+      if (sorted)
+        for (var amount = 0; amount < 5; amount++)
+          ...items.where((r) => r.amount == amount)
+      else
+        ...items,
+    ];
+    return '$id[${[for (final r in own) r.id].join(',')}]';
+  }
+  String keyOf(_R r) => grouping[level] == 'team' ? r.team : r.size;
+  final keys = {
+    for (final path in declared)
+      if (path.length > level) path[level],
+    for (final r in items) keyOf(r),
+  };
+  final children = [
+    for (final key in keys)
+      _declaredShape(
+        [
+          for (final r in items)
+            if (keyOf(r) == key) r,
+        ],
+        [
+          for (final path in declared)
+            if (path.length > level && path[level] == key) path,
+        ],
+        grouping: grouping,
+        sorted: sorted,
+        place: [...place, key],
+      ),
+  ];
+  return '$id[]${children.isEmpty ? '' : '(${children.join(' ')})'}';
+}
+
+Future<void> _declaredOrderFuzz(int seed) async {
+  final random = math.Random(seed);
+  final sorted = random.nextBool();
+  final sliced = random.nextInt(4) == 0;
+  final filter = FilterManager<_R>(
+    filters: [Filter<_R, int>(id: 'hide', test: (r, v) => r.amount != v)],
+  );
+  final sort = SortManager<_R>(
+    options: [
+      if (sorted)
+        ValueSortOption<_R, int>(
+          id: 'amount',
+          sortIdentifier: (r) => r.amount,
+        ),
+    ],
+  );
+  List<GroupOption<_R, dynamic>> optionsFor(List<String> grouping) => [
+    for (final (order, id) in grouping.indexed)
+      GroupOption<_R, String>(
+        id: id,
+        order: order,
+        valueBuilder: id == 'team' ? (r) => r.team : (r) => r.size,
+      ),
+  ];
+  var grouping = ['team', if (random.nextBool()) 'size'];
+  final group = GroupManager<_R>(options: optionsFor(grouping));
+  final controller = CollectionController<_R>(
+    keyOf: (r) => r.id,
+    group: group,
+    sort: sort,
+    filter: filter,
+    sliceThreshold: sliced ? 0 : null,
+  );
+  final declared = <({List<String> path, List<String> grouping})>[];
+  // A name of a group is for the option it was declared under.
+  bool isForNow(({List<String> path, List<String> grouping}) section) {
+    for (final (level, id) in grouping.take(section.path.length).indexed) {
+      if ((section.grouping.elementAtOrNull(level) ?? id) != id) return false;
+    }
+    return true;
+  }
+
+  var next = 0;
+  int? hidden;
+  String team() => 'abcdef'[random.nextInt(6)];
+  String size() => 'sml'[random.nextInt(3)];
+  _R item([String? id]) => _r(
+    id ?? '${next++}',
+    team(),
+    size: size(),
+    amount: random.nextInt(5),
+  );
+  List<String> path() => grouping.firstOrNull == 'size'
+      ? [size(), if (random.nextBool()) team()]
+      : [team(), if (random.nextBool()) size()];
+  int indexOf(List<String> path) => declared.indexWhere(
+    (other) => other.path.join('/') == path.join('/') && isForNow(other),
+  );
+  bool declare(List<String> path) {
+    final isNew = indexOf(path) < 0;
+    if (isNew) declared.add((path: path, grouping: grouping));
+    return isNew;
+  }
+
+  for (var step = 0; step < 40; step++) {
+    final source = controller.sourceItems;
+    String anyKey() => source[random.nextInt(source.length)].id;
+    final op = random.nextInt(source.isEmpty ? 7 : 12);
+    switch (op) {
+      case 0:
+        final added = path();
+        expect(controller.declareSection(added), declare(added));
+      case 1 when declared.isNotEmpty:
+        final gone = declared[random.nextInt(declared.length)].path;
+        final index = indexOf(gone);
+        expect(controller.undeclareSection(gone), index >= 0);
+        if (index >= 0) declared.removeAt(index);
+      case 2:
+        final replace = random.nextBool();
+        final added = [for (var i = random.nextInt(4); i > 0; i--) path()];
+        controller.declareSections([
+          for (final path in added) SectionDeclaration(path),
+        ], replace: replace);
+        if (replace) declared.clear();
+        added.forEach(declare);
+      case 3:
+        controller.addAll([
+          for (var i = random.nextInt(3); i >= 0; i--) item(),
+        ]);
+      case 4:
+        controller.prependAll([item()]);
+      case 5:
+        filter['hide']!.clear();
+        hidden = random.nextBool() ? random.nextInt(5) : null;
+        if (hidden != null) filter['hide']!.add(hidden);
+      case 6:
+        final ids = ['team', 'size']..shuffle(random);
+        grouping = ids.take(random.nextInt(3)).toList();
+        group.setAll(optionsFor(grouping));
+      case 7:
+        controller.removeAll({for (var i = 0; i < 3; i++) anyKey()});
+      case 8 || 9:
+        controller.upsertAll([
+          for (final key in {for (var i = 0; i < 2; i++) anyKey()}) item(key),
+        ]);
+      case 10 || 11:
+        controller.move(
+          random.nextInt(source.length),
+          random.nextInt(source.length),
+        );
+    }
+    while (controller.isRebuilding) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(
+      _shape(controller.root),
+      _declaredShape(
+        [
+          for (final r in controller.sourceItems)
+            if (r.amount != hidden) r,
+        ],
+        [for (final section in declared.where(isForNow)) section.path],
+        grouping: grouping,
+        sorted: sorted,
+      ),
+      reason:
+          'seed $seed, step $step, op $op, declared $declared, by $grouping, '
+          'sorted: $sorted, sliced: $sliced',
+    );
+  }
+  controller.dispose();
+  group.close();
+  sort.close();
+  filter.close();
+}
 
 void _sortedFuzz(int seed) {
   final random = math.Random(seed);

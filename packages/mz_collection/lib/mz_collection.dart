@@ -63,8 +63,8 @@
 ///
 /// * `package:mz_collection/pagination.dart` for standalone [Paginator],
 ///   [PageStore], [PaginationState], and generation-safe request engines.
-/// * `package:mz_collection/export.dart` for formula-safe CSV, TSV, HTML, and
-///   XLSX writers via [ExportGrid].
+/// * `package:mz_collection/export.dart` for formula-safe CSV, TSV, HTML, JSON,
+///   and XLSX writers via [ExportGrid].
 /// * `package:mz_collection/scheduling.dart` for pure-Dart timeline
 ///   dependency scheduling via [Schedule].
 ///
@@ -76,6 +76,7 @@ library;
 
 export 'src/controller/collection_controller.dart';
 export 'src/controller/collection_edits.dart';
+export 'src/controller/collection_overlay.dart';
 export 'src/controller/collection_projection.dart';
 export 'src/controller/collection_stream.dart';
 export 'src/core/core.dart';
@@ -92,7 +93,14 @@ export 'src/query/highlight_rules.dart';
 // sortPositions is @internal: the controller imports it from its file.
 export 'src/query/sort_manager.dart' hide sortPositions;
 export 'src/query/value_filter.dart'
-    hide calendarDay, civilDayNumber, compareToOperand, isDateOnly;
-export 'src/selection/selection_manager.dart';
+    hide
+        calendarDay,
+        civilDayNumber,
+        compareToOperand,
+        isDateOnly,
+        isSameValue,
+        readIsoDate,
+        valueHash;
+export 'src/selection/selection_manager.dart' hide HeldItems;
 export 'src/structure/link_manager.dart';
 export 'src/structure/node.dart';

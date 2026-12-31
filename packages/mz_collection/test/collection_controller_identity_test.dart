@@ -124,11 +124,11 @@ void main() {
       )..addAll([order('a'), order('b', category: 'B')]);
       addTearDown(controller.dispose);
       addTearDown(groups.dispose);
-      controller.root.findNode('A')!.collapse(state: Tristate.yes);
+      controller.root.findNode('category:A')!.collapse(state: Tristate.yes);
       controller.update('b', (_) => order('b', category: 'C'));
-      expect(controller.root.findNode('A')!.isCollapsed, isTrue);
-      expect(controller.root.findNode('B'), isNull);
-      expect(controller.root.findNode('C')!.single.id, 'b');
+      expect(controller.root.findNode('category:A')!.isCollapsed, isTrue);
+      expect(controller.root.findNode('category:B'), isNull);
+      expect(controller.root.findNode('category:C')!.single.id, 'b');
     },
   );
 
@@ -179,9 +179,9 @@ void main() {
       expect(identical(projection.getItem(1), a), isTrue);
       expect(projection.depthAt(1), 1);
       expect(projection.indexOfKey('a'), 1);
-      projection.collapse('A');
+      projection.collapse('category:A');
       expect(projection.indexOfKey('a'), -1);
-      projection.expand('A');
+      projection.expand('category:A');
       expect(
         identical(projection.getItem(projection.indexOfKey('a')), a),
         isTrue,

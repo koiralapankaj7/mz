@@ -29,7 +29,7 @@ bool _goldenMissing(String name) {
 }
 
 /// The golden test [name]: runs [body], then matches what [of] finds
-/// against test/goldens/<host>/table_[name].png, exactly. Skipped on a host
+/// against `test/goldens/<host>/table_<name>.png`, exactly. Skipped on a host
 /// without the image ([_goldenMissing]).
 void testGolden(
   String name,

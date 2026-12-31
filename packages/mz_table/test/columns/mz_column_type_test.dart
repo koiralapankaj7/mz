@@ -6,7 +6,6 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
-import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 
 import '../support/edit_harness.dart';
 import '../support/fuzz_seeds.dart';
@@ -248,7 +247,7 @@ ValueChanged<MzCellPaste> _paste(List<_Row> rows, List<MzColumn> columns) =>
           Object? value = text;
           String? error;
           try {
-            if (column.parse case final parse?) value = parse(text);
+            if (column.parse case final parse?) value = parse(text!);
           } on FormatException catch (e) {
             error = e.message;
           }
@@ -1141,6 +1140,81 @@ void _run2() {
       // A refused value is not reported: its editor stays open with why.
       expect(find.text('Must be ≥ 0'), findsOneWidget);
     });
+
+    testWidgets(
+      'the number editor rejects invalid syntax without silently corrupting it',
+      (tester) async {
+        final controller = _controller();
+        final items = [_Item(1, 42, null, false, null)];
+        await pumpTable(
+          tester,
+          MzTable.builder(
+            rowCount: items.length,
+            rowKey: (i) => items[i].id,
+            columns: [
+              MzColumn(
+                id: 'amount',
+                type: MzColumnType.number(
+                  value: (i) => items[i].amount,
+                  editable: true,
+                ),
+              ),
+            ],
+            controller: controller,
+            editing: MzTableEditing(onEdit: _write(items)),
+          ),
+        );
+
+        for (final bad in ['(5)', '50%', '0x10', '٥', '١٢', r'$100', 'abc']) {
+          _open(controller, items, 0, 'amount');
+          await _settle(tester);
+          await tester.enterText(editorField, bad);
+          expect(
+            editorText(tester),
+            bad,
+            reason: '$bad must not be silently stripped',
+          );
+          await submitEditor(tester);
+          expect(
+            items[0].amount,
+            42,
+            reason: '$bad must be rejected, never stored as corrupted value',
+          );
+          expect(
+            controller.cursor.value?.active,
+            isTrue,
+            reason: 'editor stays open on invalid input: $bad',
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await _settle(tester);
+        }
+
+        // Valid negatives, decimals, grouping separators, and explicit clear.
+        for (final (text, expected) in <(String, num?)>[
+          ('-5', -5),
+          ('−12.5', -12.5),
+          ('1,234.56', 1234.56),
+          ('-1,234.56', -1234.56),
+          ('', null),
+        ]) {
+          _open(controller, items, 0, 'amount');
+          await _settle(tester);
+          await tester.enterText(editorField, text);
+          await submitEditor(tester);
+          expect(items[0].amount, expected, reason: 'input: "$text"');
+        }
+      },
+    );
+
+    test('parseNumber rejects accounting, percent, hex, and Arabic digits', () {
+      for (final bad in ['(5)', '50%', '0x10', '٥', '١٢', r'$100']) {
+        expect(
+          () => MzColumnType.parseNumber(bad),
+          throwsFormatException,
+          reason: bad,
+        );
+      }
+    });
   });
 
   testWidgets('a number shown rounded edits with every digit it holds', (
@@ -1182,8 +1256,8 @@ class _Amount {
 // either parses to a value of the type or is refused with a
 // FormatException (never another error, a NaN or a wrong type).
 //
-// The suite checks the values of 1000 seeds; tool/fuzz/run.py runs others
-// (fuzz_seeds.dart: FUZZ_SEEDS widens the loop).
+// The suite checks the values of 1000 seeds; fuzz_seeds.dart says how to
+// run others.
 //
 // The 1:1 port of the value half of
 // test/legacy/columns/mz_column_type_test.dart: the columns read row

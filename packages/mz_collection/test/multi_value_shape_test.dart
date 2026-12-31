@@ -55,6 +55,18 @@ void main() {
     expect(controller.hasMultiValueSections, isTrue);
   });
 
+  test('an item without a value is found where it shows', () {
+    final controller = _controller([_tags])
+      ..replaceAll(_records().sublist(0, 3));
+    final projection = CollectionProjection<_R>(controller: controller);
+    addTearDown(projection.dispose);
+    expect(projection.isGrouped, isFalse);
+    for (var i = 0; i < 3; i++) {
+      expect(projection.indexOfKey('a$i'), i);
+      expect(projection.indexOfSlotId(projection.slotIdAt(i)), i);
+    }
+  });
+
   test('single-value grouping, no grouping and an empty collection', () {
     expect(
       (_controller([_team])..replaceAll(_records())).hasMultiValueSections,
@@ -89,4 +101,41 @@ void main() {
       expect(controller.hasMultiValueSections, isFalse);
     },
   );
+
+  for (final (name, options) in [
+    ('no groups', <GroupOption<_R, dynamic>>[]),
+    ('groups', [_team]),
+    ('several values', [_team, _tags]),
+  ]) {
+    test('the slot ids of an item under another key, $name', () {
+      for (final (before, after) in [
+        ('b0', 'new'),
+        ('b0', '\u0000new'),
+        ('b\u00000', 'new'),
+        ('\u0001b', 'b\u00000'),
+      ]) {
+        final controller = _controller(options)
+          ..replaceAll([
+            (id: 'a', team: '', tags: const []),
+            (id: before, team: 'b', tags: const ['x', '', '\u0001y']),
+            (id: 'b', team: 'b', tags: const ['x']),
+          ]);
+        final projection = CollectionProjection<_R>(controller: controller);
+        addTearDown(projection.dispose);
+        final ids = [
+          for (final id in projection.slotIds())
+            projection.rekeyedSlotId(id, before, after),
+        ];
+        controller.rekey(before, (
+          id: after,
+          team: 'b',
+          tags: const ['x', '', '\u0001y'],
+        ));
+        expect(projection.slotIds(), ids);
+        for (final (i, id) in ids.indexed) {
+          expect(projection.indexOfSlotId(id), i);
+        }
+      }
+    });
+  }
 }

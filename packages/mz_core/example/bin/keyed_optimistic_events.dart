@@ -6,6 +6,7 @@ import 'package:mz_core/mz_core.dart';
 /// keyless 0-Future sync bypass, and lazy per-key `OperationTracker` recovery.
 Future<void> main() async {
   final store = <String, String>{'A1': 'init', 'B1': 'init'};
+  final ledger = OptimisticLedger<String, String>();
   final manager = EventManager<void>(
     mode: const ExecutionMode.keyed(
       maxConcurrency: 4,
@@ -25,19 +26,21 @@ Future<void> main() async {
     // 1. Rapid supersede on A1: stale attempt fails late and is ignored.
     final staleGate = Completer<String>();
     final latestGate = Completer<String>();
-    var staleRolledBack = false;
+    var staleFailed = false;
 
     final firstA1 = manager.enqueue(
       _CellEditEvent(
+        ledger: ledger,
         store: store,
         cellKey: 'A1',
         nextValue: 'stale-v1',
         onCommit: () => staleGate.future,
-        onRollback: () => staleRolledBack = true,
+        onFailure: () => staleFailed = true,
       ),
     );
     final secondA1 = manager.enqueue(
       _CellEditEvent(
+        ledger: ledger,
         store: store,
         cellKey: 'A1',
         nextValue: 'final-v2',
@@ -60,20 +63,19 @@ Future<void> main() async {
       Future<Object?>.value(firstA1),
       Future<Object?>.value(secondA1),
     ]);
-    if (staleRolledBack || store['A1'] != 'final-v2') {
-      throw StateError('Superseded event must not roll back latest value');
+    if (staleFailed || store['A1'] != 'final-v2') {
+      throw StateError('A replaced event must not change the latest value');
     }
 
-    // 2. Failure + manual retry via OperationTracker.retryKey without
-    //    re-running applyOptimistic.
+    // 2. A refused save shows the stored value again, until
+    //    OperationTracker.retryKey saves it after all.
     var failOnce = true;
-    var applyCalls = 0;
     await manager.enqueue(
       _CellEditEvent(
+        ledger: ledger,
         store: store,
         cellKey: 'B1',
         nextValue: 'saved-b1',
-        onApply: () => applyCalls++,
         onCommit: () async {
           if (failOnce) {
             failOnce = false;
@@ -83,24 +85,18 @@ Future<void> main() async {
         },
       ),
     );
-    if (!ops.hasErrorFor('B1') || applyCalls != 1) {
+    if (!ops.hasErrorFor('B1') || store['B1'] != 'init') {
       throw StateError('Expected failed status for B1');
     }
 
     final recovered = await ops.retryKey('B1');
-    if (recovered != 'saved-b1' ||
-        store['B1'] != 'saved-b1' ||
-        applyCalls != 1 ||
-        ops.hasFailed) {
-      throw StateError('Expected retryKey to recover without double apply');
+    if (recovered != 'saved-b1' || store['B1'] != 'saved-b1' || ops.hasFailed) {
+      throw StateError('Expected retryKey to save B1');
     }
 
     // Standalone example output is intentional.
     // ignore: avoid_print
-    print(
-      'Keyed+Optimistic OK: store=$store, A1 transitions=$a1Statuses, '
-      'B1 applies=$applyCalls',
-    );
+    print('Keyed+Optimistic OK: store=$store, A1 transitions=$a1Statuses');
   } finally {
     ops
       ..removeKeyListener('A1', onA1)
@@ -118,59 +114,49 @@ final class _SyncReadEvent extends BaseEvent<void> {
   String buildAction(EventManager<void> manager) => _read();
 }
 
-final class _CellEditEvent extends OptimisticEvent<void> {
+final class _CellEditEvent extends OptimisticEvent<void, String, String> {
   _CellEditEvent({
+    required this.ledger,
     required this.store,
     required this.cellKey,
     required this.nextValue,
     required this.onCommit,
-    this.onApply,
-    this.onRollback,
+    this.onFailure,
   });
 
+  @override
+  final OptimisticLedger<String, String> ledger;
   final Map<String, String> store;
   final String cellKey;
   final String nextValue;
   final FutureOr<String> Function() onCommit;
-  final void Function()? onApply;
-  final void Function()? onRollback;
+  final void Function()? onFailure;
 
   @override
   Object get concurrencyKey => cellKey;
 
   @override
-  BaseEvent<void> cloneForRetry() {
-    final clone = _CellEditEvent(
-      store: store,
-      cellKey: cellKey,
-      nextValue: nextValue,
-      onCommit: onCommit,
-      onApply: onApply,
-      onRollback: onRollback,
-    );
-    copyOptimisticStateTo(clone);
-    return clone;
-  }
+  Map<String, String> get values => {cellKey: nextValue};
 
   @override
-  Object? applyOptimistic(EventManager<void> manager) {
-    onApply?.call();
-    final previous = store[cellKey];
-    store[cellKey] = nextValue;
-    return previous;
-  }
+  String read(String key) => store[key]!;
 
   @override
-  FutureOr<Object?> commit(EventManager<void> manager) => onCommit();
+  void show(Map<String, String> values) => store.addAll(values);
 
   @override
-  void onConfirmed(EventManager<void> manager, Object? result) {
-    if (result is String) store[cellKey] = result;
-  }
+  FutureOr<Object?> commit(
+    EventManager<void> manager,
+    OptimisticWrite<String, String> write,
+  ) => onCommit();
+
+  // The server returns the cell as it has stored it.
+  @override
+  Map<Object?, String Function(String key)> returned(Object? result) => {
+    cellKey: (_) => result! as String,
+  };
 
   @override
-  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
-    if (snapshot is String) store[cellKey] = snapshot;
-    onRollback?.call();
-  }
+  void onFailed(EventManager<void> manager, BaseError error) =>
+      onFailure?.call();
 }

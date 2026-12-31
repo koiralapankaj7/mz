@@ -17,7 +17,7 @@ on small data.
 - [x] `dataVersion` (skip re-indexing) → `indexed-data`, `feed`
 - [x] Keyed rows and `findChildIndexCallback` → `indexed-data`, `large-data`, `feed`, `tree`
 - [x] `MzMountPacing.placeholderBuilder` / `hasPlaceholder` / `buildPlaceholder` → `heavy-rows`, `large-data`
-- [x] `itemSectionBuilder` (the list reads only the rows it shows) → `large-data`
+- [x] `dataVersion` (each row's kind and extent is read once per version) → `large-data`
 - [x] `MzSliver.list`, `MzSliverGroup`, `MzSliverHeader`, `MzSliverFooter` → `items`
 - [x] A custom `MzSliverChildDelegate` → `items`
 - [x] A custom header widget (a row type of the app's own) → `items`, `pinned-lab`

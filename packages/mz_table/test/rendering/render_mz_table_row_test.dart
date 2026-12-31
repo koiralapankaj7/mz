@@ -1,5 +1,7 @@
 // Consolidated tests for rendering/render_mz_table_row_test.dart.
 
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -646,6 +648,18 @@ void firstFrameTests() {
   }
 }
 
+class _NotingPainter extends CustomPainter {
+  const _NotingPainter(this.onPaint);
+
+  final VoidCallback onPaint;
+
+  @override
+  void paint(Canvas canvas, Size size) => onPaint();
+
+  @override
+  bool shouldRepaint(_NotingPainter oldDelegate) => false;
+}
+
 void main() {
   group('core', () {
     testWidgets('a row lays out the columns of its window only', (
@@ -726,7 +740,12 @@ void main() {
       await _table(
         tester,
         direction: TextDirection.rtl,
-        gestures: MzTableGestures(onCellTap: (d) => taps.add(d.column)),
+        gestures: MzTableGestures(
+          onCellTap: (d) {
+            taps.add(d.column);
+            return .forwarded;
+          },
+        ),
       );
       final row = rowsOf(tester, role: MzTableRowRole.data).first;
       await tester.tapAt(row.localToGlobal(const Offset(760, 10)));
@@ -926,6 +945,54 @@ void main() {
     });
   });
   group('cacheRows', () {
+    for (final direction in TextDirection.values) {
+      testWidgets(
+        'the first column that comes near the view leaves the cells that show '
+        'as they are ($direction)',
+        semanticsEnabled: false,
+        (tester) async {
+          final painted = <Object>[];
+          final horizontal = ScrollController();
+          addTearDown(horizontal.dispose);
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Directionality(
+                textDirection: direction,
+                child: MzTable.builder(
+                  rowCount: 20,
+                  itemExtent: 30,
+                  columns: [
+                    for (var c = 0; c < 20; c++)
+                      MzColumn(
+                        id: c,
+                        width: const MzColumnWidth.fixed(100),
+                        cellStyle: const MzCellStyle(
+                          alignment: AlignmentDirectional.centerStart,
+                        ),
+                        cellBuilder: (_, _) => CustomPaint(
+                          painter: _NotingPainter(() => painted.add(c)),
+                          child: Text('w$c'),
+                        ),
+                      ),
+                  ],
+                  horizontalDetails: ScrollableDetails.horizontal(
+                    controller: horizontal,
+                  ),
+                ),
+              ),
+            ),
+          );
+          expect(painted.toSet(), {0, 1, 2, 3, 4, 5, 6, 7});
+          expect(find.text('w10', skipOffstage: false), findsNothing);
+          painted.clear();
+          horizontal.jumpTo(50);
+          await tester.pump();
+          expect(find.text('w10', skipOffstage: false), findsWidgets);
+          expect(painted.toSet(), {8}, reason: 'the column that came on');
+        },
+      );
+    }
+
     testWidgets('a widget column entering sideways builds in every built '
         'row, the cache rows too', (tester) async {
       final (vertical, horizontal) = await _pump(tester);
@@ -1607,6 +1674,778 @@ void main() {
         addTearDown(bare.dispose);
         expect(bare.resolvedTreeIndent, kMzTreeIndent);
         expect(bare.treeInfoAt(0), isNull);
+      },
+    );
+
+    testWidgets(
+      'readCells updates widget cells (cellBuilder) for noteOf, tooltip, '
+      'enabledOf, cellFormat, and columnStyle on reused columns',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          const noteColor = Color(0xFFCC3300);
+          const bg1 = Color(0xFF112233);
+          const bg2 = Color(0xFF445566);
+          const editBorder = Color(0xFF00AA55);
+          const text1 = Color(0xFF111111);
+          const text2 = Color(0xFF222222);
+          const hlColor = Color(0xFF9900CC);
+
+          String? note = 'Initial note';
+          String? tip = 'Initial tip';
+          var enabled = true;
+          var colHighlighted = false;
+          TextStyle? observedTextStyle;
+
+          MzCellStyle makeCellStyle({
+            required Color bg,
+            required EdgeInsets padding,
+            required Alignment alignment,
+            required Color baseTextColor,
+          }) => MzCellStyle(
+            background: WidgetStatePropertyAll(bg),
+            padding: padding,
+            alignment: alignment,
+            textStyle: WidgetStateMapper<TextStyle>({
+              MzTableState.columnHighlighted: const TextStyle(color: hlColor),
+              WidgetState.any: TextStyle(color: baseTextColor),
+            }),
+          );
+
+          var cellStyle = makeCellStyle(
+            bg: bg1,
+            padding: const EdgeInsets.all(4),
+            alignment: Alignment.centerLeft,
+            baseTextColor: text1,
+          );
+
+          // Reused column list & table style instances (same identity across
+          // rebuilds, exercising RenderMzTableRow.readCells directly).
+          final reusedColumns = [
+            MzColumn(
+              id: 'w',
+              width: const MzColumnWidth.fixed(160),
+              noteOf: (r) => r == 0 ? note : null,
+              tooltip: (r) => r == 0 ? tip : null,
+              enabledOf: (r) => r != 0 || enabled,
+              cellFormat: (r) => r == 0 ? cellStyle : null,
+              editor: (_, _, _) => const SizedBox.shrink(),
+              cellBuilder: (context, cell) {
+                if (cell.row == 0) {
+                  observedTextStyle = DefaultTextStyle.of(context).style;
+                }
+                return SizedBox(
+                  width: 40,
+                  height: 20,
+                  child: Text('cell ${cell.row}'),
+                );
+              },
+            ),
+          ];
+          var tableStyle = MzTableStyle(
+            column: (id) =>
+                id == 'w' ? MzColumnStyle(highlighted: colHighlighted) : null,
+          );
+          late StateSetter rebuild;
+
+          await pumpApp(
+            tester,
+            StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return MzTableTheme(
+                  data: const MzTableThemeData(
+                    dataRowHeight: 48,
+                    cellTheme: MzTableCellThemeData(
+                      noteMarkerColor: noteColor,
+                      editableCellStyle: MzCellStyle(
+                        border: WidgetStatePropertyAll(
+                          Border.fromBorderSide(
+                            BorderSide(color: editBorder, width: 2),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  child: MzTable.builder(
+                    rowCount: 2,
+                    rowKey: (i) => i,
+                    itemExtent: 48,
+                    columns: reusedColumns,
+                    style: tableStyle,
+                    tooltips: const MzCellTooltips(),
+                    editing: MzTableEditing(onEdit: (_) {}),
+                  ),
+                );
+              },
+            ),
+          );
+
+          RenderMzTableRow row0() => renderRow(tester, dataRow(0));
+          SemanticsNode cellSem0() {
+            final r = row0().debugSemantics!;
+            late SemanticsNode found;
+            r.visitChildren((c) {
+              found = c;
+              return false;
+            });
+            return found;
+          }
+
+          // Initial state: note marker, tooltip/note semantics, enabled editable
+          // chrome, bg1, padding(4), centerLeft, base text1 color.
+          expect(row0(), paints..path(color: noteColor));
+          expect(row0(), paints..rect(color: bg1));
+          expect(
+            row0().isEditableCell(row0().windowCells.single),
+            isTrue,
+          );
+          expect(cellSem0().hint, contains('Initial note'));
+          expect(cellSem0().hint, contains('Initial tip'));
+          expect(observedTextStyle?.color, text1);
+          final child0 = row0().windowCells.single.child!;
+          expect(
+            (child0.parentData! as MzCellParentData).offset,
+            const Offset(4, 4),
+          );
+          final leftBefore = tester.getTopLeft(find.text('cell 0')).dx;
+
+          // Rebuild with SAME reusedColumns and SAME tableStyle instance:
+          // update note, tooltip, enabled -> false, cellFormat (bg2,
+          // padding 10, centerRight, text2), and columnStyle.highlighted.
+          rebuild(() {
+            note = 'Updated note';
+            tip = 'Updated tip';
+            enabled = false;
+            colHighlighted = true;
+            cellStyle = makeCellStyle(
+              bg: bg2,
+              padding: const EdgeInsets.all(10),
+              alignment: Alignment.centerRight,
+              baseTextColor: text2,
+            );
+          });
+          await tester.pump();
+
+          expect(row0(), paints..path(color: noteColor));
+          expect(
+            row0(),
+            paints
+              ..rect() // column highlight behind cell background
+              ..rect(color: bg2),
+          );
+          expect(
+            row0().isEditableCell(row0().windowCells.single),
+            isFalse,
+          );
+          expect(cellSem0().hint, contains('Updated note'));
+          expect(cellSem0().hint, contains('Updated tip'));
+          expect(cellSem0().hint, isNot(contains('Initial note')));
+          expect(observedTextStyle?.color, hlColor);
+          expect(
+            (row0().windowCells.single.child!.parentData! as MzCellParentData)
+                .offset,
+            const Offset(10, 10),
+          );
+          expect(
+            tester.getTopLeft(find.text('cell 0')).dx,
+            greaterThan(leftBefore),
+          );
+
+          // Removing note (null and empty string) clears cell.note cleanly.
+          rebuild(() {
+            note = null;
+            tip = null;
+          });
+          await tester.pump();
+          expect(row0().windowCells.single.note, isNull);
+          expect(row0(), isNot(paints..path(color: noteColor)));
+          expect(cellSem0().hint, isNot(contains('Updated note')));
+          expect(cellSem0().hint, isNot(contains('Updated tip')));
+
+          // Re-adding a note then clearing via empty string also clears
+          // cell.note even after a full layout (covering _showText).
+          rebuild(() => note = 'Temp note');
+          await tester.pump();
+          expect(row0().windowCells.single.note, 'Temp note');
+          rebuild(() {
+            note = '';
+            // New MzTableStyle identity toggling columnHighlighted -> false
+            // exercises _updateStyle() DefaultTextStyle refresh.
+            colHighlighted = false;
+            tableStyle = MzTableStyle(
+              column: (id) =>
+                  id == 'w' ? MzColumnStyle(highlighted: colHighlighted) : null,
+            );
+          });
+          await tester.pump();
+          expect(row0().windowCells.single.note, isNull);
+          expect(row0(), isNot(paints..path(color: noteColor)));
+          expect(observedTextStyle?.color, text2);
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'R7-4: silent focus handoff on row delete and rowKey swap updates '
+      'rowTextStyle, cellBuilder MzCellStyle.textStyle, and semantics',
+      (tester) async {
+        const restRowColor = Color(0xff111827);
+        const focusRowColor = Color(0xff1d4ed8);
+        const restCellColor = Color(0xff374151);
+        const focusCellColor = Color(0xffbe185d);
+        final controller = MzTableController();
+        addTearDown(controller.dispose);
+        final semantics = tester.ensureSemantics();
+        try {
+          // Part 1: with rowTextStyle (painted + cellBuilder) AND cellBuilder
+          // state-dependent MzCellStyle.textStyle.
+          var keys = ['r0', 'r1', 'r2'];
+          late StateSetter rebuild;
+          await pumpApp(
+            tester,
+            StatefulBuilder(
+              builder: (_, setState) {
+                rebuild = setState;
+                return MzTableTheme(
+                  data: const MzTableThemeData(
+                    rowTextStyle: WidgetStateProperty.fromMap({
+                      WidgetState.focused: TextStyle(color: focusRowColor),
+                      WidgetState.any: TextStyle(color: restRowColor),
+                    }),
+                  ),
+                  child: MzTable.builder(
+                    rowCount: keys.length,
+                    rowKey: (i) => keys[i],
+                    controller: controller,
+                    navigation: const MzTableNavigation.rows(),
+                    columns: [
+                      MzColumn(
+                        id: 'p',
+                        title: 'P',
+                        width: const MzColumnWidth.fixed(100),
+                        text: (i) => 'P${keys[i]}',
+                      ),
+                      MzColumn(
+                        id: 'w',
+                        title: 'W',
+                        width: const MzColumnWidth.fixed(100),
+                        cellBuilder: (_, v) => Text('W${v.rowKey}'),
+                      ),
+                      MzColumn(
+                        id: 'c',
+                        title: 'C',
+                        width: const MzColumnWidth.fixed(100),
+                        cellStyle: const MzCellStyle(
+                          textStyle: WidgetStateProperty.fromMap({
+                            WidgetState.focused: TextStyle(
+                              color: focusCellColor,
+                            ),
+                            WidgetState.any: TextStyle(color: restCellColor),
+                          }),
+                        ),
+                        cellBuilder: (_, v) => Text('C${v.rowKey}'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          );
+
+          // Tap row 0 and move keyboard focus down to row 2 ('r2').
+          await tester.tap(find.text('Wr0'));
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+
+          expect(renderRow(tester, dataRow(2)).debugRowFocused, isTrue);
+          expect(renderRow(tester, dataRow(1)).debugRowFocused, isFalse);
+          expect(
+            renderRow(tester, dataRow(1)).debugTextStyles['p']?.color,
+            restRowColor,
+          );
+          expect(
+            DefaultTextStyle.of(tester.element(find.text('Wr1'))).style.color,
+            restRowColor,
+          );
+          expect(
+            DefaultTextStyle.of(tester.element(find.text('Cr1'))).style.color,
+            restCellColor,
+          );
+          expect(
+            renderRow(
+              tester,
+              dataRow(1),
+            ).debugSemantics!.flagsCollection.isFocused,
+            isNot(Tristate.isTrue),
+          );
+
+          // Delete focused row 2: handsFocusOn hands focus silently to row 1.
+          rebuild(() => keys = ['r0', 'r1']);
+          await tester.pump();
+
+          final row1 = renderRow(tester, dataRow(1));
+          expect(row1.debugRowFocused, isTrue);
+          expect(row1.debugTextStyles['p']?.color, focusRowColor);
+          expect(row1.windowCells.first.textStyle?.color, focusRowColor);
+          expect(
+            DefaultTextStyle.of(tester.element(find.text('Wr1'))).style.color,
+            focusRowColor,
+          );
+          expect(
+            DefaultTextStyle.of(tester.element(find.text('Cr1'))).style.color,
+            focusCellColor,
+          );
+          expect(
+            row1.debugSemantics!.flagsCollection.isFocused,
+            Tristate.isTrue,
+          );
+
+          // Part 2: without rowTextStyle, only MzCellStyle.textStyle on painted
+          // + cellBuilder columns; plus sibling rowKey swap (f & _fSig != 0).
+          final controller2 = MzTableController();
+          addTearDown(controller2.dispose);
+          var keys2 = ['a0', 'a1', 'a2'];
+          late StateSetter rebuild2;
+          const focusCellStyle = MzCellStyle(
+            textStyle: WidgetStateProperty.fromMap({
+              WidgetState.focused: TextStyle(color: focusCellColor),
+              WidgetState.any: TextStyle(color: restCellColor),
+            }),
+          );
+          await pumpApp(
+            tester,
+            StatefulBuilder(
+              builder: (_, setState) {
+                rebuild2 = setState;
+                return MzTable.builder(
+                  rowCount: keys2.length,
+                  rowKey: (i) => keys2[i],
+                  controller: controller2,
+                  navigation: const MzTableNavigation.rows(),
+                  columns: [
+                    MzColumn(
+                      id: 'p',
+                      title: 'P',
+                      width: const MzColumnWidth.fixed(100),
+                      cellStyle: focusCellStyle,
+                      text: (i) => 'P${keys2[i]}',
+                    ),
+                    MzColumn(
+                      id: 'c',
+                      title: 'C',
+                      width: const MzColumnWidth.fixed(100),
+                      cellStyle: focusCellStyle,
+                      cellBuilder: (_, v) => Text('C${v.rowKey}'),
+                    ),
+                  ],
+                );
+              },
+            ),
+          );
+
+          await tester.tap(find.text('Ca0'));
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+          expect(renderRow(tester, dataRow(2)).debugRowFocused, isTrue);
+
+          // Delete row 2: focus hands silently to row 1 via _updateCursorMarks.
+          rebuild2(() => keys2 = ['a0', 'a1']);
+          await tester.pump();
+          final row1NoRowStyle = renderRow(tester, dataRow(1));
+          expect(row1NoRowStyle.debugRowFocused, isTrue);
+          expect(
+            row1NoRowStyle.windowCells.first.textStyle?.color,
+            focusCellColor,
+          );
+          expect(
+            DefaultTextStyle.of(tester.element(find.text('Ca1'))).style.color,
+            focusCellColor,
+          );
+          expect(
+            row1NoRowStyle.debugSemantics!.flagsCollection.isFocused,
+            Tristate.isTrue,
+          );
+
+          // Swap row keys with same rowCount (same cursorMarks, f & _fSig):
+          // row 0 gets 'a1' (focused) and row 1 gets 'a0' (unfocused).
+          rebuild2(() => keys2 = ['a1', 'a0']);
+          await tester.pump();
+          expect(renderRow(tester, dataRow(0)).debugRowFocused, isTrue);
+          expect(
+            renderRow(tester, dataRow(0)).windowCells.first.textStyle?.color,
+            focusCellColor,
+          );
+          expect(
+            DefaultTextStyle.of(tester.element(find.text('Ca1'))).style.color,
+            focusCellColor,
+          );
+          expect(
+            renderRow(
+              tester,
+              dataRow(0),
+            ).debugSemantics!.flagsCollection.isFocused,
+            Tristate.isTrue,
+          );
+          expect(renderRow(tester, dataRow(1)).debugRowFocused, isFalse);
+          expect(
+            renderRow(tester, dataRow(1)).windowCells.first.textStyle?.color,
+            restCellColor,
+          );
+          expect(
+            DefaultTextStyle.of(tester.element(find.text('Ca0'))).style.color,
+            restCellColor,
+          );
+          expect(
+            renderRow(
+              tester,
+              dataRow(1),
+            ).debugSemantics!.flagsCollection.isFocused,
+            isNot(Tristate.isTrue),
+          );
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'R7-5: hover updates rowTextStyle and cellBuilder MzCellStyle.textStyle, '
+      'recovers cleanly after layout-during-hover + exit, and keeps 0 builds '
+      'and 0 layouts without hover text styles',
+      (tester) async {
+        const restRowColor = Color(0xff111827);
+        const hoverRowColor = Color(0xff2563eb);
+        const restCellColor = Color(0xff374151);
+        const hoverCellColor = Color(0xffdc2626);
+
+        // Part 1: hover-dependent rowTextStyle (color-only) + cellBuilder
+        // MzCellStyle.textStyle + layout during hover + exit.
+        await pumpApp(
+          tester,
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 440,
+              height: 240,
+              child: MzTableTheme(
+                data: const MzTableThemeData(
+                  headerTheme: MzTableRowThemeData(height: 40),
+                  dataRowHeight: 40,
+                  rowTextStyle: WidgetStateProperty.fromMap({
+                    WidgetState.hovered: TextStyle(color: hoverRowColor),
+                    WidgetState.any: TextStyle(color: restRowColor),
+                  }),
+                ),
+                child: MzTable.builder(
+                  rowCount: 3,
+                  rowKey: (i) => 'r$i',
+                  columns: [
+                    MzColumn(
+                      id: 'p',
+                      title: 'P',
+                      width: const MzColumnWidth.fixed(100),
+                      text: (i) => 'P$i',
+                    ),
+                    MzColumn(
+                      id: 'w',
+                      title: 'W',
+                      width: const MzColumnWidth.fixed(100),
+                      cellBuilder: (_, v) => Text('W${v.row}'),
+                    ),
+                    MzColumn(
+                      id: 'c',
+                      title: 'C',
+                      width: const MzColumnWidth.fixed(100),
+                      cellStyle: const MzCellStyle(
+                        textStyle: WidgetStateProperty.fromMap({
+                          WidgetState.hovered: TextStyle(color: hoverCellColor),
+                          WidgetState.any: TextStyle(color: restCellColor),
+                        }),
+                      ),
+                      cellBuilder: (_, v) => Text('C${v.row}'),
+                    ),
+                    MzColumn(
+                      id: 'pc',
+                      title: 'PC',
+                      width: const MzColumnWidth.fixed(100),
+                      cellStyle: const MzCellStyle(
+                        textStyle: WidgetStateProperty.fromMap({
+                          WidgetState.hovered: TextStyle(color: hoverCellColor),
+                          WidgetState.any: TextStyle(color: restCellColor),
+                        }),
+                      ),
+                      text: (i) => 'PC$i',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final row0 = renderRow(tester, dataRow(0));
+        expect(row0.baseTextStyle.color, restRowColor);
+        expect(row0.windowCells[0].textStyle?.color, restRowColor);
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('W0'))).style.color,
+          restRowColor,
+        );
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('C0'))).style.color,
+          restCellColor,
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(500, 500));
+        await tester.pump();
+
+        // Hover row 0, column 'c' (x=250, y=60): color-only rowTextStyle
+        // updates painted + cellBuilder WITHOUT laying out the row!
+        final c = RowCounters(tableRows);
+        await c.record(() async {
+          await mouse.moveTo(const Offset(250, 60));
+          await tester.pump();
+        });
+        expect(c.layouts, 0);
+        expect(row0.baseTextStyle.color, hoverRowColor);
+        expect(row0.windowCells[0].textStyle?.color, hoverRowColor);
+        expect(row0.debugTextStyles['p']?.color, hoverRowColor);
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('W0'))).style.color,
+          hoverRowColor,
+        );
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('C0'))).style.color,
+          hoverCellColor,
+        );
+        expect(row0.debugTextStyles['pc']?.color, restCellColor);
+
+        // Move horizontally to col 'pc' (x=350, y=60): 'c' reverts to
+        // restCellColor, 'pc' turns hoverCellColor.
+        await mouse.moveTo(const Offset(350, 60));
+        await tester.pump();
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('C0'))).style.color,
+          restCellColor,
+        );
+        expect(row0.debugTextStyles['pc']?.color, hoverCellColor);
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('W0'))).style.color,
+          hoverRowColor,
+        );
+
+        // Trigger a full layout WHILE hovering row 0, then exit pointer:
+        // resting text colors must be restored (NOT permanently stuck hovered).
+        row0.markNeedsLayout();
+        await tester.pump();
+        expect(row0.laidOutStates.contains(WidgetState.hovered), isTrue);
+
+        await mouse.moveTo(const Offset(500, 500));
+        await tester.pump();
+        expect(row0.laidOutStates.contains(WidgetState.hovered), isFalse);
+        expect(row0.baseTextStyle.color, restRowColor);
+        expect(row0.windowCells[0].textStyle?.color, restRowColor);
+        expect(row0.debugTextStyles['p']?.color, restRowColor);
+        expect(row0.debugTextStyles['pc']?.color, restCellColor);
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('W0'))).style.color,
+          restRowColor,
+        );
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('C0'))).style.color,
+          restCellColor,
+        );
+
+        // Part 2: font-metric-changing hover rowTextStyle triggers relayout on
+        // hover enter and restores cleanly on exit.
+        await pumpApp(
+          tester,
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              height: 200,
+              child: MzTableTheme(
+                data: const MzTableThemeData(
+                  headerTheme: MzTableRowThemeData(height: 40),
+                  dataRowHeight: 40,
+                  rowTextStyle: WidgetStateProperty.fromMap({
+                    WidgetState.hovered: TextStyle(
+                      fontSize: 20,
+                      color: hoverRowColor,
+                    ),
+                    WidgetState.any: TextStyle(
+                      fontSize: 14,
+                      color: restRowColor,
+                    ),
+                  }),
+                ),
+                child: MzTable.builder(
+                  rowCount: 2,
+                  columns: [
+                    MzColumn(
+                      id: 'p',
+                      title: 'P',
+                      width: const MzColumnWidth.fixed(120),
+                      text: (i) => 'M$i',
+                    ),
+                    MzColumn(
+                      id: 'w',
+                      title: 'W',
+                      width: const MzColumnWidth.fixed(120),
+                      cellBuilder: (_, v) => Text('MW${v.row}'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        final metricRow = renderRow(tester, dataRow(0));
+        expect(metricRow.baseTextStyle.fontSize, 14);
+        await mouse.moveTo(const Offset(60, 60));
+        await tester.pump();
+        expect(metricRow.baseTextStyle.fontSize, 20);
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('MW0'))).style.fontSize,
+          20,
+        );
+        await mouse.moveTo(const Offset(500, 500));
+        await tester.pump();
+        expect(metricRow.baseTextStyle.fontSize, 14);
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('MW0'))).style.fontSize,
+          14,
+        );
+
+        // Part 3: no rowTextStyle, only hover-dependent MzCellStyle.textStyle
+        // on painted + cellBuilder columns; layout-during-hover + exit
+        // restores cleanly.
+        const cellHoverOnly = MzCellStyle(
+          textStyle: WidgetStateProperty.fromMap({
+            WidgetState.hovered: TextStyle(color: hoverCellColor),
+            WidgetState.any: TextStyle(color: restCellColor),
+          }),
+        );
+        await pumpApp(
+          tester,
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              height: 200,
+              child: MzTableTheme(
+                data: const MzTableThemeData(
+                  headerTheme: MzTableRowThemeData(height: 40),
+                  dataRowHeight: 40,
+                ),
+                child: MzTable.builder(
+                  rowCount: 2,
+                  columns: [
+                    MzColumn(
+                      id: 'p',
+                      title: 'P',
+                      width: const MzColumnWidth.fixed(120),
+                      cellStyle: cellHoverOnly,
+                      text: (i) => 'CP$i',
+                    ),
+                    MzColumn(
+                      id: 'w',
+                      title: 'W',
+                      width: const MzColumnWidth.fixed(120),
+                      cellStyle: cellHoverOnly,
+                      cellBuilder: (_, v) => Text('CW${v.row}'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        final cellOnlyRow = renderRow(tester, dataRow(0));
+        await mouse.moveTo(const Offset(180, 60));
+        await tester.pump();
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('CW0'))).style.color,
+          hoverCellColor,
+        );
+        cellOnlyRow.markNeedsLayout();
+        await tester.pump();
+        await mouse.moveTo(const Offset(500, 500));
+        await tester.pump();
+        expect(
+          cellOnlyRow.laidOutStates.contains(WidgetState.hovered),
+          isFalse,
+        );
+        expect(cellOnlyRow.windowCells[0].textStyle?.color, restCellColor);
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('CW0'))).style.color,
+          restCellColor,
+        );
+
+        // Part 4: no hover-dependent text styles (painted + widget column +
+        // hover rowDecoration overlay) -> 0 builds & 0 layouts on hover.
+        await pumpApp(
+          tester,
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              height: 200,
+              child: MzTableTheme(
+                data: const MzTableThemeData(
+                  headerTheme: MzTableRowThemeData(height: 40),
+                  dataRowHeight: 40,
+                  rowDecoration: WidgetStateProperty.fromMap({
+                    WidgetState.hovered: MzRowDecoration(
+                      color: Color(0x14000000),
+                    ),
+                  }),
+                ),
+                child: MzTable.builder(
+                  rowCount: 3,
+                  columns: [
+                    MzColumn(
+                      id: 'p',
+                      title: 'P',
+                      width: const MzColumnWidth.fixed(120),
+                      text: (i) => 'Plain$i',
+                    ),
+                    MzColumn(
+                      id: 'w',
+                      title: 'W',
+                      width: const MzColumnWidth.fixed(120),
+                      cellBuilder: (_, v) => Text('PW${v.row}'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        final cost = RowCounters(tableRows);
+        await cost.record(() async {
+          await mouse.moveTo(const Offset(60, 60));
+          await tester.pump();
+          await mouse.moveTo(const Offset(180, 60));
+          await tester.pump();
+          await mouse.moveTo(const Offset(60, 100));
+          await tester.pump();
+          await mouse.moveTo(const Offset(500, 500));
+          await tester.pump();
+        });
+        expect(cost.buildCount, 0);
+        expect(cost.layouts, 0);
       },
     );
   });

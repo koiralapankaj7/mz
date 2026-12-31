@@ -188,23 +188,11 @@ class MzSliverElement extends RenderObjectElement
       return false;
     }
     if (inputs.reuseKey != (hasPool ? reuseKeyAt(index) : null)) return false;
-    ensureItemRead(index);
     // The same row at the same index: its wrappers read only its kind and
     // declared extent.
     return renderObject.kindOf(index) == inputs.itemKind &&
         renderObject.index.declaredExtentAt(index) == inputs.extent &&
         _reorderKeeps(index);
-  }
-
-  /// Reads [index] into `renderObject.compiledIndex` if still unread.
-  void ensureItemRead(int index) {
-    final compiled = renderObject.compiledIndex;
-    if (compiled.hasUnread &&
-        index >= 0 &&
-        index < renderObject.itemCount &&
-        !compiled.isRead(index)) {
-      renderObject.readItems(index, index);
-    }
   }
 
   // Whether the reorder wrapper of the item at [index], which a data
@@ -431,20 +419,6 @@ class MzSliverElement extends RenderObjectElement
     _reusingContent = true;
     try {
       final keys = _childElements.keys.toList(growable: false);
-      if (renderObject.compiledIndex.hasUnread && keys.isNotEmpty) {
-        final count = widget.data.childCount;
-        var start = -1;
-        var end = -1;
-        for (final i in keys) {
-          if (i >= count || (lazy && _moved(i))) continue;
-          if (start < 0 || i > end + 1) {
-            if (start >= 0) renderObject.readItems(start, end);
-            start = i;
-          }
-          end = i;
-        }
-        if (start >= 0) renderObject.readItems(start, end);
-      }
       final freshlyMounted = _focusMounted;
       for (final index in keys) {
         if (freshlyMounted?.contains(index) ?? false) continue;
@@ -674,9 +648,7 @@ class MzSliverElement extends RenderObjectElement
         }
         removeChild(index);
       }
-      for (final index in promotions) {
-        _promote(index);
-      }
+      promotions.forEach(_promote);
       for (final index in builds) {
         final child = _childElements[index];
         if (child == null) {
@@ -741,16 +713,14 @@ class MzSliverElement extends RenderObjectElement
   ///
   /// Wraps the item's built widget in the standard stack of conditional
   /// decorators, innermost first:
-  ///   * the item's content, built by the [MzReorderableItem] below
+  ///   * the item's content, built by the [MzItemRow] below
   ///     (its context); under pacing, a [MzFillIn] while the item shows
   ///     its placeholder.
   ///   * `FocusTraversalOrder` (with [MzSliverFocus.addTraversalOrders]).
-  ///   * [MzReorderableItem], whether or not the list reorders (inert
-  ///     while it does not): it follows the list's reorder controller,
-  ///     builds the content and has one render object, which is the
-  ///     item's reorder box, its semantic index
-  ///     ([MzSliver.addSemanticIndexes]) and its repaint boundary
-  ///     ([MzSliver.addRepaintBoundaries]).
+  ///   * [MzItemRow], carrying keep-alive handling, semantic index
+  ///     ([MzSliver.addSemanticIndexes]), repaint boundary
+  ///     ([MzSliver.addRepaintBoundaries]), and lazy reorder state when
+  ///     the list reorders.
   ///   * `AutomaticKeepAlive` (opt-in via
   ///     [MzSliver.addAutomaticKeepAlives]).
   ///   * outermost, the wrappers that follow whether the row is parked
@@ -796,18 +766,20 @@ class MzSliverElement extends RenderObjectElement
         ? widget.list.semanticIndexCallback
         : null;
     final offset = widget.list.semanticIndexOffset;
-    final semanticIndexOf = callback == null
-        ? null
-        : (Widget built) => switch (callback(built, index)) {
-            final int local => local + offset,
-            null => null,
-          };
+    final MzSemanticIndexOf? semanticIndexOf;
+    if (callback == null) {
+      semanticIndexOf = null;
+    } else {
+      semanticIndexOf = (built) => switch (callback(built, index)) {
+        final local? => local + offset,
+        null => null,
+      };
+    }
 
     Widget content(BuildContext context) => current.parked || current.stale
         ? current.content?.widget ?? const SizedBox.shrink()
         : _buildContent(context, index, current);
 
-    ensureItemRead(index);
     final itemKind = renderObject.kindOf(index);
     final Widget Function({required bool parked})? rowOf;
     final Widget rowWidget;
@@ -820,6 +792,16 @@ class MzSliverElement extends RenderObjectElement
         semanticIndexOf,
         parked: false,
       );
+    } else if (deferred == null && widget.reorderEngine == null) {
+      final shown = _buildRow(
+        content,
+        itemKind,
+        index,
+        semanticIndexOf,
+        parked: false,
+      );
+      rowOf = ({required parked}) => shown;
+      rowWidget = shown;
     } else {
       final placeholder = widget.list.pacing?.placeholderBuilder;
       rowOf = _rowOf(
@@ -830,7 +812,7 @@ class MzSliverElement extends RenderObjectElement
         ready: deferred,
         timed: timed,
         placeholder: placeholder == null
-            ? (_) => const SizedBox.shrink()
+            ? _shrinkPlaceholder
             : (c) => current.parked
                   ? const SizedBox.shrink()
                   : placeholder(c, index),
@@ -892,6 +874,7 @@ class MzSliverElement extends RenderObjectElement
       }
     }
     if (oldChild != null && !identical(oldChild, newChild)) {
+      rowFocus.forget(oldChild);
       rows.remove(oldChild);
     }
     if (reusedFrom != null) {
@@ -911,8 +894,8 @@ class MzSliverElement extends RenderObjectElement
       widget.list.pacing != null ||
       widget.list.itemReuse != null;
 
-  // Builds the row of item [index] ([MzItemRow], or [MzReorderableItem]
-  // in a list with [MzSliver.reorder]), parked or not, around [builder].
+  // Builds the row of item [index] ([MzItemRow]), parked or not, around
+  // [builder].
   Widget _buildRow(
     WidgetBuilder builder,
     MzSliverItemKind itemKind,
@@ -920,34 +903,27 @@ class MzSliverElement extends RenderObjectElement
     MzSemanticIndexOf? semanticIndexOf, {
     required bool parked,
   }) {
-    final engine = widget.reorderEngine;
     final semanticIndex = widget.list.addSemanticIndexes
         ? index + widget.list.semanticIndexOffset
         : null;
     final focusOrder = widget.list.focus.addTraversalOrders
         ? NumericFocusOrder(index.toDouble())
         : null;
-    return engine == null
-        ? MzItemRow(
-            builder: builder,
-            repaintBoundary: widget.list.addRepaintBoundaries,
-            semanticIndex: semanticIndex,
-            semanticIndexOf: semanticIndexOf,
-            focusOrder: focusOrder,
-          )
-        : MzReorderableItem(
-            key: null,
-            index: index,
-            kind: itemKind,
-            engine: engine,
-            parked: parked,
-            repaintBoundary: widget.list.addRepaintBoundaries,
-            semanticIndex: semanticIndex,
-            semanticIndexOf: semanticIndexOf,
-            focusOrder: focusOrder,
-            builder: builder,
-          );
+    return MzItemRow(
+      index: index,
+      kind: itemKind,
+      engine: widget.reorderEngine,
+      parked: parked,
+      builder: builder,
+      repaintBoundary: widget.list.addRepaintBoundaries,
+      keepAlive: widget.list.addAutomaticKeepAlives,
+      semanticIndex: semanticIndex,
+      semanticIndexOf: semanticIndexOf,
+      focusOrder: focusOrder,
+    );
   }
+
+  static Widget _shrinkPlaceholder(BuildContext _) => const SizedBox.shrink();
 
   // With [ready] (a row that mount pacing gave a placeholder), the row
   // sits in a [MzFillIn] that builds it around [placeholder] until
@@ -994,24 +970,10 @@ class MzSliverElement extends RenderObjectElement
   /// as a kept-alive child does.
   Widget wrapItem(Widget row, {bool parked = false, Object? reuseKey}) {
     final key = reuseKey == null ? null : MzReuseKey(reuseKey);
-    final ticker = _wrapsTickerModes;
-    // Key AutomaticKeepAlive on the wrapper shape (repaint boundary + reorder
-    // engine presence) so toggling either remounts AutomaticKeepAlive with
-    // the row's root RenderObject instead of applying KeepAlive parent data
-    // to a deactivated RenderObjectElement.
-    final wrapped = widget.list.addAutomaticKeepAlives
-        ? AutomaticKeepAlive(
-            key: ValueKey<Object>((
-              ticker ? null : key,
-              widget.list.addRepaintBoundaries,
-              widget.reorderEngine != null,
-            )),
-            child: row,
-          )
-        : row;
-    return ticker
-        ? TickerMode(key: key, enabled: !parked, child: wrapped)
-        : wrapped;
+    if (_wrapsTickerModes) {
+      return TickerMode(key: key, enabled: !parked, child: row);
+    }
+    return key == null ? row : KeyedSubtree(key: key, child: row);
   }
 
   /// The index of [child] when it is a mounted row of this list, else

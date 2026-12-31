@@ -1,12 +1,15 @@
 import 'dart:async' show Timer;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart' show SemanticsValidationResult;
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSemanticsAnnotation;
 import 'package:mz_table/src/columns/mz_column_type.dart' show MzColumnType;
 import 'package:mz_table/src/filtering/mz_plain_filter_inputs.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
@@ -16,7 +19,7 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 //
 // A typed box (text, number, date) that reports its text after a pause,
 // plus pure-widgets set and boolean filter boxes; the Material looks
-// (stage 7) wrap the typed box and can replace the set and boolean boxes.
+// wrap the typed box and can replace the set and boolean boxes.
 
 /// How long a typed box waits after the last key before it reports.
 const Duration kMzFilterTypingDelay = Duration(milliseconds: 250);
@@ -58,9 +61,19 @@ class MzFilterDraft extends TextEditingController {
     });
   }
 
+  /// Whether a debounced filter update is currently pending.
+  bool get waiting => _wait != null;
+
   void stopWaiting() {
     _wait?.cancel();
     _wait = null;
+  }
+
+  /// Drops an unreported debounced draft so reopening the filter box reflects
+  /// the filter currently in force rather than stale unapplied text.
+  void dropUnreported() {
+    typed = false;
+    _seen = null;
   }
 
   bool _silent = false;
@@ -87,7 +100,10 @@ class MzFilterDraft extends TextEditingController {
     if (text == input) return false;
     final prev = _silent;
     _silent = silent;
-    text = input;
+    value = TextEditingValue(
+      text: input,
+      selection: TextSelection.collapsed(offset: input.length),
+    );
     _silent = prev;
     return true;
   }
@@ -97,15 +113,20 @@ class MzFilterDraft extends TextEditingController {
 /// date columns over [c]'s draft, and pure-widgets token-styled boxes for
 /// set and boolean columns.
 @internal
-Widget? mzPlainFilterField(MzColumnFilterField field, MzTableController c) =>
-    switch (field.kind) {
-      .text ||
-      .number ||
-      .date => MzTypedFilterBox(field: field, controller: c),
-      .set => MzPlainSetFilterBox(field: field),
-      .boolean => MzPlainBooleanFilterBox(field: field),
-      .none => null,
-    };
+Widget? mzPlainFilterField(
+  MzColumnFilterField field,
+  MzTableController c, {
+  bool applySemantics = true,
+}) => switch (field.kind) {
+  .text || .number || .date => MzTypedFilterBox(
+    field: field,
+    controller: c,
+    applySemantics: applySemantics,
+  ),
+  .set => MzPlainSetFilterBox(field: field),
+  .boolean => MzPlainBooleanFilterBox(field: field),
+  .none => null,
+};
 
 /// A typed filter box: reports its text [kMzFilterTypingDelay] after the
 /// last key (at once on Enter).
@@ -130,6 +151,7 @@ class MzTypedFilterBox extends StatefulWidget {
     this.delay = kMzFilterTypingDelay,
     this.autofocus = false,
     this.onSubmitted,
+    this.applySemantics = true,
   });
 
   /// The column's box.
@@ -148,6 +170,10 @@ class MzTypedFilterBox extends StatefulWidget {
 
   /// Callback called on Enter, after the box reported its text.
   final VoidCallback? onSubmitted;
+
+  /// Whether this box overlays [MzTableFilterFieldTarget] semantics itself
+  /// (`false` when already wrapped by `MzFilterRow`).
+  final bool applySemantics;
 
   @override
   State<MzTypedFilterBox> createState() => _MzTypedFilterBoxState();
@@ -227,6 +253,9 @@ class _MzTypedFilterBoxState extends State<MzTypedFilterBox> {
       old.dispose();
     } else if (_draft.follow(_input, silent: true)) {
       _kept = null;
+      _editableKey.currentState
+        ?..beginBatchEdit()
+        ..endBatchEdit();
     }
   }
 
@@ -313,10 +342,32 @@ class _MzTypedFilterBoxState extends State<MzTypedFilterBox> {
         ),
       );
     }
-    return Semantics(
-      label: field.label,
-      hint: field.invalid ? strings.invalidFilter : null,
-      validationResult: field.invalid ? .invalid : .none,
+    final dir = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final invalidHint = field.invalid ? strings.invalidFilter : null;
+    final validation = field.invalid
+        ? SemanticsValidationResult.invalid
+        : SemanticsValidationResult.none;
+    final resolver = widget.applySemantics
+        ? MzTableSemantics.maybeOf(context)
+        : null;
+    final scopeId = widget.applySemantics
+        ? MzTableSemantics.scopeIdOf(context)
+        : null;
+    return MzSemanticsAnnotation<MzTableSemanticTarget>(
+      resolver: resolver,
+      target: MzTableFilterFieldTarget(
+        scopeId: scopeId,
+        columnId: field.column.id,
+      ),
+      baseSignature: (field.label, invalidHint, validation, dir),
+      textDirection: dir,
+      describeBase: (config) {
+        config
+          ..label = field.label
+          ..textDirection = dir
+          ..validationResult = validation;
+        if (invalidHint != null) config.hint = invalidHint;
+      },
       child: Container(
         alignment: .center,
         padding: .symmetric(horizontal: 8, vertical: slot == null ? 8 : 0),

@@ -1,19 +1,74 @@
-// coverage:ignore-file
-// Fixes require an analysis server context to test, which is not available
-// in unit tests. These are tested through integration tests with the IDE.
-
 /// @docImport 'package:mz_lints/src/rules/dispose_notifier.dart';
 library;
 
 import 'package:analysis_server_plugin/edit/dart/correction_producer.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/nullability_suffix.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
+import 'package:mz_lints/src/utils/class_walk.dart';
+import 'package:mz_lints/src/utils/statement_edits.dart';
+
+/// The lines that dispose what [variable] holds.
+List<String> _disposeLines(VariableDeclaration variable) {
+  final fieldName = variable.name.lexeme;
+  final type = _resolveFieldType(variable);
+  final isNullable = _isNullableField(variable, type);
+
+  if (type is InterfaceType) {
+    if (type.isDartCoreIterable || type.isDartCoreList || type.isDartCoreSet) {
+      final iterable = isNullable ? '$fieldName ?? const []' : fieldName;
+      return [
+        'for (final item in $iterable) {',
+        '  item.dispose();',
+        '}',
+      ];
+    }
+    if (type.isDartCoreMap) {
+      final values = isNullable
+          ? '$fieldName?.values ?? const []'
+          : '$fieldName.values';
+      return [
+        'for (final item in $values) {',
+        '  item.dispose();',
+        '}',
+      ];
+    }
+  }
+
+  final access = isNullable ? '?.' : '.';
+  return ['$fieldName${access}dispose();'];
+}
+
+/// Whether [variable] can hold what somebody else gave the class and may still
+/// use, which `dispose()` must leave alone.
+bool _canBeGiven(VariableDeclaration variable, BlockClassBody classBody) =>
+    ClassWalk.of(classBody).canBeGiven(variable.name.lexeme);
+
+DartType? _resolveFieldType(VariableDeclaration variable) {
+  final element = variable.declaredFragment?.element;
+  if (element is VariableElement) return element.type;
+  return variable.initializer?.staticType;
+}
+
+bool _isNullableField(VariableDeclaration variable, DartType? type) {
+  if (type != null) {
+    return type.nullabilitySuffix == NullabilitySuffix.question;
+  }
+  final parent = variable.parent;
+  if (parent is VariableDeclarationList && parent.type != null) {
+    return parent.type!.question != null;
+  }
+  return false;
+}
+
 /// A quick fix producer that adds a `dispose()` method disposing a
-/// `ChangeNotifier` field.
+/// `ChangeNotifier` or controller field.
 ///
-/// Triggered by [DisposeNotifier] when a used `ChangeNotifier` field belongs
+/// Triggered by [DisposeNotifier] when a used disposable field belongs
 /// to a `State` class that does not yet declare a `dispose()` method.
 ///
 /// Before fix:
@@ -55,59 +110,30 @@ class AddDisposeMethod extends ResolvedCorrectionProducer {
     'Add dispose() method',
   );
 
-  static const _multiFixKind = FixKind(
-    'mz_lints.fix.addDisposeMethod.multi',
-    50,
-    'Add dispose() method everywhere in file',
-  );
-
   /// Creates an [AddDisposeMethod] fix producer.
   AddDisposeMethod({required super.context});
 
   @override
   CorrectionApplicability get applicability =>
-      CorrectionApplicability.acrossSingleFile;
+      CorrectionApplicability.singleLocation;
 
   @override
   FixKind get fixKind => _fixKind;
 
   @override
-  FixKind get multiFixKind => _multiFixKind;
-
-  @override
   Future<void> compute(ChangeBuilder builder) async {
-    // Find the variable declaration
     final node = this.node;
     if (node is! VariableDeclaration) return;
 
-    final fieldName = node.name.lexeme;
+    final classBody =
+        node.thisOrAncestorOfType<ClassDeclaration>()?.body ??
+        node.thisOrAncestorOfType<MixinDeclaration>()?.body;
+    if (classBody is! BlockClassBody || _canBeGiven(node, classBody)) return;
 
-    // Find the containing class
-    final classDeclaration = node.thisOrAncestorOfType<ClassDeclaration>();
-    final classBody = classDeclaration?.body;
-    if (classBody is! BlockClassBody) return;
-
-    // Check if dispose method already exists
-    final hasDispose = classBody.members.any(
-      (m) => m is MethodDeclaration && m.name.lexeme == 'dispose',
-    );
-
-    if (hasDispose) return; // Use AddDisposeCall instead
-
-    // Find the last member to insert after
-    final lastMember = classBody.members.lastOrNull;
-    if (lastMember == null) return;
+    if (disposeOf(classBody) != null) return; // Use AddDisposeCall instead
 
     await builder.addDartFileEdit(file, (builder) {
-      builder.addInsertion(lastMember.end, (builder) {
-        builder.writeln();
-        builder.writeln();
-        builder.writeln('  @override');
-        builder.writeln('  void dispose() {');
-        builder.writeln('    $fieldName.dispose();');
-        builder.writeln('    super.dispose();');
-        builder.write('  }');
-      });
+      builder.addDispose(classBody, _disposeLines(node));
     });
   }
 }
@@ -115,8 +141,10 @@ class AddDisposeMethod extends ResolvedCorrectionProducer {
 /// A quick fix producer that inserts a `.dispose()` call into an existing
 /// `dispose()` method.
 ///
-/// Triggered by [DisposeNotifier] when a used `ChangeNotifier` field is not
+/// Triggered by [DisposeNotifier] when a used disposable field is not
 /// disposed inside a `State` class that already defines `dispose()`.
+/// Supports block-body and arrow-body (`void dispose() => super.dispose();`)
+/// methods, as well as nullable (`_f?.dispose();`) and collection fields.
 ///
 /// Before fix:
 ///
@@ -175,96 +203,21 @@ class AddDisposeCall extends ResolvedCorrectionProducer {
 
   @override
   Future<void> compute(ChangeBuilder builder) async {
-    // Find the variable declaration
     final node = this.node;
     if (node is! VariableDeclaration) return;
 
     _fieldName = node.name.lexeme;
 
-    // Find the containing class
-    final classDeclaration = node.thisOrAncestorOfType<ClassDeclaration>();
-    final classBody = classDeclaration?.body;
-    if (classBody is! BlockClassBody) return;
+    final classBody =
+        node.thisOrAncestorOfType<ClassDeclaration>()?.body ??
+        node.thisOrAncestorOfType<MixinDeclaration>()?.body;
+    if (classBody is! BlockClassBody || _canBeGiven(node, classBody)) return;
 
-    // Find the dispose method
-    MethodDeclaration? disposeMethod;
-    for (final member in classBody.members) {
-      if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
-        disposeMethod = member;
-        break;
-      }
-    }
-
-    if (disposeMethod == null) return; // Use AddDisposeMethod instead
-
-    final body = disposeMethod.body;
-    if (body is! BlockFunctionBody) return;
-
-    final block = body.block;
-
-    // Find super.dispose() call to insert before it
-    ExpressionStatement? superDisposeStatement;
-    for (final statement in block.statements) {
-      if (statement is ExpressionStatement) {
-        final expr = statement.expression;
-        if (expr is MethodInvocation &&
-            expr.methodName.name == 'dispose' &&
-            expr.target is SuperExpression) {
-          superDisposeStatement = statement;
-          break;
-        }
-      }
-    }
+    final dispose = disposeOf(classBody);
+    if (dispose == null) return; // Use AddDisposeMethod instead
 
     await builder.addDartFileEdit(file, (builder) {
-      if (superDisposeStatement != null) {
-        // Insert before super.dispose() - get indent from that line
-        final lineStart = _getLineStart(superDisposeStatement.offset);
-        final indent = unitResult.content.substring(
-          lineStart,
-          superDisposeStatement.offset,
-        );
-        builder.addInsertion(superDisposeStatement.offset, (builder) {
-          builder.write('$_fieldName.dispose();');
-          builder.writeln();
-          builder.write(indent);
-        });
-      } else if (block.statements.isNotEmpty) {
-        // No super.dispose(), insert after last statement
-        final lastStatement = block.statements.last;
-        final lineStart = _getLineStart(lastStatement.offset);
-        final indent = unitResult.content.substring(
-          lineStart,
-          lastStatement.offset,
-        );
-        builder.addInsertion(lastStatement.end, (builder) {
-          builder.writeln();
-          builder.write('$indent$_fieldName.dispose();');
-        });
-      } else {
-        // Empty dispose method, insert before closing brace
-        final lineStart = _getLineStart(block.rightBracket.offset);
-        final braceIndent = unitResult.content.substring(
-          lineStart,
-          block.rightBracket.offset,
-        );
-        // Statement indent is typically brace indent + 2 spaces
-        final stmtIndent = '$braceIndent  ';
-        builder.addInsertion(block.rightBracket.offset, (builder) {
-          builder.write('$stmtIndent$_fieldName.dispose();');
-          builder.writeln();
-        });
-      }
+      builder.addToDispose(dispose, _disposeLines(node), unitResult.content);
     });
-  }
-
-  // Returns the offset of the start of the line containing offset.
-  int _getLineStart(int offset) {
-    final content = unitResult.content;
-    int lineStart = offset;
-    while (lineStart > 0 && content[lineStart - 1] != '\n') {
-      lineStart--;
-    }
-    return lineStart;
   }
 }

@@ -17,6 +17,14 @@ import '../support/table_harness.dart';
 
 const _leaves = [MzColumn(id: 'a'), MzColumn(id: 'b'), MzColumn(id: 'c')];
 
+/// The places [marks] shows selected in [leaves], as the rows read them.
+List<(int, int, int, int)> _rects(
+  MzCursorRangeMarks marks, [
+  List<MzColumn> leaves = _leaves,
+]) => marks.resolveRects(leaves, marks.shownRanges, {
+  for (final (i, column) in leaves.indexed) column.id: i,
+});
+
 void main() {
   late MzCellCursor cursor;
   late MzCellRangeController range;
@@ -44,24 +52,26 @@ void main() {
 
   test('a cell is selected in a range, a column or by itself', () {
     range.setRange(const MzCellRange(1, 'a', 2, 'b'));
-    expect(marks.isSelected(1, _leaves[1], 1, _leaves), isTrue);
-    expect(marks.isSelected(1, _leaves[2], 2, _leaves), isFalse);
-    expect(marks.isSelected(3, _leaves[0], 0, _leaves), isFalse);
-    range.selectColumn('c');
-    expect(marks.isSelected(7, _leaves[2], 2, _leaves), isTrue);
-    range.selectCell(9, 'a');
-    expect(marks.isSelected(9, _leaves[0], 0, _leaves), isTrue);
+    bool selected(int row, int at) =>
+        marks.isSelectedIn(row, at, _leaves, _rects(marks));
+    expect(selected(1, 1), isTrue);
+    expect(selected(1, 2), isFalse);
+    expect(selected(3, 0), isFalse);
+    range.setRanges([...range.ranges, const MzCellRange.column('c')]);
+    expect(selected(7, 2), isTrue);
+    range.startRange(9, 'a', add: true);
+    expect(selected(9, 0), isTrue);
   });
 
   test('the range edges a cell lies on', () {
     range.setRange(const MzCellRange(1, 'a', 3, 'c'));
-    expect(marks.rangeEdgesOf(1, 0, _leaves), (
+    expect(marks.rangeEdgesIn(1, 0, _rects(marks)), (
       top: true,
       bottom: false,
       left: true,
       right: false,
     ));
-    expect(marks.rangeEdgesOf(3, 2, _leaves), (
+    expect(marks.rangeEdgesIn(3, 2, _rects(marks)), (
       top: false,
       bottom: true,
       left: false,
@@ -233,15 +243,16 @@ void main() {
         selection: const MzTableSelection.cells(columns: true),
       ),
     );
-    controller.range.selectColumn('c');
+    controller.range.setRange(const MzCellRange.column('c'));
     await tester.pump();
     final row1 = renderRow(tester, dataRow(1));
     final marks = row1.cursorMarks!;
     final leaves = row1.markLeaves!;
     // Merged cell [b, c] on row 1 (places 1..2) must be both selected and have
     // full left + right edges.
-    expect(marks.isSelected(1, leaves[1], 1, leaves, end: 2), isTrue);
-    final edges = marks.rangeEdgesOf(1, 1, leaves, end: 2);
+    final rects = _rects(marks, leaves);
+    expect(marks.isSelectedIn(1, 1, leaves, rects, end: 2), isTrue);
+    final edges = marks.rangeEdgesIn(1, 1, rects, end: 2);
     expect(edges.left, isTrue);
     expect(edges.right, isTrue);
   });
@@ -429,7 +440,7 @@ void _themeLooks() {
       expect(withHandle.fillHandleFromRects(rects), (3, 1));
       expect(withHandle.isSelectedIn(2, 1, _leaves, rects), isTrue);
       expect(withHandle.isSelectedIn(2, 0, _leaves, rects), isFalse);
-      final edges = withHandle.rangeEdgesIn(1, 1, _leaves, rects);
+      final edges = withHandle.rangeEdgesIn(1, 1, rects);
       expect(edges, (top: true, bottom: false, left: true, right: true));
     },
   );

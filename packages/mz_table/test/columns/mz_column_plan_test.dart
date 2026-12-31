@@ -317,6 +317,65 @@ void _run0() {
       );
       expect(plan.displayLeavesAt(double.infinity), plan.leaves);
     });
+
+    test('dataLeavesAt leaves out row numbers, checkboxes and drag handles, '
+        'and without a width a released pin keeps its place', () {
+      MzColumn column(
+        Object id, {
+        MzColumnPin pin = MzColumnPin.leading,
+      }) => MzColumn(id: id, width: const MzColumnWidth.fixed(100), pin: pin);
+      final plan = MzColumnPlan.previewed(
+        [
+          column(MzRowReordering.handleColumnId),
+          column('box'),
+          MzColumn.rowNumber(id: '#'),
+          column('name', pin: MzColumnPin.none),
+          column('city'),
+          const MzColumn(id: 'secret', hidden: true),
+        ],
+        checkboxColumn: 'box',
+        pinning: const MzTablePinning(
+          budget: MzPinBudget(minBody: MzPinExtent.pixels(200)),
+        ),
+      );
+      List<Object> at(double? width) => [
+        for (final c in plan.dataLeavesAt(width)) c.id,
+      ];
+      expect(at(900), ['city', 'name']);
+      expect(at(400), ['name', 'city']);
+      expect(at(null), ['city', 'name']);
+    });
+
+    test('columnOrderAt has the hidden columns too, a released pin where it '
+        'shows', () {
+      MzColumn column(String id, {MzColumnPin? pin, bool hidden = false}) =>
+          MzColumn(
+            id: id,
+            width: const MzColumnWidth.fixed(100),
+            pin: pin ?? .none,
+            hidden: hidden,
+          );
+      final preview = ValueNotifier<MzColumnPreview?>(null);
+      addTearDown(preview.dispose);
+      final plan = MzColumnPlan.previewed(
+        [
+          column('a', pin: .trailing),
+          column('b', hidden: true),
+          column('c'),
+          column('d', pin: .leading),
+          column('e', pin: .leading),
+          column('f', pin: .leading, hidden: true),
+        ],
+        pinning: const MzTablePinning(
+          budget: MzPinBudget(minBody: MzPinExtent.pixels(200)),
+        ),
+        preview: preview,
+      );
+      expect(plan.columnOrderAt(700), ['d', 'e', 'f', 'b', 'c', 'a']);
+      expect(plan.columnOrderAt(400), ['d', 'f', 'b', 'c', 'e', 'a']);
+      preview.value = const MzColumnPreview(order: ['e', 'd', 'c', 'a']);
+      expect(plan.columnOrderAt(400), ['d', 'f', 'b', 'c', 'e', 'a']);
+    });
   });
 
   group("the app's widths and the previews", () {
@@ -474,7 +533,7 @@ void _planningTests() {
 const _column = Color(0xFF0000FF);
 const _pin = Color(0xFF00FF00);
 const _band = Color(0xFFFF0000);
-const _shot = ValueKey('shot');
+const ValueKey<String> _shot = ValueKey('shot');
 
 MzColumn _leaf(
   String id,
@@ -1320,7 +1379,7 @@ void _run6() {
 // giving up the room (MzColumnResizeReason.restore). Ported from
 // test/legacy/columns/mz_column_plan_test.dart.
 
-const _pin_7 = MzColumnPin.leading;
+const MzColumnPin _pin_7 = MzColumnPin.leading;
 
 const _budget = MzPinBudget(
   maxLeading: MzPinExtent.pixels(500),
@@ -1617,7 +1676,7 @@ void _run7() {
     final out = Float64List(3)..fillRange(0, 3, double.nan);
     mzResolveFlex(out, (i) => flexes[i], 100);
     expect(out, [100.0, 0.0, 0.0]);
-    expect(out.every((double w) => w.isFinite), isTrue);
+    expect(out.every((w) => w.isFinite), isTrue);
 
     // skip callback leaves skipped slot untouched and splits remaining space.
     final zero = Float64List.fromList([0, double.nan]);
@@ -1694,7 +1753,7 @@ void _run7() {
       expect(measureCalls, greaterThan(beforeRtl));
       expect(solutionOf(tester).widthById['a'], greaterThanOrEqualTo(140));
 
-      // Removing fit clears _planSample cleanly.
+      // Removing fit drops its widths.
       rebuild(() => fitted = false);
       await tester.pump();
       expect(solutionOf(tester).widthById['a'], 120);
@@ -1706,7 +1765,8 @@ void _run7() {
       final planning =
           tester.state(find.byType(MzSliverTable)) as MzColumnPlanning;
       final beforeThrow = planning.columnPlan;
-      delegate.version++;
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
+      planning.invalidateFitWidths();
       throwNow = true;
       expect(planning.resolveColumnPlan, throwsStateError);
       expect(planning.columnPlan, same(beforeThrow));
@@ -1882,6 +1942,22 @@ void _run7() {
       await tester.pump();
     },
   );
+
+  test('MzColumnPlan.hasMinimized caches leaf minimized state cleanly', () {
+    final none = MzColumnPlan(const [
+      MzColumn(id: 'a', width: MzColumnWidth.fixed(100)),
+      MzColumn(id: 'b', width: MzColumnWidth.fixed(100)),
+    ]);
+    expect(none.hasMinimized, isFalse);
+    expect(none.hasMinimized, isFalse);
+
+    final some = MzColumnPlan(const [
+      MzColumn(id: 'a', width: MzColumnWidth.fixed(100)),
+      MzColumn(id: 'b', width: MzColumnWidth.fixed(100), minimized: true),
+    ]);
+    expect(some.hasMinimized, isTrue);
+    expect(some.hasMinimized, isTrue);
+  });
 }
 
 final class _BumpDelegate extends MzTableDelegate {

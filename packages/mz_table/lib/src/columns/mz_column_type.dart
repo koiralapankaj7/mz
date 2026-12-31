@@ -2,7 +2,7 @@
 /// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
 library;
 
-import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_width.dart';
@@ -67,6 +67,22 @@ class MzColumnType {
     this.editValue,
     this.validate,
     this.filterKind,
+  }) : rawEditValue = null;
+
+  const MzColumnType._({
+    this.width,
+    this.textAlignment,
+    this.text,
+    this.value,
+    this.format,
+    this.parse,
+    this.semanticsText,
+    this.editor,
+    this.editorKind,
+    this.editValue,
+    this.validate,
+    this.filterKind,
+    this.rawEditValue,
   });
 
   /// Creates an [MzColumnType] configured for numeric values.
@@ -82,9 +98,9 @@ class MzColumnType {
   /// [parseNumber] with [decimalSeparator] and [groupSeparator].
   ///
   /// When [editable] is `true`, builds an [MzCellTextEditor] configured with a
-  /// signed decimal keyboard and optional [editorStyle]; when [parse] is
-  /// `null`, attaches a [FilteringTextInputFormatter] permitting numeric
-  /// characters and separators.
+  /// signed decimal keyboard and optional [editorStyle]. Input is not silently
+  /// stripped; invalid numeric text is rejected on commit by [parse] (or
+  /// [parseNumber]).
   ///
   /// The [decimals] argument must be `null` or in `0..20`. The
   /// [decimalSeparator] must be a single character, [groupSeparator] must be
@@ -111,18 +127,6 @@ class MzColumnType {
       'decimalSeparator must be one character and groupSeparator at most '
       'one, and they must differ',
     );
-    final allowed = parse != null
-        ? null
-        : FilteringTextInputFormatter.allow(
-            RegExp(
-              [
-                // U+2212 too: kept, not stripped from pasted text.
-                '[0-9+eE\u2212-]',
-                RegExp.escape(decimalSeparator),
-                if (groupSeparator.isNotEmpty) RegExp.escape(groupSeparator),
-              ].join('|'),
-            ),
-          );
     String localized(String text) =>
         decimalSeparator == '.' ? text : text.replaceAll('.', decimalSeparator);
     String show(Object? v) => switch (v) {
@@ -187,7 +191,6 @@ class MzColumnType {
                 decimal: true,
                 signed: true,
               ),
-              inputFormatters: [?allowed],
             ),
     );
   }
@@ -202,6 +205,26 @@ class MzColumnType {
   /// [formatInEditor] is `false` (the default), editing starts from ISO
   /// `yyyy-MM-dd` text so [parseIsoDate] round-trips cleanly; when `true`,
   /// editing starts from the formatted display text.
+  ///
+  /// When the editor's text shows only the calendar day, a typed date changes
+  /// the day and the cell keeps its time of day and time zone; a time other
+  /// than midnight typed with it is taken as typed. Midnight itself cannot be
+  /// typed there, as [parse] returns the same [DateTime] for it as for the day
+  /// alone: for a column that edits times, give a [format] that shows them and
+  /// set [formatInEditor]. A typed date then replaces the whole value.
+  ///
+  /// The day given is the day the cell then shows, also with a [format] that
+  /// shows a UTC value in local time: the table finds out whether [format]
+  /// writes one text for all of that day in local time or in UTC. When it does
+  /// not (the text has a time of day, or shows a third zone), the cell shows
+  /// the day [parse] reads in its text, or when [parse] cannot read it the day
+  /// the value has in its own zone: such a [format] needs a [parse] that reads
+  /// what it writes, unless it shows values as they are.
+  ///
+  /// A [format] that names no day (a month, a year) shows the month or year of
+  /// the day given. That day is the one the value then has in its own zone,
+  /// unless the cell would show another month or year for it; the editor opens
+  /// on it again.
   ///
   /// When [editable] is `true`, builds an [MzCellDateEditor] that opens
   /// [MzTableSlots.showDatePicker] bounded by [firstDate] and [lastDate] when a
@@ -242,7 +265,7 @@ class MzColumnType {
       editValue: formatInEditor
           ? show
           : (v) => v is DateTime
-                ? isoDate(v)
+                ? isoDate(mzShownDay(v, show, read))
                 : v == null
                 ? ''
                 : '$v',
@@ -285,7 +308,7 @@ class MzColumnType {
     // The (row, value) shape of every validate.
     // ignore: avoid_positional_boolean_parameters
     Object? Function(int row, bool value)? validate,
-  }) => MzColumnType(
+  }) => MzColumnType._(
     width: const .fixed(80),
     textAlignment: AlignmentDirectional.center,
     text: (row) => (value(row) ?? false) ? checked : unchecked,
@@ -294,9 +317,10 @@ class MzColumnType {
       return (value(row) ?? false) ? s.cellChecked : s.cellNotChecked;
     },
     value: (row) => (value(row) ?? false) ? 1 : 0,
+    rawEditValue: value,
     // Checks read back the bool an edit commits, not the 1 or 0 the
-    // column sorts and adds up by.
-    editValue: (v) => v == 1 || v == true,
+    // column sorts and adds up by; null stays null until toggled.
+    editValue: (v) => v == null ? null : (v == 1 || v == true),
     format: (v) => v == 1 || v == true ? checked : unchecked,
     parse: (text) => parseBoolean(text, checked: checked, unchecked: unchecked),
     editorKind: .checkbox,
@@ -370,6 +394,12 @@ class MzColumnType {
   /// [MzValidation] rejects it.
   final MzCellValidator? validate;
 
+  /// Raw per-row value accessor used by inline editors when [value] performs a
+  /// lossy conversion for sorting/filtering (e.g. boolean `1`/`0` or choice
+  /// display labels).
+  @internal
+  final Object? Function(int row)? rawEditValue;
+
   /// Returns an [MzColumnType] configured for selecting from a finite list of
   /// [options].
   ///
@@ -392,17 +422,18 @@ class MzColumnType {
       final V option => labelOf?.call(option) ?? '$option',
       _ => '$v',
     };
-    return MzColumnType(
+    return MzColumnType._(
       width: const .fixed(140),
       text: (row) => label(value(row)),
       value: (row) => label(value(row)),
-      // Checks read back the option an edit commits, not the label the
-      // column sorts and filters by; a value that is no option starts
-      // from none.
+      rawEditValue: value,
+      // A value stands for itself, also when it is no option or reads as the
+      // label of another; a text among values of another type is a label.
       editValue: (v) {
-        if (v is V && options.contains(v)) return v;
+        if (v is V) return v;
+        if (v is! String) return null;
         try {
-          return parseChoice<V>('${v ?? ''}', options, label);
+          return parseChoice<V>(v, options, label);
         } on FormatException {
           return null;
         }
@@ -589,4 +620,23 @@ class MzColumnType {
     }
     return date.month == month && date.day == day;
   }
+}
+
+/// [date] moved to the calendar and clock of [clock], a date in UTC, in its own
+/// zone.
+///
+/// A subclass of [DateTime], as one with a time zone is, stays one when its
+/// [DateTime.add] makes another. A time that the clocks of the zone skip is the
+/// one as far behind it, as [DateTime.new] has it.
+@internal
+DateTime mzOnClock(DateTime date, DateTime clock) {
+  final plain = clock.copyWith(isUtc: date.isUtc);
+  if (date.runtimeType == DateTime) return plain;
+  DateTime from(DateTime date) =>
+      date.add(clock.difference(date.copyWith(isUtc: true)));
+  // It is as far away again when the clocks changed in between.
+  final (once, twice) = (from(date), from(from(date)));
+  if (twice.runtimeType != date.runtimeType) return plain;
+  final isThere = twice.copyWith(isUtc: true) == clock;
+  return isThere || twice.isAfter(once) ? twice : once;
 }

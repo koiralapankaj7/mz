@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/data/mz_sliver_child_delegate.dart';
+import 'package:mz_slivers/src/data/mz_sliver_index.dart' show MzSliverItemRuns;
 import 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 import 'package:mz_slivers/src/layout/mz_sliver_layout.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
@@ -15,9 +16,11 @@ import 'package:mz_slivers/src/reorder/types.dart';
 import 'package:mz_slivers/src/widgets/extent_easing.dart';
 import 'package:mz_slivers/src/widgets/item_focus.dart';
 import 'package:mz_slivers/src/widgets/mount_pacing.dart';
+import 'package:mz_slivers/src/widgets/mz_semantics.dart';
 import 'package:mz_slivers/src/widgets/mz_sliver_element.dart';
 import 'package:mz_slivers/src/widgets/row_keeper.dart';
 import 'package:mz_slivers/src/widgets/section_decoration.dart';
+import 'package:mz_slivers/src/widgets/sliver_semantics.dart';
 import 'package:mz_slivers/src/widgets/tree_guides.dart';
 
 // ============================================================================
@@ -84,7 +87,9 @@ class MzSliver extends StatefulWidget {
   /// [addRepaintBoundaries], [addAutomaticKeepAlives], and
   /// [addSemanticIndexes] mirror [SliverChildBuilderDelegate].
   /// [semanticIndexOffset] must be non-negative.
-  const MzSliver({
+  ///
+  /// Do not specify both [skeleton] and `pacing.skeleton`.
+  MzSliver({
     super.key,
     required this.delegate,
     this.layout = const MzListLayout(),
@@ -106,7 +111,13 @@ class MzSliver extends StatefulWidget {
     this.itemReuse,
     this.extentEasing,
     this.treeGuides,
-  }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0');
+    this.semantics,
+    this.semanticsId,
+  }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0'),
+       assert(
+         skeleton == null || pacing?.skeleton == null,
+         'Specify skeleton on MzMountPacing or MzSliver, not both',
+       );
 
   /// Creates an [MzSliver] that builds [itemCount] items on demand via
   /// [itemBuilder], backed by [MzSliverChildBuilderDelegate].
@@ -118,10 +129,9 @@ class MzSliver extends StatefulWidget {
   ///
   /// [itemExtent] declares a uniform extent for non-header, non-footer items,
   /// while [itemExtentBuilder] declares per-item extents; both cannot be
-  /// provided together. [itemSectionBuilder] and [itemSectionEndBuilder] enable
-  /// lazy section indexing without scanning every item up front (see
-  /// [MzSliverChildDelegate.sectionOf] and
-  /// [MzSliverChildDelegate.sectionEndOf]).
+  /// provided together. [itemRuns] give the kinds and extents by runs instead
+  /// ([MzSliverChildDelegate.itemRuns]), and [measuredItems] name the items
+  /// that measure all the same ([MzSliverChildDelegate.measuredItems]).
   ///
   /// Providing a [dataVersion] that changes only when structural data changes
   /// ensures parent rebuilds with fresh builder closures rebuild only mounted
@@ -134,8 +144,8 @@ class MzSliver extends StatefulWidget {
     MzItemKindBuilder? itemKindBuilder,
     double? itemExtent,
     MzItemExtentBuilder? itemExtentBuilder,
-    int? Function(int index)? itemSectionBuilder,
-    int? Function(int index)? itemSectionEndBuilder,
+    MzSliverItemRuns? itemRuns,
+    Iterable<int> measuredItems = const [],
     ChildIndexGetter? findChildIndexCallback,
     Object? Function(int index)? revisionBuilder,
     MzTreeItemInfoBuilder? treeInfoBuilder,
@@ -159,15 +169,21 @@ class MzSliver extends StatefulWidget {
     this.itemReuse,
     this.extentEasing,
     this.treeGuides,
+    this.semantics,
+    this.semanticsId,
   }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0'),
+       assert(
+         skeleton == null || pacing?.skeleton == null,
+         'Specify skeleton on MzMountPacing or MzSliver, not both',
+       ),
        delegate = MzSliverChildBuilderDelegate(
          childCount: itemCount,
          builder: itemBuilder,
          itemKindBuilder: itemKindBuilder,
          itemExtent: itemExtent,
          itemExtentBuilder: itemExtentBuilder,
-         itemSectionBuilder: itemSectionBuilder,
-         itemSectionEndBuilder: itemSectionEndBuilder,
+         itemRuns: itemRuns,
+         measuredItems: measuredItems,
          findChildIndexCallback: findChildIndexCallback,
          revisionBuilder: revisionBuilder,
          treeInfoBuilder: treeInfoBuilder,
@@ -202,7 +218,13 @@ class MzSliver extends StatefulWidget {
     this.itemReuse,
     this.extentEasing,
     this.treeGuides,
+    this.semantics,
+    this.semanticsId,
   }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0'),
+       assert(
+         skeleton == null || pacing?.skeleton == null,
+         'Specify skeleton on MzMountPacing or MzSliver, not both',
+       ),
        delegate = MzSliverChildListDelegate(children);
 
   /// Delegate supplying item count, widgets, kinds, declared extents, and
@@ -295,7 +317,8 @@ class MzSliver extends StatefulWidget {
   /// layout positions and departing items stay mounted until they exit.
   /// Pinned items do not animate. [AnimationStyle.duration] controls length
   /// and [AnimationStyle.curve] defaults to [Curves.easeInOut]; reverse fields
-  /// are unused. Defaults to `null` (instant switch).
+  /// are unused. Items switch at once while [MediaQueryData.disableAnimations]
+  /// is true. Defaults to `null` (instant switch).
   final AnimationStyle? layoutTransition;
 
   /// Decoration painted behind sections in this sliver, or `null` for none.
@@ -356,7 +379,7 @@ class MzSliver extends StatefulWidget {
   /// Paint-only configuration for tree and conversation-thread connector
   /// guides rendered directly onto the sliver canvas.
   ///
-  /// Defaults to `null` (zero overhead).
+  /// Defaults to `null`: no guides.
   final MzTreeGuides? treeGuides;
 
   /// Returns the data index of the item in the nearest enclosing [MzSliver]
@@ -415,6 +438,20 @@ class MzSliver extends StatefulWidget {
   static MzSliverState? maybeOf(BuildContext context) =>
       context.findAncestorStateOfType<MzSliverState>() ??
       MzDragProxyScope.hostOf(context);
+
+  /// Optional widget-level semantics resolver layered over any enclosing
+  /// [MzSliverSemantics] via [MzSemanticsResolver.merge].
+  ///
+  /// Pass [MzSemanticsResolver.disabled] to opt this sliver and its
+  /// descendants out of inherited resolvers. Defaults to `null`.
+  final MzSliverSemanticsResolver? semantics;
+
+  /// Optional scope identifier forwarded to [MzSliverSemanticTarget.scopeId]
+  /// for this sliver and its descendant drag handles.
+  ///
+  /// When `null`, inherits [MzSliverSemantics.scopeId] from an enclosing
+  /// [MzSliverSemantics], if any.
+  final String? semanticsId;
 
   @override
   State<MzSliver> createState() => MzSliverState();
@@ -490,62 +527,17 @@ class MzSliver extends StatefulWidget {
           ifTrue: 'scroll anchoring',
         ),
       )
-      ..add(
-        DiagnosticsProperty<AnimationStyle>(
-          'layoutTransition',
-          layoutTransition,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzSectionDecoration>(
-          'sectionDecoration',
-          sectionDecoration,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzSectionSpacing>(
-          'sectionSpacing',
-          sectionSpacing,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzSliverSkeleton>(
-          'skeleton',
-          skeleton,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzReorderConfig>(
-          'reorder',
-          reorder,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzMountPacing>(
-          'pacing',
-          pacing,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzSliverItemReuse>(
-          'itemReuse',
-          itemReuse,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzExtentEasing>(
-          'extentEasing',
-          extentEasing,
-          defaultValue: null,
-        ),
-      );
+      ..add(debugSetting('layoutTransition', layoutTransition))
+      ..add(debugSetting('sectionDecoration', sectionDecoration))
+      ..add(debugSetting('sectionSpacing', sectionSpacing))
+      ..add(debugSetting('skeleton', skeleton))
+      ..add(debugSetting('reorder', reorder))
+      ..add(debugSetting('pacing', pacing))
+      ..add(debugSetting('itemReuse', itemReuse))
+      ..add(debugSetting('extentEasing', extentEasing))
+      ..add(debugSetting('treeGuides', treeGuides))
+      ..add(debugSetting('semantics', semantics))
+      ..add(StringProperty('semanticsId', semanticsId, defaultValue: null));
   }
 }
 
@@ -579,9 +571,7 @@ class MzSliverState extends State<MzSliver>
   // Pin-aware focus traversal for the list's items. Held for the life of
   // the state so FocusTraversalGroup retains directional history.
   late final MzPinAwareTraversalPolicy _traversalPolicy =
-      MzPinAwareTraversalPolicy(
-        tabStopOf: () => mounted ? widget.focus.tabStop : null,
-      );
+      MzPinAwareTraversalPolicy(focusOf: () => mounted ? widget.focus : null);
 
   RenderMzSliver? get _renderSliver {
     if (!mounted) return null;
@@ -618,10 +608,13 @@ class MzSliverState extends State<MzSliver>
   /// jump whose distance exceeds `maxAnimatedViewports` viewports silently
   /// teleports to `maxAnimatedViewports` viewports before the target via
   /// [ViewportOffset.correctBy] and animates only that final stretch. This
-  /// keeps animated jumps across large lists (such as jumping to a message in
-  /// a 10,000-row chat) at 120 FPS without mounting intermediate off-screen
-  /// rows. When non-null, [maxAnimatedViewports] must be finite and greater
-  /// than zero (for example `3.0`).
+  /// lets an animated jump across a large list (such as to a message in a
+  /// 10,000-row chat) mount none of the rows it skips. When non-null,
+  /// [maxAnimatedViewports] must be finite and greater than zero (for example
+  /// `3.0`).
+  ///
+  /// The list jumps, whatever the [duration], while
+  /// [MediaQueryData.disableAnimations] is true.
   ///
   /// The returned [Future] completes once the final correction settles (after
   /// [duration] when non-zero), or immediately if interrupted by a newer
@@ -634,6 +627,10 @@ class MzSliverState extends State<MzSliver>
     double? alignment,
     double? maxAnimatedViewports,
   }) {
+    assert(
+      duration >= Duration.zero,
+      'revealIndex duration must not be negative, got $duration.',
+    );
     assert(
       alignment == null || alignment.isFinite,
       'revealIndex alignment must be finite, got $alignment.',
@@ -655,6 +652,26 @@ class MzSliverState extends State<MzSliver>
     );
   }
 
+  /// Scrolls one page on from item [index], as Page Down does, or one page back
+  /// unless [forward], as Page Up does, and returns the items that show there
+  /// beyond item [index], in the order in which the focus should try them.
+  ///
+  /// The next page starts where the item ends, and the page before ends where
+  /// it starts, so that paging shows every item, whatever their extents. An
+  /// item cut off at the edge of the view is shown whole, and one larger than
+  /// the view goes on where it was cut off. From an item that does not show,
+  /// the page follows what does. Pinned headers and footers are no part of a
+  /// page.
+  ///
+  /// Items that show whole come before those that are cut off, then those that
+  /// share the column of the item before the others, and then the farthest
+  /// first. There are none while an item larger than the view still fills it.
+  ///
+  /// Returns `null` when nothing lies that way or [index] is no item of the
+  /// list as last laid out.
+  Future<List<int>>? revealPage(int index, {required bool forward}) =>
+      _renderSliver?.revealPage(index, forward: forward);
+
   /// Scrolls so the item in this sliver containing [context] lands within the
   /// unobstructed band between pinned headers and footers.
   ///
@@ -674,6 +691,10 @@ class MzSliverState extends State<MzSliver>
     double? alignment,
     double? maxAnimatedViewports,
   }) {
+    assert(
+      duration >= Duration.zero,
+      'ensureVisible duration must not be negative, got $duration.',
+    );
     assert(
       alignment == null || alignment.isFinite,
       'ensureVisible alignment must be finite, got $alignment.',
@@ -710,6 +731,15 @@ class MzSliverState extends State<MzSliver>
     bool underPinned = false,
   }) => _renderSliver?.visibleRange(whole: whole, underPinned: underPinned);
 
+  /// Returns where item [index] starts and ends from the leading edge of the
+  /// part of this list the viewport shows, as last laid out, or `null` if the
+  /// list has no such item or is not yet laid out.
+  ///
+  /// A pinned item is where it is pinned and any other where it scrolled to,
+  /// also outside the part that shows. Runs in `O(log n)`.
+  ({double start, double end})? itemSpan(int index) =>
+      _renderSliver?.itemSpan(index);
+
   /// Active reorder configuration ([MzSliver.reorder] while enabled), or
   /// `null` when reordering is disabled or unconfigured.
   MzReorderConfig? get reorderConfig => _engine?.config;
@@ -720,6 +750,15 @@ class MzSliverState extends State<MzSliver>
   /// [MzReorderConfig.onReorderStart], [MzReorderConfig.onReorderUpdate],
   /// [MzReorderConfig.onReorderEnd], and [MzReorderConfig.onReorder].
   bool get isDragging => _engine?.isDragging ?? false;
+
+  /// Keeps a drag on its items when they go on under other keys: [newKeyOf]
+  /// returns the key an item has from now on for the one it had.
+  ///
+  /// Call it before the list builds with the new keys. To a list that is not
+  /// told, an item with another key is another item, and a drag of the one
+  /// before ends.
+  void rekeyItems(Key Function(Key key) newKeyOf) =>
+      _engine?.session?.rekey(newKeyOf);
 
   /// Index of the item currently being dragged, or `null` when idle.
   int? get sourceIndex => _engine?.session?.index;
@@ -809,7 +848,7 @@ class MzSliverState extends State<MzSliver>
   /// animation.
   ///
   /// Omits [MzReorderConfig.onReorder] and fires
-  /// [MzReorderConfig.onReorderEnd] with `committed: false`. Configuration-
+  /// [MzReorderConfig.onReorderEnd] with `cancelled: true`. Configuration-
   /// driven cancellations (disabling reorder, removing the sliver, or
   /// shrinking data past the dragged item) end silently without firing
   /// [MzReorderConfig.onReorderEnd].
@@ -819,6 +858,16 @@ class MzSliverState extends State<MzSliver>
   void initState() {
     super.initState();
     _updateReorder();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_engine != null &&
+        !TickerMode.valuesOf(context).enabled &&
+        _engine!.isDragging) {
+      _engine!.endDragForConfiguration();
+    }
   }
 
   @override
@@ -866,11 +915,41 @@ class MzSliverState extends State<MzSliver>
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     final reorder = mzReorderKey(_activeEngine, event);
     if (reorder != .ignored) return reorder;
-    return widget.focus.arrowKeyTraversal ? mzArrowFocusKey(event) : .ignored;
+    return widget.focus.arrowKeyTraversal
+        ? mzArrowFocusKey(
+            event,
+            pendingToken: () => _traversalPolicy.pendingToken,
+          )
+        : .ignored;
   }
 
   @override
   Widget build(BuildContext context) {
+    final parentSemantics = MzSliverSemantics.maybeOf(context);
+    final effectiveSemantics = MzSliverSemanticsResolver.merge(
+      parentSemantics,
+      widget.semantics,
+    );
+    final effectiveScopeId =
+        widget.semanticsId ?? MzSliverSemantics.scopeIdOf(context);
+    final raw = RawMzSliver(
+      list: widget,
+      vsync: this,
+      reorderEngine: _engine,
+      semantics: effectiveSemantics == null || effectiveSemantics.isDisabled
+          ? null
+          : effectiveSemantics,
+      semanticsId: effectiveScopeId,
+    );
+    // Keep MzSliverSemantics fixed in the tree so toggling semantics never
+    // remounts RawMzSliver or its stateful items.
+    final Widget sliver = effectiveSemantics != null || effectiveScopeId != null
+        ? MzSliverSemantics(
+            resolver: effectiveSemantics ?? MzSliverSemanticsResolver.disabled,
+            scopeId: effectiveScopeId,
+            child: raw,
+          )
+        : MzSliverSemantics.empty(child: raw);
     // The keys' focus and the scope stay fixed whether reorder or arrow-key
     // traversal is on or off, so toggling them never remounts the sliver.
     return FocusTraversalGroup(
@@ -880,10 +959,7 @@ class MzSliverState extends State<MzSliver>
         skipTraversal: true,
         includeSemantics: false,
         onKeyEvent: _onKeyEvent,
-        child: MzReorderScope(
-          engine: _activeEngine,
-          child: RawMzSliver(list: widget, vsync: this, reorderEngine: _engine),
-        ),
+        child: MzReorderScope(engine: _activeEngine, child: sliver),
       ),
     );
   }
@@ -898,6 +974,8 @@ class RawMzSliver extends SliverWithKeepAliveWidget {
     required this.list,
     required this.vsync,
     required this.reorderEngine,
+    this.semantics,
+    this.semanticsId,
   });
 
   /// The list this sliver lays out.
@@ -908,6 +986,12 @@ class RawMzSliver extends SliverWithKeepAliveWidget {
   /// [RenderAnimatedSize.vsync]) and the one that runs mount pacing's
   /// work at the start of the frames after the one that deferred it.
   final TickerProvider vsync;
+
+  /// Effective resolved semantics resolver, or `null` when none or disabled.
+  final MzSliverSemanticsResolver? semantics;
+
+  /// Effective semantics scope identifier for this sliver.
+  final String? semanticsId;
 
   MzSliverChildDelegate get data => list.delegate;
   MzSliverLayout get layout => list.layout;
@@ -940,7 +1024,11 @@ class RawMzSliver extends SliverWithKeepAliveWidget {
   void updateRenderObject(
     BuildContext context,
     covariant RenderMzSliver renderObject,
-  ) => renderObject.updateFrom(this, Directionality.maybeOf(context) ?? .ltr);
+  ) => renderObject.updateFrom(
+    this,
+    Directionality.maybeOf(context) ?? .ltr,
+    animates: !(MediaQuery.maybeDisableAnimationsOf(context) ?? false),
+  );
 }
 
 /// Item-local metadata for widgets inside a reorderable [MzSliver] row,
@@ -973,6 +1061,17 @@ class MzReorderableItemInfo {
       return MzReorderableItemInfo(index: info.index, kind: info.kind);
     }
     return null;
+  }
+
+  /// How the press that begins with [event] picks up the item around
+  /// [context], or `null` when it does not.
+  ///
+  /// A long press recognizer inside the item wins over the pickup by a long
+  /// press. One that leaves the press to it asks this as the pointer goes
+  /// down.
+  static MzItemPickup? pickupOf(BuildContext context, PointerDownEvent event) {
+    final item = MzReorderableItemState.maybeOf(context);
+    return item?.engine.pickupOf(item, event);
   }
 
   /// Returns the [MzReorderableItemInfo] for the enclosing reorderable item,

@@ -12,9 +12,9 @@
 // chooser's cases from the column chooser half of
 // test/legacy/material/mz_material_table_slots_test.dart's slots.
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/material/mz_material_panels.dart';
@@ -40,7 +40,7 @@ Future<void> _pump(
 );
 
 /// The side sheet's surface.
-final _sheet = find.byWidgetPredicate(
+final Finder _sheet = find.byWidgetPredicate(
   (widget) => widget is Material && widget.elevation == 8,
 );
 
@@ -102,6 +102,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('content'), findsOneWidget);
     expect(tester.getRect(_sheet).left, 0);
+  });
+
+  testWidgets('the sheet keeps its content above the keyboard', (tester) async {
+    await _pump(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () => MzMaterialTableSlots.showSideSheet(
+            context,
+            MzSideSheetDetails(
+              title: 'Columns',
+              builder: (context, close) =>
+                  const Column(children: [TextField(), Spacer(), Text('last')]),
+            ),
+          ),
+          child: const Text('open'),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('last')).bottom, 600);
+    tester.view.viewInsets = FakeViewPadding(
+      bottom: 250 * tester.view.devicePixelRatio,
+    );
+    addTearDown(tester.view.reset);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('last')).bottom, 350);
+    expect(tester.getRect(_sheet).bottom, 600);
   });
 
   group('the columns panel', () {
@@ -867,6 +896,262 @@ void main() {
             .onChanged,
         isNotNull,
       );
+    },
+  );
+
+  testWidgets(
+    'MzColumnPanelDetails.filtered preserves full-table visibleCount in '
+    'MzMaterialColumnPanel and mzMaterialColumnChooser',
+    (tester) async {
+      final colA = MzColumn(id: 'a', title: 'A', text: (i) => '');
+      final colB = MzColumn(id: 'b', title: 'B', text: (i) => '');
+      var shown = <Object>{'a', 'b'};
+
+      MzColumnPanelDetails makeBase(
+        void Function(Object, {required bool visible}) onToggle,
+      ) => MzColumnPanelDetails(
+        title: 'Columns',
+        columns: [colA, colB],
+        isVisible: shown.contains,
+        setVisible: onToggle,
+        pinOf: (_) => MzColumnPin.none,
+        setPin: null,
+        canMove: (_) => false,
+        move: (_, _) {},
+        canGroup: (_) => false,
+        isGrouped: (_) => false,
+        setGrouped: (_, {required grouped}) {},
+        onClose: () {},
+      );
+
+      // 1. Two columns visible in the full table; filtering down to [colA]
+      // preserves visibleCount == 2 and keeps colA's checkbox enabled in both
+      // MzMaterialColumnPanel and mzMaterialColumnChooser.
+      final baseTwo = makeBase((_, {required visible}) {});
+      expect(baseTwo.visibleCount, 2);
+      final filteredTwo = baseTwo.filtered([colA]);
+      expect(filteredTwo.columns, [colA]);
+      expect(filteredTwo.visibleCount, 2);
+      expect(filteredTwo.title, 'Columns');
+      expect(() => filteredTwo.columns.add(colB), throwsUnsupportedError);
+
+      final customFiltered = baseTwo.filtered(
+        [colA],
+        totalVisibleCount: 5,
+        title: 'Matches',
+      );
+      expect(customFiltered.visibleCount, 5);
+      expect(customFiltered.title, 'Matches');
+      expect(customFiltered.filtered(const []).visibleCount, 5);
+
+      final toggles = <(Object, bool)>[];
+      await _pump(
+        tester,
+        MzMaterialColumnPanel(
+          details: makeBase(
+            (id, {required visible}) => toggles.add((id, visible)),
+          ).filtered([colA]),
+        ),
+      );
+      final panelBox = tester.widget<Checkbox>(find.byType(Checkbox));
+      expect(panelBox.onChanged, isNotNull);
+      await tester.tap(find.byType(Checkbox));
+      await tester.pump();
+      expect(toggles, [('a', false)]);
+
+      toggles.clear();
+      await _pump(
+        tester,
+        Builder(
+          builder: (context) => MzMaterialTableSlots.columnChooser(
+            context,
+            makeBase(
+              (id, {required visible}) => toggles.add((id, visible)),
+            ).filtered([colA]),
+          ),
+        ),
+      );
+      final chooserTile = tester.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, 'A'),
+      );
+      expect(chooserTile.onChanged, isNotNull);
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'A'));
+      await tester.pump();
+      expect(toggles, [('a', false)]);
+
+      // 2. Only one column visible in the full table: filtering down to [colB]
+      // keeps visibleCount == 1 and disables hiding colB in both panel and
+      // chooser.
+      shown = {'b'};
+      final filteredOne = makeBase((_, {required visible}) {}).filtered([colB]);
+      expect(filteredOne.visibleCount, 1);
+
+      await _pump(tester, MzMaterialColumnPanel(details: filteredOne));
+      expect(
+        tester.widget<Checkbox>(find.byType(Checkbox)).onChanged,
+        isNull,
+      );
+
+      await _pump(
+        tester,
+        Builder(
+          builder: (context) =>
+              MzMaterialTableSlots.columnChooser(context, filteredOne),
+        ),
+      );
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.widgetWithText(CheckboxListTile, 'B'),
+            )
+            .onChanged,
+        isNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'MzColumnPanel + MzMaterialColumnPanel with details.filtered remaps '
+    'reorders into the full column order',
+    (tester) async {
+      late List<MzColumnNode> columns;
+      late List<MzColumnReorderEnd> events;
+      late MzColumnPanelDetails lastFiltered;
+
+      List<MzColumnNode> makeColumns() => [
+        for (final id in ['a', 'b', 'c', 'd', 'e'])
+          MzColumn(
+            id: id,
+            title: id.toUpperCase(),
+            width: const MzColumnWidth.fixed(100),
+            text: (i) => '$id$i',
+          ),
+      ];
+
+      List<Object> currentIds() => [
+        for (final c in columns) (c as MzColumn).id,
+      ];
+
+      Future<void> pumpFilteredPanel(
+        MzColumnPanelDetails Function(MzColumnPanelDetails) filter,
+      ) async {
+        columns = makeColumns();
+        events = [];
+        await _pump(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => MzColumnPanel(
+              columns: columns,
+              reordering: MzColumnReordering(
+                onReorder: (e) {
+                  if (e is MzColumnReorderEnd) {
+                    events.add(e);
+                    setState(() => columns = e.applyTo(columns));
+                  }
+                },
+              ),
+              builder: (context, details) {
+                lastFiltered = filter(details);
+                return MzMaterialColumnPanel(details: lastFiltered);
+              },
+            ),
+          ),
+        );
+      }
+
+      Future<void> dragColumn(
+        String fromTitle,
+        String overTitle, {
+        required bool down,
+      }) async {
+        final fromCenter = tester.getCenter(
+          find.byTooltip('Reorder $fromTitle'),
+        );
+        final overCenter = tester.getCenter(
+          find.byTooltip('Reorder $overTitle'),
+        );
+        final targetY = overCenter.dy + (down ? 24 : -24);
+        final midY = (fromCenter.dy + targetY) / 2;
+        final drag = await tester.startGesture(fromCenter);
+        await tester.pump(const Duration(milliseconds: 50));
+        await drag.moveTo(Offset(fromCenter.dx, midY));
+        await tester.pump(const Duration(milliseconds: 100));
+        await drag.moveTo(Offset(fromCenter.dx, targetY));
+        await tester.pump(const Duration(milliseconds: 100));
+        await drag.up();
+        await tester.pumpAndSettle();
+      }
+
+      List<MzColumn> byIds(MzColumnPanelDetails d, Set<Object> ids) => [
+        for (final c in d.columns)
+          if (ids.contains(c.id)) c,
+      ];
+
+      // 1. Full [A, B, C, D, E], filtered [C, E]: drag C down below E ->
+      // [A, B, D, E, C].
+      await pumpFilteredPanel((d) => d.filtered(byIds(d, {'c', 'e'})));
+      await dragColumn('C', 'E', down: true);
+      expect(currentIds(), ['a', 'b', 'd', 'e', 'c']);
+      expect(
+        (events.single.columnId, events.single.from, events.single.to),
+        (
+          'c',
+          2,
+          4,
+        ),
+      );
+
+      // 2. Full [A, B, C, D, E], filtered [B, C]: drag B down below C ->
+      // [A, C, B, D, E].
+      await pumpFilteredPanel((d) => d.filtered(byIds(d, {'b', 'c'})));
+      await dragColumn('B', 'C', down: true);
+      expect(currentIds(), ['a', 'c', 'b', 'd', 'e']);
+      expect(
+        (events.single.columnId, events.single.from, events.single.to),
+        (
+          'b',
+          1,
+          2,
+        ),
+      );
+
+      // 3. Full [A, B, C, D, E], filtered [C, E]: drag E up before C ->
+      // [A, B, E, C, D].
+      await pumpFilteredPanel((d) => d.filtered(byIds(d, {'c', 'e'})));
+      await dragColumn('E', 'C', down: false);
+      expect(currentIds(), ['a', 'b', 'e', 'c', 'd']);
+      expect(
+        (events.single.columnId, events.single.from, events.single.to),
+        (
+          'e',
+          4,
+          2,
+        ),
+      );
+
+      // 4. Chained .filtered(...) remaps step-by-step back into full order.
+      await pumpFilteredPanel((d) {
+        final step1 = d.filtered(byIds(d, {'a', 'c', 'd', 'e'}));
+        return step1.filtered(byIds(step1, {'c', 'e'}));
+      });
+      await dragColumn('C', 'E', down: true);
+      expect(currentIds(), ['a', 'b', 'd', 'e', 'c']);
+
+      await pumpFilteredPanel((d) {
+        final step1 = d.filtered(byIds(d, {'a', 'c', 'd', 'e'}));
+        return step1.filtered(byIds(step1, {'c', 'e'}));
+      });
+      await dragColumn('E', 'C', down: false);
+      expect(currentIds(), ['a', 'b', 'e', 'c', 'd']);
+
+      // 5. Empty filtered list renders safely and move is a safe no-op.
+      await pumpFilteredPanel((d) => d.filtered(const []));
+      expect(find.byType(ListTile), findsNothing);
+      expect(() => lastFiltered.move('c', 0), returnsNormally);
+      expect(() => lastFiltered.move('c', 1), returnsNormally);
+      await tester.pump();
+      expect(events, isEmpty);
+      expect(currentIds(), ['a', 'b', 'c', 'd', 'e']);
     },
   );
 }

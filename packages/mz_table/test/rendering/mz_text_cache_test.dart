@@ -223,9 +223,16 @@ void main() {
         expect(cut, isNot(same(line)));
         expect(cut.exceeded, isTrue);
         expect(fitted(cache, 'alpha beta gamma', 40), same(cut));
-        expect(fitted(cache, 'alpha beta gamma', 60), isNot(same(cut)));
+        final cut60 = fitted(cache, 'alpha beta gamma', 60);
+        expect(cut60, isNot(same(cut)));
         expect(cache.misses, 3);
-        expect(cache.length, 1);
+        expect(cache.length, 3);
+        // All three layouts (un-ellipsized fit + both ellipsized widths)
+        // coexist without ping-pong eviction.
+        expect(fitted(cache, 'alpha beta gamma', 300), same(line));
+        expect(fitted(cache, 'alpha beta gamma', 40), same(cut));
+        expect(fitted(cache, 'alpha beta gamma', 60), same(cut60));
+        expect(cache.misses, 3);
       });
 
       test('paints its box from the start edge: a left-to-right line at 0, a '
@@ -548,5 +555,59 @@ void main() {
       );
       cache.dispose();
     });
+
+    test(
+      'boxed single-line cells across different column widths coexist without '
+      'ping-pong eviction thrash and dispose evicted paragraphs cleanly',
+      () {
+        final cache = MzTextCache(capacity: 16);
+        const text = 'Engineering Department Operations';
+        MzCachedParagraph getAt(double width) => cache.paragraph(
+          text,
+          _style,
+          TextDirection.ltr,
+          TextScaler.noScaling,
+          width: width,
+          ellipsis: true,
+        );
+
+        // Warm up 3 distinct column widths: wide un-ellipsized + 2 ellipsized.
+        final wide = getAt(600);
+        final narrow50 = getAt(50);
+        final narrow90 = getAt(90);
+        expect(wide.exceeded, isFalse);
+        expect(narrow50.exceeded, isTrue);
+        expect(narrow90.exceeded, isTrue);
+        expect(cache.misses, 3);
+        expect(cache.length, 3);
+
+        // Alternate across all 3 widths for 50 rows -> 0 additional misses.
+        for (var i = 0; i < 50; i++) {
+          expect(getAt(600), same(wide));
+          expect(getAt(500), same(wide));
+          expect(getAt(50), same(narrow50));
+          expect(getAt(90), same(narrow90));
+        }
+        expect(cache.misses, 3);
+        expect(cache.hits, 200);
+
+        // Eviction via capacity reduction and dispose releases every Paragraph.
+        final pWide = wide.paragraph;
+        final p50 = narrow50.paragraph;
+        final p90 = narrow90.paragraph;
+        cache.capacity = 1;
+        expect(cache.length, 1);
+        final disposedAfterTrim = [
+          pWide,
+          p50,
+          p90,
+        ].where((p) => p.debugDisposed).length;
+        expect(disposedAfterTrim, 2);
+        cache.dispose();
+        expect(pWide.debugDisposed, isTrue);
+        expect(p50.debugDisposed, isTrue);
+        expect(p90.debugDisposed, isTrue);
+      },
+    );
   });
 }

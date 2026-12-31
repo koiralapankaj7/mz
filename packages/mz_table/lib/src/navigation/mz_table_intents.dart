@@ -1,3 +1,4 @@
+/// @docImport 'package:mz_slivers/mz_slivers.dart';
 /// @docImport 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column_reordering.dart';
@@ -19,7 +20,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart'
-    show MzCellEditEndReason;
+    show MzCellEditEndReason, MzEditDraft;
 
 /// Base class for built-in keyboard and editing [Intent]s handled by
 /// [MzTable] and [MzSliverTable].
@@ -155,23 +156,26 @@ final class MzEditCellIntent extends MzTableIntent {
   final MzTableVicinity? cell;
 }
 
-/// An [MzTableIntent] that cancels a pending row edit left open by
-/// [MzTableEditing.validateRow] on the focused row.
+/// An [MzTableIntent] that cancels what is under way, one thing at a time: a
+/// drag, an open edit, a pending row edit left open by
+/// [MzTableEditing.validateRow] on the focused row, an open menu, what is open
+/// beside the table ([MzDismissIntent]), and last the selected cell ranges.
 ///
-/// When no pending row edit or active drag can be canceled, the key event is
-/// left unhandled so enclosing [Shortcuts] (such as closing a dialog on
-/// Escape) can handle it without moving the cursor. Bound by default to
-/// Escape.
+/// When there is nothing to cancel, the key event is left unhandled so
+/// enclosing [Shortcuts] (such as closing a dialog on Escape) can handle it
+/// without moving the cursor. Bound by default to Escape, whose repeats do
+/// nothing while the key is held.
 final class MzCancelIntent extends MzTableIntent {
   /// Creates an [MzCancelIntent].
   const MzCancelIntent();
 }
 
-/// An [MzTableIntent] sent by an inline cell editor to commit [input] for
-/// [cell] with [reason].
+/// An [MzTableIntent] sent by an inline cell editor to commit [cell] with
+/// [reason]: a new [input], or with [MzCommitEditIntent.draft] what the edit's
+/// [MzEditDraft] holds.
 ///
-/// The table parses and validates [input], emitting [MzCellEditEnd] on success
-/// or keeping the editor open with the validation message in
+/// The table parses and validates the input, emitting [MzCellEditEnd] on
+/// success or keeping the editor open with the validation message in
 /// [MzEditDraft.error]. The action returns that error message, or `null` if
 /// the commit succeeded. Calling [Actions.invoke] when [cell] is no longer
 /// displayed commits nothing.
@@ -183,7 +187,16 @@ final class MzCommitEditIntent extends MzTableIntent {
     this.input,
     this.reason, {
     this.picked = false,
-  });
+  }) : fromDraft = false;
+
+  /// Creates an [MzCommitEditIntent] committing what the edit's [MzEditDraft]
+  /// holds for [cell], as an editor does when the user leaves it.
+  ///
+  /// An edit whose draft is not [MzEditDraft.changed] keeps the cell's value.
+  MzCommitEditIntent.draft(this.cell, MzEditDraft draft, this.reason)
+    : input = draft.input.text ?? draft.input.value,
+      picked = false,
+      fromDraft = true;
 
   /// The cell whose edit is committing.
   final MzTableVicinity cell;
@@ -194,8 +207,12 @@ final class MzCommitEditIntent extends MzTableIntent {
   /// The trigger that caused the edit to finish.
   final MzCellEditEndReason reason;
 
-  /// Whether [input] came from a picker overlay (such as a choice list or date
-  /// picker).
+  /// Whether [input] is what the edit's [MzEditDraft] holds
+  /// ([MzCommitEditIntent.draft]).
+  final bool fromDraft;
+
+  /// Whether [input] is a value the user chose (in a choice list, date picker
+  /// or checkbox) rather than text to parse.
   ///
   /// Defaults to `false`. In [MzEditMode.row], a picked value updates the row
   /// draft and keeps row editing open on the cell; otherwise the edit ends
@@ -504,6 +521,7 @@ Map<ShortcutActivator, Intent> _buildShortcuts({required bool apple}) {
           shift: mods.hasShift,
           control: mods.hasCommand && !apple,
           meta: mods.hasCommand && apple,
+          includeRepeats: key != LogicalKeyboardKey.escape,
         )] =
         intent;
   }
@@ -682,7 +700,7 @@ enum MzTableMove {
 /// keyboard focus. Handled first by the table's grouping configuration and
 /// then by any enclosing [Action] registered above the table.
 @immutable
-class MzToggleGroupIntent extends Intent {
+final class MzToggleGroupIntent extends MzTableIntent {
   /// Creates an [MzToggleGroupIntent] for the group row keyed [key] at
   /// [index].
   const MzToggleGroupIntent({
@@ -710,7 +728,7 @@ class MzToggleGroupIntent extends Intent {
 /// Applies when [MzTableSelection.cells] has `columns: true` or when
 /// [MzTableSelection.columns] is active. Holding Shift adds the column to the
 /// existing column selection.
-final class MzSelectColumnIntent extends Intent {
+final class MzSelectColumnIntent extends MzTableIntent {
   /// Creates an [MzSelectColumnIntent].
   const MzSelectColumnIntent();
 }

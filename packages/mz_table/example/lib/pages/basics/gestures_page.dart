@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
 import 'package:mz_table_example/data/employee_index_table_data.dart';
@@ -95,7 +95,10 @@ class _GesturesPageState extends State<GesturesPage> with EmployeeTableData {
       for (final k in data.sortKeys) '${k.columnId} ${k.order.name}',
     ].join(', ');
     final ranges = controller.range.ranges;
-    final columns = controller.range.columns;
+    final columns = [
+      for (final r in ranges)
+        if (r.isColumn) r.focusColumn,
+    ];
     return 'selected rows (${selectedKeys.length}): $rowKeys\n'
         'selected cell ranges: ${ranges.length}\n'
         'selected columns: ${columns.join(', ')}\n'
@@ -145,22 +148,37 @@ class _GesturesPageState extends State<GesturesPage> with EmployeeTableData {
       ),
       gestures: MzTableGestures(
         onRowTap: _rowTap
-            ? (d) => _log.add('onRowTap row ${d.index}: ${_name(d)}')
+            ? (d) {
+                _log.add('onRowTap row ${d.index}: ${_name(d)}');
+                return .forwarded;
+              }
             : null,
         onRowDoubleTap: _rowDoubleTap
-            ? (d) => _log.add('onRowDoubleTap row ${d.index}: ${_name(d)}')
+            ? (d) {
+                _log.add('onRowDoubleTap row ${d.index}: ${_name(d)}');
+                return .forwarded;
+              }
             : null,
         onRowLongPress: _rowLongPress
-            ? (d) => _log.add('onRowLongPress row ${d.index}: ${_name(d)}')
+            ? (d) {
+                _log.add('onRowLongPress row ${d.index}: ${_name(d)}');
+                return .forwarded;
+              }
             : null,
         onRowSecondaryTap: _rowSecondaryTap
-            ? (d) => _log.add(
-                'onRowSecondaryTap row ${d.index}: ${_name(d)} at '
-                '${_at(d.globalPosition)}',
-              )
+            ? (d) {
+                _log.add(
+                  'onRowSecondaryTap row ${d.index}: ${_name(d)} at '
+                  '${_at(d.globalPosition)}',
+                );
+                return .forwarded;
+              }
             : null,
         onCellTap: _cellTap
-            ? (d) => _log.add('onCellTap row ${d.index}, column ${d.column}')
+            ? (d) {
+                _log.add('onCellTap row ${d.index}, column ${d.column}');
+                return .forwarded;
+              }
             : null,
       ),
     ),

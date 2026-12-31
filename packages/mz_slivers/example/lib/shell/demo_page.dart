@@ -42,7 +42,7 @@ class DemoPage extends StatefulWidget {
 class _DemoPageState extends State<DemoPage> {
   /// Keeps the demo's state (scroll position, drags, focus) when a resize
   /// moves it between the wide and narrow frames.
-  final _demoKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _demoKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -93,9 +93,9 @@ class _DemoPageState extends State<DemoPage> {
               const VerticalDivider(width: 1),
               SizedBox(
                 // Wider for larger text, so control labels stay on one line.
-                width: MediaQuery.textScalerOf(
-                  context,
-                ).scale(320).clamp(320, 448),
+                width: MediaQuery.textScalerOf(context)
+                    .scale(320)
+                    .clamp(320, 448),
                 child: _ControlPanel(controls: widget.controls),
               ),
             ],

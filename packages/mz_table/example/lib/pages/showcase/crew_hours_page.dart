@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/index_table_data.dart';
 import 'package:mz_table_example/data/workflow_data.dart';
@@ -19,7 +19,7 @@ class CrewHoursPage extends StatefulWidget {
 }
 
 class _ShowcaseCrewHoursPageState extends State<CrewHoursPage> {
-  final _rows = CrewRow.generate();
+  final List<CrewRow> _rows = CrewRow.generate();
 
   /// The "Units" row pinned under the header (the delegate's first row,
   /// MzTablePinning.leadingRowCount: 1).

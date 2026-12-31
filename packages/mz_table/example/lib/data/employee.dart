@@ -222,7 +222,7 @@ abstract final class EmployeeData {
       'Maintains the internal design system and its documentation site, '
       'plus the accessibility checklist every launch goes through.';
 
-  static const _bios = [
+  static const List<String> _bios = [
     'Owns the release train.',
     _mentor,
     'Prefers async updates.',

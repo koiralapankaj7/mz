@@ -20,7 +20,7 @@ void _useDesktopSize(WidgetTester tester) {
 }
 
 /// Error lines in the visible event log.
-final _errorLines = find.textContaining('ERR ', findRichText: true);
+final Finder _errorLines = find.textContaining('ERR ', findRichText: true);
 
 void main() {
   test('every catalog page has a unique id and a smoke action', () {

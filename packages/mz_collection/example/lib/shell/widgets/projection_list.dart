@@ -145,7 +145,8 @@ class LoadMoreRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final Widget child;
-    if (pagination.isLoading(sectionId)) {
+    final stateId = PaginationEdge.node(sectionId).id;
+    if (pagination.isLoading(stateId)) {
       child = const Row(
         children: [
           SizedBox.square(
@@ -156,14 +157,14 @@ class LoadMoreRow extends StatelessWidget {
           Text('Loading…'),
         ],
       );
-    } else if (pagination.hasError(sectionId)) {
+    } else if (pagination.hasError(stateId)) {
       child = Row(
         children: [
           Icon(Icons.error_outline, size: 16, color: theme.colorScheme.error),
           const SizedBox(width: 6),
           Flexible(
             child: Text(
-              'Failed: ${pagination.getError(sectionId)}',
+              'Failed: ${pagination.getError(stateId)}',
               overflow: TextOverflow.ellipsis,
             ),
           ),

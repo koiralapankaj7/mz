@@ -1,19 +1,20 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
-/// @docImport '../../pagination.dart';
-library;
-
 import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
+import '../../pagination.dart' show PaginationEdge, PaginationState;
 import '../query/aggregation.dart';
 import '../query/group_manager.dart';
+import '../structure/group_id.dart';
+import '../structure/item_forest.dart';
 import '../structure/node.dart';
 import '../utils/list_utils.dart';
 import 'collection_controller.dart';
+import 'row_walk.dart';
 
 /// A change to a [CollectionProjection]'s visible positions, reported for
 /// the latest notification by [CollectionProjection.changes].
@@ -155,6 +156,41 @@ final class _Range<T> {
   Node<T>? get expandable => header ? node : branch;
 }
 
+// The sections that showed an item before some changes, and those that show it
+// after them, each with the item as it was or is.
+final class _Shown<T> {
+  final before = Map<Node<T>, (T,)>.identity();
+  final after = Map<Node<T>, (T,)>.identity();
+
+  // Whether the same object left and joined: it moved, or it changed in place
+  // and does not tell how it was.
+  bool isSameObject = false;
+  (T,)? _left;
+
+  void leaves(Node<T> section, T item) {
+    _left = (item,);
+    if (after.remove(section) == null) before[section] = (item,);
+  }
+
+  void joins(Node<T> section, T item) {
+    if (_left case (final left,) when identical(left, item)) {
+      isSameObject = true;
+    }
+    after[section] = (item,);
+  }
+
+  // [items] with an entry for each section above.
+  static Map<Node<T>, (T,)> withParents<T>(Map<Node<T>, (T,)> items) {
+    final all = Map<Node<T>, (T,)>.identity();
+    items.forEach((section, item) {
+      for (Node<T>? node = section; node != null; node = node.parent) {
+        all[node] = item;
+      }
+    });
+    return all;
+  }
+}
+
 /// A row of an item tree ([CollectionController.isTree]).
 @immutable
 final class TreeRowInfo {
@@ -220,25 +256,33 @@ final class GroupInfo<T> {
   /// Number of direct section items.
   final int itemCount;
 
-  /// Item references across descendants.
+  /// How many items the section has, with those of the sections below it.
+  ///
+  /// While some of them are not loaded, that is the number the section was
+  /// declared with ([CollectionController.declareSection]), but never less than
+  /// are there. Once all are loaded, it is the number of items that are there,
+  /// so one added or removed since counts. A section has them all when its own
+  /// last page has come ([CollectionController.loadChildren]) or a hint says so
+  /// ([PaginationState.setHint]): pages of the whole collection do not tell. A
+  /// section above others adds up what
+  /// they count; its own declared number is for while one of them has none, or
+  /// pages of its own are to come.
+  ///
+  /// While a local filter or search hides items, it is the number of loaded
+  /// ones it lets through: the declared number counts the others as well. An
+  /// item in several sections counts in each.
+  ///
+  /// The items that are loaded are the [Node.flattenedLength] of [node].
   final int totalCount;
 
   /// Stable group identity.
   String get groupId => node.id;
 
-  /// The section's own group key, used as display label: [groupId] without
-  /// its parent section's id (a key that contains `/` is kept whole).
-  String get label {
-    final id = node.id;
-    final parent = node.parent;
-    if (parent != null && parent.hasParent) {
-      final prefix = '${parent.id}/';
-      if (id.startsWith(prefix)) return id.substring(prefix.length);
-    } else if (parent != null) {
-      return id;
-    }
-    return id.substring(id.lastIndexOf('/') + 1);
-  }
+  /// The display label: the section's own group key, the last of
+  /// [CollectionController.groupKeysOf] for [groupId], or the item key of a
+  /// tree branch.
+  String get label =>
+      node.expansion?.role == .group ? groupKeyOf(groupId) : groupId;
 
   /// Whether the section is collapsed ([Node.isCollapsed]).
   bool get isCollapsed => node.isCollapsed;
@@ -273,6 +317,12 @@ final class GroupInfo<T> {
 /// splicing individual collapse/expand changes and in-place item mutations
 /// without copying domain objects. Calling [dispose] detaches listeners from
 /// [controller] and [aggregations].
+///
+/// **Selection notifications:** Selection-only mutations on
+/// [CollectionController.selection] do not alter slot layout and therefore do
+/// **not** increment [version] or notify [CollectionProjection] listeners.
+/// Consumers that need to react to selection changes must subscribe directly to
+/// `controller.selection`.
 ///
 /// ```dart
 /// final projection = CollectionProjection<Task>(controller: controller);
@@ -321,7 +371,8 @@ class CollectionProjection<T> with ChangeListenable {
   bool _wantsMore(Node<T> node) {
     if (!loadMore || !node.hasParent || node.isCollapsed) return false;
     final paging = controller.pagination;
-    return paging.hasHint(node.id) && !paging.isExhausted(node.id);
+    final id = PaginationEdge.node(node.id).id;
+    return paging.hasHint(id) && !paging.isExhausted(id);
   }
 
   /// Caller-owned independent aggregation definitions.
@@ -344,14 +395,18 @@ class CollectionProjection<T> with ChangeListenable {
   int _lastRun = 0;
   List<ProjectionChange> _changes = const [ProjectionReset()];
 
-  // The sections and branches with a visible header, by identity: ids
-  // can repeat (a section keyed `'root'`, a key with a `/`).
-  final _nodes = Set<Node<T>>.identity();
+  // The sections and branches with a visible header/row, mapped by identity to
+  // their run index in [_ranges] (ids can repeat, e.g. a tree branch keyed
+  // `'root'`).
+  final _nodeRuns = Map<Node<T>, int>.identity();
   final _keyIndices = <String, int>{};
   final _sectionKeyIndices = <Node<T>, Map<String, int>>{};
 
   // Item index within its section by key (for [indexOfKey]).
   final _sectionLocals = <Node<T>, Map<String, int>>{};
+
+  // The lookups in each section's order that did without that index.
+  final _orderedLookups = <Node<T>, int>{};
   bool _keyIndicesReady = false;
   bool _closed = false;
   int _count = 0;
@@ -375,8 +430,9 @@ class CollectionProjection<T> with ChangeListenable {
   void _release() {
     _ranges.clear();
     _treeRuns = null;
-    _nodes.clear();
+    _nodeRuns.clear();
     _tallies.clear();
+    _totalCounts.clear();
     _headerStarts = null;
     _headerEnds = null;
     _headerStartsVersion = -1;
@@ -640,25 +696,39 @@ class CollectionProjection<T> with ChangeListenable {
   int indexOfSlotId(String id) {
     if (_closed || _length == 0) return -1;
     if (id.startsWith('\u0000')) return _runSlots()[id] ?? -1;
-    if (_multiValueSections) {
-      if (id.startsWith('\u0001')) {
-        final split = id.indexOf('\u0000', 1);
-        if (split > 1) {
-          final len = int.tryParse(id.substring(1, split));
-          if (len != null && len >= 0 && split + 1 + len <= id.length) {
-            _runSlots();
-            final sectionId = id.substring(split + 1, split + 1 + len);
-            return _indexInRun(_itemRuns[sectionId], id, split + len);
-          }
-        }
-      }
-      final split = id.indexOf('\u0000');
-      if (split > 0) {
-        _runSlots();
-        return _indexInRun(_itemRuns[id.substring(0, split)], id, split);
+    final (sectionId, start) = _partsOf(id);
+    if (sectionId == null) return indexOfKey(id.substring(start));
+    _runSlots();
+    return _indexInRun(_itemRuns[sectionId], id, start - 1);
+  }
+
+  /// The [slotIdAt] that the slot of [id] has once its item goes on under
+  /// [newKey] ([CollectionController.rekey]), or [id] when it is not one of the
+  /// item keyed [key].
+  String rekeyedSlotId(String id, String key, String newKey) {
+    if (id.startsWith('\u0000')) return id;
+    final (sectionId, start) = _partsOf(id);
+    if (!id.endsWith(key) || id.length != start + key.length) return id;
+    return sectionId == null
+        ? _plainSlotId(newKey, _multiValueSections)
+        : '${id.substring(0, start)}$newKey';
+  }
+
+  // The section that the slot id of an item names, if it names one, and where
+  // its key starts.
+  (String? sectionId, int start) _partsOf(String id) {
+    if (id.startsWith('\u0001\u0000')) return (null, 2);
+    if (!_multiValueSections) return (null, 0);
+    if (id.startsWith('\u0001')) {
+      final split = id.indexOf('\u0000', 1);
+      final length = split > 1 ? int.tryParse(id.substring(1, split)) : null;
+      if (length != null && length >= 0 && split + 1 + length <= id.length) {
+        final start = split + 1 + length;
+        return (id.substring(split + 1, start), start);
       }
     }
-    return indexOfKey(id);
+    final split = id.indexOf('\u0000');
+    return split > 0 ? (id.substring(0, split), split + 1) : (null, 0);
   }
 
   // Header and page-trigger positions by slot id, and the item run of
@@ -747,8 +817,15 @@ class CollectionProjection<T> with ChangeListenable {
           ? '\u0001${sectionId.length}\u0000$sectionId$key'
           : '$sectionId\u0000$key';
     }
-    return key;
+    return _plainSlotId(key, multiValue);
   }
+
+  static String _plainSlotId(String key, bool multiValue) =>
+      key.startsWith('\u0000') ||
+          key.startsWith('\u0001') ||
+          (multiValue && key.contains('\u0000'))
+      ? '\u0001\u0000$key'
+      : key;
 
   /// Whether the structure currently projected is grouped with structural
   /// section headers.
@@ -790,7 +867,7 @@ class CollectionProjection<T> with ChangeListenable {
         !controller.structureIsTree &&
         !controller.isDisposed &&
         controller.root.hasChildren;
-    _multiValue = _grouped && controller.hasMultiValueSections;
+    _multiValue = controller.hasMultiValueSections;
   }
 
   /// Tree information for the row at [index] of an item tree, or `null` for
@@ -811,12 +888,48 @@ class CollectionProjection<T> with ChangeListenable {
     final rangeIndex = _rangeIndex(index);
     if (rangeIndex < 0) return null;
     final range = _ranges[rangeIndex];
+    if (range.header || range.more) return null;
     final branch = range.branch;
     return TreeRowInfo(
       depth: range.depth,
       isBranch: branch != null,
       isExpanded: branch?.isExpanded ?? false,
     );
+  }
+
+  /// The items that the closed sections and tree branches at the positions from
+  /// [start] up to [end] hide, in the order they show in when all are open.
+  ///
+  /// Over all positions these are, with the items shown, the
+  /// [CollectionController.items]: a "select all" that speaks for closed
+  /// sections too takes both. An item in several sections is listed for each.
+  /// Costs the runs read and the items listed.
+  Iterable<T> hiddenItems(int start, int end) sync* {
+    RangeError.checkValidRange(start, end, _length);
+    if (start == end) return;
+    // The section of a grouped tree being read, and the tree it shows.
+    Node<T>? section;
+    ItemForest? forest;
+    for (
+      var run = _rangeIndex(start);
+      run < _ranges.length && _ranges[run].start < end;
+      run++
+    ) {
+      final range = _ranges[run];
+      if (range.expandable case final node?) {
+        if (node.isCollapsed) yield* controller.itemsIn(node);
+        continue;
+      }
+      if (!range.treeBranch || range.treeOpen) continue;
+      if (!identical(section, range.node)) {
+        section = range.node;
+        forest = controller.forestOf(range.node);
+      }
+      final hidden = forest!.walkBelow(range.offset);
+      while (hidden.moveNext()) {
+        yield range.node.at(hidden.index);
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -934,8 +1047,17 @@ class CollectionProjection<T> with ChangeListenable {
     node: node,
     depth: depth,
     itemCount: node.length,
-    totalCount: node.flattenedLength,
+    totalCount: _totalCountOf(node),
   );
+
+  // What sections count where some were declared with a count: one above others
+  // reads theirs for it. An item that changed in its place changes none.
+  final _totalCounts = Map<Node<T>, int>.identity();
+
+  int _totalCountOf(Node<T> node) =>
+      controller.goesByDeclaredCounts && !_midDispatch
+      ? _totalCounts[node] ??= controller.totalCountOf(node)
+      : controller.totalCountOf(node);
 
   /// Aggregates over the items of a section and its subsections, each item
   /// once: with a multi-value group option below the section an item shown
@@ -947,8 +1069,8 @@ class CollectionProjection<T> with ChangeListenable {
   /// place updates the aggregates of its section and the sections above it
   /// that were read, through each [Aggregation.accumulator] (an
   /// aggregation without one is computed again over the section when next
-  /// read). A rebuild of the structure, a multi-value grouping change or a
-  /// change of [aggregations] starts over.
+  /// read). A rebuild of the structure or a change of [aggregations] starts
+  /// over.
   AggregateResult? aggregatesAt(int index) {
     final info = headerAt(index);
     if (info == null || (aggregations?.isEmpty ?? true)) return null;
@@ -983,7 +1105,7 @@ class CollectionProjection<T> with ChangeListenable {
       _tallies.clear();
     }
     Iterable<T> items() {
-      final items = node.flattenedItems;
+      final items = controller.itemsIn(node);
       if (!_multiValueSections) return items;
       final seen = <String>{};
       return items.where((item) => seen.add(controller.keyOf(item)));
@@ -999,70 +1121,63 @@ class CollectionProjection<T> with ChangeListenable {
   }
 
   // Brings the read aggregates in step with the controller's [changes].
+  //
+  // An item counts once in a section, however many of the sections below show
+  // it. So each item is followed as a whole: which sections showed what of it
+  // before all the changes, and which show what after them.
   void _followTallies(List<CollectionChange> changes) {
     if (_tallies.isEmpty) return;
-    if (_multiValueSections) {
-      // An item counts once in sections that show it several times.
-      _tallies.clear();
-      return;
-    }
-    Object? lastRemoved;
+    final shown = <String, _Shown<T>>{};
+    _Shown<T> itemOf(String key) => shown[key] ??= _Shown<T>();
     for (final change in changes) {
       switch (change) {
         case CollectionItemUpdated(
           :final Node<T> section,
           replacement: (final previous, final item),
         ):
-          lastRemoved = null;
-          if (identical(previous, item)) {
-            _invalidateTallies(section);
-          } else {
-            _eachTally(section, (t) => t.replace(previous as T, item as T));
-          }
+          itemOf(controller.keyOf(item as T))
+            ..leaves(section, previous as T)
+            ..joins(section, item);
         case CollectionItemInserted(
           :final Node<T> section,
           entry: (final item,),
         ):
-          final sameMutated = item != null && identical(lastRemoved, item);
-          lastRemoved = null;
-          if (sameMutated) {
-            _invalidateTallies(section);
-          } else {
-            _eachTally(section, (t) => t.add(item as T));
-          }
+          itemOf(controller.keyOf(item as T)).joins(section, item);
         case CollectionItemRemoved(
           :final Node<T> section,
           entry: (final item,),
+          :final key?,
         ):
-          lastRemoved = item;
-          _eachTally(section, (t) => t.remove(item as T));
-        case CollectionSectionMoved() ||
-            CollectionExpansionChanged() ||
-            CollectionPagingChanged():
-          lastRemoved = null;
+          itemOf(key).leaves(section, item as T);
+        case CollectionSectionMoved(:final Node<T> section):
+          for (var node = section.parent; node != null; node = node.parent) {
+            _tallies[node]?.markOrderStale();
+          }
+        case CollectionExpansionChanged() || CollectionPagingChanged():
+          break;
         default:
           _tallies.clear();
           return;
       }
     }
-  }
-
-  // Drops cached tallies for [section] and its ancestors so they recompute
-  // fresh on the next read (needed after an in-place mutation of a mutable
-  // object where `previous` and `item` are the same instance).
-  void _invalidateTallies(Node<T> section) {
-    for (Node<T>? node = section; node != null; node = node.parent) {
-      _tallies.remove(node);
-    }
-  }
-
-  // Applies [change] to the tallies of [section] and the sections above.
-  void _eachTally(
-    Node<T> section,
-    void Function(AggregateTally<T> tally) change,
-  ) {
-    for (Node<T>? node = section; node != null; node = node.parent) {
-      if (_tallies[node] case final tally?) change(tally);
+    for (final item in shown.values) {
+      final before = _Shown.withParents(item.before);
+      final after = _Shown.withParents(item.after);
+      for (final node in {...before.keys, ...after.keys}) {
+        if (item.isSameObject) _tallies.remove(node);
+        final tally = _tallies[node];
+        if (tally == null) continue;
+        switch ((before[node], after[node])) {
+          case ((final previous,), (final item,)):
+            tally.replace(previous, item);
+          case ((final previous,), null):
+            tally.remove(previous);
+          case (null, (final item,)):
+            tally.add(item);
+          case (null, null):
+            break;
+        }
+      }
     }
   }
 
@@ -1083,7 +1198,7 @@ class CollectionProjection<T> with ChangeListenable {
     if (_keyIndicesReady) return -1;
     final revision = _version;
     for (final range in _ranges) {
-      if (range.header || !range.node.containsKey(key)) continue;
+      if (range.header || range.more || !range.node.containsKey(key)) continue;
       final indices = _sectionKeyIndices[range.node] ??= _keyPositionsOf(
         range,
         revision,
@@ -1133,13 +1248,22 @@ class CollectionProjection<T> with ChangeListenable {
     final node = controller.sectionCandidate(key);
     _checkLookupRevision(revision);
     if (node == null) return -1;
+    // A collapsed or hidden section/branch shows none of its own items.
+    if (node.hasParent && (node.isCollapsed || !_nodeRuns.containsKey(node))) {
+      return -1;
+    }
     // By the section's local index by key, else found in the section's
-    // order, else by a local index built once per section per revision.
+    // order, else by a local index built once per section per revision: also
+    // once the lookups in order have compared as many items as it reads.
     var locals = _sectionLocals[node];
     var ordered = -1;
     if (locals == null) {
-      ordered = controller.orderedIndexIn(node, item as T, key);
-      _checkLookupRevision(revision);
+      final lookups = (_orderedLookups[node] ?? 0) + 1;
+      if (lookups * node.length.bitLength <= node.length) {
+        _orderedLookups[node] = lookups;
+        ordered = controller.orderedIndexIn(node, item as T, key);
+        _checkLookupRevision(revision);
+      }
     }
     if (ordered < 0 && locals == null) {
       // Filtered out of its section (an update the filters now hide): the
@@ -1166,7 +1290,7 @@ class CollectionProjection<T> with ChangeListenable {
     }
     for (var i = 0; i < _ranges.length; i++) {
       final range = _ranges[i];
-      if (range.header || !identical(range.node, node)) continue;
+      if (range.header || range.more || !identical(range.node, node)) continue;
       if (local >= range.offset && local < range.offset + range.count) {
         debugCountScans(i + 1);
         return range.start + local - range.offset;
@@ -1228,6 +1352,8 @@ class CollectionProjection<T> with ChangeListenable {
   T? _itemAt(int slot) => slot < 0 ? null : getItem(slot);
 
   /// Toggles a section's expansion; hidden sections retain their logical state.
+  /// An item in several groups of a grouped tree gets the opposite of its state
+  /// in the first one ([CollectionController.setBranchExpanded] sets either).
   ///
   /// Expansion lives in the controller's sections: this and the other
   /// expansion methods go through [controller]
@@ -1252,15 +1378,6 @@ class CollectionProjection<T> with ChangeListenable {
     // The controller reports the change to every listener, this projection
     // included (see _changed).
     controller.setExpanded(groupId, expanded: !value);
-  }
-
-  // Announces expansion changes made to the controller's sections through
-  // the controller, so every projection and listener re-reads them.
-  void _expansionChanged() {
-    if (controller.isDisposed) return;
-    controller.restoreState(
-      CollectionSnapshot(collapse: controller.root.captureCollapseState()),
-    );
   }
 
   // Splices [node]'s descendants out (collapsed) or in (expanded) to match
@@ -1290,23 +1407,12 @@ class CollectionProjection<T> with ChangeListenable {
     }
     final runs = <_Range<T>>[];
     final depth = _ranges[header].depth + 1;
-    if (controller.structureIsTree) {
-      _appendTree(runs, node, depth, 0);
-    } else {
-      _appendChildren(runs, node, depth, 0);
-    }
+    _append(runs, RowWalk(controller, node, depth: depth), 0);
     return _splice(first, first, runs);
   }
 
-  // Run index of [node]'s header, or -1 when it is not visible.
-  int _headerRange(Node<T> node) {
-    if (!_nodes.contains(node)) return -1;
-    // O(runs), not items.
-    for (var i = 0; i < _ranges.length; i++) {
-      if (identical(_ranges[i].expandable, node)) return i;
-    }
-    return -1;
-  }
+  // Run index of [node]'s header or branch row, or -1 when it is not visible.
+  int _headerRange(Node<T> node) => _nodeRuns[node] ?? -1;
 
   // Replaces runs [first]..[end] with [runs] and shifts later positions;
   // returns the position edits.
@@ -1322,16 +1428,25 @@ class CollectionProjection<T> with ChangeListenable {
       inserted += run.count;
     }
     final delta = inserted - removed;
-    for (var i = end; i < _ranges.length; i++) {
-      _ranges[i].start += delta;
-    }
+    final runDelta = runs.length - (end - first);
     for (var i = first; i < end; i++) {
-      if (_ranges[i].expandable case final node?) _nodes.remove(node);
+      if (_ranges[i].expandable case final node?) _nodeRuns.remove(node);
+    }
+    if (delta != 0 || runDelta != 0) {
+      for (var i = end; i < _ranges.length; i++) {
+        final range = _ranges[i];
+        range.start += delta;
+        if (runDelta != 0) {
+          if (range.expandable case final node?) {
+            _nodeRuns[node] = i + runDelta;
+          }
+        }
+      }
     }
     _ranges.replaceRange(first, end, runs);
     _treeRuns = null;
-    for (final run in runs) {
-      if (run.expandable case final node?) _nodes.add(node);
+    for (var i = 0; i < runs.length; i++) {
+      if (runs[i].expandable case final node?) _nodeRuns[node] = first + i;
     }
     _count = _length + delta;
     _version++;
@@ -1358,17 +1473,43 @@ class CollectionProjection<T> with ChangeListenable {
   // [node]'s items are hidden; -1 when the run cannot be patched (also
   // when [node] shows no items of its own: its load-more row is not one).
   int _itemRun(Node<T> node) {
-    if (node.hasParent && (!_nodes.contains(node) || node.isCollapsed)) {
-      return -2;
-    }
-    for (var i = 0; i < _ranges.length; i++) {
-      final range = _ranges[i];
-      if (!range.header &&
-          !range.more &&
-          range.branch == null &&
-          identical(range.node, node)) {
-        return i;
+    if (node.hasParent) {
+      final header = _nodeRuns[node];
+      if (header == null || node.isCollapsed) return -2;
+      final next = header + 1;
+      if (next < _ranges.length) {
+        final range = _ranges[next];
+        if (!range.header &&
+            !range.more &&
+            range.branch == null &&
+            identical(range.node, node)) {
+          return next;
+        }
       }
+      if (!node.hasChildren) return -1;
+    } else if (!node.hasChildren) {
+      if (_ranges.isNotEmpty) {
+        final range = _ranges[0];
+        if (!range.header &&
+            !range.more &&
+            range.branch == null &&
+            identical(range.node, node)) {
+          return 0;
+        }
+      }
+      return -1;
+    }
+    final own = (_treeRuns ??= _indexTreeRuns())[node];
+    if (own == null) return -1;
+    if (controller.structureIsGroupedTree) {
+      var first = -1;
+      for (final i in own) {
+        if (_ranges[i].branch == null && (first < 0 || i < first)) first = i;
+      }
+      return first;
+    }
+    for (final i in own) {
+      if (_ranges[i].branch == null) return i;
     }
     return -1;
   }
@@ -1456,6 +1597,8 @@ class CollectionProjection<T> with ChangeListenable {
       return edits;
     }
     final edits = <ProjectionChange>[];
+    // The sections of a grouped tree whose items change.
+    final trees = LinkedHashSet<Node<T>>.identity();
     for (final change in changes) {
       switch (change) {
         case CollectionRebuilt():
@@ -1473,6 +1616,10 @@ class CollectionProjection<T> with ChangeListenable {
         ):
           final node = _nodeOf(section, nodeId);
           if (node == null) return null;
+          if (controller.structureIsGroupedTree) {
+            trees.add(node);
+            continue;
+          }
           final run = _itemRun(node);
           if (run == -2) continue;
           if (run < 0) return null;
@@ -1482,6 +1629,10 @@ class CollectionProjection<T> with ChangeListenable {
         case CollectionItemRemoved(:final nodeId, :final index, :final section):
           final node = _nodeOf(section, nodeId);
           if (node == null) return null;
+          if (controller.structureIsGroupedTree) {
+            trees.add(node);
+            continue;
+          }
           final run = _itemRun(node);
           if (run == -2) continue;
           if (run < 0) return null;
@@ -1503,19 +1654,48 @@ class CollectionProjection<T> with ChangeListenable {
         case CollectionItemUpdated(:final nodeId, :final index, :final section):
           final node = _nodeOf(section, nodeId);
           if (node == null) return null;
+          if (controller.structureIsGroupedTree) {
+            trees.add(node);
+            continue;
+          }
           final run = _itemRun(node);
           if (run == -2) continue;
           if (run < 0) return null;
           edits.add(ProjectionUpdate(_ranges[run].start + index, 1));
       }
     }
+    if (!trees.every(_layoutSectionTree)) return null;
     _version++;
     // Updates keep every key at its position.
     if (!changes.every(_keepsKeys)) {
       _layoutVersion++;
       _resetKeyIndices();
     }
-    return edits;
+    return trees.isEmpty ? edits : const [ProjectionReset()];
+  }
+
+  // Lays out the rows of [section] of a grouped tree again: one item that
+  // comes, goes or gets another parent can move any other one there. False when
+  // only a rebuild shows its rows.
+  bool _layoutSectionTree(Node<T> section) {
+    final first = _itemRun(section);
+    if (first == -2) return true;
+    if (first < 0 || section.isEmpty) return false;
+    var end = first + 1;
+    while (end < _ranges.length &&
+        identical(_ranges[end].node, section) &&
+        !_ranges[end].more) {
+      end++;
+    }
+    final runs = <_Range<T>>[];
+    final walk = RowWalk.ownItems(
+      controller,
+      section,
+      depth: _ranges[first].depth,
+    );
+    _append(runs, walk, 0);
+    _splice(first, end, runs);
+    return true;
   }
 
   static bool _keepsKeys(CollectionChange change) =>
@@ -1630,14 +1810,8 @@ class CollectionProjection<T> with ChangeListenable {
   // or a run appearing or disappearing).
   List<ProjectionChange>? _treeItemEdit(Node<T>? node, int index, int delta) {
     if (node == null) return null;
-    final runs = [
-      for (var i = 0; i < _ranges.length; i++)
-        if (!_ranges[i].header &&
-            !_ranges[i].more &&
-            identical(_ranges[i].node, node))
-          i,
-    ];
-    if (runs.isEmpty) {
+    final runs = (_treeRuns ??= _indexTreeRuns())[node];
+    if (runs == null) {
       // Hidden under a collapsed branch, unless the node was empty before.
       return delta > 0 && node.length == 1 ? null : const [];
     }
@@ -1653,17 +1827,54 @@ class CollectionProjection<T> with ChangeListenable {
       // An insertion right after a run of leaves extends it.
       if (delta > 0 && index == end) target = run;
     }
-    if (target == null) return null;
+    if (target == null) {
+      return delta > 0 ? _insertLeaf(node, index, runs) : null;
+    }
+    // The branch that lost its last item is a leaf now.
+    if (node.isEmpty) return null;
     final range = _ranges[target];
-    if (delta < 0 && range.count <= 1) return null;
-    final at = range.start + index - range.offset;
-    _resizeRun(target, at, delta);
     for (final run in runs) {
       if (run > target) _ranges[run].offset += delta;
     }
+    if (delta < 0 && range.count <= 1) {
+      return _splice(target, target + 1, const []);
+    }
+    final at = range.start + index - range.offset;
+    _resizeRun(target, at, delta);
     return [
       if (delta > 0) ProjectionInsert(at, 1) else ProjectionRemove(at, 1),
     ];
+  }
+
+  // Shows item [index] of tree node [node], a leaf between branches, in a run
+  // of its own among the [runs] of the node; null when it is a branch.
+  List<ProjectionChange>? _insertLeaf(Node<T> node, int index, List<int> runs) {
+    if (index >= node.length ||
+        node.child(node.keyOf(node.at(index))) != null) {
+      return null;
+    }
+    final after = runs.where((run) => _ranges[run].offset >= index);
+    final depth = _ranges[runs.last].depth;
+    var at = after.firstOrNull ?? runs.last + 1;
+    if (after.isEmpty) {
+      // Below the rows of the last branch.
+      while (at < _ranges.length && _ranges[at].depth > depth) {
+        at++;
+      }
+    }
+    for (final run in after) {
+      _ranges[run].offset++;
+    }
+    return _splice(at, at, [
+      _Range(
+        node: node,
+        start: 0,
+        depth: depth,
+        count: 1,
+        header: false,
+        offset: index,
+      ),
+    ]);
   }
 
   // Rows a branch move reports one by one ([ProjectionRemove] and
@@ -1684,18 +1895,19 @@ class CollectionProjection<T> with ChangeListenable {
   ) {
     final ranges = _ranges;
     var first = -1;
-    var shown = false;
-    for (var i = 0; i < ranges.length; i++) {
-      final range = ranges[i];
-      if (range.header || range.more || !identical(range.node, node)) continue;
-      shown = true;
-      if (identical(range.branch, branch)) {
-        first = i;
-        break;
-      }
+    if (_nodeRuns[branch] case final i?
+        when !ranges[i].header &&
+            !ranges[i].more &&
+            identical(ranges[i].node, node) &&
+            identical(ranges[i].branch, branch)) {
+      first = i;
     }
     // Hidden under a collapsed branch: no row moves.
-    if (first < 0) return shown ? null : const [];
+    if (first < 0) {
+      return (_treeRuns ??= _indexTreeRuns()).containsKey(node)
+          ? null
+          : const [];
+    }
     final depth = ranges[first].depth;
     if (ranges[first].offset != from) return null;
     var end = first + 1;
@@ -1782,6 +1994,10 @@ class CollectionProjection<T> with ChangeListenable {
     }
     ranges.insertAll(at, block);
     _treeRuns = null;
+    final dirty = first < at ? first : at;
+    for (var i = dirty; i < ranges.length; i++) {
+      if (ranges[i].expandable case final n?) _nodeRuns[n] = i;
+    }
     if (rowTo == rowFrom) return const [];
     if (count > _maxMovedRows) {
       return [ProjectionRemove(rowFrom, count), ProjectionInsert(rowTo, count)];
@@ -1817,6 +2033,7 @@ class CollectionProjection<T> with ChangeListenable {
     _keyIndices.clear();
     _sectionKeyIndices.clear();
     _sectionLocals.clear();
+    _orderedLookups.clear();
     _keyIndicesReady = false;
   }
 
@@ -1824,9 +2041,7 @@ class CollectionProjection<T> with ChangeListenable {
   /// top-level sections) and expands the shallower ones.
   void collapseToLevel(int level) {
     if (_closed || controller.isDisposed) return;
-    // The root is node level 0, so section depth d is node level d + 1.
-    controller.root.collapseToLevel(level + 1);
-    _expansionChanged();
+    controller.collapseToLevel(level);
   }
 
   /// Expands any collapsed ancestor sections or tree branches enclosing [key]
@@ -1861,22 +2076,15 @@ class CollectionProjection<T> with ChangeListenable {
     required bool collapse,
   }) {
     if (_closed || controller.isDisposed) return;
-    final stack = <({Node<T> node, int depth})>[
-      for (final child in controller.root.children.toList().reversed)
-        (node: child, depth: 0),
+    final matching = [
+      for (final node in controller.root.descendants())
+        if (node.hasParent && predicate(_infoOf(node, node.depth - 1))) node.id,
     ];
-    final state = collapse ? Tristate.yes : Tristate.no;
-    while (stack.isNotEmpty) {
-      final frame = stack.removeLast();
-      if (predicate(_infoOf(frame.node, frame.depth))) {
-        frame.node.collapse(state: state, notify: false);
+    controller.batch(() {
+      for (final id in matching) {
+        controller.setExpanded(id, expanded: !collapse);
       }
-      stack.addAll([
-        for (final child in frame.node.children.toList().reversed)
-          (node: child, depth: frame.depth + 1),
-      ]);
-    }
-    _expansionChanged();
+    });
   }
 
   /// Refreshes after caller-owned tree changes without copying domain objects.
@@ -1979,15 +2187,29 @@ class CollectionProjection<T> with ChangeListenable {
       _changes = const [];
       return;
     }
+    if (!changes.every((change) => change is CollectionItemUpdated)) {
+      _totalCounts.clear();
+    }
     final edits = _applyControllerChanges(changes);
     if (edits == null) {
-      _rebuild();
+      final expansionOnly =
+          changes.isNotEmpty &&
+          changes.every(
+            (c) =>
+                c is CollectionExpansionChanged ||
+                c is CollectionPagingChanged ||
+                (c is CollectionRebuilt &&
+                    c.cause == CollectionRebuildCause.expansion),
+          );
+      _rebuild(keepTallies: expansionOnly);
     } else {
       // A section the changes added or removed may group the rows or
       // stop grouping them.
       _readShape();
       _followTallies(changes);
-      _changes = edits;
+      _changes = edits.isEmpty
+          ? const []
+          : List<ProjectionChange>.unmodifiable(edits);
     }
   }
 
@@ -2012,25 +2234,22 @@ class CollectionProjection<T> with ChangeListenable {
     if (_version != before) notifyChanged();
   }
 
-  void _rebuild() {
+  void _rebuild({bool keepTallies = false}) {
     _stepFrom = _version;
     // The structure read now holds every change made so far.
     _handledSerial = controller.changeSerial;
     _ranges.clear();
     _treeRuns = null;
-    _nodes.clear();
-    _tallies.clear();
+    _nodeRuns.clear();
+    if (!keepTallies) _tallies.clear();
+    _totalCounts.clear();
     _resetKeyIndices();
     _rebuildPending = false;
-    if (controller.structureIsTree) {
-      _appendTree(_ranges, controller.root, 0, 0);
-    } else {
-      _appendChildren(_ranges, controller.root, 0, 0);
-    }
+    _append(_ranges, RowWalk(controller, controller.root), 0);
     _count = _ranges.isEmpty ? 0 : _ranges.last.start + _ranges.last.count;
     _lastRun = 0;
-    for (final range in _ranges) {
-      if (range.expandable case final node?) _nodes.add(node);
+    for (var i = 0; i < _ranges.length; i++) {
+      if (_ranges[i].expandable case final node?) _nodeRuns[node] = i;
     }
     _readShape();
     _changes = const [ProjectionReset()];
@@ -2038,267 +2257,29 @@ class CollectionProjection<T> with ChangeListenable {
     _layoutVersion++;
   }
 
-  // Appends the visible rows of an item tree under [node] (its items in
-  // order, each expanded branch followed by its own rows) starting at
-  // position [start], with depth [depth]. The controller already filtered
-  // the tree (keeping ancestors of matches), so items are not re-filtered.
-  void _appendTree(List<_Range<T>> out, Node<T> node, int depth, int start) {
+  // Appends the rows [walk] comes past to [out], from position [start] on.
+  // The controller builds its structure from filtered items already.
+  void _append(List<_Range<T>> out, RowWalk<T> walk, int start) {
     var position = start;
-    final frames = <({Node<T> node, int depth, int index})>[];
-    var current = (node: node, depth: depth, index: 0);
-    var runStart = 0;
-    void flush(int end) {
-      if (end <= runStart) return;
-      out.add(
-        _Range(
-          node: current.node,
-          start: position,
-          depth: current.depth,
-          count: end - runStart,
-          header: false,
-          offset: runStart,
-        ),
+    while (walk.moveNext()) {
+      // An open section that may load more ends with a row that asks for it.
+      final more = walk.kind == .end;
+      if (more && !_wantsMore(walk.node)) continue;
+      final range = _Range(
+        node: walk.node,
+        start: position,
+        depth: walk.depth,
+        count: more ? 1 : walk.count,
+        header: walk.kind == .header,
+        offset: walk.offset,
+        branch: walk.branch,
+        more: more,
+        tree: walk.treeLevel,
+        treeBranch: walk.isTreeOpen != null,
+        treeOpen: walk.isTreeOpen ?? false,
       );
-      position += end - runStart;
-    }
-
-    void more(Node<T> section, int depth) {
-      if (!_wantsMore(section)) return;
-      out.add(
-        _Range(
-          node: section,
-          start: position++,
-          depth: depth,
-          count: 1,
-          header: false,
-          more: true,
-        ),
-      );
-    }
-
-    while (true) {
-      final items = current.node;
-      var index = current.index;
-      Node<T>? branch;
-      for (; index < items.length; index++) {
-        branch = items.child(items.keyOf(items.at(index)));
-        if (branch != null) break;
-      }
-      flush(index);
-      if (branch == null) {
-        // The section's rows are done: its load-more row closes it.
-        more(current.node, current.depth);
-        if (frames.isEmpty) break;
-        current = frames.removeLast();
-        runStart = current.index;
-        continue;
-      }
-      out.add(
-        _Range(
-          node: items,
-          start: position++,
-          depth: current.depth,
-          count: 1,
-          header: false,
-          offset: index,
-          branch: branch,
-        ),
-      );
-      final resume = (node: items, depth: current.depth, index: index + 1);
-      if (branch.isExpanded && branch.isNotEmpty) {
-        frames.add(resume);
-        current = (node: branch, depth: current.depth + 1, index: 0);
-        runStart = 0;
-      } else {
-        if (branch.isExpanded) more(branch, current.depth + 1);
-        current = resume;
-        runStart = index + 1;
-      }
-    }
-  }
-
-  // Appends the rows of [section]'s items in a grouped tree
-  // ([CollectionController.isGroupedTree]) at position [start], with
-  // depth [depth]; returns the position after them.
-  //
-  // An item whose parent is in [section] shows under it, while the
-  // parent is expanded; the others are the section's roots. Siblings keep
-  // the section's order. Items whose parents in [section] form a cycle
-  // show as roots. O(items of [section]).
-  int _appendSectionTree(
-    List<_Range<T>> out,
-    Node<T> section,
-    int depth,
-    int start,
-  ) {
-    final count = section.length;
-    if (count == 0) return start;
-    final local = <String, int>{};
-    for (var i = 0; i < count; i++) {
-      local[section.keyOf(section.at(i))] = i;
-    }
-    final children = <int, List<int>>{};
-    final parents = List<int>.filled(count, -1);
-    for (var i = 0; i < count; i++) {
-      final parentKey = controller.parentKeyOf(section.at(i));
-      final parent = parentKey == null ? null : local[parentKey];
-      if (parent == null || parent == i) continue;
-      parents[i] = parent;
-      (children[parent] ??= <int>[]).add(i);
-    }
-    // The items reached from a root; the rest sit on parent cycles: the
-    // first of each cycle shows as a root.
-    final reached = List<bool>.filled(count, false);
-    void reach(int from) {
-      final stack = [from];
-      while (stack.isNotEmpty) {
-        final i = stack.removeLast();
-        if (reached[i]) continue;
-        reached[i] = true;
-        stack.addAll(children[i] ?? const <int>[]);
-      }
-    }
-
-    final roots = <int>[];
-    for (var i = 0; i < count; i++) {
-      if (parents[i] < 0) {
-        roots.add(i);
-        reach(i);
-      }
-    }
-    for (var i = 0; i < count; i++) {
-      if (reached[i]) continue;
-      // Not a child of its parent any more: the cycle ends above it.
-      final siblings = children[parents[i]]!..remove(i);
-      if (siblings.isEmpty) children.remove(parents[i]);
-      roots.add(i);
-      reach(i);
-    }
-    roots.sort();
-    var position = start;
-    _Range<T>? last;
-    final shown = List<bool>.filled(count, false);
-    final stack = [for (final i in roots.reversed) (i, 0)];
-    while (stack.isNotEmpty) {
-      final (i, tree) = stack.removeLast();
-      if (shown[i]) continue;
-      shown[i] = true;
-      final kids = children[i];
-      final open =
-          kids != null && controller.isExpanded(section.keyOf(section.at(i)));
-      final run = last;
-      if (kids == null &&
-          run != null &&
-          !run.treeBranch &&
-          run.tree == tree &&
-          run.offset + run.count == i) {
-        run.count++;
-      } else {
-        out.add(
-          last = _Range(
-            node: section,
-            start: position,
-            depth: depth,
-            count: 1,
-            header: false,
-            offset: i,
-            tree: tree,
-            treeBranch: kids != null,
-            treeOpen: open,
-          ),
-        );
-      }
-      position++;
-      if (open) {
-        for (final child in kids.reversed) {
-          if (!shown[child]) stack.add((child, tree + 1));
-        }
-      }
-    }
-    return position;
-  }
-
-  // Appends the visible runs under [node] (its child sections, then its
-  // items; not [node]'s own header) starting at position [start], with
-  // depth [depth].
-  void _appendChildren(
-    List<_Range<T>> out,
-    Node<T> node,
-    int depth,
-    int start,
-  ) => _appendFrames(out, [
-    if (_wantsMore(node)) (node: node, depth: depth, kind: 2),
-    (node: node, depth: depth, kind: 1),
-    for (final child in node.children.toList(growable: false).reversed)
-      (node: child, depth: depth, kind: 0),
-  ], start);
-
-  // Appends the runs of [stack]'s frames (popped from the end) starting
-  // at position [start].
-  void _appendFrames(
-    List<_Range<T>> out,
-    List<({Node<T> node, int depth, int kind})> stack,
-    int start,
-  ) {
-    var position = start;
-    // Frame kinds: 0 header (and its content), 1 items, 2 load-more row.
-    while (stack.isNotEmpty) {
-      final frame = stack.removeLast();
-      final current = frame.node;
-      if (frame.kind == 2) {
-        out.add(
-          _Range(
-            node: current,
-            start: position++,
-            depth: frame.depth,
-            count: 1,
-            header: false,
-            more: true,
-          ),
-        );
-        continue;
-      }
-      if (frame.kind == 1) {
-        if (controller.structureIsGroupedTree) {
-          position = _appendSectionTree(out, current, frame.depth, position);
-          continue;
-        }
-        // The controller builds sections from filtered items already.
-        final count = current.length;
-        if (count > 0) {
-          out.add(
-            _Range(
-              node: current,
-              start: position,
-              depth: frame.depth,
-              count: count,
-              header: false,
-            ),
-          );
-          position += count;
-        }
-        continue;
-      }
-      out.add(
-        _Range(
-          node: current,
-          start: position++,
-          depth: frame.depth,
-          count: 1,
-          header: true,
-        ),
-      );
-      if (current.isCollapsed) continue;
-      final childDepth = frame.depth + 1;
-      if (_wantsMore(current)) {
-        stack.add((node: current, depth: childDepth, kind: 2));
-      }
-      stack
-        ..add((node: current, depth: childDepth, kind: 1))
-        ..addAll([
-          for (final child in current.children.toList(growable: false).reversed)
-            (node: child, depth: childDepth, kind: 0),
-        ]);
+      out.add(range);
+      position += range.count;
     }
   }
 

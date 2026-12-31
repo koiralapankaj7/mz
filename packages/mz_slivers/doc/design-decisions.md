@@ -1,5 +1,6 @@
 # mz_sliver design decisions: row identity and group levels
 
+<!-- not checked: names that are gone -->
 This note records why `MzSliver` takes its rows the way it does since the
 slot classes (`MzItemSlot`, `MzHeaderSlot`, `MzFooterSlot`, `MzSectionSlot`)
 and their string ids were removed. The rules follow Flutter's own lists
@@ -75,11 +76,16 @@ there it is a top-level footer and pins for the whole list.
   `itemAt(0)` for a top-level row.
 - `itemAt(L)` lets a group's own rows (and its load-more row) follow its
   sub-groups, which collection_view's grouped projections need.
+- A level says two things of a header: where it stacks and which open groups it
+  closes. `closes:` parts them: `header(level: 3, closes: 2)` stacks at 3 and
+  closes the open groups from 2 on, for a pinned row that follows a nested
+  group it is no part of. A footer has it too, so that it is not taken for the
+  footer of that group.
 - Levels cannot name a header that does not exist, so the "sectionId must name
   an earlier header" asserts are gone. New debug asserts: a footer closes a
   pinning header, levels are in 0..32767, and a builder row that returns an
   `MzSliverHeader` has a header kind.
-- `MzSliverHeader(pinned: false)` replaces `MzSectionSlot`: a group that
+- `MzSliverHeader(pinned: false)` replaces the section slot: a group that
   scrolls with its rows but still has a decoration, spacing and section drags.
 - Footers have the same flag: `MzSliverItemKind.footer(level:, pinned:)` and
   `MzSliverFooter(pinned:)`, `true` by default (the footer pins). A footer
@@ -176,11 +182,9 @@ existed). The footer is now `footer(level: 0)` and, with no table header open,
 a top-level footer: it pins for the whole table, as it does without groups.
 `test/table/mz_table_view_pinned_rows_test.dart` pins it.
 
-mz_table still asserts (debug) that each item row has its own place
-(`MzTableData.slotKeyAt`), since the row keys are the places.
-
 ## No section widget of its own
 
+<!-- not checked: names that are gone -->
 `MzSliverSection` (a header, slivers and their collapse as one sliver) is
 gone. Nothing in the repository used it after collection_view's groups moved
 into one `MzSliver`, and Flutter has every part: `SliverMainAxisGroup`,
@@ -276,20 +280,17 @@ is: `MzSliver.of(context)` finds it from an item, and a
 `GlobalKey<MzSliverState>` reaches it from above. It owns the reorder
 engine, which it makes only while `reorder` is set, attaches while the
 configuration is `enabled`, and disposes when the configuration goes away
-or the state is disposed. The deprecated `MzSliverController` facade that
+or the state is disposed. The deprecated controller facade that
 forwarded to the state is gone.
 
 Rows read reorder through constructor arguments, not a listenable: a list
-without `reorder` builds `MzItemRow` (stateless) per item, and a list with
-it builds `MzReorderableItem`, which registers with the engine as
-`_ReorderableItemState` registers with its list. Handles find their list's
-active engine through `MzReorderScope`, an `InheritedWidget`; rows do not
-depend on it. So flipping `enabled` builds no row (the engine's attach and
-detach refresh the registered rows), and giving or removing `reorder`
-changes the row widget's type, which mounts the rows again, as
-`Widget.canUpdate` decides for any type change. That is the documented
-contract of `MzSliver.reorder`; a configuration with `enabled: false`
-keeps row state across the switch.
+builds a single-element `MzItemRow` per item (combining keep-alive, repaint
+boundary, semantics, and optional reorder registration in one element and
+render object). When `reorder` is set, the row registers with the engine
+directly; handles find their list's active engine through `MzReorderScope`,
+an `InheritedWidget`, and rows do not depend on it. Flipping `enabled` builds
+no row (the engine's attach and detach refresh the registered rows), and a
+configuration with `enabled: false` keeps row state across the switch.
 
 A row builds its content and then wraps it in its `IndexedSemantics`, the
 order of `SliverChildBuilderDelegate.build`, so a `semanticIndexCallback`

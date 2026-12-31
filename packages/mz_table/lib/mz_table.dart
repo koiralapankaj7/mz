@@ -45,6 +45,7 @@ library;
 
 export 'package:mz_slivers/mz_slivers.dart'
     show
+        MzDismissIntent,
         MzDragSourceMode,
         MzDropIndicator,
         MzHighlightDropIndicator,
@@ -54,6 +55,7 @@ export 'package:mz_slivers/mz_slivers.dart'
         MzSectionDropArea,
         MzSectionDropIndicator,
         MzSectionSpacing,
+        MzSemanticsResolver,
         MzSliverPinning,
         MzTreeGlowDirection,
         MzTreeGlowEffect,
@@ -78,7 +80,15 @@ export 'src/cells/mz_cell_style.dart'
 export 'src/cells/mz_cell_tooltips.dart'
     show MzCellTooltipBuilder, MzCellTooltipDetails, MzCellTooltips;
 export 'src/clipboard/mz_table_clipboard.dart'
-    show MzCellClear, MzCellCut, MzCellPaste, MzTableClipboard, mzFillRange;
+    show
+        MzCellClear,
+        MzCellCut,
+        MzCellPaste,
+        MzCopiedCell,
+        MzTableClipboard,
+        mzFillRange,
+        mzParseTsv,
+        mzToTsv;
 export 'src/columns/mz_column.dart'
     show
         MzAggregate,
@@ -281,7 +291,11 @@ export 'src/pinning/mz_pin_budget.dart'
         MzPinReleasePicker,
         MzScrollAreaFit;
 export 'src/pinning/mz_pin_shadow.dart'
-    show MzPinShadow, MzPinShadowSide, MzPinShadowVisibility;
+    show
+        MzPinShadow,
+        MzPinShadowPainter,
+        MzPinShadowSide,
+        MzPinShadowVisibility;
 export 'src/pinning/mz_table_pinning.dart'
     show
         MzColumnPin,
@@ -298,7 +312,12 @@ export 'src/rows/mz_row_decoration.dart'
         MzScopeCellRange,
         MzScopeFull;
 export 'src/rows/mz_row_details.dart' show MzRowDetails, MzRowDetailsBuilder;
-export 'src/rows/mz_row_gestures.dart' show MzRowTapDetails, MzTableGestures;
+export 'src/rows/mz_row_gestures.dart'
+    show
+        MzGestureResult,
+        MzRowGestureCallback,
+        MzRowTapDetails,
+        MzTableGestures;
 export 'src/rows/mz_row_reordering.dart'
     show
         MzRowDragDetails,
@@ -326,6 +345,8 @@ export 'src/rows/mz_table_delegate.dart'
         MzTableBuilderDelegate,
         MzTableDelegate,
         MzTableRowKind,
+        MzTableRowRunAdder,
+        MzTableRowRuns,
         MzTableSpecialRowBuilder;
 export 'src/rows/mz_table_placeholder.dart' show MzTablePlaceholder;
 export 'src/rows/mz_table_tree.dart' show MzTableTree, MzTreeNode;
@@ -358,6 +379,31 @@ export 'src/table/mz_sliver_table.dart'
 export 'src/table/mz_table.dart' show MzTable;
 export 'src/table/mz_table_controller.dart'
     show MzDefaultTableController, MzTableController;
+export 'src/table/mz_table_semantics.dart'
+    show
+        MzTableCellEditorTarget,
+        MzTableCellTarget,
+        MzTableColumnMenuTarget,
+        MzTableColumnPanelTarget,
+        MzTableContextMenuTarget,
+        MzTableFilterFieldTarget,
+        MzTableFilterRowTarget,
+        MzTableHeaderBandTarget,
+        MzTableHeaderCellTarget,
+        MzTableHeaderCheckboxTarget,
+        MzTableHeaderResizeTarget,
+        MzTableHeaderRowTarget,
+        MzTablePagerControl,
+        MzTablePagerTarget,
+        MzTableRootTarget,
+        MzTableRowCheckboxTarget,
+        MzTableRowDetailsTarget,
+        MzTableRowDragHandleTarget,
+        MzTableRowSemanticKind,
+        MzTableRowTarget,
+        MzTableSemanticTarget,
+        MzTableSemantics,
+        MzTableSemanticsResolver;
 export 'src/theme/mz_animated_table_theme.dart'
     show MzAnimatedTableTheme, MzTableThemeDataTween;
 export 'src/theme/mz_table_border.dart' show MzTableBorder;

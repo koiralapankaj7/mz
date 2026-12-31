@@ -1,7 +1,5 @@
 // Consolidated reorder tests: drag_engine_lifecycle_and_hardening_test.dart.
 
-// ignore_for_file: public_member_api_docs
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -9,11 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';
-import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/render/render_parent_data.dart';
 import 'package:mz_slivers/src/reorder/drag_engine.dart';
-import 'package:mz_slivers/src/reorder/drop_geometry.dart';
 import 'package:mz_slivers/src/reorder/paint_state.dart';
 import 'package:mz_slivers/src/reorder/reorderable_item.dart';
 
@@ -115,7 +111,7 @@ Future<void> _moveAndSettle(
 
 Finder _item(String id) => find.ancestor(
   of: find.byKey(ValueKey<String>(id)),
-  matching: find.byType(MzReorderableItem),
+  matching: find.byWidgetPredicate((w) => w is MzItemRow),
 );
 
 void _runSection0() {
@@ -908,7 +904,7 @@ void _runSection1() {
     );
     var rebuilds = 0;
     debugOnRebuildDirtyWidget = (element, _) {
-      if (element.widget is MzReorderableItem) rebuilds++;
+      if (element.widget is MzItemRow) rebuilds++;
     };
     addTearDown(() => debugOnRebuildDirtyWidget = null);
     await tester.pump();
@@ -1085,30 +1081,42 @@ Widget _s2Host(
   int count = 8,
   Widget Function(Widget list)? wrap,
 }) {
-  final list = CustomScrollView(
-    slivers: [
-      MzSliver(
-        layout: layout,
-        delegate: testIndexed(
-          itemCount: count,
-          idAt: (i) => 'i$i',
-          extentAt: (_) => 50,
-          itemBuilder: (_, i) => SizedBox(height: 50, child: Text('i$i')),
-        ),
-        reorder: MzReorderConfig(
-          onReorder: itemMoves((from, to) => log.reorders.add((from, to))),
-          onReorderEnd: (end) => log.ends.add(end.fromIndex),
-          semanticAnnouncementBuilder: (event, _, _) {
-            log.events.add(event);
-            return null;
-          },
-        ),
-        key: controller,
-      ),
-    ],
+  final list = _s2List(
+    log,
+    layout: layout,
+    controller: controller,
+    count: count,
   );
   return MaterialApp(home: wrap?.call(list) ?? list);
 }
+
+Widget _s2List(
+  _S2Log log, {
+  MzSliverLayout layout = const MzListLayout(),
+  GlobalKey<MzSliverState>? controller,
+  int count = 8,
+}) => CustomScrollView(
+  slivers: [
+    MzSliver(
+      layout: layout,
+      delegate: testIndexed(
+        itemCount: count,
+        idAt: (i) => 'i$i',
+        extentAt: (_) => 50,
+        itemBuilder: (_, i) => SizedBox(height: 50, child: Text('i$i')),
+      ),
+      reorder: MzReorderConfig(
+        onReorder: itemMoves((from, to) => log.reorders.add((from, to))),
+        onReorderEnd: (end) => log.ends.add(end.fromIndex),
+        semanticAnnouncementBuilder: (event, _, _) {
+          log.events.add(event);
+          return null;
+        },
+      ),
+      key: controller,
+    ),
+  ],
+);
 
 Future<TestGesture> _s2PickUp(WidgetTester tester, String label) async {
   final gesture = await tester.startGesture(tester.getCenter(find.text(label)));
@@ -1122,6 +1130,106 @@ Finder _inList(String label) => find
     .first;
 
 void _runSection2() {
+  testWidgets('Escape that ends a drag does not reach the focused widget, also '
+      'when nothing is animated', (tester) async {
+    for (final animates in [true, false]) {
+      final controller = GlobalKey<MzSliverState>();
+      var heard = 0;
+      await tester.pumpWidget(
+        _s2Host(
+          _S2Log(),
+          controller: controller,
+          wrap: (list) => MediaQuery(
+            data: MediaQueryData(disableAnimations: !animates),
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: (_, event) {
+                if (event is KeyDownEvent) heard++;
+                return KeyEventResult.ignored;
+              },
+              child: list,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final gesture = await _s2PickUp(tester, 'i1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(controller.currentState!.isDragging, isFalse);
+      expect(heard, 0, reason: 'animates: $animates');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(heard, 1, reason: 'animates: $animates');
+      await gesture.up();
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('Escape held down ends a drag and closes nothing around it', (
+    tester,
+  ) async {
+    for (final animates in [true, false]) {
+      final controller = GlobalKey<MzSliverState>();
+      await tester.pumpWidget(
+        _s2Host(
+          _S2Log(),
+          controller: controller,
+          wrap: (_) => const SizedBox(),
+        ),
+      );
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+
+      navigator.push(
+        DialogRoute<void>(
+          context: navigator.context,
+          builder: (_) => MediaQuery(
+            data: MediaQueryData(disableAnimations: !animates),
+            child: _s2List(_S2Log(), controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final gesture = await _s2PickUp(tester, 'i1');
+      expect(controller.currentState!.isDragging, isTrue);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(controller.currentState!.isDragging, isFalse);
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await gesture.up();
+      expect(controller.currentState, isNotNull, reason: 'animates: $animates');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(controller.currentState, isNull, reason: 'animates: $animates');
+    }
+  });
+
+  testWidgets('Escape ends a drag also when nothing has the focus', (
+    tester,
+  ) async {
+    final controller = GlobalKey<MzSliverState>();
+    await tester.pumpWidget(
+      Localizations(
+        locale: const Locale('en'),
+        delegates: const [DefaultWidgetsLocalizations.delegate],
+        child: MediaQuery(
+          data: const MediaQueryData(size: Size(800, 600)),
+          child: Overlay.wrap(child: _s2List(_S2Log(), controller: controller)),
+        ),
+      ),
+    );
+    final gesture = await _s2PickUp(tester, 'i1');
+    expect(controller.currentState!.isDragging, isTrue);
+    expect(FocusManager.instance.primaryFocus, isNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(controller.currentState!.isDragging, isFalse);
+    await gesture.up();
+  });
+
   testWidgets('Escape returns the dragged row and reorders nothing', (
     tester,
   ) async {
@@ -1564,6 +1672,49 @@ void _runSection4() {
     expect(calls, [(2, 3)]);
   });
 
+  for (final tells in [true, false]) {
+    testWidgets('rows that get other keys in a drag stay in it when the list '
+        'is told: $tells', (tester) async {
+      final drops = <MzReorderDrop>[];
+      final list = GlobalKey<MzSliverState>();
+      Widget host(List<String> ids) => MaterialApp(
+        home: CustomScrollView(
+          slivers: [
+            MzSliver(
+              key: list,
+              delegate: _s4Data(ids),
+              reorder: MzReorderConfig(
+                dragSetOf: (i) => [i, i + 1],
+                onReorder: drops.add,
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(host(['a', 'b', 'c', 'd', 'e']));
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('b')),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.moveBy(const Offset(0, 60));
+      await tester.pump(const Duration(milliseconds: 16));
+
+      final names = {
+        const ValueKey('b'): const ValueKey('b2'),
+        const ValueKey('c'): const ValueKey('c2'),
+      };
+      if (tells) list.currentState!.rekeyItems((key) => names[key] ?? key);
+      await tester.pumpWidget(host(['f', 'a', 'b2', 'c2', 'd', 'e']));
+      await tester.pump();
+      expect(list.currentState!.isDragging, tells);
+      await gesture.moveBy(const Offset(0, 160));
+      await tester.pump(const Duration(milliseconds: 16));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      if (tells) expect(drops.single.indices, [2, 3]);
+    });
+  }
+
   testWidgets('shrinking the list never asks canDrag about stale indices', (
     tester,
   ) async {
@@ -1634,7 +1785,7 @@ void _runSection4() {
         for (var i = 0; i < ids.length; i++) {
           final rect = tester.getRect(
             find.descendant(
-              of: find.byType(MzReorderableItem),
+              of: find.byWidgetPredicate((w) => w is MzItemRow),
               matching: find.text('i$i'),
             ),
           );
@@ -2541,133 +2692,6 @@ void _runSection5() {
   });
 
   group(
-    'P0 #6 — O(log N) sectionMoveTargets, sectionBoundaryGap, sectionEndOf',
-    () {
-      test('lazy 50k-row list with itemSectionBuilder avoids O(N) scan', () {
-        const sectionCount = 100;
-        const sectionSize = 500;
-        const total = sectionCount * sectionSize; // 50,000 items
-        var kindCalls = 0;
-        var sectionOfCalls = 0;
-        var sectionEndOfCalls = 0;
-
-        final delegate = MzSliverChildBuilderDelegate(
-          builder: (_, i) => SizedBox(key: ValueKey(i), height: 40),
-          childCount: total,
-          itemExtent: 40,
-          itemKindBuilder: (i) {
-            kindCalls++;
-            if (i % sectionSize == 0) {
-              return const MzSliverItemKind.header(level: 0);
-            }
-            if (i % sectionSize == sectionSize - 1) {
-              return const MzSliverItemKind.footer(level: 0);
-            }
-            return MzSliverItemKind.item;
-          },
-          itemSectionBuilder: (i) {
-            sectionOfCalls++;
-            return i % sectionSize == 0
-                ? null
-                : (i ~/ sectionSize) * sectionSize;
-          },
-          itemSectionEndBuilder: (i) {
-            sectionEndOfCalls++;
-            return (i ~/ sectionSize) * sectionSize + sectionSize - 1;
-          },
-        );
-
-        var index = MzSliverIndex.of(delegate);
-        expect(index.hasUnread, isTrue);
-
-        // Reset counters after lazy shell creation.
-        kindCalls = sectionOfCalls = sectionEndOfCalls = 0;
-
-        // 1. O(1) section end via itemSectionEndBuilder.
-        final end = MzDropGeometry.findSectionEndByDelegate(
-          delegate,
-          25000,
-          total,
-        );
-        expect(end, 25500);
-        expect(sectionOfCalls + kindCalls + sectionEndOfCalls, lessThan(20));
-
-        // 2. O(1)/O(log S) sectionMoveTargets on middle section (index 25000).
-        kindCalls = sectionOfCalls = sectionEndOfCalls = 0;
-        index =
-            index
-                .readItems(
-                  25000,
-                  25000,
-                  kindOf: delegate.kindOf,
-                  extentOf: delegate.extentOf,
-                  sectionOf: delegate.sectionOf,
-                  sectionEndOf: delegate.sectionEndOf,
-                )
-                ?.index ??
-            index;
-        final targets = MzDropGeometry.sectionMoveTargets(
-          index,
-          25000,
-          knownEnd: 25500,
-          delegate: delegate,
-        );
-        expect(targets, isNotNull);
-        expect(targets!.up, 24500);
-        expect(targets.start, 0);
-        expect(targets.down, 25500);
-        expect(targets.end, total - sectionSize);
-        // Must NOT scan all 50,000 items.
-        expect(kindCalls + sectionOfCalls + sectionEndOfCalls, lessThan(120));
-
-        // 3. sectionBoundaryGap jumps from mid-section 51 directly to 26000.
-        kindCalls = sectionOfCalls = sectionEndOfCalls = 0;
-        final gap = MzDropGeometry.sectionBoundaryGap(
-          index,
-          25000,
-          25650,
-          sectionEnd: 25500,
-          strict: true,
-          delegate: delegate,
-        );
-        expect(gap, 26000);
-        expect(kindCalls + sectionOfCalls + sectionEndOfCalls, lessThan(40));
-      });
-
-      test('lazy 50k-row list WITHOUT itemSectionEndBuilder uses O(log S) '
-          'exponential+binary search', () {
-        const sectionSize = 5000;
-        const total = 50000;
-        var sectionOfCalls = 0;
-
-        final delegate = MzSliverChildBuilderDelegate(
-          builder: (_, i) => SizedBox(key: ValueKey(i), height: 40),
-          childCount: total,
-          itemExtent: 40,
-          itemKindBuilder: (i) => i % sectionSize == 0
-              ? const MzSliverItemKind.header(level: 0)
-              : MzSliverItemKind.item,
-          itemSectionBuilder: (i) {
-            sectionOfCalls++;
-            return i % sectionSize == 0
-                ? null
-                : (i ~/ sectionSize) * sectionSize;
-          },
-        );
-
-        final end = MzDropGeometry.findSectionEndByDelegate(
-          delegate,
-          10000,
-          total,
-        );
-        expect(end, 15000);
-        // Exponential + binary search over 5000 items takes ~25 probes.
-        expect(sectionOfCalls, lessThan(60));
-      });
-    },
-  );
-
-  group(
     'P1 #7 — Spring-loaded onDropIntoHover timer survives _followRows shift',
     () {
       testWidgets(
@@ -3287,15 +3311,13 @@ void _runSection6() {
       // Unmount sliver first so host.mounted == false -> hostRenderer == null.
       await tester.pumpWidget(const SizedBox());
 
-      // Mount standalone MzReorderableItem inside a Scrollable without an
+      // Mount standalone MzItemRow inside a Scrollable without an
       // ancestor RenderMzSliver so mzReorderKey exercises Scrollable fallback.
       await tester.pumpWidget(
         MaterialApp(
           home: SingleChildScrollView(
-            child: MzReorderableItem(
+            child: MzItemRow(
               key: const ValueKey('solo'),
-              index: 0,
-              kind: MzSliverItemKind.item,
               engine: engine,
               builder: (_) =>
                   Focus(focusNode: focus, child: const SizedBox(height: 50)),
@@ -3703,7 +3725,7 @@ void _runSection7() {
       );
 
       final sourceFinder = find.descendant(
-        of: find.byType(MzReorderableItem),
+        of: find.byWidgetPredicate((w) => w is MzItemRow),
         matching: find.byKey(const ValueKey('row:s1')),
       );
       final stateBefore = tester.state<_StatefulCounterRowState>(sourceFinder)
@@ -3866,6 +3888,86 @@ void _runSection7() {
       await tester.pumpAndSettle();
       expect(drops, hasLength(1));
       expect(drops.single.toIndex, 1);
+    },
+  );
+
+  testWidgets(
+    'mid-drag dataVersion bump on lazy-indexed delegate keeps drag alive '
+    'across reentrant readItems in _followRows',
+    (tester) async {
+      final sliverKey = GlobalKey<MzSliverState>();
+      final items = List.generate(100, (i) => i);
+      final drops = <MzReorderDrop>[];
+      final ends = <MzReorderEnd>[];
+      var version = 0;
+      late StateSetter setHost;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            setHost = setState;
+            return testHost([
+              MzSliver(
+                key: sliverKey,
+                delegate: MzSliverChildBuilderDelegate(
+                  childCount: items.length,
+                  dataVersion: version,
+                  itemKindBuilder: (_) => MzSliverItemKind.item,
+                  findChildIndexCallback: (key) {
+                    if (key is ValueKey<int>) return items.indexOf(key.value);
+                    return null;
+                  },
+                  builder: (_, i) => SizedBox(
+                    key: ValueKey<int>(items[i]),
+                    height: 50,
+                    child: Row(
+                      children: [
+                        MzDragHandle(
+                          key: ValueKey('lazy-h-${items[i]}'),
+                          child: const SizedBox(width: 40, height: 50),
+                        ),
+                        Text('row ${items[i]}'),
+                      ],
+                    ),
+                  ),
+                ),
+                reorder: MzReorderConfig(
+                  longPressEnabled: false,
+                  onReorder: drops.add,
+                  onReorderEnd: ends.add,
+                ),
+              ),
+            ]);
+          },
+        ),
+      );
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('lazy-h-2'))),
+      );
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, 60));
+      await tester.pump();
+      expect(sliverKey.currentState!.isDragging, isTrue);
+
+      // Replacing dataVersion creates an unread lazy index; _followRows reads
+      // the dragged row via _ensureRead (triggering a reentrant
+      // _onIndexReplaced) and must still record the post-read index as
+      // session.shownIndex.
+      setHost(() => version++);
+      await tester.pump();
+      expect(sliverKey.currentState!.isDragging, isTrue);
+
+      await gesture.moveBy(const Offset(0, 60));
+      await tester.pump();
+      expect(sliverKey.currentState!.isDragging, isTrue);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(drops, hasLength(1));
+      expect(ends, hasLength(1));
+      expect(ends.single.cancelled, isFalse);
+      expect(ends.single.drop, isNotNull);
     },
   );
 }

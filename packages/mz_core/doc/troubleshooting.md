@@ -174,12 +174,12 @@ typed reason code (without leaking payload contents):
 
 ### `QueuedLogOutput` or `RotatingFileOutput` stopped writing after an error
 
-When a destination fails, `QueuedLogOutput` requeues the failed batch and
-pauses automatic background flushing so failing destinations do not spin in an
-unbounded retry loop. `RotatingFileOutput` similarly releases its failed sink
-and pauses background retries. After fixing the underlying destination, call
-`await output.flush()` (or `await output.close()` / `await output.dispose()`)
-to retry delivery explicitly.
+When a destination fails, `QueuedLogOutput`, `BufferedFileOutput` and
+`RotatingFileOutput` keep the failed batch and try again after `retryDelay`,
+each time later; with a `retryDelay` of `null` they wait. After fixing the
+underlying destination, call `await output.flush()` (or `await output.close()`
+/ `await output.dispose()`) to retry delivery at once. An output that is full
+drops entries, see its `droppedCount`.
 
 ### `ArgumentError` on `MZLogger(sampleRate: ...)` or `LogFormatter(frameLength: ...)`
 

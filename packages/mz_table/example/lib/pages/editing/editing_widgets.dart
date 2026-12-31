@@ -1,5 +1,5 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/data/index_table_data.dart';
@@ -32,7 +32,7 @@ class RatingStarsEditor extends StatefulWidget {
 }
 
 class _RatingStarsEditorState extends State<RatingStarsEditor> {
-  static const _digits = [
+  static const List<LogicalKeyboardKey> _digits = [
     LogicalKeyboardKey.digit1,
     LogicalKeyboardKey.digit2,
     LogicalKeyboardKey.digit3,
@@ -155,7 +155,7 @@ enum TokenColor {
 /// Read-outs of the edit state the page's rows keep ([IndexTableData]).
 abstract final class EditReadouts {
   /// The labels of [MzEditMode] for a `ChoiceControl`.
-  static const modes = {
+  static const Map<MzEditMode, String> modes = {
     MzEditMode.cell: 'MzEditMode.cell',
     MzEditMode.row: 'MzEditMode.row',
     MzEditMode.batch: 'MzEditMode.batch',

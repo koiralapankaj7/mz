@@ -1,5 +1,212 @@
 # Changelog
 
+## 0.3.0
+
+### Breaking changes
+
+- Needs Dart 3.13 and Flutter 3.47.
+- The default constructor of `MzSliver` is no longer `const`. It refuses a
+  skeleton given twice as soon as the widget is created, as the other
+  constructors do. Remove `const` in front of `MzSliver(...)`.
+- `itemSectionBuilder` and `itemSectionEndBuilder` are removed, and so are
+  `sectionOf`, `sectionEndOf` and `tellsSections` of `MzSliverChildDelegate`.
+  `itemKindBuilder` alone tells the sections; for very long lists hand the items
+  over as `itemRuns`.
+- Every declared extent is known from the first layout, so the scroll range and
+  jumps are exact. An `itemExtentBuilder` is asked for every item when the data
+  is new. Set `dataVersion` with it: without one, every rebuild reads every
+  item. Another `itemExtentBuilder` with the same `dataVersion` asks the items
+  on screen again. If one declares another extent, all are read again and the
+  first visible item stays in place.
+- `MzSliverCounters.indexItemsCopied` is `indexItemsRead`, the items whose kind
+  and extent were read one by one.
+- `copyWith` of `MzReorderConfig`, `MzTreeItemInfo`, `MzTreeGuideHighlight`,
+  `MzTreeGuides`, `MzSliverFocus`, `MzMountPacing`, `MzSliverItemReuse` and
+  `MzSectionDecoration`: an explicit `null` clears, an omitted argument keeps, a
+  wrong type throws a `TypeError`.
+- The lines of `MzTreeGuides.rail` are 2.5 wide by default, as their rail was
+  (`strokeWidth` was 2.0). Give `strokeWidth` for another width of both.
+- `MzTreeGuides.color` is `null` until you name one, and the lines then take a
+  color that shows on dark backgrounds too. A `MzTreeGuidePainter` reads
+  `restingColor`, the color to paint, where it read `color`. Pass
+  `color: Color(0x33000000)` for the former gray.
+
+### Added
+
+**Items and sections**
+
+- `MzSliverItemRuns` with `itemRuns` (the kinds and extents by runs, so no item
+  is read), `measuredItems` (items that measure although they declare an extent)
+  and `MzSliverState.itemSpan`, which tells where an item is.
+- `closes` of `MzSliverItemKind.header` and `.footer`: the level from which the
+  item ends the open sections. Moving a section down stops before a footer that
+  ends all of them, and a drop behind a footer without a section names the
+  section that is open there.
+- `MzTreeGuideRowPainter`, which paints `MzTreeGuides` beside the rows of a
+  render object that lays out and paints its rows itself, as `mz_table` does.
+
+**Dragging, focus and keyboard**
+
+- `MzReorderableItemInfo.pickupOf`, which tells a recognizer inside an item
+  whether a press there moves the item, and whether by a long press or, on a
+  drag handle, as soon as it moves (`MzItemPickup`).
+- `MzSliverState.rekeyItems`: a drag goes on when its items get other keys.
+- `MzDismissIntent`, which a list or table sends on `Escape` to the `Actions`
+  around it before it clears its selection, so that something open beside it can
+  close first. The nearest thing around the focus comes first: a menu in a row
+  before the detail beside the list.
+- `MzEscapeHandler`, which hears `Escape` before the focused widget does, for a
+  drag or another thing under way without a focus of its own.
+- `MzSliverFocus.isItemNode`, which tells the focus of an item from that of a
+  control inside one. With it the controls of the items keep their Tab stops
+  beside the one that `tabStop` gives the items.
+- `MzSliverState.revealPage`, which advances or reverses by exactly one visible
+  page below pinned headers.
+- `MzMenuFocus`, which claims keyboard focus when a menu opens, handles arrow
+  navigation, and restores focus when it closes.
+
+**Semantics**
+
+- `semantics` and `semanticsId` of `MzSliver` and `RenderMzSliver`, and
+  `semantics` and `semanticsIdentifier` of `MzDragHandle` and
+  `MzOverlayDragHandle`. A resolver is called only while semantics are on, also
+  when they are turned on later, and never as a row is built.
+- `MzSliverSemantics`, which gives the slivers below it a resolver (`merge`,
+  `of`, `maybeOf`, `scopeIdOf`, `wrap`), with the targets `MzSliverViewTarget`
+  and `MzSliverDragHandleTarget` of `MzSliverSemanticTarget`.
+- For packages that build on this one: `MzSemanticsResolver<T>`, whose
+  `identity` tells when a resolver written inside `build` is the same one,
+  `mzMergeSemanticsProperties`, `mzApplySemanticsProperties`,
+  `MzLazySemanticsMixin`, `MzSemanticsAnnotation<T>` and
+  `MzSliverSemanticsAnnotation<T>`. `MzSliverSemanticsResolver` is a
+  `MzSemanticsResolver<MzSliverSemanticTarget>`.
+
+### Changed
+
+**Speed**
+
+- Each row wrapper (`MzItemRow`) now mounts as a single element and render
+  object (fusing keep-alive, repaint boundary, semantics, and drag/reorder
+  wrapping), cutting row-mount and scroll overhead across lists, grids, and
+  tables.
+- Rows fully hidden behind pinned headers are culled during paint and hit
+  testing, avoiding wasted work for covered items while preserving sticky
+  transitions.
+- A masonry of a million tiles that measure, or share one height, places only the
+  tiles near the view, as it mounts and as tiles are added, and a jump far away
+  in it places its tiles a run of columns at a time: a third less time per
+  frame.
+- With `MzMountPacing(firstLayoutFrames:)` a first frame that also mounts pinned
+  headers takes fewer rows, and the frames after it share those.
+- A jump far past the measured rows ends in one frame, whatever the difference
+  between the estimate and the rows. It used to stop with "exceeded its maximum
+  number of layout cycles", or with an empty view.
+
+**Dragging, focus and motion**
+
+- An item that is held is picked up also when items arrive or go above it
+  meanwhile, as long as it stays under the finger.
+- Items that a scroll brings in during a drag make room as the others do.
+- `Escape` that ends a drag goes no further, also while the key is held: the
+  focused widget no longer hears it, and a dialog around the list stays open.
+  `Escape` in a dialog that only its buttons close no longer closes a detail
+  behind the dialog.
+- A drag of a row that is taller than its list scrolls towards the edge that the
+  pointer is at. It threw "Drag target size is larger than scrollable size" in
+  debug mode.
+- Nothing in the package animates while the platform or
+  `MediaQuery.disableAnimations` asks for no animations: the glow of tree
+  guides, layout transitions, rows that make room, drops and reveals. A change
+  of the setting counts at once.
+
+**Pinned headers and footers**
+
+- A header or footer pins as long as any space is left for other items, beside
+  everything that is pinned in front of the list. A list that shows nothing pins
+  none.
+- A pinned header loses the state of its widgets when its list leaves the view.
+- A revealed item ends right beside the footers that are pinned there at the
+  end, also where the footer of the next section takes the place of the last
+  one.
+- Screen readers no longer reach rows that lie wholly behind pinned headers or
+  footers. Rows shown in part, and those just out of view, stay reachable.
+
+**Errors**
+
+- A row whose kind or extent callback throws, or gives an extent that is not
+  finite, no longer leaves the list broken. The error is reported once per pass,
+  with the first row and the number of rows, and the rest of the list shows.
+- An error while a drag picks up an item ends the drag cleanly, and
+  `revealIndex` also completes while its scroll view has no offset yet.
+
+### Fixed
+
+**Rows that moved, were missing or overlapped**
+
+- `MzSliverTreeGuidesController` now caches static branch shaders across scroll
+  frames and clears/disposes cached shaders cleanly on `detach()` and
+  `dispose()`; `RenderMzSliver` traverses child buckets with direct loops
+  without per-frame iterator allocations.
+- Items on screen moved when extents above them changed, and when rows were
+  replaced in the same frame as a scroll past them.
+- Measured rows inserted next to the top of the view moved those after them by
+  an estimate. They move them by their extents now, as in `SliverList`.
+- The view moved when a list lost rows, or its rows measured lower, while the
+  list after it grew in the same frame.
+- Rows in view were not built for a frame or longer, such as a masonry column
+  that started blank, when a jump changed the estimate of the rows not measured
+  yet, or in a parent that takes no scroll correction (`SliverCrossAxisGroup`,
+  `SliverConstrainedCrossAxis`). Rows move far less by themselves there, and
+  hold their place when a pinned header returns in a large scroll step.
+- Rows did not keep their place when new data arrived while `scrollAnchoring`
+  was off, and a jump made in the same frame as a change did not hold.
+- A view past an end that came up, for example after a jump over rows that turn
+  out lower, shows the last rows at once. A finger that holds the view past the
+  end keeps it there while the list lays out again.
+- A change of the data while a scroll ended threw "mutated in performLayout",
+  and rows overlapped as an overscroll sprang back.
+- A row behind hundreds of rows without a height did not show, nor did a tall
+  tile of a grid with its own `SliverGridDelegate`.
+- A kept-alive item was laid out with the values of another one after a change
+  of the data.
+- A list with `extentEasing` inside a `SliverMainAxisGroup` left the slivers
+  after it out of account.
+
+**Masonry**
+
+- Tiles overlapped or were missing after an insert, and a masonry turned blank,
+  or lost most of its scroll extent, when its data changed after a long scroll,
+  for example through a filter.
+- A jump far away during a drag froze the app for seconds.
+- The tiles on screen keep their columns as tiles above them are measured, and a
+  drag shows the tiles where the drop leaves them, including section ends in
+  grid and masonry drag previews.
+- A masonry failed with a `RangeError` when it got new data twice before it laid
+  out. `visibleRange()` of a masonry, `itemSpan` of a pinned item and a reveal
+  failed in the same moment; `visibleRange()` is `null` until the layout.
+
+**Pinned headers and footers**
+
+- `revealIndex` and `ensureVisible` with an `alignment` showed the start of a row
+  that is taller than the view. They place it as `Scrollable.ensureVisible` does:
+  its end at 1.0, its middle at 0.5.
+- `revealIndex` left an item hidden behind pinned headers in a small view under
+  a pinned app bar.
+- Typing in a text field inside a pinned header no longer scrolls the list to
+  the top.
+- A pinned header could be taken for the first item while deeper levels of
+  headers were found on the way.
+- A pinned footer flickered in small views with nested sections, and a header or
+  footer that got smaller out of view did not pin again.
+
+**Semantics and memory**
+
+- On the web, a slider kept neither its identifier nor its value and bounds
+  after a page transition that blocks actions for a moment, such as that of a
+  `TabBarView`.
+- A widget that Flutter still holds after its row is gone, such as the last text
+  field, no longer keeps the whole list in memory.
+
 ## 0.2.3
 
 - **Capped animated long jumps (`maxAnimatedViewports`)**:

@@ -90,14 +90,14 @@ void main() {
     await pumpPage(tester, 'group-drag');
     final rows = bodyRows();
     // The Design group row, its first line.
-    expect(nextDelegate().groupAt(rows[0].$1)!.key, 'Design');
+    expect(nextDelegate().groupAt(rows[0].$1)!.key, 'phase:Design');
     final line = rows[1].$2;
     // Rows pick up by a long press here: flutter_test runs as Android.
     await _dragRow(tester, line.center, line.height * 4, hold: true);
     expect(
       find.textContaining(
         'MzRowMove(indexes: [1], insert: 6, to: 5, '
-        'toGroup: Build)',
+        'toGroup: phase:Build)',
       ),
       findsOneWidget,
     );

@@ -1,4 +1,4 @@
-/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:mz_table/src/material/mz_material_table_slots.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
@@ -31,7 +31,11 @@ typedef MzTooltipBuilder = Widget Function(
 /// Signature for a callback that presents a date picker for a date cell editor.
 ///
 /// Completes with the selected [DateTime], or `null` if the picker closes
-/// without a selection.
+/// without a selection. The date is taken as it stands, at midnight too. A
+/// picker that asks for a calendar day alone completes with
+/// [MzDatePickerDetails.valueOn] of that day: the cell then keeps its time of
+/// day and its time zone. In a column whose cells show no time of day, a date
+/// at midnight is such a day as well.
 typedef MzShowDatePicker = Future<DateTime?> Function(
   BuildContext context,
   MzDatePickerDetails details,
@@ -115,7 +119,7 @@ typedef MzCellEditorBoxBuilder = Widget Function(
 );
 
 /// Signature for a builder that renders the checkbox of a boolean cell editor
-/// displaying [value].
+/// displaying [value], `null` for a cell with no value (indeterminate).
 ///
 /// Calling [onChanged] commits a new boolean value. When [onChanged] is `null`,
 /// the checkbox is read-only (for example, in an inactive cell of a row edit).
@@ -123,7 +127,7 @@ typedef MzCheckboxBuilder = Widget Function(
   BuildContext context,
   // A builder's value is positional, as in ValueWidgetBuilder.
   // ignore: avoid_positional_boolean_parameters
-  bool value,
+  bool? value,
   ValueChanged<bool?>? onChanged,
 );
 
@@ -189,7 +193,10 @@ class MzDatePickerDetails {
     required this.initialDate,
     required this.firstDate,
     required this.lastDate,
+    this.valueOn = _itself,
   });
+
+  static DateTime _itself(DateTime day) => day;
 
   /// The initially highlighted date: the cell's current value, or today's date
   /// clamped inside `[firstDate, lastDate]`.
@@ -200,6 +207,15 @@ class MzDatePickerDetails {
 
   /// The latest selectable date offered by the picker.
   final DateTime lastDate;
+
+  /// Returns the cell's date moved to the calendar day of `day`: the day the
+  /// cell then shows, in the zone and at the time of day the cell has.
+  ///
+  /// A picker that asks for a day alone completes with it, so that the cell
+  /// keeps its time of day also in a column that shows one. It may ask for
+  /// other days before, or for the same day again. Returns `day` itself for a
+  /// cell without a date. Not compared by `==`.
+  final DateTime Function(DateTime day) valueOn;
 
   @override
   bool operator ==(Object other) =>
@@ -476,6 +492,10 @@ class MzTableSlots extends InheritedTheme {
 
   /// Builder for the dropdown option list opened by choice cell editors.
   ///
+  /// A press outside the list closes it: wrap a popup that the list shows in an
+  /// overlay of its own in a `TapRegion` with the `groupId`
+  /// `MenuController.maybeOf(context)`, so that a press on it counts as inside.
+  ///
   /// Defaults to `null`, which renders the editor's plain option list.
   final MzChoicePickerBuilder? choicePickerBuilder;
 
@@ -506,45 +526,36 @@ class MzTableSlots extends InheritedTheme {
     child: child,
   );
 
+  // Every slot by its name.
+  Map<String, Function?> get _slots => {
+    'columnMenuBuilder': columnMenuBuilder,
+    'tooltipBuilder': tooltipBuilder,
+    'swipeActionsBuilder': swipeActionsBuilder,
+    'showDatePicker': showDatePicker,
+    'editorBoxBuilder': editorBoxBuilder,
+    'checkboxBuilder': checkboxBuilder,
+    'scrollbarBuilder': scrollbarBuilder,
+    'showFilterDialog': showFilterDialog,
+    'showFilterBox': showFilterBox,
+    'filterBoxBuilder': filterBoxBuilder,
+    'filterInputBuilder': filterInputBuilder,
+    'columnChooserBuilder': columnChooserBuilder,
+    'columnPanelBuilder': columnPanelBuilder,
+    'showSideSheet': showSideSheet,
+    'choicePickerBuilder': choicePickerBuilder,
+    'groupChipBuilder': groupChipBuilder,
+  };
+
   @override
   bool updateShouldNotify(MzTableSlots oldWidget) =>
-      columnMenuBuilder != oldWidget.columnMenuBuilder ||
-      tooltipBuilder != oldWidget.tooltipBuilder ||
-      swipeActionsBuilder != oldWidget.swipeActionsBuilder ||
-      showDatePicker != oldWidget.showDatePicker ||
-      editorBoxBuilder != oldWidget.editorBoxBuilder ||
-      checkboxBuilder != oldWidget.checkboxBuilder ||
-      scrollbarBuilder != oldWidget.scrollbarBuilder ||
-      showFilterDialog != oldWidget.showFilterDialog ||
-      showFilterBox != oldWidget.showFilterBox ||
-      filterBoxBuilder != oldWidget.filterBoxBuilder ||
-      filterInputBuilder != oldWidget.filterInputBuilder ||
-      columnChooserBuilder != oldWidget.columnChooserBuilder ||
-      columnPanelBuilder != oldWidget.columnPanelBuilder ||
-      showSideSheet != oldWidget.showSideSheet ||
-      choicePickerBuilder != oldWidget.choicePickerBuilder ||
-      groupChipBuilder != oldWidget.groupChipBuilder;
+      !mapEquals(_slots, oldWidget._slots);
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    void has(String name, Function? fn) =>
-        properties.add(ObjectFlagProperty<Function>.has(name, fn));
-    has('columnMenuBuilder', columnMenuBuilder);
-    has('tooltipBuilder', tooltipBuilder);
-    has('swipeActionsBuilder', swipeActionsBuilder);
-    has('showDatePicker', showDatePicker);
-    has('editorBoxBuilder', editorBoxBuilder);
-    has('checkboxBuilder', checkboxBuilder);
-    has('scrollbarBuilder', scrollbarBuilder);
-    has('showFilterDialog', showFilterDialog);
-    has('showFilterBox', showFilterBox);
-    has('filterBoxBuilder', filterBoxBuilder);
-    has('filterInputBuilder', filterInputBuilder);
-    has('columnChooserBuilder', columnChooserBuilder);
-    has('columnPanelBuilder', columnPanelBuilder);
-    has('showSideSheet', showSideSheet);
-    has('choicePickerBuilder', choicePickerBuilder);
-    has('groupChipBuilder', groupChipBuilder);
+    _slots.forEach(
+      (name, slot) =>
+          properties.add(ObjectFlagProperty<Function>.has(name, slot)),
+    );
   }
 }

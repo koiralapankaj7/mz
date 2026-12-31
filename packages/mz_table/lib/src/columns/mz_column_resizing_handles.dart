@@ -14,6 +14,7 @@ import 'package:mz_table/src/pinning/mz_strip_labels.dart';
 import 'package:mz_table/src/rendering/mz_row_cell.dart';
 import 'package:mz_table/src/rendering/mz_table_node.dart';
 import 'package:mz_table/src/rendering/render_mz_header_bands.dart';
+import 'package:mz_table/src/rows/mz_table_row_shape.dart' show mzHovers;
 import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
@@ -21,14 +22,14 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
 /// The resizable column whose grab zone holds the row-local [x] in a
 /// header row [width] wide at [solution], or null: the zone of each
-/// column in [shown] that [resizes] is [zone] wide inside its trailing
-/// edge where the offsets show it; a body column's is cut to the body
-/// (it never reaches over the pins), and a scroll area column cut by its
-/// region has none.
+/// column of [byId] that [resizes] is [zone] wide inside its trailing
+/// edge where the offsets show it, never where another column paints over
+/// it; a body column's is cut to the body, and a scroll area column cut by
+/// its region has none.
 @internal
 Object? mzResizeZoneAt(
   MzColumnSolution solution,
-  List<MzColumn> shown,
+  Map<Object, MzColumn> byId,
   double x,
   double width, {
   required double zone,
@@ -39,7 +40,6 @@ Object? mzResizeZoneAt(
   double scroll = 0,
   double leadingScrollAreaScroll = 0,
   double trailingScrollAreaScroll = 0,
-  Map<Object, MzColumn>? byId,
 }) {
   final logical = textDirection == .rtl ? width - x : x;
   final bodyStart = solution.leadingPinnedWidth;
@@ -47,17 +47,19 @@ Object? mzResizeZoneAt(
   final (stuckLead, stuckTrail) = solution.stuckWidths(scroll);
   final plainStart = bodyStart + stuckLead;
   final plainEnd = bodyEnd - stuckTrail;
-  Object? check(MzColumn column) {
-    if (!resizes(column) || minimized(column.id)) return null;
+  bool holds(MzColumn column, double at) {
+    if (!resizes(column) || minimized(column.id)) return false;
     final span = solution.shownSpanOf(
       column.id,
       scroll: scroll,
       leadingScrollAreaScroll: leadingScrollAreaScroll,
       trailingScrollAreaScroll: trailingScrollAreaScroll,
     );
-    if (span == null) return null;
+    if (span == null) return false;
     final columnWidth = solution.widthById[column.id] ?? 0;
-    if (span.$2 - span.$1 < columnWidth - kMzEdgeTolerance) return null;
+    if (span.$2 - span.$1 < columnWidth - kMzEdgeTolerance) return false;
+    // It goes on past the point, under what shows there.
+    if (at < logical && span.$2 > logical) return false;
     final effectiveZone = (isStrip?.call(column.id) ?? false)
         ? math.min(zone, columnWidth / 3)
         : zone;
@@ -68,27 +70,19 @@ Object? mzResizeZoneAt(
       from = math.max(from, pin == .none ? plainStart : bodyStart);
       to = math.min(to, pin == .none ? plainEnd : bodyEnd);
     }
-    return logical >= from && logical <= to ? column.id : null;
+    return logical >= from && logical <= to;
   }
 
-  final map = byId ?? {for (final c in shown) c.id: c};
-  // Trailing pins paint over leading pins; check in reverse paint order.
-  for (final id in [...solution.trailingIds, ...solution.leadingIds]) {
-    if (map[id] case final c? when check(c) != null) return id;
-  }
-  if (logical >= bodyStart && logical <= bodyEnd) {
-    Object? probe(double at) => solution.shownColumnAt(
-      at,
-      scroll: scroll,
-      leadingScrollAreaScroll: leadingScrollAreaScroll,
-      trailingScrollAreaScroll: trailingScrollAreaScroll,
-    );
-    Object? checkId(Object? id) =>
-        id != null && map[id] != null && check(map[id]!) != null ? id : null;
-    final a = probe(math.max(bodyStart, logical - 1e-6));
-    if (checkId(a) != null) return a;
-    final b = probe(logical);
-    if (b != a && checkId(b) != null) return b;
+  // The column that ends at the point, else the one that shows there.
+  for (final at in [logical - 1e-6, logical]) {
+    final column =
+        byId[solution.shownColumnAt(
+          at,
+          scroll: scroll,
+          leadingScrollAreaScroll: leadingScrollAreaScroll,
+          trailingScrollAreaScroll: trailingScrollAreaScroll,
+        )];
+    if (column != null && holds(column, at)) return column.id;
   }
   return null;
 }
@@ -201,12 +195,20 @@ class MzResizeHandles extends LeafRenderObjectWidget {
 // once, as `EagerGestureRecognizer` does: its drag still starts only
 // past the slop, and its taps are still counted.
 class _MzZoneGestures extends TapAndHorizontalDragGestureRecognizer {
-  _MzZoneGestures({super.debugOwner});
+  _MzZoneGestures({super.debugOwner, this.onRejected});
+
+  final VoidCallback? onRejected;
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
     super.addAllowedPointer(event);
     if (event.kind == .mouse) resolve(.accepted);
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    super.rejectGesture(pointer);
+    onRejected?.call();
   }
 }
 
@@ -290,8 +292,8 @@ class RenderMzResizeHandles extends RenderBox
   int? _heldMouse;
 
   _MzZoneGestures? _gestures;
-  _MzZoneGestures get _gestureRecognizer =>
-      _gestures ??= _MzZoneGestures(debugOwner: this)
+  _MzZoneGestures get _gestureRecognizer => _gestures ??=
+      _MzZoneGestures(debugOwner: this, onRejected: () => _end(cancelled: true))
         ..dragStartBehavior = .down
         ..onDragStart = _dragStart
         ..onDragUpdate = _dragUpdate
@@ -324,7 +326,7 @@ class RenderMzResizeHandles extends RenderBox
   void _end({required bool cancelled}) {
     if (_pressed == null) return;
     _pressed = null;
-    _w.onEnd(cancelled);
+    if (_w.active.value != null) _w.onEnd(cancelled);
   }
 
   bool _isStrip(Object id) {
@@ -340,9 +342,7 @@ class RenderMzResizeHandles extends RenderBox
     final prev = _lastTapId;
     _lastTapId = details.consecutiveTapCount == 1 ? id : null;
     if (id == null) return;
-    if (details.consecutiveTapCount == 1 &&
-        _w.resizing.resolvedBehavior == .chain &&
-        _isStrip(id)) {
+    if (_w.resizing.resolvedBehavior == .chain && _isStrip(id)) {
       _lastTapId = null;
       _w.onOpenStrip?.call(id);
       return;
@@ -416,7 +416,7 @@ class RenderMzResizeHandles extends RenderBox
         plan.isMinimized(id) || solution.budgetMinimizedIds.contains(id);
     return mzResizeZoneAt(
       solution,
-      plan.displayLeavesAt(width),
+      plan.leavesById,
       x,
       width,
       zone: zone,
@@ -428,7 +428,6 @@ class RenderMzResizeHandles extends RenderBox
       scroll: mzPixelsOf(h.body),
       leadingScrollAreaScroll: mzPixelsOf(h.leading),
       trailingScrollAreaScroll: mzPixelsOf(h.trailing),
-      byId: plan.leavesById,
     );
   }
 
@@ -517,7 +516,7 @@ class RenderMzResizeHandles extends RenderBox
       case PointerUpEvent() || PointerCancelEvent()
           when event.pointer == _heldMouse:
         _heldMouse = null;
-      case PointerHoverEvent():
+      case PointerHoverEvent() when mzHovers(event.kind):
         final hit = _hit(entry.localPosition);
         final id = hit == null || hit.touchOnly ? null : hit.id;
         if (id != _hovered) {
@@ -560,8 +559,7 @@ class RenderMzResizeHandles extends RenderBox
   @override
   void detach() {
     _validForMouseTracker = false;
-    _heldMouse = null;
-    _hovered = _pressed = null;
+    _hovered = null;
     _bands = null;
     _listen(add: false);
     super.detach();

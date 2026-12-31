@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1396,6 +1398,141 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'inside horizontal scrollbar strip disposes cached pin-edge shaders on '
+      'gutterLines toggle, unpinning, widening viewport, detach, and unmount',
+      (tester) async {
+        var gutterLines = true;
+        var pinned = true;
+        var width = 300.0;
+        var wrapped = false;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  final table = SizedBox(
+                    width: width,
+                    height: 240,
+                    child: MzTableTheme(
+                      data: MzTableThemeData(
+                        dataRowHeight: 40,
+                        border: const MzTableBorder(pinned: _line),
+                        pinTheme: const MzTablePinThemeData(shadow: _shadow),
+                        scrollbars: MzTableScrollbars(
+                          horizontalPlacement: MzScrollbarPlacement.inside,
+                          gutterLines: gutterLines,
+                        ),
+                      ),
+                      child: MzTable.builder(
+                        rowCount: 10,
+                        rowKey: (i) => i,
+                        columns: [
+                          MzColumn(
+                            id: 'lead',
+                            width: const MzColumnWidth.fixed(60),
+                            pin: pinned
+                                ? MzColumnPin.leading
+                                : MzColumnPin.none,
+                            text: (i) => 'L$i',
+                          ),
+                          for (var c = 0; c < 6; c++)
+                            MzColumn(
+                              id: 'c$c',
+                              width: const MzColumnWidth.fixed(100),
+                              text: (i) => 'r$i-c$c',
+                            ),
+                          MzColumn(
+                            id: 'trail',
+                            width: const MzColumnWidth.fixed(60),
+                            pin: pinned
+                                ? MzColumnPin.trailing
+                                : MzColumnPin.none,
+                            text: (i) => 'T$i',
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                  return Align(
+                    alignment: Alignment.topLeft,
+                    child: wrapped
+                        ? ColoredBox(
+                            color: const Color(0x00000000),
+                            child: table,
+                          )
+                        : table,
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        List<ui.Shader> captureStripShaders() {
+          final seen = <ui.Shader>[];
+          expect(
+            find.byType(MzTableScrollbarStrip),
+            paints..everything((method, args) {
+              if (method == #drawRect && args[1] is Paint) {
+                final s = (args[1] as Paint).shader;
+                if (s != null) seen.add(s);
+              }
+              return true;
+            }),
+          );
+          return seen;
+        }
+
+        // Initial pinned overflow paints live shaders.
+        final first = captureStripShaders();
+        expect(first, isNotEmpty);
+        expect(first.every((s) => !s.debugDisposed), isTrue);
+
+        // Disabling gutterLines disposes cached shaders.
+        rebuild(() => gutterLines = false);
+        await tester.pump();
+        expect(first.every((s) => s.debugDisposed), isTrue);
+
+        // Re-enable, capture, then unpin all columns -> disposes shaders.
+        rebuild(() => gutterLines = true);
+        await tester.pump();
+        final second = captureStripShaders();
+        expect(second, isNotEmpty);
+        rebuild(() => pinned = false);
+        await tester.pump();
+        expect(second.every((s) => s.debugDisposed), isTrue);
+
+        // Re-pin, capture, then widen past overflow -> disposes shaders.
+        rebuild(() => pinned = true);
+        await tester.pump();
+        final third = captureStripShaders();
+        expect(third, isNotEmpty);
+        rebuild(() => width = 1000.0);
+        await tester.pump();
+        expect(third.every((s) => s.debugDisposed), isTrue);
+
+        // Narrow again, capture, then reparent (detach) -> disposes shaders.
+        rebuild(() => width = 300.0);
+        await tester.pump();
+        final fourth = captureStripShaders();
+        expect(fourth, isNotEmpty);
+        rebuild(() => wrapped = true);
+        await tester.pump();
+        expect(fourth.every((s) => s.debugDisposed), isTrue);
+
+        // Capture after reparent, then unmount (dispose) -> disposes remaining.
+        final fifth = captureStripShaders();
+        expect(fifth, isNotEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(fifth.every((s) => s.debugDisposed), isTrue);
+      },
+    );
   });
 }
 
@@ -1407,7 +1544,7 @@ final _desktop = TargetPlatformVariant.only(TargetPlatform.macOS);
 /// (ScrollBehavior.buildScrollbar builds no horizontal bar); the legacy
 /// Material looks made both Material ones, which come with material.dart
 /// (stage 7).
-final _scrollbars = find.byWidgetPredicate((w) => w is RawScrollbar);
+final Finder _scrollbars = find.byWidgetPredicate((w) => w is RawScrollbar);
 
 List<MzColumnNode> _wide({bool trailingPin = false}) => [
   for (var i = 0; i < 20; i++)
@@ -1493,7 +1630,7 @@ Future<ScrollController> _pumpWide(
 }
 
 // --- Helpers from mz_table_scrollbars_look_test.dart ---
-final _columns = [
+final List<MzColumn> _columns = [
   for (var c = 0; c < 8; c++)
     MzColumn(
       id: 'c$c',
@@ -1568,7 +1705,7 @@ List<MzColumnNode> _columnsOf(
     ),
 ];
 
-final _m3Columns = _columnsOf(20);
+final List<MzColumnNode> _m3Columns = _columnsOf(20);
 
 Object _keyOf(int i) => i;
 

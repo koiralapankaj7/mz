@@ -12,10 +12,11 @@
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/timeline.dart';
 
 import 'support/feature_table.dart';
 import 'support/semantics.dart';
@@ -195,6 +196,39 @@ Widget editablePeopleTable({
   ),
 );
 
+// README, Opt-in Timeline & Gantt Column.
+Widget timelineTable(
+  List<({int id, String title, DateTime start, DateTime end})> tasks,
+) => MzTimeline(
+  start: DateTime(2026),
+  end: DateTime(2026, 3, 31),
+  child: MzTimelineWheelZoom(
+    child: Builder(
+      builder: (context) => MzTable.builder(
+        rowCount: tasks.length,
+        rowKey: (row) => tasks[row].id,
+        itemExtent: 40,
+        columns: [
+          MzColumn(
+            id: 'title',
+            title: 'Task',
+            pin: MzColumnPin.leading,
+            text: (row) => tasks[row].title,
+          ),
+          MzTimeline.column(
+            controller: MzTimeline.of(context),
+            barOf: (row) => MzTimelineBar(
+              start: tasks[row].start,
+              end: tasks[row].end,
+              label: tasks[row].title,
+            ),
+          ),
+        ],
+      ),
+    ),
+  ),
+);
+
 List<String> _lines(String text) => [
   for (final line in text.split('\n'))
     if (line.trim().isNotEmpty) line.trim(),
@@ -204,12 +238,10 @@ List<String> _lines(String text) => [
 /// own, and the rest line for line.
 bool _holds(List<String> lines, List<String> snippet) {
   final imports = snippet.takeWhile((line) => line.startsWith('import '));
-  final hasMaterialUi = lines.contains(
-    "import 'package:material_ui/material_ui.dart';",
-  );
+  final hasMaterial = lines.contains("import 'package:flutter/material.dart';");
   bool hasImport(String line) =>
       lines.contains(line) ||
-      (hasMaterialUi && line == "import 'package:flutter/widgets.dart';");
+      (hasMaterial && line == "import 'package:flutter/widgets.dart';");
   if (!imports.every(hasImport)) return false;
   final code = snippet.skip(imports.length).toList();
   if (code.isEmpty) return true;
@@ -268,7 +300,7 @@ void main() {
       ).allMatches(readme))
         m[1]!,
     ];
-    expect(snippets, hasLength(5));
+    expect(snippets, hasLength(6));
     final source = _lines(File('test/readme_test.dart').readAsStringSync());
     for (final snippet in snippets) {
       expect(_holds(source, _lines(snippet)), isTrue, reason: snippet);
@@ -307,6 +339,20 @@ void main() {
       ),
     );
     expect(find.semantics.byLabel('Carol'), findsOne);
+
+    await tester.pumpWidget(
+      host(
+        timelineTable([
+          (
+            id: 1,
+            title: 'Design',
+            start: DateTime(2026, 1, 5),
+            end: DateTime(2026, 1, 16),
+          ),
+        ]),
+      ),
+    );
+    expect(find.semantics.byLabel(RegExp('^Design')), findsOne);
 
     semantics.dispose();
   });

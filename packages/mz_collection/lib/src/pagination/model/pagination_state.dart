@@ -1,4 +1,4 @@
-part of '../../../pagination.dart';
+part of '../pagination.dart';
 
 // =============================================================================
 // Page Tokens
@@ -60,6 +60,12 @@ class EmptyToken extends PageToken {
   const EmptyToken();
 
   @override
+  bool operator ==(Object other) => other is EmptyToken;
+
+  @override
+  int get hashCode => (EmptyToken).hashCode;
+
+  @override
   String toString() => 'EmptyToken';
 }
 
@@ -68,6 +74,12 @@ class EmptyToken extends PageToken {
 class EndToken extends PageToken {
   /// Creates an [EndToken].
   const EndToken();
+
+  @override
+  bool operator ==(Object other) => other is EndToken;
+
+  @override
+  int get hashCode => (EndToken).hashCode;
 
   @override
   String toString() => 'EndToken';
@@ -161,7 +173,40 @@ class CursorToken extends PageToken {
 @immutable
 class PaginationEdge {
   /// Creates a [PaginationEdge] with the given [id].
+  ///
+  /// A custom edge needs an [id] that no group and no item of a tree has: the
+  /// state of their pages is kept next to it ([PaginationEdge.node]).
   const PaginationEdge(this.id);
+
+  /// Creates the [PaginationEdge] that the pages below the group or the item
+  /// with [nodeId] have in a [PaginationState].
+  ///
+  /// Its [id] is [nodeId], or another one if that names a common edge, such as
+  /// `'trailing'`.
+  ///
+  /// ```dart
+  /// final edge = PaginationEdge.node(nodeId);
+  /// if (controller.pagination.isLoading(edge.id)) {
+  ///   // Show that the children of the node are loading.
+  /// }
+  /// ```
+  factory PaginationEdge.node(String nodeId) => PaginationEdge(
+    _common.contains(nodeId) || nodeId.startsWith(_nodePrefix)
+        ? '$_nodePrefix$nodeId'
+        : nodeId,
+  );
+
+  static const _nodePrefix = 'node:';
+
+  static const _common = {
+    'leading',
+    'trailing',
+    'top',
+    'bottom',
+    'left',
+    'right',
+    'none',
+  };
 
   /// The unique identifier for this edge.
   final String id;
@@ -229,6 +274,7 @@ enum LoadingStatus {
 ///
 /// Tracks the next [token], current [status], last [error], and [retryCount].
 /// {@endtemplate}
+@immutable
 class EdgeState {
   /// Creates an [EdgeState].
   ///
@@ -293,6 +339,18 @@ class EdgeState {
   }
 
   @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EdgeState &&
+          token == other.token &&
+          status == other.status &&
+          error == other.error &&
+          retryCount == other.retryCount;
+
+  @override
+  int get hashCode => Object.hash(EdgeState, token, status, error, retryCount);
+
+  @override
   String toString() {
     final errorPart = error != null ? ', error: $error' : '';
     return 'EdgeState(token: $token, status: $status$errorPart)';
@@ -350,6 +408,10 @@ class PaginationState with ChangeListenable {
   /// the outermost batch finishes.
   @override
   void notifyChanged() {
+    if (isConfiguring) {
+      super.notifyChanged();
+      return;
+    }
     if (_batchDepth > 0) {
       _batchChanged = true;
       return;
@@ -528,6 +590,19 @@ class PaginationState with ChangeListenable {
     if (!keepHint) {
       _hints.remove(id);
     }
+    notifyChanged();
+  }
+
+  /// Restores [id] to [previous], or removes [id] when [previous] is `null`.
+  @internal
+  void restoreEntry(String id, EdgeState? previous) {
+    if (isDisposed) return;
+    if (previous == null) {
+      if (_states.remove(id) != null) notifyChanged();
+      return;
+    }
+    if (_states[id] == previous) return;
+    _states[id] = previous;
     notifyChanged();
   }
 
@@ -812,17 +887,14 @@ class PaginationSnapshot {
     if (queryString.isEmpty) return const PaginationSnapshot.empty();
 
     final offsets = <String, int>{};
-    for (final pair in queryString.split('&')) {
-      final separator = pair.indexOf('=');
-      if (separator < 0) continue;
-      final key = _decodeQueryComponent(pair.substring(0, separator));
-      final value = _decodeQueryComponent(pair.substring(separator + 1));
-      if (key == null || value == null || !key.startsWith('page.')) continue;
+    final parameters = rawQueryParameters(queryString);
+    for (final MapEntry(:key, :value) in parameters.entries) {
+      if (!key.startsWith('page.')) continue;
 
       final edgeId = key.substring(5); // Remove 'page.' prefix
       if (edgeId.isEmpty) continue;
 
-      final offset = int.tryParse(value);
+      final offset = int.tryParse(decodeQueryPart(value) ?? '');
       if (offset != null) {
         offsets[edgeId] = offset;
       }
@@ -830,21 +902,6 @@ class PaginationSnapshot {
 
     if (offsets.isEmpty) return const PaginationSnapshot.empty();
     return PaginationSnapshot._(Map.unmodifiable(offsets));
-  }
-
-  // ASCII text whose every `%` starts a two-digit hex escape.
-  static final _wellFormedComponent = RegExp(
-    r'^(?:[\x00-\x24\x26-\x7F]|%[0-9A-Fa-f]{2})*$',
-  );
-
-  // Decodes one query component, or returns null when it is malformed.
-  static String? _decodeQueryComponent(String component) {
-    if (!_wellFormedComponent.hasMatch(component)) return null;
-    try {
-      return Uri.decodeQueryComponent(component);
-    } on FormatException {
-      return null;
-    }
   }
 
   final Map<String, int> _offsets;

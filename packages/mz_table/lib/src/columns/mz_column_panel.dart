@@ -13,6 +13,7 @@ import 'package:mz_table/src/grouping/mz_table_group_panel.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 
 // ============================================================================
@@ -126,7 +127,25 @@ class MzColumnPanelDetails {
     required this.isGrouped,
     required this.setGrouped,
     this.onClose,
-  });
+  }) : _totalVisibleCount = null;
+
+  MzColumnPanelDetails._(
+    MzColumnPanelDetails base,
+    this.columns,
+    this.move,
+    this.title,
+    this._totalVisibleCount,
+  ) : isVisible = base.isVisible,
+      setVisible = base.setVisible,
+      pinOf = base.pinOf,
+      setPin = base.setPin,
+      canMove = base.canMove,
+      canGroup = base.canGroup,
+      isGrouped = base.isGrouped,
+      setGrouped = base.setGrouped,
+      onClose = base.onClose;
+
+  final int? _totalVisibleCount;
 
   /// The localized panel title from [MzTableLocalizations.columns].
   final String title;
@@ -185,6 +204,35 @@ class MzColumnPanelDetails {
   /// Callback that closes the enclosing side sheet, or `null` when the panel is
   /// embedded inline.
   final VoidCallback? onClose;
+
+  /// Number of visible columns across the full table, falling back to the
+  /// visible count in [columns] when not filtered.
+  int get visibleCount =>
+      _totalVisibleCount ?? columns.where((c) => isVisible(c.id)).length;
+
+  /// Returns a copy of these details narrowed to [columns] while preserving
+  /// [visibleCount] (or [totalVisibleCount] when given), remapping [move]
+  /// target indices from [columns] back into this snapshot's column order, and
+  /// optionally replacing [title].
+  MzColumnPanelDetails filtered(
+    List<MzColumn> columns, {
+    int? totalVisibleCount,
+    String? title,
+  }) {
+    final next = List<MzColumn>.unmodifiable(columns);
+    return MzColumnPanelDetails._(
+      this,
+      next,
+      (id, toIndex) {
+        if (next.isEmpty) return;
+        final targetId = next[toIndex.clamp(0, next.length - 1)].id;
+        final fullTo = this.columns.indexWhere((c) => c.id == targetId);
+        if (fullTo >= 0) move(id, fullTo);
+      },
+      title ?? this.title,
+      totalVisibleCount ?? visibleCount,
+    );
+  }
 }
 
 /// A controlled tool panel for managing a table's column visibility, order,
@@ -291,14 +339,20 @@ class MzColumnPanel extends StatelessWidget {
     final builder =
         this.builder ?? MzTableSlots.maybeOf(context)?.columnPanelBuilder;
     if (builder == null) return const SizedBox.shrink();
-    return builder(context, _details(MzTableLocalizations.of(context).columns));
+    return mzWrapTableSemantics(
+      context,
+      target: (scopeId) => MzTableColumnPanelTarget(scopeId: scopeId),
+      child: builder(
+        context,
+        _details(MzTableLocalizations.of(context).columns),
+      ),
+    );
   }
 
   // Builds the snapshot of column state and callbacks passed to the builder.
   MzColumnPanelDetails _details(String title) {
     // A plan of the app's columns gives their order and pins.
     final plan = MzColumnPlan(columns, pinning: pinning);
-    final order = mzLeafOrder(plan);
     final moves = reordering != null;
     final groups = grouping?.onGroupingChanged != null;
     bool groupsCol(Object id) =>
@@ -311,10 +365,7 @@ class MzColumnPanel extends StatelessWidget {
           ? null
           : (id, {required visible}) =>
                 hiding!.setVisible(plan, id, visible: visible),
-      pinOf: (id) => switch (plan.columnById(id)) {
-        final c? => plan.pinOf(c),
-        null => .none,
-      },
+      pinOf: (id) => plan.columnById(id)?.pin ?? .none,
       setPin: pinning?.onPinChanged == null
           ? null
           : (id, pin) {
@@ -324,23 +375,11 @@ class MzColumnPanel extends StatelessWidget {
             },
       canMove: (id) => moves && (plan.columnById(id)?.can(.reorder) ?? false),
       move: (id, toIndex) {
-        final c = plan.columnById(id);
-        if (!moves || c == null || !c.can(.reorder)) return;
-        final from = order.indexOf(id);
-        final to = toIndex.clamp(0, order.length - 1);
-        if (from == to) return;
-        final moved = [...order]
-          ..removeAt(from)
-          ..insert(to, id);
-        reordering!.onReorder(
-          MzColumnReorderEnd(
-            columnId: id,
-            from: from,
-            to: to,
-            pin: plan.pinOf(c),
-            order: .unmodifiable(moved),
-          ),
-        );
+        if (!moves) return;
+        if (mzMoveColumn(plan, id, toIndex, reordering!.behavior)
+            case final end?) {
+          reordering!.onReorder(end);
+        }
       },
       canGroup: (id) => groups && groupsCol(id),
       isGrouped: (id) => grouping?.groupedColumns.contains(id) ?? false,

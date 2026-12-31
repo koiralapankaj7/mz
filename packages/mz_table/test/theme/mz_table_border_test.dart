@@ -92,7 +92,7 @@ const _other = BorderSide(color: Color(0xff123456), width: 2);
 
 // One table widget for every pump, as an app's theme changes above an
 // unchanged table: new columns or rows would lay the rows out anyway.
-final _relayoutColumns = [
+final List<MzColumn> _relayoutColumns = [
   MzColumn(
     id: 'a',
     width: const MzColumnWidth.fixed(80),

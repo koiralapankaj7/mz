@@ -87,7 +87,7 @@ class _App extends ChangeNotifier {
   }
 }
 
-const _chooserKey = ValueKey('chooser');
+const ValueKey<String> _chooserKey = ValueKey('chooser');
 
 /// A plain chooser look: a button per column, checked while it shows,
 /// and Done.

@@ -2,7 +2,7 @@
 // and filter row, the pager footer, status dots and avatars. They are plain
 // Material widgets; only the table comes from mz_table.
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzDropEdge;
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
@@ -1814,7 +1814,7 @@ MzGroupDecoration showcaseGroupCard(
 /// Header cells of end-aligned columns (Figma: Size, amounts) keep the
 /// label and its sort arrow together at the end: their
 /// [MzColumn.sortIconPosition]. Other columns keep the table's arrangement.
-const showcaseEndSortIcon = MzSortIconPosition.afterLabel;
+const MzSortIconPosition showcaseEndSortIcon = MzSortIconPosition.afterLabel;
 
 /// The design's breadcrumbs in a page bar: earlier folders as primary
 /// links, " / " between, the current folder last (title/large).

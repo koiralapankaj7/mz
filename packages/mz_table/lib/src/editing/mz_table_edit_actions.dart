@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
+import 'package:mz_table/src/clipboard/mz_table_clipboard_actions.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/editing/mz_cell_editors.dart';
 import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
@@ -12,12 +13,13 @@ import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/navigation/mz_cell_moves.dart';
 import 'package:mz_table/src/navigation/mz_table_intents.dart';
 import 'package:mz_table/src/navigation/mz_table_keys.dart';
-import 'package:mz_table/src/rows/mz_row_reordering.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
+import 'package:mz_table/src/selection/mz_selection_resolution.dart';
+import 'package:mz_table/src/selection/mz_table_selection.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 
-/// The editing role of the table's keys (§2.9): opening, typing into,
+/// The editing role of the table's keys: opening, typing into,
 /// committing and canceling a cell's editor, row edits, and the fill
 /// keys and the fill handle's report, mixed into `MzTableKeysState` as
 /// `EditableTextState` mixes in its `TextSelectionDelegate` role
@@ -28,7 +30,7 @@ import 'package:mz_table/src/table/mz_screen_pointer.dart';
 /// handler here (a key, a press, an editor's commit); code that moves the
 /// cursor or the draft reports nothing (rule 5).
 @internal
-mixin MzTableEditActions on State<MzTableKeys> {
+mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
   // ---- What the keys give the editing role --------------------------------
 
   /// Returns whether row [index] takes the focus (an enabled data row).
@@ -44,49 +46,28 @@ mixin MzTableEditActions on State<MzTableKeys> {
   @protected
   bool startsCell(int row, int column);
 
-  /// The cursor's (row, column index), clamped where it is read, or null.
-  @protected
-  (int, int)? cursorAt();
-
-  /// Whether the selection takes cell ranges.
-  @protected
-  bool get cellsSelectable;
-
-  /// Whether cell selection holds multi-cell ranges.
-  @protected
-  bool get rangesSelectable;
-
   /// Whether an open menu of the table holds the keyboard focus: its keys
   /// are its own, so typing edits no cell.
   bool get menuHoldsFocus;
 
-  /// Moves the cursor to [row] and the column at index [column], reported
-  /// with [cause]; a key's move is said on iOS unless not [announce].
+  /// Moves the cursor to [row] and the column at index [column], and unless not
+  /// [selects] the selection with it, reported with [cause]; a key's move is
+  /// said on iOS unless not [announce].
   @protected
   void focusCell(
     int row,
     int column, {
     SelectionChangedCause cause = SelectionChangedCause.keyboard,
     bool announce = true,
+    bool selects = true,
   });
 
   /// Moves the cursor by [move], extending the range with [extend].
   @protected
   void moveCursor(MzTableMove move, {required bool extend});
 
-  /// Reports the range change from [before].
-  @protected
-  void reportRange(
-    List<MzCellRange> before, {
-    bool columns = false,
-    SelectionChangedCause cause = SelectionChangedCause.keyboard,
-  });
-
-  /// The range a key acts on: the last range, else the focused cell.
-  @protected
-  MzCellRange? actedRange();
-
-  /// Escape with no edit: closes the menu, else clears the range.
+  /// Escape with no edit: closes the menu, else leaves the focused cell alone
+  /// selected.
   @protected
   void dismiss();
 
@@ -103,36 +84,22 @@ mixin MzTableEditActions on State<MzTableKeys> {
 
   /// The shown leaf column [id], or null.
   @protected
-  MzColumn? leafOf(Object id) {
-    for (final column in widget.leaves) {
-      if (column.id == id) return column;
-    }
-    return null;
-  }
+  MzColumn? leafOf(Object id) =>
+      widget.leaves.where((c) => c.id == id).firstOrNull;
 
   MzCellEditorBuilder? editorOf(MzColumn column) =>
       MzTableEditScope.editorOf(_editing, column);
 
-  /// Returns whether [column] is one the table adds for a feature of its own
-  /// (row numbers, the selection's checkbox, the row drag handle): it holds no
-  /// data, so it never edits (even when `editorFor` gives every column an
-  /// editor), copies, takes a paste or joins a range.
-  @protected
-  bool isFeatureColumn(MzColumn column) =>
-      column.rowNumberStart != null ||
-      column.id == widget.selection?.checkboxColumn?.id ||
-      column.id == MzRowReordering.handleColumnId;
-
-  /// The shown column a range or a copy takes for shown column [at]: [at],
-  /// or for a feature column the nearest data column beside it (the one
-  /// after it first, never a minimized one); null with none.
+  /// The shown column a range takes for shown column [at]: [at], or for one the
+  /// user may not select the nearest beside it that is ([at] on first, never a
+  /// minimized one); null with none.
   @protected
   int? dataColumnAt(int at) {
     final leaves = widget.leaves;
     bool data(int i) =>
         i >= 0 &&
         i < leaves.length &&
-        !isFeatureColumn(leaves[i]) &&
+        MzSelectionResolution.takesColumn(leaves[i]) &&
         (i == at || !leaves[i].minimized);
     for (var d = 0; d < leaves.length; d++) {
       if (data(at + d)) return at + d;
@@ -157,16 +124,19 @@ mixin MzTableEditActions on State<MzTableKeys> {
     final column = leafOf(id);
     if (column == null ||
         !MzTableKeysState.takesKeys(column) ||
-        isFeatureColumn(column) ||
-        editorOf(column) == null) {
+        widget.plan.isFeatureColumn(column) ||
+        editorOf(column) == null ||
+        !(column.enabledOf?.call(row) ?? true)) {
       return false;
     }
-    final canActivate = widget.navigation?.canActivate;
-    return canActivate == null ||
-        canActivate(
-          MzTableVicinity(row: row, column: id, rowKey: rows.rowKey(row)),
-        );
+    return widget.navigation?.canActivate?.call(_cellAt(row, id)) ?? true;
   }
+
+  MzTableVicinity _cellAt(int row, Object column) => MzTableVicinity(
+    row: row,
+    column: column,
+    rowKey: widget.delegate.rowKey(row),
+  );
 
   /// The cell that shows the open editor, or null: derived from the
   /// cursor, the draft and the inputs, never written back (a cell that
@@ -174,71 +144,141 @@ mixin MzTableEditActions on State<MzTableKeys> {
   /// no editor while the cursor keeps the address code set; lead ruling
   /// on st4e).
   @protected
-  MzTableVicinity? get openCell {
+  MzTableVicinity? get openCell => switch (_activeCell) {
+    final cell? when draft.holds(cell) => cell,
+    _ => null,
+  };
+
+  // The cell that edits the cursor is active on, or null.
+  MzTableVicinity? get _activeCell {
     final position = widget.controller.cursor.value;
     final id = position?.column;
     if (position == null || !position.active || id == null) return null;
-    final row = widget.rowOf(MzScreenPointer.cursor(position));
-    if (row == null) return null;
-    final cell = MzTableVicinity(
-      row: row,
-      column: id,
-      rowKey: widget.delegate.rowKey(row),
-    );
-    return draft.holds(cell) && editsAt(row, id) ? cell : null;
+    final row = widget.rowOf(MzScreenPointer.cursor(position), live: true);
+    return row != null && editsAt(row, id) ? _cellAt(row, id) : null;
   }
 
-  /// What the open editor commits from the table's side (a press
-  /// elsewhere, Tab): the draft's text, else its value.
-  @protected
-  Object? get draftInput => draft.text == null || draft.hasCustomValue
-      ? draft.value
-      : draft.text!.text;
+  @override
+  Map<Object, Object?>? stagedOf(int row) => MzTableEditScope.stagedIn(
+    widget.delegate,
+    row,
+    _editing,
+    widget.controller.existingDraft,
+  );
 
+  // What the edit of [row] told the app, when it is open.
+  MzToldValues _reportedIn(int row) =>
+      draft.isRow(row, widget.delegate.rowKey(row))
+      ? draft.reported.value
+      : const {};
+
+  // What the table has for [cell]: what its editor starts from.
+  (Object?, String?) _startOf(MzTableVicinity cell) => MzTableEditScope.startOf(
+    leafOf(cell.column)!,
+    cell.row,
+    stagedOf(cell.row),
+  );
+
+  /// The value [cell] holds: the one its editor starts from
+  /// (`MzTableEditScope.startOf`).
+  Object? editValueOf(MzTableVicinity cell) =>
+      leafOf(cell.column) == null ? null : _startOf(cell).$1;
+
+  // The value of column [id] in [row] with [staged] there: the one staged, else
+  // the one the app stores; [or] when the app has no such column.
+  Object? _valueIn(
+    int row,
+    Object id,
+    Map<Object, Object?>? staged, {
+    Object? or,
+  }) {
+    final column = widget.plan.allLeaves.where((c) => c.id == id).firstOrNull;
+    return column == null
+        ? or
+        : MzTableEditScope.startOf(column, row, staged).$1;
+  }
+
+  // What the app itself staged of [row].
   Map<Object, Object?>? _pendingOf(int row) =>
-      _editing?.pending[MzTableEditScope.identityOf(
-        row,
-        widget.delegate.rowKey(row),
-      )];
+      MzTableEditScope.stagedIn(widget.delegate, row, _editing, null);
 
-  /// The value [cell]'s editor starts from (`MzTableEditScope.startOf`).
-  Object? editValueOf(MzTableVicinity cell) {
-    final column = leafOf(cell.column);
-    if (column == null) return null;
-    return MzTableEditScope.startOf(column, cell.row, _pendingOf(cell.row)).$1;
+  // What the row's edit has told the app once it hears [value] of [cell].
+  // Where the app stores a column itself, what it has there next is its answer,
+  // also when that is the value it had.
+  MzToldValues _told(MzTableVicinity cell, Object? value) {
+    final (row, id) = (cell.row, cell.column);
+    final reported = _settled(row, _reportedIn(row));
+    final staged = _pendingOf(row);
+    final own = switch (reported[id]) {
+      (value: null, before: _) => #stored,
+      _ => _valueIn(row, id, staged),
+    };
+    return {
+      ...reported,
+      id: (value: (value,), before: (staged?.containsKey(id) ?? false, own)),
+    };
+  }
+
+  // Whether [read] gives another value now than [was]. An object made at each
+  // read, without a `==`, never equals itself, so it tells of no change.
+  bool _isOther(Object? was, Object? Function() read) =>
+      !mzSameValue(was, read()) && mzSameValue(read(), read());
+
+  // What is left of the values [told] of [row] with what the app has there
+  // now. It answers by staging a cell, by staging it no more, or by storing
+  // another value. Once the table is [built] with it, a staged cell is an
+  // answer whatever its value, and what is not answered the row holds to its
+  // end: a stored value that changes later came from elsewhere.
+  MzToldValues _settled(int row, MzToldValues told, {bool built = false}) {
+    final staged = _pendingOf(row);
+    return {
+      for (final MapEntry(key: id, value: last) in told.entries)
+        id: ?switch ((last.before, staged?.containsKey(id) ?? false)) {
+          (final before, true) when built || !(before?.$1 ?? false) => null,
+          ((true, _), false) => null,
+          ((_, final own), final isStaged)
+              when _isOther(own, () => _valueIn(row, id, staged, or: own)) =>
+            isStaged ? null : (value: null, before: null),
+          _ => built ? (value: last.value, before: null) : last,
+        },
+    };
+  }
+
+  /// The table is built with what the app made of the open row edit: the open
+  /// editor goes on from what its cell holds now.
+  @protected
+  void editingBuilt() {
+    final open = rowMode ? openCell : null;
+    if (open == null) return;
+    final reported = draft.reported;
+    reported.value = _settled(open.row, reported.value, built: true);
+    final (value, text) = _startOf(open);
+    draft.follow((text: text, value: value));
   }
 
   // Starts the draft of [cell] (its value, and a text editor's text:
   // [typed], else the cell's), reporting nothing; [moved] when the edit
-  // moved on to it by Tab or an arrow key.
+  // moved on to it by Tab or an arrow key, [reported] what its row's edit
+  // told the app before.
   void _seed(
-    MzTableVicinity cell, {
+    MzTableVicinity cell,
+    MzToldValues reported, {
     String? typed,
     bool moved = false,
-    Map<Object, Object?> staged = const {},
   }) {
-    final column = leafOf(cell.column)!;
-    final (value, text) = MzTableEditScope.startOf(column, cell.row, {
-      ...?_pendingOf(cell.row),
-      ...staged,
-    });
-    final texts = text != null;
-    draft.begin(
-      cell,
-      value: value,
-      text: texts ? typed ?? text : null,
-      typed: typed,
-      moved: moved,
+    final (value, text) = MzTableEditScope.startOf(
+      leafOf(cell.column)!,
+      cell.row,
+      MzTableEditScope.heldOf(_pendingOf(cell.row), reported),
     );
-    if (typed != null && texts) {
-      draft
-        ..text!.selection = TextSelection.collapsed(offset: typed.length)
-        // Begun by typing: Enter mode, as a spreadsheet's.
-        ..entering = true;
-    } else if (texts && (_editing?.selectAllOnEdit ?? false)) {
-      draft.text!.selection = TextSelection(
+    draft
+      ..reported.value = reported
+      ..begin(cell, value: value, text: text, typed: typed, moved: moved);
+    if (draft.text case final field?
+        when typed == null && (_editing?.selectAllOnEdit ?? false)) {
+      field.selection = TextSelection(
         baseOffset: 0,
-        extentOffset: draft.text!.text.length,
+        extentOffset: field.text.length,
       );
     }
   }
@@ -248,32 +288,21 @@ mixin MzTableEditActions on State<MzTableKeys> {
   /// reported.
   @protected
   void cursorChanged() {
-    final position = widget.controller.cursor.value;
-    final id = position?.column;
-    if (position == null || !position.active || id == null) return;
-    final row = widget.rowOf(MzScreenPointer.cursor(position));
-    if (row == null || !editsAt(row, id)) return;
-    final cell = MzTableVicinity(
-      row: row,
-      column: id,
-      rowKey: widget.delegate.rowKey(row),
-    );
-    if (draft.holds(cell)) return;
-    _seed(cell);
+    final cell = _activeCell;
+    if (cell == null || draft.holds(cell)) return;
+    _seed(cell, _reportedIn(cell.row));
     // When the row is already mounted, reveal an off-screen column into view
     // so custom editors using autofocus (no explicit requestFocus) show.
     final seen = draft.inBuild ? null : widget.view.rowsInView;
-    if (seen != null && row >= seen.first && row <= seen.last) {
-      unawaited(widget.view.revealCell(row, id));
+    if (seen != null && cell.row >= seen.first && cell.row <= seen.last) {
+      unawaited(widget.view.revealCell(cell.row, cell.column));
     }
     // An edit code opens: the table takes the focus before its editor
     // does, so the focus comes back to the table's keys when the app
     // takes the editor away (a detached node hands its focus to its
     // scope's previous child, `FocusAttachment.detach`), as when the user
     // opened it from the table.
-    if (widget.navigation != null && !widget.focusNode.hasFocus) {
-      widget.focusNode.requestFocus();
-    }
+    if (!widget.focusNode.hasFocus) widget.focusNode.requestFocus();
   }
 
   /// The user opens the editor of [column] in [row]: the cursor moves
@@ -289,44 +318,37 @@ mixin MzTableEditActions on State<MzTableKeys> {
     bool moved = false,
   }) {
     if (!editsAt(row, column)) return false;
-    widget.onDismissTip?.call();
-    final rows = widget.delegate;
-    final pointer = MzScreenPointer.at(rows, row);
+    widget.onTip?.call(null);
+    final pointer = MzScreenPointer.at(widget.delegate, row);
+    final reported = _reportedIn(row);
     final at = widget.leaves.indexWhere((c) => c.id == column);
-    if (widget.navigation != null) focusCell(row, at, cause: cause);
+    focusCell(row, at, cause: cause);
     if (!mounted) return false;
-    final liveRow = widget.rowOf(pointer);
+    final liveRow = widget.rowOf(pointer, live: true);
     if (liveRow == null || !editsAt(liveRow, column)) return false;
-    final key = widget.delegate.rowKey(liveRow);
-    final cell = MzTableVicinity(row: liveRow, column: column, rowKey: key);
-    _seed(cell, typed: typed, moved: moved);
+    final cell = _cellAt(liveRow, column);
+    _seed(cell, reported, typed: typed, moved: moved);
+    final before = widget.controller.range.ranges;
     widget.controller.cursor.value = MzCellPosition(
       row: liveRow,
-      rowKey: key,
+      rowKey: cell.rowKey,
       column: column,
       active: true,
       byKeyboard: cause == SelectionChangedCause.keyboard,
     );
+    if (mounted) reportRange(before, cause: cause);
     if (!mounted || !draft.holds(cell)) return false;
-    final onEdit = _editing?.onEdit;
-    onEdit?.call(
+    _editing?.onEdit?.call(
       MzCellEditStart(
         row: liveRow,
-        rowKey: key,
+        rowKey: cell.rowKey,
         columnId: column,
         value: editValueOf(cell),
       ),
     );
     if (!mounted || !draft.holds(cell)) return true;
     if (draft.text case final text? when typed != null) {
-      onEdit?.call(
-        MzCellEditUpdate(
-          row: liveRow,
-          rowKey: key,
-          columnId: column,
-          text: text.value,
-        ),
-      );
+      editTyped(cell, text.value);
     }
     return true;
   }
@@ -357,13 +379,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
   @protected
   bool editFocused({String? typed}) {
     final at = focusedEditCell();
-    if (at == null) return false;
-    return beginEdit(
-      at.$1,
-      at.$2,
-      cause: SelectionChangedCause.keyboard,
-      typed: typed,
-    );
+    return at != null &&
+        beginEdit(at.$1, at.$2, cause: .keyboard, typed: typed);
   }
 
   /// A key on the table's focus that no shortcut took: a printable character
@@ -420,41 +437,81 @@ mixin MzTableEditActions on State<MzTableKeys> {
     );
   }
 
-  // Parses and validates [input] for [cell]: the value and its result
-  // (an error refuses it). When [picked] is true, [input] is already a
-  // chosen option value (e.g. from a choice or date picker) rather than raw
-  // typed text, so string parsing is skipped.
+  Map<Object, Object?> _rowValues(int row, Map<Object, Object?> overrides) {
+    final pending = stagedOf(row);
+    return Map.unmodifiable({
+      for (final col in widget.plan.allLeaves)
+        if (!widget.plan.isFeatureColumn(col))
+          col.id: overrides.containsKey(col.id)
+              ? overrides[col.id]
+              : MzTableEditScope.startOf(col, row, pending).$1,
+    });
+  }
+
+  Object? _parse(MzColumn column, String text) => switch (_editing!.parse) {
+    final parse? => parse(column, text),
+    null => (column.parse ?? (text) => text)(text),
+  };
+
+  // What the open edit of [cell] leaves in it with the input of [intent] (else
+  // what the draft holds), and the check's result (an error refuses it). An
+  // input that changes nothing leaves [held], the value the table has for the
+  // cell: nothing is parsed, which could lose what its text does not show, and
+  // nothing is checked, so a cell or row that was invalid before can be left. A
+  // value the user picked is one to have, also when the edit began with it and
+  // the cell holds another by now.
   (Object?, MzValidation?) _accept(
     MzTableVicinity cell,
-    Object? input, {
-    bool picked = false,
-  }) {
-    final (editing, column) = (_editing!, leafOf(cell.column)!);
-    var value = input;
-    if (!picked && input is String) {
-      try {
-        value = editing.parse != null
-            ? editing.parse!(column, input)
-            : (column.parse != null ? column.parse!(input) : input);
-      } on FormatException catch (error) {
-        return (null, MzValidation.error(error.message));
-      }
+    MzCommitEditIntent? intent,
+    Object? held,
+  ) {
+    final (picked, given) = (intent?.picked ?? false, intent?.input);
+    final input = intent?.fromDraft ?? true
+        ? draft.input
+        : (text: !picked && given is String ? given : null, value: given);
+    if (!picked && draft.keeps(input)) return (held, null);
+    final Object? value;
+    try {
+      final column = leafOf(cell.column)!;
+      value = switch (input.text) {
+        null => input.value,
+        final text => switch (_parse(column, text)) {
+          final DateTime date => MzTableEditScope.dateFor(
+            column,
+            cell.row,
+            stagedOf(cell.row),
+            date,
+            typed: true,
+          ),
+          final value => value,
+        },
+      };
+    } on FormatException catch (error) {
+      return (null, MzValidation.error(error.message));
     }
-    var result = MzValidation.of(
+    return mzSameValue(value, held)
+        ? (held, null)
+        : (value, _check(cell, value));
+  }
+
+  // Validates [value] for [cell], in cell mode with the row it would make.
+  MzValidation? _check(MzTableVicinity cell, Object? value) {
+    final (editing, column) = (_editing!, leafOf(cell.column)!);
+    final result = MzValidation.of(
       editing.validate != null
           ? editing.validate!(cell.row, column, value)
           : column.validate?.call(cell.row, value),
     );
-    if ((result == null || !result.isError) &&
-        editing.mode == MzEditMode.cell &&
-        editing.validateRow != null) {
-      final row = MzValidation.of(
-        editing.validateRow!(cell.row, {column.id: value}),
-      );
-      if (row != null && row.isError) return (value, row);
-      result ??= row;
+    final validateRow = editing.validateRow;
+    if ((result?.isError ?? false) ||
+        editing.mode != MzEditMode.cell ||
+        validateRow == null) {
+      return result;
     }
-    return (value, result);
+    final row = MzValidation.of(
+      validateRow(cell.row, _rowValues(cell.row, {column.id: value})),
+    );
+    return (row?.isError ?? false) ? row : result ?? row;
   }
 
   void _reportEnd(
@@ -476,43 +533,19 @@ mixin MzTableEditActions on State<MzTableKeys> {
     ),
   );
 
-  /// An editor commits [input] for [cell] ([MzCommitEditIntent]): parsed,
-  /// validated and reported ([MzCellEditEnd]); returns the message that refuses
-  /// it (the editor stays open with it), or null.
+  /// An editor commits its cell ([MzCommitEditIntent]): what it gives is
+  /// parsed, validated and reported ([MzCellEditEnd]); returns the message that
+  /// refuses it (the editor stays open with it), or null.
   ///
   /// A cell that no longer shows its editor (its row or column left, its row
   /// disabled) takes nothing.
-  String? commitEdit(
-    MzTableVicinity cell,
-    Object? input,
-    MzCellEditEndReason reason, {
-    bool picked = false,
-  }) {
+  String? commitEdit(MzCommitEditIntent intent) {
     final open = openCell;
-    if (open == null || !draft.holds(cell)) return null;
-    final checkbox =
-        reason == MzCellEditEndReason.tap &&
-        leafOf(open.column)?.editorKind == MzCellEditorKind.checkbox &&
-        (draft.value == true || draft.value == 1) !=
-            (input == true || input == 1);
-    if (rowMode && (checkbox || picked)) {
-      final (value, result) = _accept(open, input, picked: picked);
-      if (result != null && result.isError) {
-        return draft.error = result.message;
-      }
-      final oldValue = editValueOf(open);
-      if (picked) {
-        _seed(open, moved: true, staged: {open.column: value});
-      } else {
-        draft.value = value;
-      }
-      _reportEnd(open, oldValue, value, reason, validation: result);
-      return null;
-    }
-    final enterMove = reason == MzCellEditEndReason.enter && !rowMode
-        ? (_editing?.enterMove ?? MzEnterMove.stay)
-        : MzEnterMove.stay;
-    final target = switch (enterMove) {
+    if (open == null || !draft.holds(intent.cell)) return null;
+    final MzCommitEditIntent(:reason, :picked) = intent;
+    if (rowMode && picked) return commitOpen(open, reason, intent: intent);
+    final target = switch (_editing!.enterMove) {
+      _ when rowMode || reason != MzCellEditEndReason.enter => null,
       MzEnterMove.stay => null,
       MzEnterMove.down => _editTarget(open, MzTableMove.down, editable: false),
       MzEnterMove.nextEditable => _editTarget(
@@ -521,54 +554,123 @@ mixin MzTableEditActions on State<MzTableKeys> {
         editable: true,
       ),
     };
+    return _leave(open, target, reason, intent: intent);
+  }
+
+  // Commits [open] by [reason] and goes on to the cell at [target], wherever
+  // the app's answer put it: its editor opens with [edit], unless the app gave
+  // the focus to something else. Returns the message that refuses to leave.
+  String? _leave(
+    MzTableVicinity open,
+    MzCellMove? target,
+    MzCellEditEndReason reason, {
+    MzCommitEditIntent? intent,
+    bool edit = false,
+    bool? endsRow,
+    SelectionChangedCause cause = SelectionChangedCause.keyboard,
+    bool moved = true,
+  }) {
     final at = target == null
         ? null
-        : MzScreenPointer.at(widget.delegate, target.row);
-    final targetId = target == null ? null : widget.leaves[target.column].id;
+        : MzScreenPointer.at(
+            widget.delegate,
+            target.row,
+            column: _idAt(target),
+          );
+    final edits = edit && at != null;
+    final focus = mzFocusTarget();
     final error = commitOpen(
       open,
-      input,
       reason,
+      intent: intent,
       focusTable: reason != MzCellEditEndReason.focusLeft,
-      picked: picked || draft.text == null,
+      close: !edits,
+      endsRow: endsRow,
     );
-    if (error != null || !mounted || target == null) return error;
-    final row = widget.rowOf(at!);
-    final liveCol = widget.leaves.indexWhere((c) => c.id == targetId);
-    if (row != null && liveCol >= 0 && widget.navigation != null) {
-      focusCell(row, liveCol);
+    if (error != null || !mounted || at == null) return error;
+    // The app opened another editor as it heard of the end.
+    if (openCell != null && !(edits && draft.holds(open))) return null;
+    final reported = draft.reported.value;
+    final row = widget.rowOf(at, live: true);
+    final column = widget.leaves.indexWhere((c) => c.id == at.column);
+    final found = row != null && column >= 0;
+    if (edits && !_gaveAway(focus)) {
+      if (found && beginEdit(row, at.column!, cause: cause, moved: moved)) {
+        return null;
+      }
+      if (!mounted) return null;
+      _close(focusTable: true);
+      if (rowMode) _endRow(open, reason, reported);
     }
+    if (mounted && found) focusCell(row, column, cause: cause);
     return null;
   }
 
-  /// Commits [input] for the open cell [open]: reported ([MzCellEditEnd]) and
-  /// the edit closed, the table taking the focus back with [focusTable]; in row
-  /// mode the row's edit ends too with [endsRow] ([MzRowEditEnd]).
+  /// A press on another cell of the row of [open], in the column at index
+  /// [column], goes on with the row's edit there ([moved] as in [beginEdit]).
+  ///
+  /// Returns whether its editor opened; a refused edit has the keyboard back.
+  @protected
+  bool pressInRow(MzTableVicinity open, int column, {required bool moved}) {
+    final id = widget.leaves[column].id;
+    final error = _leave(
+      open,
+      (row: open.row, column: column, pastEnd: false),
+      .tap,
+      edit: true,
+      endsRow: false,
+      cause: SelectionChangedCause.tap,
+      moved: moved,
+    );
+    if (error != null && mounted) focusEditor();
+    return error == null && mounted && openCell?.column == id;
+  }
+
+  Object _idAt(MzCellMove target) => widget.leaves[target.column].id;
+
+  /// Commits the input of [intent] (else what the draft holds) for the open
+  /// cell [open]: reported ([MzCellEditEnd]) and the edit closed, the table
+  /// taking the focus back with [focusTable]; in row mode the row's edit ends
+  /// too with [endsRow] ([MzRowEditEnd]).
+  ///
+  /// A row's edit goes on in the cell after a pick (a toggled checkbox, an
+  /// option, a date): the draft keeps the value.
+  ///
+  /// When the app gives the focus to something else as it hears of the end, no
+  /// editor of the edit has the keyboard: the edit is over, a row's too.
   ///
   /// A refused value stays in the draft with its message; returns it.
   @protected
   String? commitOpen(
     MzTableVicinity open,
-    Object? input,
     MzCellEditEndReason reason, {
+    MzCommitEditIntent? intent,
     bool focusTable = true,
     bool close = true,
     bool? endsRow,
-    bool picked = false,
   }) {
     if (_committing) return null;
-    final (value, result) = _accept(open, input, picked: picked);
+    final oldValue = editValueOf(open);
+    final (value, result) = _accept(open, intent, oldValue);
     if (result != null && result.isError) {
       return draft.error = result.message;
     }
-    final oldValue = editValueOf(open);
     final onEdit = _editing?.onEdit;
-    final shouldEndRow =
-        rowMode && (endsRow ?? reason != MzCellEditEndReason.tab);
-    _committing = true;
+    final goesOn = rowMode && (intent?.picked ?? false);
+    if (rowMode && !mzSameValue(value, oldValue)) {
+      draft.reported.value = _told(open, value);
+    }
+    final reported = draft.reported.value;
+    _committing = !goesOn;
     try {
-      if (close) _close(focusTable: focusTable);
+      if (goesOn) {
+        final (chosen, text) = _startOf(open);
+        draft.resume(told: (text: text, value: chosen));
+      } else if (close) {
+        _close(focusTable: focusTable);
+      }
       if (!mounted) return null;
+      final focus = mzFocusTarget();
       _reportEnd(
         open,
         oldValue,
@@ -577,14 +679,15 @@ mixin MzTableEditActions on State<MzTableKeys> {
         validation: result,
         onEdit: onEdit,
       );
-      if (mounted && shouldEndRow) {
-        _endRow(
-          open.row,
-          open.column,
-          reason,
-          rowKey: open.rowKey,
-          committed: value == oldValue ? const {} : {open.column: value},
-        );
+      if (!mounted) return null;
+      var rowEnds = !goesOn && (endsRow ?? reason != MzCellEditEndReason.tab);
+      final closed = close && !goesOn;
+      if (_gaveAway(focus) && (closed || draft.holds(open))) {
+        if (!closed) _close(focusTable: false);
+        rowEnds = true;
+      }
+      if (mounted && rowMode && rowEnds) {
+        _endRow(open, reason, reported);
       }
       return null;
     } finally {
@@ -610,23 +713,46 @@ mixin MzTableEditActions on State<MzTableKeys> {
             : position.column,
       );
     }
-    if (focusTable && widget.navigation != null) {
-      widget.focusNode.requestFocus();
+    if (focusTable) widget.focusNode.requestFocus();
+  }
+
+  /// Toggles the checkbox open in [cell], as a tap on it does: a cell without a
+  /// value is checked.
+  @protected
+  void toggleOpen(MzTableVicinity cell) => commitEdit(
+    MzCommitEditIntent(
+      cell,
+      !(mzCheckedOf(draft.value) ?? false),
+      .tap,
+      picked: true,
+    ),
+  );
+
+  /// The table's own focus came ([focused]) or went.
+  ///
+  /// With an edit open it is the edit's: its editor takes it, also one that
+  /// comes into sight later, unless the user went to another control before.
+  @protected
+  void tableFocusMoved({required bool focused}) {
+    final draft = widget.controller.existingDraft;
+    if (draft?.editorFocus case final editor?) {
+      if (focused) editor.requestFocus();
+    } else {
+      draft?.takesFocus = focused;
     }
   }
 
-  /// Code commits the open edit (`MzTableController.endEdit`): the draft's
-  /// text (a text editor's), else its value, as the editor's Enter
-  /// commits it; returns the message that refuses it, or null.
+  /// Gives the keyboard to the open editor, or to the table while the editor is
+  /// scrolled away: a press refused for the open edit leaves the user there.
+  @protected
+  void focusEditor() => (draft.editorFocus ?? widget.focusNode).requestFocus();
+
+  /// Code commits the open edit (`MzTableController.endEdit`) as the editor's
+  /// Enter does; returns the message that refuses it, or null.
   String? commitDraft() {
     final open = openCell;
     if (open == null || !draft.holds(open)) return null;
-    return commitOpen(
-      open,
-      draftInput,
-      MzCellEditEndReason.enter,
-      picked: draft.text == null,
-    );
+    return commitOpen(open, MzCellEditEndReason.enter);
   }
 
   /// An editor cancels the edit of [cell] ([MzCancelEditIntent]); in a
@@ -635,15 +761,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
   void cancelEdit(MzTableVicinity cell) {
     final open = openCell;
     if (open == null || !draft.holds(cell)) return;
-    if (rowMode) {
-      return draft.begin(
-        open,
-        value: draft.value,
-        text: draft.text?.text,
-        moved: true,
-      );
-    }
-    _cancelOpen(open);
+    rowMode ? draft.resume() : _cancelOpen(open);
   }
 
   // Escape in an editor: the edit ends cancelled ([MzCellEditEnd] with
@@ -652,42 +770,44 @@ mixin MzTableEditActions on State<MzTableKeys> {
     final value = editValueOf(open);
     final onEdit = _editing?.onEdit;
     final wasRowMode = rowMode;
+    final reported = draft.reported.value;
     _close(focusTable: true);
     if (!mounted) return;
     _reportEnd(open, value, value, MzCellEditEndReason.escape, onEdit: onEdit);
     if (mounted && wasRowMode && rowMode) {
-      _endRow(
-        open.row,
-        open.column,
-        MzCellEditEndReason.escape,
-        rowKey: open.rowKey,
-      );
+      _endRow(open, MzCellEditEndReason.escape, reported);
     }
   }
 
-  // Reports the end of the edit of [row] from [column] by [reason]
-  // ([MzRowEditEnd]): the row's staged values ([MzTableEditing.pending])
-  // with the one just [committed].
+  // Reports the end of the edit of the row of [cell] by [reason]
+  // ([MzRowEditEnd]): what the row held, its staged values
+  // ([MzTableEditing.pending]) and those [reported] since, but for those it
+  // stores already.
   void _endRow(
-    int row,
-    Object column,
-    MzCellEditEndReason reason, {
-    Object? rowKey,
-    Map<Object, Object?> committed = const {},
-  }) {
+    MzTableVicinity cell,
+    MzCellEditEndReason reason,
+    MzToldValues reported,
+  ) {
     if (!mounted) return;
     final editing = _editing;
     final onEdit = editing?.onEdit;
     if (editing == null || onEdit == null) return;
-    final resolved = rowKey != null
-        ? widget.rowOf(
-            MzScreenPointer(row: row, rowKey: rowKey, kind: MzTableRowKind.row),
-          )
-        : (row >= 0 && row < widget.delegate.rowCount ? row : null);
+    final resolved = widget.rowOf(
+      MzScreenPointer(
+        row: cell.row,
+        rowKey: cell.rowKey,
+        kind: MzTableRowKind.row,
+      ),
+      live: true,
+    );
     if (resolved == null) return;
     final values = Map<Object, Object?>.unmodifiable({
-      ...?_pendingOf(resolved),
-      ...committed,
+      for (final MapEntry(key: id, :value) in MzTableEditScope.heldOf(
+        _pendingOf(resolved),
+        _settled(resolved, reported),
+      ).entries)
+        if (!mzSameValue(value, _valueIn(resolved, id, null, or: #none)))
+          id: value,
     });
     final cancelled = reason == MzCellEditEndReason.escape;
     final validateRow = editing.validateRow;
@@ -695,12 +815,14 @@ mixin MzTableEditActions on State<MzTableKeys> {
       MzRowEditEnd(
         row: resolved,
         rowKey: widget.delegate.rowKey(resolved),
-        columnId: column,
+        columnId: cell.column,
         values: values,
         reason: reason,
         validation: cancelled || validateRow == null || values.isEmpty
             ? null
-            : MzValidation.of(validateRow(resolved, values)),
+            : MzValidation.of(
+                validateRow(resolved, _rowValues(resolved, values)),
+              ),
       ),
     );
   }
@@ -709,10 +831,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
   @protected
   int? pendingRowEdit() {
     if (!rowMode || openCell != null) return null;
-    final at = cursorAt();
-    if (at == null) return null;
-    final pending = _pendingOf(at.$1);
-    return pending == null || pending.isEmpty ? null : at.$1;
+    final row = cursorAt()?.$1;
+    return row != null && (stagedOf(row)?.isNotEmpty ?? false) ? row : null;
   }
 
   @protected
@@ -720,8 +840,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
     if (widget.view.cancelActiveDrag()) return;
     if (openCell case final open?) return _cancelOpen(open);
     if (pendingRowEdit() case final row?) {
-      final at = cursorAt()!;
-      return _endRow(row, widget.leaves[at.$2].id, MzCellEditEndReason.escape);
+      final column = widget.leaves[cursorAt()!.$2].id;
+      return _endRow(_cellAt(row, column), .escape, const {});
     }
     dismiss();
   }
@@ -734,37 +854,51 @@ mixin MzTableEditActions on State<MzTableKeys> {
   @protected
   void extendRange(MzExtendRangeIntent intent) {
     if (openCell case final open?) {
-      final error = commitOpen(
-        open,
-        draftInput,
-        MzCellEditEndReason.arrow,
-        picked: draft.text == null,
-      );
+      final error = commitOpen(open, MzCellEditEndReason.arrow);
       if (error != null || !mounted) return;
     }
     moveCursor(intent.move, extend: true);
   }
 
-  /// Returns whether [move] leaves an open editor: a row edit keeps the arrows
-  /// in its row, so there only Tab and Shift+Tab move; for the others the
-  /// action is disabled and the [Shortcuts] leave the key to the field.
+  bool _leavesEditor(MzTableMove move) =>
+      !rowMode || move == .nextCell || move == .previousCell || _sideways(move);
+
+  /// Returns whether [move] is handled while an editor is open: in row mode
+  /// only Tab, Shift+Tab and sideways moves leave the editor; when the table's
+  /// own focus node holds focus, other non-page moves are absorbed so they do
+  /// not escape to focus traversal or scroll shortcuts.
   @protected
   bool movesFromEditor(MzTableMove move) =>
-      !rowMode || move == .nextCell || move == .previousCell || _sideways(move);
+      _leavesEditor(move) ||
+      widget.focusNode.hasPrimaryFocus && move != .pageUp && move != .pageDown;
+
+  /// Ends the open edit as the user presses another place of the table.
+  ///
+  /// Returns whether the table may take the focus: not when the app gave it to
+  /// something else as it heard of the end. Null when an editor is still open
+  /// (this one, refused, which has the keyboard back, or one the app opened),
+  /// or the table is gone.
+  @protected
+  bool? endForPress() {
+    final open = openCell;
+    if (open == null) return true;
+    final focus = mzFocusTarget();
+    final error = commitOpen(open, .tap);
+    if (error != null && mounted) focusEditor();
+    if (!mounted || openCell != null) return null;
+    return !_gaveAway(focus);
+  }
+
+  // Whether the app gave the [focus] of an edit to something else. The table's
+  // own node is not: its focus is the open edit's.
+  bool _gaveAway(FocusNode focus) {
+    final now = mzFocusTarget();
+    return !identical(now, focus) && !identical(now, widget.focusNode);
+  }
 
   /// Commits any open edit on tap-away (header sort, menu open, group row);
   /// returns true when no edit remains open (or none was open).
-  bool commitOpenEdit() =>
-      openCell == null ||
-      commitOpen(
-            openCell!,
-            draftInput,
-            .tap,
-            picked: draft.text == null,
-            focusTable: false,
-            endsRow: rowMode,
-          ) ==
-          null;
+  bool commitOpenEdit() => endForPress() != null;
 
   // Whether [move] is Left or Right from an open editor without a caret
   // (a choice, checkbox or date picker): it goes along the row to the next
@@ -784,56 +918,29 @@ mixin MzTableEditActions on State<MzTableKeys> {
   /// spreadsheet.
   @protected
   void moveFromEditor(MzTableMove move) {
+    if (!_leavesEditor(move)) return;
     final open = openCell!;
-    final tab =
-        move == MzTableMove.nextCell || move == MzTableMove.previousCell;
+    final tab = move == .nextCell || move == .previousCell;
     final entering = draft.entering;
     final sideways = !entering && _sideways(move);
     final target = _editTarget(
       open,
       move,
       editable:
-          (tab && (!entering || (_editing?.tabToEditable ?? false))) ||
-          (sideways && !entering),
+          sideways ||
+          (tab && (!entering || (_editing?.tabToEditable ?? false))),
     );
     // Past the row's end the edit stays where it is.
-    if (sideways &&
-        target != null &&
-        target.row == open.row &&
-        widget.leaves[target.column].id == open.column) {
+    if (sideways && target?.row == open.row && _idAt(target!) == open.column) {
       return;
     }
-    final reason = tab ? MzCellEditEndReason.tab : MzCellEditEndReason.arrow;
-    final at = target == null
-        ? null
-        : MzScreenPointer.at(widget.delegate, target.row);
-    final targetId = target == null ? null : widget.leaves[target.column].id;
-    final error = commitOpen(
+    _leave(
       open,
-      draftInput,
-      reason,
-      picked: draft.text == null || draft.hasCustomValue,
-      focusTable: target == null,
-      close: target == null || entering,
-      endsRow:
-          rowMode && (target == null || entering || target.row != open.row),
+      target,
+      tab ? MzCellEditEndReason.tab : MzCellEditEndReason.arrow,
+      edit: !entering,
+      endsRow: entering || target?.row != open.row,
     );
-    if (!mounted || error != null || target == null) return;
-    final row = widget.rowOf(at!);
-    final liveCol = widget.leaves.indexWhere((c) => c.id == targetId);
-    if (row == null || liveCol < 0) return _close(focusTable: true);
-    if (!entering &&
-        beginEdit(
-          row,
-          targetId!,
-          cause: SelectionChangedCause.keyboard,
-          moved: true,
-        )) {
-      return;
-    }
-    if (!mounted) return;
-    _close(focusTable: true);
-    if (mounted && widget.navigation != null) focusCell(row, liveCol);
   }
 
   // The cell a [move] from [open] goes to: with [editable], the next or
@@ -872,6 +979,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
             isRow: base.isRow,
             canFocus: (row, c) =>
                 startsCell(row, c) && editsAt(row, widget.leaves[c].id),
+            nextRow: base.nextRow,
             cellStart: base.cellStart,
             pageRows: base.pageRows,
             rtl: base.rtl,
@@ -896,11 +1004,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
         !editsAt(at.$1, col.id)) {
       return null;
     }
-    return MzTableVicinity(
-      row: at.$1,
-      column: col.id,
-      rowKey: widget.delegate.rowKey(at.$1),
-    );
+    return _cellAt(at.$1, col.id);
   }
 
   /// Space on a checkbox cell: reports the other value ([MzCellEditEnd]
@@ -910,8 +1014,10 @@ mixin MzTableEditActions on State<MzTableKeys> {
     final cell = focusedCheckbox();
     if (cell == null) return;
     final shown = editValueOf(cell);
-    final (value, result) = _accept(cell, !(shown == true || shown == 1));
+    final value = !(mzCheckedOf(shown) ?? false);
+    final result = _check(cell, value);
     if (result != null && result.isError) return;
+    final reported = _told(cell, value);
     _reportEnd(
       cell,
       shown,
@@ -920,57 +1026,54 @@ mixin MzTableEditActions on State<MzTableKeys> {
       validation: result,
     );
     if (mounted && rowMode) {
-      _endRow(
-        cell.row,
-        cell.column,
-        MzCellEditEndReason.enter,
-        rowKey: cell.rowKey,
-        committed: {cell.column: value},
-      );
+      _endRow(cell, MzCellEditEndReason.enter, reported);
     }
   }
 
   // ---- Fill -----------------------------------------------------------------
 
-  // The range the fill keys act on: the last range, else the focused
-  // cell.
+  // The cells a fill key takes: one range that shows, or the focused cell with
+  // none; not the ticked rows, which are no block to go on from.
   MzCellRange? _fillRange() {
     if (_editing?.onFill == null || openCell != null) return null;
-    return actedRange();
+    final cells = resolveSelection();
+    return cells.isRange && !cells.isEmpty ? cells.outline : null;
   }
 
-  // The next data row from [from] in the direction [step], or null.
-  int? _dataRowFrom(int from, int step) {
-    final rows = widget.delegate;
-    var at = from + step;
-    while (at >= 0 && at < rows.rowCount && !rows.rowKindAt(at).isRow) {
-      at += step;
+  bool _fills(int index) =>
+      MzRowSelectionInput.takesRowAt(widget.delegate, widget.style, index);
+
+  // The next row a fill takes from [from] in the direction [step], or null.
+  int? _fillRowFrom(int from, int step) {
+    final count = widget.delegate.rowCount;
+    for (var at = from + step; at >= 0 && at < count; at += step) {
+      if (_fills(at)) return at;
     }
-    return at >= 0 && at < rows.rowCount ? at : null;
+    return null;
+  }
+
+  // The rows a fill takes from [from] to [to], in that order.
+  List<int> _fillRows(int from, int to) {
+    final step = from <= to ? 1 : -1;
+    return List.unmodifiable([
+      for (var at = from; at != to + step; at += step)
+        if (_fills(at)) at,
+    ]);
   }
 
   /// Ctrl/Cmd+D: the range's top row fills the rows below it; a range of one
-  /// row, as in a spreadsheet, fills from the data row above it.
+  /// row, as in a spreadsheet, fills from the row above it.
   ///
   /// The source and the row the fill goes to.
   @protected
   (MzCellRange, int)? fillDownPlan() {
     final range = _fillRange();
     if (range == null) return null;
-    var (top, bottom) = range.rows;
-    final rows = widget.delegate;
-    if (top == bottom) {
-      final above = _dataRowFrom(top, -1);
-      if (above == null) return null;
-      top = above;
-    } else {
-      while (top <= bottom &&
-          top < rows.rowCount &&
-          !rows.rowKindAt(top).isRow) {
-        top++;
-      }
-      if (top > bottom || top >= rows.rowCount) return null;
-    }
+    final (first, bottom) = range.rows;
+    final top = first == bottom
+        ? _fillRowFrom(first, -1)
+        : _fillRowFrom(first - 1, 1);
+    if (top == null || top > bottom) return null;
     return (
       MzCellRange(top, range.anchorColumn, top, range.focusColumn),
       bottom,
@@ -979,17 +1082,18 @@ mixin MzTableEditActions on State<MzTableKeys> {
 
   @protected
   void fillDown() {
-    if (fillDownPlan() case (final source, final to)) _fill(source, to);
+    final plan = fillDownPlan();
+    if (plan != null) _fill(plan.$1, plan.$2, series: false);
   }
 
-  /// Alt+Shift+Down or Up: the range fills the data row below (or above)
-  /// it, as a drag of the fill handle over that row does.
+  /// Alt+Shift+Down or Up: the range fills the next enabled row below (or
+  /// above) it, as a drag of the fill handle to that row does.
   @protected
   (MzCellRange, int)? fillRowPlan({required bool up}) {
     final range = _fillRange();
     if (range == null) return null;
     final (top, bottom) = range.rows;
-    final next = up ? _dataRowFrom(top, -1) : _dataRowFrom(bottom, 1);
+    final next = up ? _fillRowFrom(top, -1) : _fillRowFrom(bottom, 1);
     return next == null ? null : (range, next);
   }
 
@@ -1003,12 +1107,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
   }
 
   void fillTo(MzCellRange source, int to) {
-    if (_editing?.onFill == null ||
-        openCell != null ||
-        source.rectIn(widget.leaves, widget.plan.allLeaves) == null) {
-      return;
-    }
-    if (_fill(source, to) case final target? when mounted) {
+    if (openCell != null) return;
+    if (_fill(source, to) case final target?) {
       _selectFilled(target, SelectionChangedCause.drag);
     }
   }
@@ -1016,64 +1116,46 @@ mixin MzTableEditActions on State<MzTableKeys> {
   void _selectFilled(MzCellRange target, SelectionChangedCause cause) {
     if (!mounted || (cellsSelectable && !rangesSelectable)) return;
     final ranges = widget.controller.range;
-    final before = ranges.ranges.toList();
-    ranges.setRange(target);
+    final before = ranges.ranges;
+    ranges.put([target], on: widget.view);
     if (mounted && cellsSelectable) reportRange(before, cause: cause);
   }
 
-  MzCellRange? _fill(MzCellRange source, int to) {
-    final rowCount = widget.delegate.rowCount;
-    final clamped = _editing?.onFill == null ? null : source.clampTo(rowCount);
-    if (clamped == null) return null;
-    final targetTo = to.clamp(0, rowCount - 1);
-    final (top, bottom) = clamped.rows;
-    if (targetTo >= top && targetTo <= bottom) return null;
-    final down = targetTo > bottom;
-    final next = down ? bottom + 1 : top - 1;
-    MzCellRange range(int from, int far) =>
-        MzCellRange(from, clamped.anchorColumn, far, clamped.focusColumn);
-    final runs = down
-        ? _fillRuns(next, targetTo)
-        : _fillRuns(targetTo, next).reversed.toList();
-    if (runs.isEmpty) return null;
-    for (final (r0, r1) in runs) {
-      if (!mounted) return null;
-      final (near, far) = down ? (r0, r1) : (r1, r0);
-      final liveFill = _editing?.onFill;
-      if (liveFill == null ||
-          near >= widget.delegate.rowCount ||
-          far >= widget.delegate.rowCount) {
-        break;
-      }
-      liveFill(
-        MzCellFill(
-          source: clamped,
-          target: range(near == next ? (down ? top : bottom) : near, far),
-        ),
-      );
-    }
-    return mounted ? range(down ? top : bottom, targetTo) : null;
-  }
-
-  // The runs of rows [first] to [last] a fill writes: split at each
-  // disabled data row, each holding a data row (group rows go with
-  // their run).
-  List<(int, int)> _fillRuns(int first, int last) {
-    final rows = widget.delegate;
-    final runs = <(int, int)>[];
-    int? start;
-    var data = false;
-    for (var i = first; i <= last; i++) {
-      final row = rows.rowKindAt(i).isRow;
-      if (row && !rowEnabled(i)) {
-        if (start != null && data) runs.add((start, i - 1));
-        (start, data) = (null, false);
-      } else {
-        start ??= i;
-        data |= row;
-      }
-    }
-    if (start != null && data) runs.add((start, last));
-    return runs;
+  MzCellRange? _fill(MzCellRange source, int to, {bool series = true}) {
+    final onFill = _editing?.onFill;
+    final cells = resolveRanges([source]);
+    if (onFill == null || cells.isEmpty) return null;
+    final far = to.clamp(0, widget.delegate.rowCount - 1);
+    final (:top, :bottom, columns: places) = cells.blocks.single;
+    if (far >= top && far <= bottom) return null;
+    final down = far > bottom;
+    final (first, last) = down ? (top, bottom) : (bottom, top);
+    final sourceRows = _fillRows(first, last);
+    final targetRows = _fillRows(down ? last + 1 : last - 1, far);
+    if (sourceRows.isEmpty || targetRows.isEmpty) return null;
+    final columns = List<Object>.unmodifiable([
+      for (final at in places) cells.leaves[at].id,
+    ]);
+    MzCellRange over(int from, int to) =>
+        MzCellRange(from, columns.first, to, columns.last);
+    final target = over(first, far);
+    onFill(
+      MzCellFill(
+        source: over(top, bottom),
+        target: target,
+        sourceRows: sourceRows,
+        sourceColumns: columns,
+        targetRows: targetRows,
+        targetColumns: columns,
+        covered: {
+          if (widget.geometry?.spansColumns ?? false)
+            for (final row in sourceRows.followedBy(targetRows))
+              for (final id in columns)
+                if (cellColumnOf(row, id) != id) (row, id),
+        },
+        series: series,
+      ),
+    );
+    return mounted ? target : null;
   }
 }

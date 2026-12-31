@@ -111,5 +111,5 @@ import 'package:flutter/rendering.dart';
 
 ## 4. `layoutTransition` & Reorder Interactions
 
-- **FLIP `layoutTransition`**: requires **zero** custom code on `MzSliverLayout`. Any layout type swap or `shouldRelayout == true` update automatically snapshots old `naturalOffsets`/`extents`/`crossOffsets` and animates visible rows smoothly at 120 FPS.
+- **FLIP `layoutTransition`**: requires **zero** custom code on `MzSliverLayout`. Any layout type swap or `shouldRelayout == true` update automatically snapshots old `naturalOffsets`/`extents`/`crossOffsets` and animates visible rows without rebuilding them.
 - **`layoutReorderPreview` buffer tip**: `sink` is a persistent scratch buffer reused across every drag-move frame. Checking `if (sink.extents.length < count) sink.ensureSized(count * 2);` (or `sink.ensureSized(count)`) avoids reallocations while dragging. If `start > 0 && laidOut != null`, you can resume from `start` (or back up to the start of `start`'s section/row) to keep drag previews O(visible) instead of O(N).

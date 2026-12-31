@@ -3,6 +3,7 @@ library;
 
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -16,6 +17,35 @@ import '../support/clipboard_harness.dart';
 import '../support/edit_harness.dart';
 import '../support/table_harness.dart';
 
+/// Temporarily enables real Chrome `<flt-semantics-host>` DOM emission for the
+/// duration of a `testWidgets` call (restoring `TestEnvironment.flutterTester`
+/// on tearDown).
+void _enableWebSemanticsDom(WidgetTester tester) {
+  final prev = ui_web.TestEnvironment.instance;
+  final prevStrategy = FocusManager.instance.highlightStrategy;
+  // Prevent SemanticsBinding from allocating a permanent process-lifetime
+  // SemanticsHandle when EngineSemantics flips
+  // platformDispatcher.semanticsEnabled to true; the test manages semantics
+  // lifetime explicitly via ensureSemantics.
+  tester.platformDispatcher.semanticsEnabledTestValue = false;
+  // Keep highlightMode steady while Flutter Web's route default-focus sends
+  // SemanticsAction.focus synchronously during flushSemantics.
+  FocusManager.instance.highlightStrategy =
+      FocusHighlightStrategy.alwaysTraditional;
+  ui_web.TestEnvironment.setUp(
+    const ui_web.TestEnvironment(
+      ignorePlatformMessages: true,
+      forceTestFonts: true,
+      disableFontFallbacks: true,
+      defaultToTestUrlStrategy: true,
+    ),
+  );
+  addTearDown(() {
+    FocusManager.instance.highlightStrategy = prevStrategy;
+    ui_web.TestEnvironment.setUp(prev);
+  });
+}
+
 /// Queries DOM elements matching [selector] in the real browser document.
 int _domCount(String selector) {
   final doc = globalContext['document']! as JSObject;
@@ -24,6 +54,21 @@ int _domCount(String selector) {
     selector.toJS,
   );
   return (nodes['length']! as JSNumber).toDartInt;
+}
+
+/// Returns `(ariaLabel, textContent)` for the first DOM element matching
+/// [selector], or `null` when none exists.
+({String? ariaLabel, String text})? _domText(String selector) {
+  final doc = globalContext['document']! as JSObject;
+  final el = doc.callMethod<JSAny?>('querySelector'.toJS, selector.toJS);
+  if (el == null || el.isUndefinedOrNull) return null;
+  final obj = el as JSObject;
+  final aria = obj.callMethod<JSAny?>('getAttribute'.toJS, 'aria-label'.toJS);
+  final text = obj['textContent'];
+  return (
+    ariaLabel: aria.isUndefinedOrNull ? null : (aria! as JSString).toDart,
+    text: text.isUndefinedOrNull ? '' : (text! as JSString).toDart,
+  );
 }
 
 /// Installs a mock handler on `SystemChannels.contextMenu` so
@@ -195,7 +240,7 @@ void main() {
             rowCount: 5,
             columns: testColumns(more: 1),
             itemExtent: 36,
-            gestures: MzTableGestures(onRowSecondaryTap: (_) {}),
+            gestures: MzTableGestures(onRowSecondaryTap: (_) => .forwarded),
           ),
         );
         await _settleContextMenu(tester);
@@ -233,7 +278,7 @@ void main() {
           contextMenuBuilder: hasContextMenu ? _contextMenuBuilder : null,
           columnMenu: hasColumnMenu ? const MzColumnMenu() : null,
           gestures: hasSecondaryTap
-              ? MzTableGestures(onRowSecondaryTap: (_) {})
+              ? MzTableGestures(onRowSecondaryTap: (_) => .forwarded)
               : null,
         );
 
@@ -857,7 +902,7 @@ void main() {
                 for (var dr = 0; dr < paste.values.length; dr++) {
                   final r = paste.row + dr;
                   if (r < data.length && paste.values[dr].isNotEmpty) {
-                    data[r][paste.column as String] = paste.values[dr].first;
+                    data[r][paste.column as String] = paste.values[dr].first!;
                   }
                 }
               },
@@ -978,4 +1023,466 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     );
   });
+
+  group('Chrome DOM semantics', () {
+    testWidgets('inline edit commit preserves painted cell text in DOM', (
+      tester,
+    ) async {
+      _enableWebSemanticsDom(tester);
+      final semantics = tester.ensureSemantics();
+      try {
+        final rows = ['Initial Title', 'Second Row'];
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => MzTableSemantics(
+              scopeId: 'web-edit',
+              resolver: MzTableSemanticsResolver.identifiers(
+                (t) => switch (t) {
+                  MzTableCellTarget(:final rowKey, :final columnId) =>
+                    'cell.$rowKey.$columnId',
+                  MzTableCellEditorTarget(:final rowKey, :final columnId) =>
+                    'editor.$rowKey.$columnId',
+                  _ => null,
+                },
+              ),
+              child: MzTable.builder(
+                rowCount: rows.length,
+                rowKey: (i) => 'r$i',
+                itemExtent: editRowHeight,
+                navigation: const MzTableNavigation.cells(),
+                editing: MzTableEditing(
+                  onEdit: (event) {
+                    if (event case MzCellEditEnd(
+                      cancelled: false,
+                      :final row,
+                      :final value,
+                    )) {
+                      setState(() => rows[row] = value! as String);
+                    }
+                  },
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'title',
+                    title: 'Title',
+                    width: const MzColumnWidth.fixed(220),
+                    text: (i) => rows[i],
+                    editor: textEditor,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        const cellSelector = '[flt-semantics-identifier="cell.r0.title"]';
+        final before = _domText(cellSelector);
+        expect(before, isNotNull);
+        expect(
+          '${before!.ariaLabel ?? ''} ${before.text}',
+          contains('Initial Title'),
+        );
+
+        // Open inline editor via cell tap + F2.
+        await tapCell(tester, 0, 'title');
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        final editorFinder = find.descendant(
+          of: find.byType(MzCellTextEditor),
+          matching: find.byType(EditableText),
+        );
+        expect(editorFinder, findsOneWidget);
+        expect(_domCount('[flt-semantics-identifier="editor.r0.title"]'), 1);
+
+        // Enter new text and commit via submitEditor (Enter).
+        await tester.enterText(editorFinder, 'Committed Title');
+        await tester.pump();
+        await submitEditor(tester);
+        await tester.pumpAndSettle();
+
+        final after = _domText(cellSelector);
+        expect(after, isNotNull);
+        expect(
+          '${after!.ariaLabel ?? ''} ${after.text}',
+          contains('Committed Title'),
+          reason:
+              'after commit: ariaLabel=${after.ariaLabel}, text=${after.text}',
+        );
+
+        // Open again and cancel via Escape -> DOM text must remain intact!
+        await tapCell(tester, 0, 'title');
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        await sendKey(tester, LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        final afterCancel = _domText(cellSelector);
+        expect(afterCancel, isNotNull);
+        expect(
+          '${afterCancel!.ariaLabel ?? ''} ${afterCancel.text}',
+          contains('Committed Title'),
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets(
+      'identifier-only updates propagate to Chrome flt-semantics-identifier '
+      'DOM attributes without remounting stateful cells',
+      (tester) async {
+        _enableWebSemanticsDom(tester);
+        final semantics = tester.ensureSemantics();
+        try {
+          var rootId = 'dom.root.v1';
+          var rowId = 'dom.row.v1';
+          var cellId = 'dom.cell.v1';
+          var cbId = 'dom.cb.v1';
+          var selectAllId = 'dom.selectall.v1';
+          var mounts = 0;
+
+          Widget buildTree() => MzTableSemantics(
+            resolver: MzTableSemanticsResolver.identifiers(
+              (t) => switch (t) {
+                MzTableRootTarget() => rootId,
+                MzTableRowTarget() => rowId,
+                MzTableCellTarget(:final columnId) =>
+                  columnId == 'name' ? cellId : null,
+                MzTableRowCheckboxTarget() => cbId,
+                MzTableHeaderCheckboxTarget() => selectAllId,
+                _ => null,
+              },
+            ),
+            child: MzTable.builder(
+              rowCount: 1,
+              rowKey: (_) => 'r0',
+              itemExtent: editRowHeight,
+              selection: MzTableSelection.rows(
+                selected: MzSelectedRows.none,
+                onChanged: (_) {},
+                checkboxColumn: const MzCheckboxColumn(),
+              ),
+              columns: [
+                MzColumn(id: 'name', title: 'Name', text: (_) => 'Alice'),
+                MzColumn(
+                  id: 'stateful',
+                  title: 'Stateful',
+                  cellBuilder: (_, _) => _WebStatefulCell(
+                    key: const ValueKey('web-stateful'),
+                    onInit: () => mounts++,
+                  ),
+                ),
+              ],
+            ),
+          );
+
+          await pumpTable(tester, buildTree());
+          expect(_domCount('[flt-semantics-identifier="dom.root.v1"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.row.v1"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.cell.v1"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.cb.v1"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.selectall.v1"]'), 1);
+          expect(mounts, 1);
+
+          // Update ONLY identifiers across all 5 node types.
+          rootId = 'dom.root.v2';
+          rowId = 'dom.row.v2';
+          cellId = 'dom.cell.v2';
+          cbId = 'dom.cb.v2';
+          selectAllId = 'dom.selectall.v2';
+          await pumpTable(tester, buildTree());
+
+          expect(_domCount('[flt-semantics-identifier="dom.root.v2"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.root.v1"]'), 0);
+          expect(_domCount('[flt-semantics-identifier="dom.row.v2"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.row.v1"]'), 0);
+          expect(_domCount('[flt-semantics-identifier="dom.cell.v2"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.cell.v1"]'), 0);
+          expect(_domCount('[flt-semantics-identifier="dom.cb.v2"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.cb.v1"]'), 0);
+          expect(_domCount('[flt-semantics-identifier="dom.selectall.v2"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.selectall.v1"]'), 0);
+          expect(mounts, 1);
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'resize sliders emit non-empty aria-label, collapsible group header is '
+      'not duplicated, and empty band fillers emit no columnheader in DOM',
+      (tester) async {
+        _enableWebSemanticsDom(tester);
+        final semantics = tester.ensureSemantics();
+        try {
+          await pumpApp(
+            tester,
+            MzTable.builder(
+              rowCount: 1,
+              columns: [
+                MzColumn(
+                  id: 'key',
+                  title: 'Key',
+                  width: const MzColumnWidth.resizable(120),
+                  text: (_) => 'K1',
+                ),
+                MzColumnGroup(
+                  id: 'sched',
+                  label: 'Schedule & Cost',
+                  collapsible: true,
+                  children: [
+                    MzColumn(
+                      id: 'due',
+                      title: 'Due',
+                      width: const MzColumnWidth.resizable(120),
+                      text: (_) => 'May 1',
+                    ),
+                    MzColumn(
+                      id: 'budget',
+                      title: 'Budget',
+                      width: const MzColumnWidth.fixed(120),
+                      text: (_) => r'$10',
+                    ),
+                  ],
+                ),
+              ],
+              header: MzTableHeader(onFoldChanged: (_) {}),
+              columnResizing: MzColumnResizing(onResize: (_) {}),
+            ),
+            size: const Size(600, 300),
+          );
+
+          // Resize sliders' host <flt-semantics> must emit non-empty aria-label
+          // naming their column (Flutter Web's SemanticIncrementable places
+          // aria-label on the parent <flt-semantics> element wrapping the
+          // <input type="range" role="slider">).
+          final doc = globalContext['document']! as JSObject;
+          final sliders = doc.callMethod<JSObject>(
+            'querySelectorAll'.toJS,
+            'input[type="range"]'.toJS,
+          );
+          final sliderCount = (sliders['length']! as JSNumber).toDartInt;
+          expect(sliderCount, 2);
+          final sliderLabels = <String>[];
+          for (var i = 0; i < sliderCount; i++) {
+            final input = sliders.callMethod<JSObject>('item'.toJS, i.toJS);
+            final host = input['parentElement']! as JSObject;
+            final aria = host.callMethod<JSAny?>(
+              'getAttribute'.toJS,
+              'aria-label'.toJS,
+            );
+            final label = aria.isUndefinedOrNull
+                ? ''
+                : (aria! as JSString).toDart;
+            expect(label, isNotEmpty);
+            sliderLabels.add(label);
+          }
+          expect(
+            sliderLabels,
+            unorderedEquals([
+              'Alt+Left or Alt+Right resizes Key',
+              'Alt+Left or Alt+Right resizes Due',
+            ]),
+          );
+
+          // 1 band group header ('Schedule & Cost') + 3 leaf headers = 4;
+          // no silent empty band filler columnheader above 'Key'.
+          final headers = doc.callMethod<JSObject>(
+            'querySelectorAll'.toJS,
+            '[role="columnheader"]'.toJS,
+          );
+          final headerCount = (headers['length']! as JSNumber).toDartInt;
+          expect(headerCount, 4);
+
+          // Collapsible group header speaks 'Schedule & Cost' once, not twice.
+          final bandHeader = headers.callMethod<JSObject>('item'.toJS, 0.toJS);
+          final bandText = (bandHeader['textContent']! as JSString).toDart;
+          expect(bandText.trim(), 'Schedule & Cost');
+          final bandButtons = bandHeader.callMethod<JSObject>(
+            'querySelectorAll'.toJS,
+            '[role="button"]'.toJS,
+          );
+          expect((bandButtons['length']! as JSNumber).toDartInt, 1);
+          final bandButton = bandButtons.callMethod<JSObject>(
+            'item'.toJS,
+            0.toJS,
+          );
+          expect(
+            (bandButton['textContent']! as JSString).toDart.trim(),
+            'Schedule & Cost',
+          );
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'resize handle flt-semantics-identifier, aria-label, and slider value '
+      'attributes survive TabBarView return warps',
+      (tester) async {
+        _enableWebSemanticsDom(tester);
+        final semantics = tester.ensureSemantics();
+        try {
+          final tabController = TabController(length: 3, vsync: tester);
+          addTearDown(tabController.dispose);
+
+          const columnIds = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5'];
+          Widget buildTable() => MzTableSemantics(
+            scopeId: 'warp',
+            resolver: MzTableSemanticsResolver.identifiers(
+              (target) => switch (target) {
+                MzTableHeaderResizeTarget(:final columnId) =>
+                  'resize.handle.$columnId',
+                _ => null,
+              },
+            ),
+            child: MzTable.builder(
+              rowCount: 2,
+              rowKey: (i) => 'r$i',
+              columns: [
+                for (final id in columnIds)
+                  MzColumn(
+                    id: id,
+                    title: 'Col $id',
+                    width: const MzColumnWidth.resizable(110),
+                    text: (row) => '$id-$row',
+                  ),
+              ],
+              columnResizing: MzColumnResizing(onResize: (_) {}),
+            ),
+          );
+
+          await pumpApp(
+            tester,
+            TabBarView(
+              controller: tabController,
+              children: [
+                buildTable(),
+                const Placeholder(),
+                const Placeholder(),
+              ],
+            ),
+            size: const Size(800, 400),
+          );
+
+          void expectAllResizeHandlesInDom(String phase) {
+            final doc = globalContext['document']! as JSObject;
+            final sliders = doc.callMethod<JSObject>(
+              'querySelectorAll'.toJS,
+              'input[type="range"][role="slider"]'.toJS,
+            );
+            expect(
+              (sliders['length']! as JSNumber).toDartInt,
+              columnIds.length,
+              reason: '$phase: expected ${columnIds.length} slider inputs',
+            );
+            final foundIds = <String>[];
+            for (var i = 0; i < columnIds.length; i++) {
+              final input = sliders.callMethod<JSObject>('item'.toJS, i.toJS);
+              final valueText = input.callMethod<JSAny?>(
+                'getAttribute'.toJS,
+                'aria-valuetext'.toJS,
+              );
+              expect(
+                valueText.isUndefinedOrNull
+                    ? ''
+                    : (valueText! as JSString).toDart,
+                isNotEmpty,
+                reason: '$phase: slider $i missing aria-valuetext',
+              );
+              final valueMin = input.callMethod<JSAny?>(
+                'getAttribute'.toJS,
+                'aria-valuemin'.toJS,
+              );
+              final valueMax = input.callMethod<JSAny?>(
+                'getAttribute'.toJS,
+                'aria-valuemax'.toJS,
+              );
+              expect(
+                valueMin.isUndefinedOrNull
+                    ? ''
+                    : (valueMin! as JSString).toDart,
+                isNotEmpty,
+                reason: '$phase: slider $i missing aria-valuemin',
+              );
+              expect(
+                valueMax.isUndefinedOrNull
+                    ? ''
+                    : (valueMax! as JSString).toDart,
+                isNotEmpty,
+                reason: '$phase: slider $i missing aria-valuemax',
+              );
+              final host = input['parentElement']! as JSObject;
+              final aria = host.callMethod<JSAny?>(
+                'getAttribute'.toJS,
+                'aria-label'.toJS,
+              );
+              expect(
+                aria.isUndefinedOrNull ? '' : (aria! as JSString).toDart,
+                isNotEmpty,
+                reason: '$phase: slider $i host missing aria-label',
+              );
+              final idAttr = host.callMethod<JSAny?>(
+                'getAttribute'.toJS,
+                'flt-semantics-identifier'.toJS,
+              );
+              if (!idAttr.isUndefinedOrNull) {
+                foundIds.add((idAttr! as JSString).toDart);
+              }
+            }
+            expect(
+              foundIds,
+              unorderedEquals([
+                for (final id in columnIds) 'resize.handle.$id',
+              ]),
+              reason: '$phase: all resize handle identifiers must survive',
+            );
+          }
+
+          expectAllResizeHandlesInDom('initial Tab 1');
+
+          // Tab 1 -> Tab 2 -> Tab 1.
+          tabController.animateTo(1);
+          await tester.pumpAndSettle();
+          expect(_domCount('[flt-semantics-identifier^="resize.handle."]'), 0);
+
+          tabController.animateTo(0);
+          await tester.pumpAndSettle();
+          expectAllResizeHandlesInDom('after Tab 1 -> Tab 2 -> Tab 1');
+
+          // Tab 1 -> Tab 3 -> Tab 1 (multi-tab jump warp).
+          tabController.animateTo(2);
+          await tester.pumpAndSettle();
+          expect(_domCount('[flt-semantics-identifier^="resize.handle."]'), 0);
+
+          tabController.animateTo(0);
+          await tester.pumpAndSettle();
+          expectAllResizeHandlesInDom('after Tab 1 -> Tab 3 -> Tab 1');
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+  });
+}
+
+class _WebStatefulCell extends StatefulWidget {
+  const _WebStatefulCell({required this.onInit, super.key});
+  final VoidCallback onInit;
+
+  @override
+  State<_WebStatefulCell> createState() => _WebStatefulCellState();
+}
+
+class _WebStatefulCellState extends State<_WebStatefulCell> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('Keep');
 }

@@ -118,7 +118,7 @@ void main() {
   });
 
   test(
-    'background failure reports once and pauses automatic retries',
+    'after a background failure new records wait with the failed ones',
     () async {
       final sink = _ControlledSink();
       final error = StateError('automatic flush');
@@ -144,7 +144,15 @@ void main() {
     final sink = _ControlledSink();
     expect(() => BufferedFileOutput(sink, bufferSize: 0), throwsArgumentError);
     expect(
-      () => BufferedFileOutput(sink, flushInterval: Duration.zero),
+      () =>
+          BufferedFileOutput(sink, flushInterval: const Duration(seconds: -1)),
+      throwsArgumentError,
+    );
+    expect(
+      () => RotatingFileOutput(
+        'unused',
+        flushInterval: const Duration(seconds: -1),
+      ),
       throwsArgumentError,
     );
     expect(
@@ -249,12 +257,13 @@ void main() {
     });
 
     test('explicit flush reopens failed sink after path repair', () async {
+      final blocker = File('${directory.path}/repair')..createSync();
       final path = '${directory.path}/repair/records.log';
       final output = RotatingFileOutput(path, formatter: _PlainFormatter())
         ..writeEntry(_entry('retained'));
       await expectLater(output.flush(), throwsA(isA<FileSystemException>()));
       expect(output.pendingCount, 1);
-      await Directory('${directory.path}/repair').create();
+      await blocker.delete();
       await output.flush();
       expect(output.pendingCount, 0);
       expect(await File(path).readAsString(), 'retained\n');
@@ -264,8 +273,9 @@ void main() {
     });
 
     test(
-      'background sink failure pauses then recovers by explicit retry',
+      'an explicit flush after a background failure writes at once',
       () async {
+        final blocker = File('${directory.path}/automatic')..createSync();
         final path = '${directory.path}/automatic/records.log';
         final reported = Completer<Object>();
         var failures = 0;
@@ -279,7 +289,7 @@ void main() {
           },
         )..writeEntry(_entry('first'));
         expect(await reported.future, isA<FileSystemException>());
-        await Directory('${directory.path}/automatic').create();
+        await blocker.delete();
         output.writeEntry(_entry('second'));
         await Future<void>.delayed(Duration.zero);
         expect(failures, 1);
@@ -294,6 +304,7 @@ void main() {
     test(
       'file open failure propagates and can retry after path repair',
       () async {
+        final blocker = File('${directory.path}/missing')..createSync();
         final missingPath = '${directory.path}/missing/events.log';
         final output = RotatingFileOutput(missingPath)
           ..writeEntry(_entry('retained'));
@@ -313,7 +324,7 @@ void main() {
           ),
         );
         expect(output.pendingCount, 1);
-        await Directory('${directory.path}/missing').create();
+        await blocker.delete();
         await output.dispose();
         expect(await File(missingPath).readAsString(), contains('retained'));
         expect(output.pendingCount, 0);

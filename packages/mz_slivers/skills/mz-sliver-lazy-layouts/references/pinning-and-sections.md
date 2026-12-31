@@ -62,9 +62,10 @@ const pinning = MzSliverPinning(
   the inner edges of held pinned headers and footers so items never bleed behind
   transparent, rounded, or margined pinned bars. Set `false` only for
   frosted-glass / translucent headers meant to reveal content behind them.
-- **Tight-viewport safety**: when pinned header chains and pinned footer chains
-  would collide in a short viewport, trailing pinned footers automatically yield
-  so pinned headers and footers never overlap.
+- **Tight-viewport safety**: pinned rows always leave some of the viewport for
+  the others, if only a pixel. A header or footer that would take the last of it
+  scrolls with its rows, and so do the deeper ones; footers yield to headers, so
+  the two never overlap.
 
 ## Section Decorations (`MzSectionDecoration`) & Spacing (`MzSectionSpacing`)
 
@@ -100,7 +101,7 @@ resolved lazily per visible section:
   - All sides must be finite and `>= 0`. `copyWith(...)` preserves `.builder`
     resolvers; `MzSectionSpacing.lerp(a, b, t)` clamps extrapolated values to `>= 0`.
 
-### 120 FPS Zero-Clip Card Pattern (`layout.padding` vs `margin`)
+### Cards without a Clip (`layout.padding` vs `margin`)
 
 When rows sit inside a decorated section card, set `layout.padding` horizontally
 to match or exceed `sectionDecoration.margin` instead of wrapping `MzSliver` in
@@ -156,8 +157,8 @@ Widget buildSectionCards(int itemCount) => CustomScrollView(
 ## Tree & Thread Guides (`MzTreeGuides`)
 
 Paint-only tree and conversation-thread connector lines draw directly on
-`RenderMzSliver`'s canvas with zero extra widgets or `RenderObject`s per row
-(and zero cost when `treeGuides == null`):
+`RenderMzSliver`'s canvas with no extra widgets or `RenderObject`s per row
+(`treeGuides: null`, the default, draws none):
 
 - Supply per-row hierarchy metadata via `treeInfoBuilder` on `MzSliver.builder`
   (or `MzSliverChildDelegate.treeInfoOf(int index)`), returning

@@ -16,13 +16,8 @@ class _Value extends BaseEvent<void> {
       asynchronous ? Future<Object?>.value(value) : value;
 }
 
-class _Batch extends BatchEvent<void, _Value> {
-  _Batch(super.events, {required super.concurrent});
-
-  Future<Object?> settled(Future<Object?> result) => physicalCompletion(result);
-}
-
-/// Measures successful public batch execution, excluding event logging and I/O.
+/// Measures batches that succeed, from being added to a manager to their
+/// result, without event logging and I/O.
 Future<void> main() async {
   const children = 32;
   const batches = 100;
@@ -31,23 +26,19 @@ Future<void> main() async {
   final logger = EventLogger<void>()..isEnabled = false;
   final manager = EventManager<void>(logger: logger);
   final rows = <Map<String, Object>>[];
-  var pendingBatches = 0;
   for (final concurrent in [false, true]) {
     for (final asynchronous in [false, true]) {
       final inputs = List.generate(
         children,
         (index) => _Value(index, asynchronous: asynchronous),
       );
-      final batch = _Batch(inputs, concurrent: concurrent);
+      final batch = BatchEvent<void, _Value>(inputs, concurrent: concurrent);
       var checksum = 0;
       Future<int> run() async {
         final watch = Stopwatch()..start();
         for (var index = 0; index < batches; index++) {
-          pendingBatches++;
-          final result = Future<Object?>.value(batch.buildAction(manager));
-          final values = (await result)! as List<Object?>;
-          await batch.settled(result);
-          pendingBatches--;
+          final values =
+              (await manager.addEventToQueue(batch))! as List<Object?>;
           checksum += values.cast<int>().reduce((sum, item) => sum + item);
         }
         watch.stop();
@@ -84,13 +75,14 @@ Future<void> main() async {
       });
     }
   }
+  final remaining = manager.physicalActionCount;
   await manager.disposeAsync();
   logger.dispose();
   print(
     jsonEncode({
       'scope': 'Public batch processing and settlement; not FPS acceptance',
       'workload': 'batch-execution',
-      'remaining_operations': pendingBatches,
+      'remaining_operations': remaining,
       'results': rows,
       'scenarios': rows,
     }),

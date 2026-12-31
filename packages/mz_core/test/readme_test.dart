@@ -14,9 +14,17 @@ class _GreetEvent extends BaseEvent<void> {
   FutureOr<Object?> buildAction(EventManager<void> manager) => 'Hello, $target';
 }
 
-class _ReadmeSaveCellEvent extends OptimisticEvent<void> {
-  _ReadmeSaveCellEvent(this.store, this.cellKey, this.nextValue, this.persist);
+class _ReadmeSaveCellEvent extends OptimisticEvent<void, String, String> {
+  _ReadmeSaveCellEvent(
+    this.ledger,
+    this.store,
+    this.cellKey,
+    this.nextValue,
+    this.persist,
+  );
 
+  @override
+  final OptimisticLedger<String, String> ledger;
   final Map<String, String> store;
   final String cellKey;
   final String nextValue;
@@ -26,19 +34,19 @@ class _ReadmeSaveCellEvent extends OptimisticEvent<void> {
   Object get concurrencyKey => cellKey;
 
   @override
-  Object? applyOptimistic(EventManager<void> manager) {
-    final previous = store[cellKey];
-    store[cellKey] = nextValue;
-    return previous;
-  }
+  Map<String, String> get values => {cellKey: nextValue};
 
   @override
-  FutureOr<Object?> commit(EventManager<void> manager) => persist(nextValue);
+  String read(String key) => store[key]!;
 
   @override
-  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
-    store[cellKey] = snapshot! as String;
-  }
+  void show(Map<String, String> values) => store.addAll(values);
+
+  @override
+  Future<String> commit(
+    EventManager<void> manager,
+    OptimisticWrite<String, String> write,
+  ) => persist(nextValue);
 }
 
 void main() {
@@ -96,6 +104,7 @@ void main() {
       'Keyed ExecutionMode, OptimisticEvent, and OperationTracker recipe',
       () async {
         final store = <String, String>{'A1': 'draft', 'B1': 'draft'};
+        final ledger = OptimisticLedger<String, String>();
         final manager = EventManager<void>(
           mode: const ExecutionMode.keyed(
             maxConcurrency: 4,
@@ -109,10 +118,10 @@ void main() {
 
         try {
           final saveA1 = manager.enqueue(
-            _ReadmeSaveCellEvent(store, 'A1', 'final', (v) async => v),
+            _ReadmeSaveCellEvent(ledger, store, 'A1', 'final', (v) async => v),
           );
           final saveB1 = manager.enqueue(
-            _ReadmeSaveCellEvent(store, 'B1', 'ready', (v) async => v),
+            _ReadmeSaveCellEvent(ledger, store, 'B1', 'ready', (v) async => v),
           );
           expect(store['A1'], 'final');
           expect(store['B1'], 'ready');

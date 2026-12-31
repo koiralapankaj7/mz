@@ -50,8 +50,11 @@ sample row count.
 - [x] `MzCellClear`: clipboard/clipboard_page
 - [x] `MzCellCut`: clipboard/clipboard_page
 - [x] `MzCellPaste`: clipboard/clipboard_page, editing/immutable_items_page
+- [ ] `MzCopiedCell`: no page
 - [x] `MzTableClipboard`: basics/playground_page, clipboard/clipboard_page, editing/immutable_items_page (+4)
 - [ ] `mzFillRange`: no page
+- [ ] `mzParseTsv`: no page
+- [ ] `mzToTsv`: no page
 
 ### columns
 
@@ -98,7 +101,7 @@ sample row count.
 - [ ] `MzColumnSolution`: no page
 - [x] `MzColumnStyle`: basics/row_states_page, grouping/budget_statement_page
 - [ ] `MzColumnStyleBuilder`: no page
-- [x] `MzColumnType`: basics/painted_cells_page, basics/playground_page, cells/conditional_formatting_page (+11)
+- [x] `MzColumnType`: basics/painted_cells_page, basics/playground_page, cells/conditional_formatting_page (+10)
 - [x] `MzColumnVisibilityChange`: showcase/advanced_log_page
 - [x] `MzColumnWidth`: basics/tooltips_page, columns/column_widths_page, editing/fill_series_page (+17)
 - [ ] `MzFitColumnWidth`: no page
@@ -216,6 +219,7 @@ sample row count.
 
 ### mz_slivers
 
+- [ ] `MzDismissIntent`: no page
 - [x] `MzDragSourceMode`: basics/playground_page, columns/column_reorder_page
 - [x] `MzDropIndicator`: showcase/showcase_widgets
 - [x] `MzHighlightDropIndicator`: basics/playground_page, columns/column_reorder_page, rows/group_drag_page
@@ -225,6 +229,7 @@ sample row count.
 - [x] `MzSectionDropArea`: rows/group_drag_page
 - [x] `MzSectionDropIndicator`: rows/group_drag_page
 - [x] `MzSectionSpacing`: rows/custom_rows_page
+- [ ] `MzSemanticsResolver`: no page
 - [ ] `MzSliverPinning`: no page
 - [x] `MzTreeGlowDirection`: tree/tree_rows_page
 - [x] `MzTreeGlowEffect`: tree/tree_rows_page
@@ -287,6 +292,7 @@ sample row count.
 - [x] `MzPinReleaseOrder`: pinning/pin_budget_page
 - [ ] `MzPinReleasePicker`: no page
 - [x] `MzPinShadow`: grouping/budget_statement_page, pinning/pin_sides_page, pinning/scrollbars_page (+2)
+- [ ] `MzPinShadowPainter`: no page
 - [ ] `MzPinShadowSide`: no page
 - [x] `MzPinShadowVisibility`: grouping/budget_statement_page, pinning/scrollbars_page, showcase/showcase_widgets
 - [x] `MzRowPin`: showcase/forecasting_page
@@ -297,12 +303,14 @@ sample row count.
 
 ### rows
 
+- [ ] `MzGestureResult`: no page
 - [x] `MzRowDecoration`: basics/quick_start_page, basics/row_states_page, columns/header_hooks_page (+16)
 - [ ] `MzRowDecorationScope`: no page
 - [x] `MzRowDetails`: basics/playground_page, i18n/rtl_page, tree/detail_rows_page
 - [ ] `MzRowDetailsBuilder`: no page
 - [x] `MzRowDragDetails`: rows/group_drag_page, showcase/meeting_agenda_page
 - [x] `MzRowDragHandle`: composition/app_rows_page, rows/row_reorder_page, showcase/meeting_agenda_page (+1)
+- [ ] `MzRowGestureCallback`: no page
 - [x] `MzRowMove`: rows/group_drag_page, rows/row_reorder_page
 - [ ] `MzRowNeighbour`: no page
 - [x] `MzRowPickup`: composition/app_rows_page, showcase/meeting_agenda_page, showcase/requisitions_page
@@ -329,6 +337,8 @@ sample row count.
 - [x] `MzTablePlaceholder`: data_loading/lazy_data_page, selection/select_all_except_page, showcase/documents_page
 - [x] `MzTableRow`: composition/app_rows_page, composition/frame_page, composition/linked_tables_page (+6)
 - [x] `MzTableRowKind`: composition/app_rows_page, data_loading/lazy_data_page, data_loading/load_more_page (+7)
+- [ ] `MzTableRowRunAdder`: no page
+- [ ] `MzTableRowRuns`: no page
 - [ ] `MzTableSpecialRowBuilder`: no page
 - [x] `MzTableTree`: i18n/rtl_page, tree/tree_rows_page
 - [x] `MzTreeNode`: tree/tree_rows_page
@@ -345,13 +355,13 @@ sample row count.
 
 ### selection
 
-- [x] `MzCellRange`: basics/playground_page, clipboard/clipboard_page, editing/fill_series_page (+1)
+- [x] `MzCellRange`: basics/playground_page, editing/fill_series_page, selection/cell_column_selection_page (+1)
 - [x] `MzCellRangeChange`: selection/cell_column_selection_page
 - [ ] `MzCellRangeController`: no page
 - [x] `MzCheckboxColumn`: data_loading/pagination_page, editing/edit_modes_page, editing/row_editing_page (+15)
 - [x] `MzCheckboxStyle`: selection/row_selection_page, showcase/showcase_widgets
 - [x] `MzRowClickSelect`: basics/gestures_page, selection/row_selection_page, spans/row_spans_page
-- [x] `MzRowSelectionChange`: selection/row_selection_page, showcase/advanced_log_page, showcase/forecasting_page (+1)
+- [x] `MzRowSelectionChange`: showcase/advanced_log_page, showcase/forecasting_page, showcase/requisitions_page
 - [x] `MzSelectAllScope`: data_loading/lazy_data_page, data_loading/pagination_page, i18n/localization_page (+1)
 - [x] `MzSelectedRows`: basics/gestures_page, composition/frame_page, data_loading/lazy_data_page (+10)
 - [x] `MzSelectionMode`: selection/cell_column_selection_page, selection/row_selection_page
@@ -369,9 +379,32 @@ sample row count.
 - [ ] `MzDefaultTableController`: no page
 - [x] `MzSliverTable`: composition/app_rows_page, composition/frame_page, rows/custom_rows_page (+4)
 - [x] `MzTable`: basics/gestures_page, basics/painted_cells_page, basics/playground_page (+83)
+- [ ] `MzTableCellEditorTarget`: no page
+- [ ] `MzTableCellTarget`: no page
+- [ ] `MzTableColumnMenuTarget`: no page
+- [ ] `MzTableColumnPanelTarget`: no page
+- [ ] `MzTableContextMenuTarget`: no page
 - [x] `MzTableController`: composition/linked_tables_page, editing/fill_series_page, grouping/budget_statement_page (+3)
+- [ ] `MzTableFilterFieldTarget`: no page
+- [ ] `MzTableFilterRowTarget`: no page
+- [ ] `MzTableHeaderBandTarget`: no page
+- [ ] `MzTableHeaderCellTarget`: no page
+- [ ] `MzTableHeaderCheckboxTarget`: no page
+- [ ] `MzTableHeaderResizeTarget`: no page
+- [ ] `MzTableHeaderRowTarget`: no page
 - [ ] `MzTableItemExtentBuilder`: no page
+- [ ] `MzTablePagerControl`: no page
+- [ ] `MzTablePagerTarget`: no page
 - [x] `MzTablePerformance`: basics/painted_cells_page, basics/quick_start_page, performance/stress_page (+1)
+- [ ] `MzTableRootTarget`: no page
+- [ ] `MzTableRowCheckboxTarget`: no page
+- [ ] `MzTableRowDetailsTarget`: no page
+- [ ] `MzTableRowDragHandleTarget`: no page
+- [ ] `MzTableRowSemanticKind`: no page
+- [ ] `MzTableRowTarget`: no page
+- [ ] `MzTableSemanticTarget`: no page
+- [ ] `MzTableSemantics`: no page
+- [ ] `MzTableSemanticsResolver`: no page
 
 ### theme
 

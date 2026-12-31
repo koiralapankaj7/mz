@@ -9,10 +9,8 @@
 [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_table)](https://codecov.io/gh/koiralapankaj7/mz)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-![120 FPS Web](https://img.shields.io/badge/web%20CanvasKit-120%20FPS-blueviolet)
 ![Scale](https://img.shields.io/badge/scale-100k%2B%20rows%20%7C%20365%2B%20cols-orange)
 ![Data Agnostic](https://img.shields.io/badge/architecture-data--agnostic-02569B?logo=flutter&logoColor=white)
-![Coverage](https://img.shields.io/badge/coverage-99%25-brightgreen)
 
 [Features](#features) • [Showcase](#showcase) • [Why mz_table?](#why-mz_table) • [Quick Start](#quick-start) • [Settings Matrix](#feature-settings) • [Recipes](#recipes) • [Theming](#theming--material-slots) • [Example Gallery](#example-gallery) • [AI Skills](#bundled-ai-skills)
 
@@ -39,7 +37,7 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>⚡ 2D Virtualization at 120 FPS</strong><br />
+      <strong>⚡ 2D Virtualization</strong><br />
       Rows lay out lazily via <code>mz_slivers</code> and off-viewport columns are culled (<code>MzTablePerformance.columnCacheExtent</code>). Painted text cells draw directly with <code>dart:ui</code> paragraphs, and optional <code>mountOverFrames</code> spreads heavy widget rows across frames.
     </td>
     <td width="50%" valign="top">
@@ -54,7 +52,7 @@
     </td>
     <td width="50%" valign="top">
       <strong>📋 Spreadsheet Selection &amp; Clipboard</strong><br />
-      Row, cell-range, and column selection, <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> / <kbd>Tab</kbd> keyboard cursor navigation, multi-cell copy/paste/cut/clear, and TSV/CSV export.
+      Row, cell-range, and column selection, <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> / <kbd>Tab</kbd> keyboard cursor navigation, multi-cell copy/paste/cut/clear, and TSV serialization (<code>mzToTsv</code> / <code>mzParseTsv</code>).
     </td>
   </tr>
   <tr>
@@ -152,7 +150,7 @@ Widget peopleTable() => MzTable.builder(
 
 ## Feature Settings
 
-Every optional feature is a single parameter (`null` = off, zero cost):
+Every optional feature is a single parameter, and `null` turns it off:
 
 | Parameter | Settings Object | Emitted Events / Callbacks |
 | --- | --- | --- |
@@ -349,10 +347,55 @@ Pass an optional `MzTableController` to observe or drive table-owned UI state ou
 
 </details>
 
+## Opt-in Timeline & Gantt Column
+
+Import `package:mz_table/timeline.dart` (and optionally `package:mz_table/timeline_material.dart` for `MzMaterialTimelineTheme` / `MzTimelineThemeExtension`) beside `package:mz_table/mz_table.dart` to render a virtualized Gantt/timeline column inside any `MzTable` or `MzSliverTable`. Core `package:mz_table/mz_table.dart` never imports timeline code, so an app without timelines does not ship it.
+
+- **Widgets & controller:** `MzTimeline`, `MzTimeline.column`, `MzTimelineController`, `MzTimelineHeader`, `MzTimelineWheelZoom`, `MzTimelineLinks`, `MzTimelineTheme`, `MzTimelineSemantics`
+- **Capabilities:** zoom presets (`MzTimeZoom`) and smooth wheel/pinch/keyboard zoom, milestone and progress bars (`MzTimelineBar`), header lanes (`MzTimelineLane`, `MzTimelineSpan`), drag/resize/create/keyboard editing (`MzTimelineEditing`), dependency lines with conflict & critical-path styling (`MzTimelineLink`), WCAG AA contrast, RTL support, and lazy `MzSemanticsResolver` injection.
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/timeline.dart';
+
+Widget timelineTable(
+  List<({int id, String title, DateTime start, DateTime end})> tasks,
+) => MzTimeline(
+  start: DateTime(2026),
+  end: DateTime(2026, 3, 31),
+  child: MzTimelineWheelZoom(
+    child: Builder(
+      builder: (context) => MzTable.builder(
+        rowCount: tasks.length,
+        rowKey: (row) => tasks[row].id,
+        itemExtent: 40,
+        columns: [
+          MzColumn(
+            id: 'title',
+            title: 'Task',
+            pin: MzColumnPin.leading,
+            text: (row) => tasks[row].title,
+          ),
+          MzTimeline.column(
+            controller: MzTimeline.of(context),
+            barOf: (row) => MzTimelineBar(
+              start: tasks[row].start,
+              end: tasks[row].end,
+              label: tasks[row].title,
+            ),
+          ),
+        ],
+      ),
+    ),
+  ),
+);
+```
+
 ## Theming & Material Slots
 
 - **Layered theme resolution:** Widget parameter (`MzTable.style`, `MzColumn.cellStyle`, `MzColumn.headerStyle`) → nearest `MzTableTheme` / `MzAnimatedTableTheme` (`MzTableTheme.merge`) → `MzTableThemeData.fromTokens(MzTableTokens)`.
-- **Material defaults:** Import `package:mz_table/material.dart` for `MzMaterialTableSlots.defaults`, built-in Material editors, filter fields, menus, scrollbars, pagers, and `MzTableMaterialContextMenu`.
+- **Material defaults:** Import `package:mz_table/material.dart` for `MzMaterialTableSlots.defaults`, built-in Material editors, filter fields, menus, scrollbars, pagers, and `MzTableMaterialContextMenu`. It is built on `package:flutter/material.dart`; in an app on `package:material_ui`, put that package's `MaterialUiCompatibilityBridge` above it in `MaterialApp.builder` and a `Material` of `package:flutter/material.dart` around the tables.
 - **Localization:** Built-in English strings via `MzTableLocalizations.of(context)`; supply a `LocalizationsDelegate` for additional locales.
 
 ## Example Gallery
@@ -367,12 +410,13 @@ See [`example/FEATURES.md`](https://github.com/koiralapankaj7/mz/blob/main/packa
 
 ## Bundled AI Skills
 
-`mz_table` ships two [Dart `skills` CLI](https://pub.dev/packages/skills) bundles under `skills/` for AI coding agents:
+`mz_table` ships three [Dart `skills` CLI](https://pub.dev/packages/skills) bundles under `skills/` for AI coding agents:
 
 | Skill | Covers |
 | --- | --- |
 | **`mz-table-tables`** | `MzTable`, `MzSliverTable`, columns, pinning, sorting, filtering, selection, editing, clipboard, grouping, trees, and performance |
 | **`mz-table-customization`** | `MzTableTokens`, `MzTableTheme`, `MzTableStyle`, `MzCellStyle`, `MzTableSlots`, custom cell painters, and localization |
+| **`mz-table-timeline`** | Opt-in `package:mz_table/timeline.dart` & `package:mz_table/timeline_material.dart`: `MzTimeline`, `MzTimelineController`, `MzTimelineEditing`, `MzTimelineLinks`, `MzTimelineWheelZoom`, `MzTimelineSemantics`, and `MzMaterialTimelineTheme` |
 
 ```sh
 dart pub global activate skills

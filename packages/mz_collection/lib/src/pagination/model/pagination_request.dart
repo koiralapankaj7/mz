@@ -1,4 +1,4 @@
-part of '../../../pagination.dart';
+part of '../pagination.dart';
 
 /// Framework-independent request input read by a [Paginator].
 abstract interface class PaginationRequest {
@@ -82,7 +82,8 @@ class PageResponse<T> {
   /// unknown.
   final int? totalCount;
 
-  /// Hints indicating which items have unloaded children, keyed by item ID.
+  /// Hints indicating which items have unloaded children, keyed by item ID,
+  /// or which groups have, keyed by group ID (`'status:open'`).
   final Map<String, bool>? childHints;
 
   /// The number of server results consumed, independent of deduplication or
@@ -116,7 +117,8 @@ class PageResponse<T> {
 
 /// How a collection applies a [PageResponse] to the items it currently holds.
 enum PageApplication {
-  /// Appends unique new identities after the current source order.
+  /// Appends unique new identities after the current source order. A response
+  /// item with a stored identity replaces the stored item where it is.
   append,
 
   /// Places response identities before the current source order.

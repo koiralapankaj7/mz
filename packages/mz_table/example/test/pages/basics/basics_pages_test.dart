@@ -2,8 +2,8 @@
 // first test of the folder; gallery_test opens every page too.
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/pages/tree/employee_detail_panel.dart';
@@ -58,8 +58,10 @@ void main() {
     expect(find.textContaining('cells selected'), findsNothing);
     table.controller!.range.setRange(const MzCellRange(0, 'id', 3, 'city'));
     await tester.pump();
-    expect(find.text('24 cells selected (4 × 6)'), findsOneWidget);
-    table.controller!.range.clearRanges();
+    // The last row shows City over Country, so the range reaches Country; three
+    // more cells are covered (Level in row 1, Country in rows 1 and 3).
+    expect(find.text('25 cells selected (4 × 7)'), findsOneWidget);
+    table.controller!.range.clear();
     await tester.pump();
     expect(find.textContaining('cells selected'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -87,7 +89,14 @@ void main() {
       final table = tester.widget<MzTable>(find.byType(MzTable));
       final before = shownItems<Employee>().first.startDate;
       table.clipboard!.onClear!(
-        const MzCellClear([MzCellRange.cell(0, 'start')]),
+        const MzCellClear(
+          [
+            MzCellRange.cell(0, 'start'),
+          ],
+          cells: [
+            (0, ['start']),
+          ],
+        ),
       );
       await tester.pump();
       expect(tester.takeException(), isNull);
@@ -98,6 +107,9 @@ void main() {
           [MzCellRange.cell(0, 'start')],
           [
             [''],
+          ],
+          cells: [
+            (0, ['start']),
           ],
         ),
       );
@@ -133,6 +145,10 @@ void main() {
       const MzCellFill(
         source: MzCellRange(3, 'city', 3, 'city'),
         target: MzCellRange(3, 'city', 1, 'city'),
+        sourceRows: [3],
+        sourceColumns: ['city'],
+        targetRows: [2, 1],
+        targetColumns: ['city'],
       ),
     );
     await tester.pump();
@@ -140,6 +156,42 @@ void main() {
     expect(shownItems<Employee>()[2].city, sourceCity);
     expect(table.controller!.range.ranges.single.focusRow, 1);
     expect(tester.takeException(), isNull);
+    await unmountPage(tester);
+  });
+
+  testWidgets('playground fills and pastes a value, not its rounded text', (
+    tester,
+  ) async {
+    await pumpPage(tester, 'playground', rowCount: 10);
+    final table = tester.widget<MzTable>(find.byType(MzTable));
+    final rows = shownItems<Employee>();
+    rows[0].bonus = 3.456;
+    table.editing!.onFill!(
+      const MzCellFill(
+        source: MzCellRange(0, 'bonus', 0, 'bonus'),
+        target: MzCellRange(0, 'bonus', 1, 'bonus'),
+        sourceRows: [0],
+        sourceColumns: ['bonus'],
+        targetRows: [1],
+        targetColumns: ['bonus'],
+      ),
+    );
+    table.clipboard!.onPaste!(
+      MzCellPaste(
+        targetRows: const [2],
+        targetColumns: const ['bonus'],
+        rowKey: '${rows[2].id}',
+        values: const [
+          ['3.5'],
+        ],
+        sourceAt: (_, _) => const MzCopiedCell(3.456, columnId: 'bonus'),
+      ),
+    );
+    await tester.pump();
+    expect(
+      [for (final e in shownItems<Employee>().take(3)) e.bonus],
+      [3.456, 3.456, 3.456],
+    );
     await unmountPage(tester);
   });
 
@@ -218,6 +270,10 @@ void main() {
         MzCellFill(
           source: MzCellRange(remoteIdx, 'city', remoteIdx, 'city'),
           target: MzCellRange(remoteIdx, 'city', otherIdx, 'city'),
+          sourceRows: [remoteIdx],
+          sourceColumns: const ['city'],
+          targetRows: [otherIdx],
+          targetColumns: const ['city'],
         ),
       );
       await tester.pump();

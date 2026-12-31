@@ -3,12 +3,12 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent;
+import 'package:flutter/material.dart'
+    show Checkbox, MaterialApp, Scaffold, TextField;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart'
-    show Checkbox, MaterialApp, Scaffold, TextField;
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/mz_text_cache.dart';
@@ -158,9 +158,8 @@ void main() {
     });
 
     group('the number editor', () {
-      testWidgets('starts from every digit, keeps digits only, commits a num', (
-        tester,
-      ) async {
+      testWidgets('starts from every digit, rejects non-numeric text, commits '
+          'a num', (tester) async {
         await pumpTable(
           tester,
           table(
@@ -177,7 +176,12 @@ void main() {
         final field = tester.widget<EditableText>(editorField);
         expect(field.keyboardType.decimal, isTrue);
         await typeInEditor(tester, '12x.5');
-        expect(editorText(tester), '12.5');
+        expect(editorText(tester), '12x.5');
+        await submitEditor(tester);
+        expect(editorField, findsOneWidget);
+        expect(controller.draft.error, isNotNull);
+        expect(app.ends.where((e) => !e.cancelled), isEmpty);
+        await typeInEditor(tester, '12.5');
         await submitEditor(tester);
         expect(app.ends.single.value, 12.5);
         expect(app.ends.single.oldValue, 2.125);
@@ -1315,7 +1319,7 @@ void main() {
                   type: MzColumnType.boolean(
                     value: (_) => false,
                     editable: true,
-                    validate: (_, v) => v == true ? 'Cannot enable flag' : null,
+                    validate: (_, v) => v ? 'Cannot enable flag' : null,
                   ),
                 ),
               ],

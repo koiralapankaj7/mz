@@ -69,9 +69,13 @@ final class MzSliverCounters {
   /// triggers a second layout pass within the same frame.
   int layouts = 0;
 
-  /// The cumulative number of items copied into rebuilt internal index tables
-  /// during structural updates.
-  int indexItemsCopied = 0;
+  /// The number of items whose kind and declared extent were read.
+  ///
+  /// Every item is read once when the structure is new
+  /// ([MzSliverChildDelegate.structureChanged]) or an item laid out declares
+  /// another extent than before, none as the list scrolls. Items that come as
+  /// runs ([MzSliverChildDelegate.itemRuns]) are not read one by one.
+  int indexItemsRead = 0;
 
   /// Resets every counter back to `0`.
   void reset() {
@@ -81,7 +85,7 @@ final class MzSliverCounters {
     rowsParked = 0;
     rowsUnmounted = 0;
     layouts = 0;
-    indexItemsCopied = 0;
+    indexItemsRead = 0;
   }
 
   /// Returns a mutable [Map] snapshot of all counter values keyed by field
@@ -93,7 +97,7 @@ final class MzSliverCounters {
     'rowsParked': rowsParked,
     'rowsUnmounted': rowsUnmounted,
     'layouts': layouts,
-    'indexItemsCopied': indexItemsCopied,
+    'indexItemsRead': indexItemsRead,
   };
 
   @override

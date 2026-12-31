@@ -1,4 +1,4 @@
-// ignore_for_file: cascade_invocations
+// ignore_for_file: cascade_invocations, one step per line
 
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
@@ -341,6 +341,10 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     final hasClips = sections != null && sections.hasCornerClips;
     for (var i = first; i <= last; i++) {
       if (compiledIndex.flagsAt(i) != 0) continue;
+      if (skipEmpty(i) case final next when next > i) {
+        i = next - 1;
+        continue;
+      }
       final child = itemChildren[i];
       if (child != null && isLaidOut(child) && !childManager.isPlaceholder(i)) {
         continue;
@@ -432,7 +436,9 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
   }
 
   void _paintContents(PaintingContext context, Offset offset) {
-    final baseRowsClip = clipRowsAtPinnedEdges ? _rowsClipRect() : null;
+    final (baseRowsClip, rowClipStart) = clipRowsAtPinnedEdges
+        ? _rowsClip()
+        : (null, _paintOverlap);
     final hasDecorated =
         sectionDecoration != null &&
         (compiledIndex.hasHeaders || compiledIndex.hasLooseSections);
@@ -447,13 +453,13 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     _usedCornerClips = _usedPinnedCornerClips = _usedRowCardClips = 0;
     if (rowsClip == null) {
       _rowsClipLayer.layer = null;
-      _paintRows(context, offset, sections);
+      _paintRows(context, offset, sections, rowClipStart);
     } else {
       _rowsClipLayer.layer = context.pushClipRect(
         needsCompositing,
         offset,
         rowsClip,
-        (ctx, off) => _paintRows(ctx, off, sections),
+        (ctx, off) => _paintRows(ctx, off, sections, rowClipStart),
         oldLayer: _rowsClipLayer.layer,
       );
     }
@@ -564,12 +570,18 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
         }
       }
       var rrect = hasClips ? sections.cornerClipFor(pd, child.size) : null;
-      if (rrect != null && rrect.$1.isEmpty) continue;
+      if (rrect != null && rrect.$1.isEmpty) {
+        pd.releaseDisplaceLayer();
+        continue;
+      }
       if (rrect != null && rrect.$1.isRect) {
         final rect = rrect.$1.outerRect;
         clip = clip == null ? rect : clip.intersect(rect);
         rrect = null;
-        if (clip.isEmpty) continue;
+        if (clip.isEmpty) {
+          pd.releaseDisplaceLayer();
+          continue;
+        }
       }
       if (clip == null) {
         _paintWithCorner(context, offset, child, rrect, pinned: true);
@@ -598,8 +610,12 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     return end;
   }
 
-  double _heldFooterStartBefore(int limit, double scrollOffset) {
-    var start = _extent;
+  double _heldFooterStartBefore(
+    int limit,
+    double scrollOffset, [
+    double? paintExtent,
+  ]) {
+    var start = paintExtent ?? _extent;
     for (var i = 0; i < limit; i++) {
       final f = pinnedFooters[i];
       final pd = itemChildren[f]?.parentData as MzSliverParentData?;
@@ -609,14 +625,26 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     return start;
   }
 
+  /// Trailing edge in sliver paint coordinates covered by active held pinned
+  /// headers and any preceding pinned sliver overlap.
+  @internal
+  double heldHeaderEnd(double scrollOffset) =>
+      _heldHeaderEndBefore(pinnedHeaders.length, scrollOffset);
+
+  /// Leading edge in sliver paint coordinates covered by active held pinned
+  /// footers, or [paintExtent] when none are held pinned.
+  @internal
+  double heldFooterStart(double scrollOffset, double paintExtent) =>
+      _heldFooterStartBefore(pinnedFooters.length, scrollOffset, paintExtent);
+
   void _paintRows(
     PaintingContext context,
     Offset offset,
     _SectionPaint? sections,
+    double clipStart,
   ) {
     sections?.paintBackgrounds(context.canvas, offset, pinned: false);
     final guides = treeGuidesController;
-    final clipStart = _paintOverlap;
     if (guides != null &&
         guides.guides.paintOrder == MzTreeGuidePaintOrder.behindItems) {
       guides.paintVisibleUnpinned(
@@ -658,10 +686,16 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
       if (!transition) {
         final main = pd.mainAxisOffset - scroll + scrollMainDisplacement(pd);
         final ext = isVertical ? child.size.height : child.size.width;
-        if (main + ext <= clipStart || main >= _extent) continue;
+        if (main + ext <= clipStart || main >= _extent) {
+          pd.releaseDisplaceLayer();
+          continue;
+        }
       }
       final corner = hasClips ? sections.cornerClipFor(pd, child.size) : null;
-      if (corner != null && corner.$1.isEmpty) continue;
+      if (corner != null && corner.$1.isEmpty) {
+        pd.releaseDisplaceLayer();
+        continue;
+      }
       if (corner != null && corner.$1.isRect) {
         final rect = corner.$1.outerRect;
         if (batchRect != rect) {
@@ -702,16 +736,18 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     }
   }
 
-  Rect? _rowsClipRect() {
+  (Rect?, double) _rowsClip() {
     final scroll = constraints.scrollOffset;
     final overlap = _paintOverlap;
-    if (overlap >= _extent) return .zero;
+    if (overlap >= _extent) return (.zero, _extent);
     final start = _heldHeaderEndBefore(pinnedHeaders.length, scroll);
     final end = _heldFooterStartBefore(pinnedFooters.length, scroll);
-    if (start <= overlap && end >= _extent) return null;
+    if (start <= overlap && end >= _extent) return (null, overlap);
     final s = start.clamp(overlap, _extent);
-    return _mainAxisRect(s, math.max(s, end.clamp(overlap, _extent)));
+    return (_mainAxisRect(s, math.max(s, end.clamp(overlap, _extent))), s);
   }
+
+  Rect? _rowsClipRect() => _rowsClip().$1;
 
   bool rowsClippedAt(double x, double y) {
     if (!clipRowsAtPinnedEdges || !hasPinnedItems) return false;

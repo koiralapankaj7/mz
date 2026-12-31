@@ -1,6 +1,6 @@
 # API Cheatsheet (`package:mz_slivers/mz_slivers.dart`)
 
-Complete alphabetized surface for all **78 exported symbols** of
+Complete alphabetized surface for all **86 exported symbols** of
 `package:mz_slivers/mz_slivers.dart` (exact constructors, parameters, defaults,
 methods, enums, typedefs, and debug hooks).
 
@@ -9,7 +9,7 @@ Topic guides:
 - [`layouts-and-delegates.md`](layouts-and-delegates.md) — `MzSliver`, delegates, layouts, dividers, `MzSliverState`
 - [`pinning-and-sections.md`](pinning-and-sections.md) — item kinds, groups, pinning, section decorations & spacing
 - [`reorder.md`](reorder.md) — drag handles, `MzReorderConfig`, drop indicators, tree drop-into, semantics
-- [`performance-and-focus.md`](performance-and-focus.md) — 120 FPS scaling, pacing, reuse, easing, focus, counters
+- [`performance-and-focus.md`](performance-and-focus.md) — large lists, pacing, reuse, easing, focus, counters
 
 ---
 
@@ -17,8 +17,8 @@ Topic guides:
 
 ### `MzSliver` (`StatefulWidget`)
 
-- `const MzSliver({Key? key, required MzSliverChildDelegate delegate, MzSliverLayout layout = const MzListLayout(), bool addRepaintBoundaries = true, bool addAutomaticKeepAlives = true, bool addSemanticIndexes = true, bool addTickerModes = false, int semanticIndexOffset = 0, int? Function(Widget, int)? semanticIndexCallback, MzSliverFocus focus = const MzSliverFocus(), MzSliverPinning pinning = const MzSliverPinning(), bool scrollAnchoring = false, AnimationStyle? layoutTransition, MzSectionDecoration? sectionDecoration, MzSectionSpacing? sectionSpacing, MzTreeGuides? treeGuides, MzSliverSkeleton? skeleton, MzReorderConfig? reorder, MzMountPacing? pacing, MzSliverItemReuse? itemReuse, MzExtentEasing? extentEasing})`
-- `MzSliver.builder({Key? key, required int itemCount, required Widget Function(BuildContext, int) itemBuilder, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, int? Function(int)? itemSectionBuilder, int? Function(int)? itemSectionEndBuilder, MzTreeItemInfo? Function(int)? treeInfoBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion, ...same layout/option params as default constructor})`
+- `MzSliver({Key? key, required MzSliverChildDelegate delegate, MzSliverLayout layout = const MzListLayout(), bool addRepaintBoundaries = true, bool addAutomaticKeepAlives = true, bool addSemanticIndexes = true, bool addTickerModes = false, int semanticIndexOffset = 0, int? Function(Widget, int)? semanticIndexCallback, MzSliverFocus focus = const MzSliverFocus(), MzSliverPinning pinning = const MzSliverPinning(), bool scrollAnchoring = false, AnimationStyle? layoutTransition, MzSectionDecoration? sectionDecoration, MzSectionSpacing? sectionSpacing, MzTreeGuides? treeGuides, MzSliverSkeleton? skeleton, MzReorderConfig? reorder, MzMountPacing? pacing, MzSliverItemReuse? itemReuse, MzExtentEasing? extentEasing})`
+- `MzSliver.builder({Key? key, required int itemCount, required Widget Function(BuildContext, int) itemBuilder, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, MzSliverItemRuns? itemRuns, Iterable<int> measuredItems = const [], MzTreeItemInfo? Function(int)? treeInfoBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion, ...same layout/option params as default constructor})`
 - `MzSliver.list({Key? key, required List<Widget> children, ...same layout/option params as default constructor})`
 - Static lookups (work inside row subtrees and lifted drag overlay proxies):
   - `static MzSliverState of(BuildContext context)`
@@ -29,8 +29,9 @@ Topic guides:
 
 - Scroll & visibility:
   - `({int first, int last})? visibleRange({bool whole = false, bool underPinned = false})`
-  - `Future<void> revealIndex(int index, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})`
-  - `Future<void> ensureVisible(BuildContext context, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})`
+  - `Future<void> revealIndex(int index, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment, double? maxAnimatedViewports})`
+  - `Future<List<int>>? revealPage(int index, {required bool forward})`
+  - `Future<void> ensureVisible(BuildContext context, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment, double? maxAnimatedViewports})`
 - Reorder control & live drag telemetry:
   - `void moveItem(int from, int to)`
   - `void moveSection(int header, int to)`
@@ -62,15 +63,21 @@ Topic guides:
 
 - `const MzSliverChildDelegate()`
 - Required overrides: `int get childCount`, `Widget build(BuildContext context, int index)`
-- Optional overrides: `MzSliverItemKind kindOf(int index)`, `double? get itemExtent`, `double? extentOf(int index)`, `int? sectionOf(int index)`, `int? sectionEndOf(int index)`, `MzTreeItemInfo? treeInfoOf(int index)`, `bool get tellsSections`, `bool get uniformItems`, `int? Function(Key)? get findChildIndexCallback`, `int? findIndexByKey(Key key)`, `Object? revisionOf(int index)`, `Object? get dataVersion`, `bool structureChanged(MzSliverChildDelegate oldDelegate)`
+- Optional overrides: `MzSliverItemKind kindOf(int index)`, `double? get itemExtent`, `double? extentOf(int index)`, `MzSliverItemRuns? get itemRuns`, `Iterable<int> get measuredItems`, `MzTreeItemInfo? treeInfoOf(int index)`, `bool get uniformItems`, `int? Function(Key)? get findChildIndexCallback`, `int? findIndexByKey(Key key)`, `Object? revisionOf(int index)`, `Object? get dataVersion`, `bool structureChanged(MzSliverChildDelegate oldDelegate)`
 
 ### `MzSliverChildBuilderDelegate` (`extends MzSliverChildDelegate`)
 
-- `const MzSliverChildBuilderDelegate({required Widget Function(BuildContext, int) builder, required int childCount, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, int? Function(int)? itemSectionBuilder, int? Function(int)? itemSectionEndBuilder, MzTreeItemInfo? Function(int)? treeInfoBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion})`
+- `const MzSliverChildBuilderDelegate({required Widget Function(BuildContext, int) builder, required int childCount, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, MzSliverItemRuns? itemRuns, Iterable<int> measuredItems = const [], MzTreeItemInfo? Function(int)? treeInfoBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion})`
 
 ### `MzSliverChildListDelegate` (`extends MzSliverChildDelegate`)
 
 - `MzSliverChildListDelegate(List<Widget> children)` — flattens `MzSliverGroup`, `MzSliverHeader`, and `MzSliverFooter` automatically.
+
+### `MzSliverItemRuns` (`class`)
+
+- `MzSliverItemRuns.build(void Function(MzItemRunAdder add) build)`
+- `typedef MzItemRunAdder = void Function(int count, {MzSliverItemKind kind, double? extent})`
+- Properties: `int get itemCount`; methods: `MzSliverItemKind kindAt(int index)`, `double? extentAt(int index)`
 
 ### `MzSliverItemKind` (`final class`)
 
@@ -211,6 +218,11 @@ Topic guides:
 - `const MzDragHandle({Key? key, required Widget child, MouseCursor? cursor, bool enabled = true, Set<PointerDeviceKind>? supportedDevices})`
 - `const MzDragHandle.longPress({Key? key, required Widget child, MouseCursor? cursor, bool enabled = true, Set<PointerDeviceKind>? supportedDevices})`
 
+### `MzItemPickup` (`enum`)
+
+- Values: `MzItemPickup.longPress` (once the item was held for a moment), `MzItemPickup.drag` (as soon as the pointer moves)
+- Returned by `MzReorderableItemInfo.pickupOf`
+
 ### `MzOverlayDragHandle` (`StatelessWidget`)
 
 - `const MzOverlayDragHandle({Key? key, required Widget child, required Widget handle, double start = 0, MouseCursor? cursor, bool enabled = true})`
@@ -274,6 +286,15 @@ Topic guides:
 
 - `static ValueListenable<Map<CustomSemanticsAction, void Function()>>? maybeOf(BuildContext context)`
 
+### `MzEscapeHandler` (`final class`)
+
+- `MzEscapeHandler(ValueGetter<bool> onEscape)`: hears `Escape` before the focused widget does, for something under way that has no focus of its own
+- Methods: `void start()`, `void stop()`
+
+### `MzMenuFocus` (`StatelessWidget`)
+
+- `const MzMenuFocus({required Widget child, Key? key, FocusScopeNode? node, bool autofocus = true})`: around the content of a menu, takes the keyboard focus as it opens, moves it by the arrow keys on every platform, and gives it back as the menu closes
+
 ### `MzReorderSemanticEvent` (`enum`)
 
 - Values: `MzReorderSemanticEvent.pickup`, `MzReorderSemanticEvent.move`, `MzReorderSemanticEvent.drop`, `MzReorderSemanticEvent.cancel`
@@ -310,8 +331,17 @@ Topic guides:
 
 ### `MzSliverFocus` (`with Diagnosticable`)
 
-- `const MzSliverFocus({bool addTraversalOrders = false, bool moveFocusOnRemove = true, MzTabStopCallback? tabStop, bool arrowKeyTraversal = false})`
+- `const MzSliverFocus({bool addTraversalOrders = false, bool moveFocusOnRemove = true, MzTabStopCallback? tabStop, bool arrowKeyTraversal = false, bool Function(FocusNode)? isItemNode})`
 - Method: `copyWith(...)`
+
+### `MzMenuFocus` (`class extends StatelessWidget`)
+
+- `const MzMenuFocus({required Widget child, Key? key, FocusScopeNode? node, bool autofocus = true})`: claims keyboard focus when a menu opens, handles arrow navigation, and restores focus when it closes
+
+### `MzDismissIntent` (`final class extends Intent`)
+
+- `const MzDismissIntent()`: `Escape` in a list or table sends it to the `Actions` around, to close what is open beside it before the selection is cleared
+- `static bool? takesKey(BuildContext context)`, `static bool isOpenInside(BuildContext context)`, `static bool dismiss(BuildContext context)`
 
 ### `MzTabStopCallback` (`typedef`)
 
@@ -320,18 +350,18 @@ Topic guides:
 ### `MzSliverCounters` (`final class`)
 
 - `MzSliverCounters()`
-- Fields (get/set): `int rowsBuilt`, `int rowsMounted`, `int rowsUnmounted`, `int rowsReused`, `int rowsParked`, `int layouts`, `int indexItemsCopied`
+- Fields (get/set): `int rowsBuilt`, `int rowsMounted`, `int rowsUnmounted`, `int rowsReused`, `int rowsParked`, `int layouts`, `int indexItemsRead`
 - Methods: `void reset()`, `Map<String, int> toMap()`
 
 ### Debug Globals (3)
 
-- `MzSliverCounters? debugMzSliverCounters` (get/set; zero cost when `null`, reset to `null` in test `tearDown`)
+- `MzSliverCounters? debugMzSliverCounters` (get/set; nothing is counted while `null`, reset to `null` in test `tearDown`)
 - `int Function()? debugMzSliverMountClock` (get/set; deterministic microsecond clock override for mount-budget tests)
 - `bool debugAssertAllMzSliverVarsUnset(String reason)` (throws `FlutterError` in debug builds if either debug hook is non-null)
 
 ---
 
-## Tree & Thread Guides (11)
+## Tree & Thread Guides (12)
 
 ### `MzTreeGuideStyle` (`enum`)
 
@@ -366,8 +396,14 @@ Topic guides:
 ### `MzTreeGuides` (`with Diagnosticable`)
 
 - Constructors: `MzTreeGuides(...)`, `MzTreeGuides.solid({double cornerRadius = 0.0, ...})`, `MzTreeGuides.dashed({double dashLength = 4.0, double dashGap = 3.0, double cornerRadius = 0.0, ...})`, `MzTreeGuides.rounded({double cornerRadius = 6.0, bool dashed = false, double dashLength = 4.0, double dashGap = 3.0, ...})`, `MzTreeGuides.rail(...)`, `MzTreeGuides.thread(...)`, `MzTreeGuides.custom({required MzTreeGuidePainter painter, ...})`
-- Key fields: `style`, `color`, `gradient`, `hoverColor`, `hoverGradient`, `activeColor`, `activeGradient`, `strokeWidth`, `hoverStrokeWidth`, `activeStrokeWidth`, `indent`, `startIndent`, `cornerRadius`, `dashLength`, `dashGap`, `anchorX`, `anchorY`, `anchorGap`, `connectorLength`, `railWidth`, `paintOrder`, `activeIndex`, `activeLevel`, `highlight`, `painter`, `repaint`, `onGuideTap`, `onGuideHover`
+- Key fields: `style`, `color` (`Color?`, `null` defers to theme/background), `restingColor` (`Color` getter), `gradient`, `hoverColor`, `hoverGradient`, `activeColor`, `activeGradient`, `strokeWidth`, `hoverStrokeWidth`, `activeStrokeWidth`, `indent`, `startIndent`, `cornerRadius`, `dashLength`, `dashGap`, `anchorX`, `anchorY`, `anchorGap`, `connectorLength`, `railWidth`, `paintOrder`, `activeIndex`, `activeLevel`, `highlight`, `painter`, `repaint`, `onGuideTap`, `onGuideHover`
 - Methods: `copyWith(...)`, `static MzTreeGuides? lerp(MzTreeGuides? a, MzTreeGuides? b, double t)`, `static void paintDefaultGuides(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details)`
+
+### `MzTreeGuideRowPainter` (`final class`)
+
+- `MzTreeGuideRowPainter()`: paints the built-in guides row by row, for a render object of your own; keep one while the rows show and `dispose()` it afterwards
+- For each paint `start(MzTreeGuides guides, {required int first, required int last, required int itemCount, required MzTreeItemInfo? Function(int index) treeInfoAt, ...})`, then for each row `moveTo(int index, MzTreeItemInfo info)` and `paint(Canvas canvas, Rect itemRect, {Rect? gutterRect, Rect? branchRect, ...})`
+- `Shader? restingShaderFor(Rect rect, {bool mirrored = false})`
 
 ### Tree Guide Callback Typedefs (6)
 
@@ -377,3 +413,39 @@ Topic guides:
 - `MzTreeGuideHoverCallback = void Function(int? index, int? level)`
 - `MzTreeGuideGlowPredicate = bool Function(int index, MzTreeItemInfo info)`
 - `MzTreeGlowEffectBuilder = Color? Function(double position, double progress)`
+
+---
+
+## Semantics Injection (13)
+
+### `MzSemanticsResolver<T>` (`with Diagnosticable`)
+
+- Generic lazy resolver shared across `mz_slivers` and downstream packages (`MzSliverSemanticsResolver` is `typedef MzSliverSemanticsResolver = MzSemanticsResolver<MzSliverSemanticTarget>`).
+- Constructors: `MzSemanticsResolver(SemanticsProperties? Function(T) builder, {Object? identity})`, `MzSemanticsResolver.identifiers(String? Function(T) builder, {Object? identity})`
+- Static/const: `MzSemanticsResolver.disabled` (`MzSemanticsResolver<Never>`, assignable to any `MzSemanticsResolver<T>`), `MzSemanticsResolver.merge<R>(MzSemanticsResolver<R>? parent, MzSemanticsResolver<R>? child)`
+- Members: `Object? get identity`, `bool get isDisabled`, `SemanticsProperties? resolve(T target)`
+- **Inline-closure stability rule**: when constructing a resolver with an inline closure inside `build()`, pass a stable `identity` token (e.g., `'orders'` or `('orders', filter)`) so parent rebuilds compare `identity` + resolver kind instead of closure identity and avoid spurious `markNeedsSemanticsUpdate()` calls. Top-level or static tear-offs can omit `identity`.
+
+### Shared Semantics Primitives
+
+- `mzMergeSemanticsProperties(SemanticsProperties base, SemanticsProperties override)` — field-by-field merge across all 77 non-deprecated `SemanticsProperties` fields (handling mutually exclusive plain/attributed string pairs, `hintOverrides`, and `customSemanticsActions` map merges)
+- `mzApplySemanticsProperties(SemanticsConfiguration config, SemanticsProperties properties, {TextDirection? textDirection, bool preserveRole = false, bool preserveBoundary = false})` — non-destructive overlay onto `SemanticsConfiguration`
+- `MzLazySemanticsMixin` (`mixin on RenderObject`) — defers resolution until `owner?.semanticsOwner != null`, subscribes for live activation, and provides `markDirtyIfIdentifierChanged(node, config)` via `SemanticsNode.rect` toggle
+- `MzSemanticsAnnotation<T>` / `RenderMzSemanticsAnnotation<T>` — lazy box-protocol render widget supporting `resolver`, `target`, `targetBuilder`, `describeBase`, `baseSignature`, `preserveRole`, `preserveBoundary`, `explicitChildNodes`, `excludeSemantics`, `textDirection`
+- `MzSliverSemanticsAnnotation<T>` / `RenderMzSliverSemanticsAnnotation<T>` — lazy sliver-protocol counterpart wrapping a `sliver`
+
+### `MzSliverSemanticTarget` (`sealed class`)
+
+- Base target with `String? get scopeId`
+- `MzSliverViewTarget({String? scopeId})` — sliver viewport container target
+- `MzSliverDragHandleTarget({required int index, String? scopeId, Object? itemKey})` — drag handle target
+
+### `MzSliverSemanticsResolver` (`typedef`)
+
+- `typedef MzSliverSemanticsResolver = MzSemanticsResolver<MzSliverSemanticTarget>`
+
+### `MzSliverSemantics` (`extends InheritedTheme`)
+
+- Constructor: `MzSliverSemantics({required MzSliverSemanticsResolver resolver, required Widget child, String? scopeId, Key? key})`
+- Static helpers: `MzSliverSemantics.merge({required Widget child, MzSliverSemanticsResolver? resolver, String? scopeId, Key? key})`, `MzSliverSemantics.of(context)`, `MzSliverSemantics.maybeOf(context)`, `MzSliverSemantics.scopeIdOf(context)`
+- Wired into `MzSliver` (`semantics`, `semanticsId`) and `MzDragHandle` (`semantics`, `semanticsIdentifier`)

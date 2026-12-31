@@ -118,8 +118,8 @@ void main() {
       expect(controller.sectionIdOf('~'), controller.root.id);
       expect(controller.sectionIndexOf('~'), 1);
       final grouped = _controller(['a', null, 'b'], group: _byPresence());
-      expect(grouped.sectionOf('~')?.id, 'none');
-      expect(grouped.sectionIdOf('~'), 'none');
+      expect(grouped.sectionOf('~')?.id, 'presence:none');
+      expect(grouped.sectionIdOf('~'), 'presence:none');
       expect(grouped.sectionIndexOf('~'), 0);
     });
 

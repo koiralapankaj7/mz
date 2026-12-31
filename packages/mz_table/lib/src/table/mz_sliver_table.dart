@@ -22,10 +22,12 @@ import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/columns/mz_column_reordering.dart';
 import 'package:mz_table/src/columns/mz_column_resizing.dart';
 import 'package:mz_table/src/context_menu/mz_table_context_menu.dart';
+import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/filtering/mz_filter_row.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/footer/mz_table_footer.dart';
+import 'package:mz_table/src/grouping/mz_group_decoration.dart';
 import 'package:mz_table/src/grouping/mz_group_rows.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/header/mz_table_header.dart';
@@ -58,6 +60,7 @@ import 'package:mz_table/src/sorting/mz_table_sorting.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
@@ -133,6 +136,7 @@ class MzSliverTable extends StatefulWidget {
     this.mergedCells,
     this.emptyBuilder,
     this.emptyHasScrollBody = false,
+    this.emptyFillsViewport = true,
     this.foregroundBuilder,
     this.performance = const MzTablePerformance(),
     this.mountOverFrames = false,
@@ -153,6 +157,9 @@ class MzSliverTable extends StatefulWidget {
     this.columnReordering,
     this.columnHiding,
     this.rowReordering,
+    this.semantics,
+    this.semanticsId,
+    this.semanticsLabels,
   }) : assert(
          itemExtent == null || itemExtentBuilder == null,
          'Give itemExtent or itemExtentBuilder, not both.',
@@ -165,7 +172,11 @@ class MzSliverTable extends StatefulWidget {
   /// preserves focus, selection, pending edits, and hover state across row
   /// reorders. Updating [dataVersion] notifies the table that row contents or
   /// ordering changed even when [rowCount] is unchanged; keeping both equal
-  /// avoids re-reading rows on parent rebuilds.
+  /// avoids re-reading rows on parent rebuilds. Without a [dataVersion], every
+  /// build may show other rows, so each one reads what is asked for every row
+  /// again: with an [itemExtentBuilder], its height, about 25 ms for a million
+  /// rows in release Chrome on a laptop. Give one for a long table, such as the
+  /// list the rows come from when each change makes a new list.
   ///
   /// Asserts that [itemExtent] and [itemExtentBuilder] are not both non-null.
   MzSliverTable.builder({
@@ -175,6 +186,8 @@ class MzSliverTable extends StatefulWidget {
     int? Function(Object key)? indexOfRowKey,
     Iterable<int>? Function(Object columnId)? fitRows,
     MzTreeNode? Function(int index)? treeAt,
+    bool Function(int index)? isRowEnabled,
+    Iterable<Object> Function(int start, int end)? hiddenRowKeys,
     Object? dataVersion,
     super.key,
     this.horizontalDetails,
@@ -198,6 +211,7 @@ class MzSliverTable extends StatefulWidget {
     this.mergedCells,
     this.emptyBuilder,
     this.emptyHasScrollBody = false,
+    this.emptyFillsViewport = true,
     this.foregroundBuilder,
     this.performance = const MzTablePerformance(),
     this.mountOverFrames = false,
@@ -218,6 +232,9 @@ class MzSliverTable extends StatefulWidget {
     this.columnReordering,
     this.columnHiding,
     this.rowReordering,
+    this.semantics,
+    this.semanticsId,
+    this.semanticsLabels,
   }) : assert(
          itemExtent == null || itemExtentBuilder == null,
          'Give itemExtent or itemExtentBuilder, not both.',
@@ -228,6 +245,8 @@ class MzSliverTable extends StatefulWidget {
          indexOfRowKey: indexOfRowKey,
          fitRows: fitRows,
          treeAt: treeAt,
+         isRowEnabled: isRowEnabled,
+         hiddenRowKeys: hiddenRowKeys,
          dataVersion: dataVersion,
        );
 
@@ -281,8 +300,12 @@ class MzSliverTable extends StatefulWidget {
   final MzTableFooter? footer;
 
   /// {@template mz_table.MzSliverTable.itemExtent}
-  /// The uniform logical pixel height applied to every data row, or `null` to
-  /// use the theme default or measured height.
+  /// The uniform logical pixel height of every row, or `null` to use the theme
+  /// default or measured height.
+  ///
+  /// A row with open [rowDetails] is as much taller as its detail area, and a
+  /// group row that pins is as tall as its content. Give group rows a height of
+  /// their own with [itemExtentBuilder].
   ///
   /// Mutually exclusive with [itemExtentBuilder].
   /// {@endtemplate}
@@ -290,6 +313,15 @@ class MzSliverTable extends StatefulWidget {
 
   /// {@template mz_table.MzSliverTable.itemExtentBuilder}
   /// Optional per-row height callback for variable-height data rows.
+  ///
+  /// Asked once for every row when the rows change, so scrolling to an offset
+  /// or a row is exact: about 25 ms for a million rows in release Chrome on a
+  /// laptop. Keep [MzTableDelegate.dataVersion] while they stay the same: then
+  /// a rebuild, scrolling and opening [rowDetails] ask for the rows on screen
+  /// alone, also with another callback, and all rows again only once one of
+  /// those has another height. Without a version, every new delegate counts as
+  /// new rows. A row it returns `null` for, or one with open [rowDetails], is
+  /// measured as it is laid out.
   ///
   /// Mutually exclusive with [itemExtent].
   /// {@endtemplate}
@@ -399,6 +431,13 @@ class MzSliverTable extends StatefulWidget {
   /// {@endtemplate}
   final bool emptyHasScrollBody;
 
+  /// Whether the [emptyBuilder] view takes the rest of the viewport.
+  ///
+  /// When `false` it is as tall as its content, so that the slivers below the
+  /// table stay in view, and [emptyHasScrollBody] has no effect. Defaults to
+  /// `true`.
+  final bool emptyFillsViewport;
+
   /// {@template mz_table.MzSliverTable.foregroundBuilder}
   /// Optional builder for a foreground overlay widget painted above visible
   /// rows and below pinned top chrome (header, filter row, and leading pinned
@@ -426,7 +465,10 @@ class MzSliverTable extends StatefulWidget {
   /// Enabling this spreads heavy widget-cell rows with declared extents
   /// ([itemExtent] or [itemExtentBuilder]) over [MzSliverTable.mountFrames]
   /// frames to protect frame budgets; unmeasured rows still mount immediately
-  /// to determine their height.
+  /// to determine their height. After a jump to another screen, such as a
+  /// `jumpTo`, the rows there also appear over as many frames as they need
+  /// ([MzMountPacing.progressiveJumps]), unless [MzTablePerformance.pacing] is
+  /// set without it.
   /// {@endtemplate}
   final bool mountOverFrames;
 
@@ -446,6 +488,7 @@ class MzSliverTable extends StatefulWidget {
   /// {@template mz_table.MzSliverTable.focusNode}
   /// Optional [FocusNode] for table keyboard focus.
   ///
+  /// While a cell is edited, its editor takes the focus given to this node.
   /// When `null`, the table creates and disposes its own focus node.
   /// {@endtemplate}
   final FocusNode? focusNode;
@@ -514,6 +557,9 @@ class MzSliverTable extends StatefulWidget {
   /// {@template mz_table.MzSliverTable.contextMenuBuilder}
   /// Optional builder for row and cell context menus opened via secondary tap,
   /// long press, or the context menu keyboard shortcut (Shift+F10 / Menu).
+  ///
+  /// The menu has the keyboard focus while it is open, and the table has it
+  /// again when it closes.
   /// {@endtemplate}
   final MzTableContextMenuBuilder? contextMenuBuilder;
 
@@ -551,6 +597,34 @@ class MzSliverTable extends StatefulWidget {
   /// Optional drag-and-drop and keyboard row reordering configuration.
   /// {@endtemplate}
   final MzRowReordering? rowReordering;
+
+  /// {@template mz_table.MzSliverTable.semantics}
+  /// Optional widget-level semantics resolver layered over any enclosing
+  /// [MzTableSemantics] via [MzSemanticsResolver.merge].
+  ///
+  /// Pass [MzSemanticsResolver.disabled] to opt this table and its
+  /// overlays out of inherited resolvers. Defaults to `null`.
+  /// {@endtemplate}
+  final MzTableSemanticsResolver? semantics;
+
+  /// {@template mz_table.MzSliverTable.semanticsId}
+  /// Optional scope identifier forwarded to [MzTableSemanticTarget.scopeId]
+  /// for this table and its overlays, menus, and dialogs.
+  ///
+  /// When `null`, inherits [MzTableSemantics.scopeId] from an enclosing
+  /// [MzTableSemantics], if any.
+  /// {@endtemplate}
+  final String? semanticsId;
+
+  /// {@template mz_table.MzSliverTable.semanticsLabels}
+  /// Overrides for the semantic strings announced by the table, its rows,
+  /// cells, and headers.
+  ///
+  /// Any field left `null` inherits from
+  /// [MzTableLocalizations.semanticsLabels]. Applies even when [header] is
+  /// `null`.
+  /// {@endtemplate}
+  final MzTableSemanticsLabels? semanticsLabels;
 
   /// Returns the current [MzColumnPlan] from the nearest enclosing table for
   /// [context].
@@ -624,10 +698,13 @@ class MzSliverTable extends StatefulWidget {
     opt('mergedCells', mergedCells);
     has<WidgetBuilder>('emptyBuilder', emptyBuilder);
     has<WidgetBuilder>('foregroundBuilder', foregroundBuilder);
-    flag(
-      'emptyHasScrollBody',
-      'empty view scrolls itself',
-      value: emptyHasScrollBody,
+    flag('emptyHasScrollBody', 'empty view scrolls', value: emptyHasScrollBody);
+    a(
+      FlagProperty(
+        'emptyFillsViewport',
+        value: emptyFillsViewport,
+        ifFalse: 'empty view does not fill the viewport',
+      ),
     );
     a(DiagnosticsProperty('performance', performance));
     flag('mountOverFrames', 'mounts over frames', value: mountOverFrames);
@@ -648,6 +725,9 @@ class MzSliverTable extends StatefulWidget {
     opt('columnReordering', columnReordering);
     opt('columnHiding', columnHiding);
     opt('rowReordering', rowReordering);
+    opt('semantics', semantics);
+    a(StringProperty('semanticsId', semanticsId, defaultValue: null));
+    opt('semanticsLabels', semanticsLabels);
   }
 }
 
@@ -674,7 +754,7 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   MzTableKeysState? get menuKeys => _keys.currentState;
 
-  // ---- Screen state and the identity-kept derived values (§1) -------------
+  // ---- Screen state and the identity-kept derived values -------------
 
   /// The rows stamp: bumped when the rows may have changed.
   @override
@@ -682,35 +762,33 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   /// Sized by [MzSliverTable.performance]'s `textCacheSize`.
   @override
-  late final MzTextCache textCache = MzTextCache(
+  late MzTextCache textCache = MzTextCache(
     capacity: widget.performance.textCacheSize,
   );
 
-  // The cell under the mouse: rows listen to it and only repaint (§2.6).
+  // The cell under the mouse: rows listen to it and only repaint.
   final ValueNotifier<MzTableVicinity?> _hover = ValueNotifier(null);
 
   // Lazy screen-only hover & glow state for tree guides when enabled.
   MzTreeGuideHoverState? _guideHover;
   AnimationController? _guideGlow;
-  int? _lastGuideHoverIndex;
-  int? _lastGuideHoverLevel;
-  int? _lastGuideActiveIndex;
-  int? _lastGuideActiveLevel;
-  Duration? _lastGuideDuration;
-  bool _lastGuideRepeat = false;
-  bool _lastGuideTraceHover = false;
-  bool _lastGuideTraceActive = false;
-  int _lastGuideEffect = -1;
-  int _lastGuideDirection = -1;
-  int? _lastGuideGlowColor;
-  double _lastGuideBlur = -1;
-  double _lastGuidePulse = -1;
+  // What [_syncGuideGlow] saw last: the hovered line, the active one, and all
+  // of the highlight that starts a sweep anew when it changes.
+  ({
+    (int?, int?) hover,
+    (int?, int?) active,
+    (Duration, bool, bool, bool, int, int, int?, double, double)? look,
+  })
+  _guideGlowSeen = const (
+    hover: (null, null),
+    active: (null, null),
+    look: null,
+  );
   bool _guideGlowRepeating = false;
   bool _suppressingGuideGlowTick = false;
   bool _guideVisible = true;
   bool _hasCondGuideGlow = false;
 
-  static const Color _kDefaultGuideColor = Color(0x33000000);
   static const double _kDefaultGuideStrokeWidth = 1.5;
   static const int _kMaxCondGlowScan = 256;
 
@@ -721,22 +799,15 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (raw == null) return null;
     final toggle = resolvedTheme.toggleTheme;
     final safeIndent = mzResolvedTreeIndent(tree, resolvedTheme);
-    final fromTheme = tree.guides == null;
-    final resolvedColor =
-        fromTheme &&
-            raw.color == _kDefaultGuideColor &&
-            toggle.guideColor != null
-        ? toggle.guideColor!
-        : raw.color;
     final resolvedStroke =
-        fromTheme &&
+        tree.guides == null &&
             raw.strokeWidth == _kDefaultGuideStrokeWidth &&
             toggle.guideStrokeWidth != null
         ? toggle.guideStrokeWidth!
         : raw.strokeWidth;
     return raw.copyWith(
       indent: safeIndent,
-      color: resolvedColor,
+      color: raw.color ?? toggle.guideColor,
       hoverColor: raw.hoverColor ?? toggle.guideHoverColor,
       activeColor: raw.activeColor ?? toggle.guideActiveColor,
       strokeWidth: resolvedStroke,
@@ -761,13 +832,16 @@ class _MzSliverTableState extends State<MzSliverTable>
     );
   }
 
-  bool _scanConditionalGuideGlow(MzTreeGuideHighlight hl) {
+  bool _scanConditionalGuideGlow(MzTreeGuides guides, MzTreeGuideHighlight hl) {
     final pred = hl.alwaysGlowWhen;
     if (pred == null) return false;
+    final all = guides.painter != null || guides.style == .thread;
     final count = math.min(widget.delegate.rowCount, _kMaxCondGlowScan);
     for (var i = 0; i < count; i++) {
-      final info = widget.delegate.treeAt(i)?.toTreeItemInfo();
-      if (info != null && pred(i, info)) return true;
+      final n = widget.delegate.treeAt(i)?.toTreeItemInfo();
+      if (n != null && (all || n.depth > 0 || n.connectsToNext) && pred(i, n)) {
+        return true;
+      }
     }
     return false;
   }
@@ -775,7 +849,8 @@ class _MzSliverTableState extends State<MzSliverTable>
   bool _isSuppressingGuideGlowTick() => _suppressingGuideGlowTick;
 
   void _onConditionalGuideGlowSeen() {
-    if (!mounted || !_guideVisible || _hasCondGuideGlow) return;
+    if (!mounted || !_guideVisible || savingReducedMotion) return;
+    if (_hasCondGuideGlow) return;
     _hasCondGuideGlow = true;
     final ctrl = _guideGlow;
     if (ctrl != null && !_guideGlowRepeating) {
@@ -790,15 +865,22 @@ class _MzSliverTableState extends State<MzSliverTable>
   }
 
   @override
+  bool get isSliverVisible => _guideVisible;
+
+  @override
   void onSliverVisibilityChanged({required bool visible}) {
     if (_guideVisible == visible) return;
     _guideVisible = visible;
     if (!visible) {
       _guideGlow?.stop();
       _guideGlowRepeating = false;
+      syncCellSaving();
       return;
     }
-    if (mounted) _syncGuideGlow(_resolvedTreeGuides(theme));
+    if (mounted) {
+      _syncGuideGlow(_resolvedTreeGuides(theme));
+      syncCellSaving();
+    }
   }
 
   void _onGuideHoverChanged() {
@@ -812,12 +894,11 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   void _syncGuideGlow(MzTreeGuides? guides, {bool rescan = false}) {
     if (guides == null || !guides.needsPointerHitTesting) {
-      if (_guideHover case final gh?) {
-        gh
-          ..removeListener(_onGuideHoverChanged)
-          ..dispose();
-        _guideHover = null;
-      }
+      // Kept until the table goes: rows that move in the tree are attached,
+      // and listen to it again, before they are updated.
+      _guideHover
+        ?..removeListener(_onGuideHoverChanged)
+        ..setHover(null, null);
     } else {
       (_guideHover ??= MzTreeGuideHoverState())
         ..removeListener(_onGuideHoverChanged)
@@ -825,56 +906,40 @@ class _MzSliverTableState extends State<MzSliverTable>
     }
 
     final hl = guides?.highlight;
-    final hoverIdx = _guideHover?.index;
-    final hoverLvl = _guideHover?.level;
-    final activeIdx = guides?.activeIndex;
-    final activeLvl = guides?.activeLevel;
-    final hoverChanged =
-        (hoverIdx != _lastGuideHoverIndex ||
-            hoverLvl != _lastGuideHoverLevel) &&
-        hoverIdx != null;
-    final activeChanged =
-        (activeIdx != _lastGuideActiveIndex ||
-            activeLvl != _lastGuideActiveLevel) &&
-        activeIdx != null;
-    final nextDuration = hl?.duration;
-    final nextRepeat = hl?.repeat ?? false;
-    final nextTraceHover = hl?.traceOnHover ?? false;
-    final nextTraceActive = hl?.traceOnActive ?? false;
-    final nextEffect = hl?.effect.index ?? -1;
-    final nextDirection = hl?.direction.index ?? -1;
-    final nextGlowColor = hl?.glowColor?.toARGB32();
-    final nextBlur = hl?.blurRadius ?? -1;
-    final nextPulse = hl?.pulseLength ?? -1;
-    final hlChanged =
-        nextDuration != _lastGuideDuration ||
-        nextRepeat != _lastGuideRepeat ||
-        nextTraceHover != _lastGuideTraceHover ||
-        nextTraceActive != _lastGuideTraceActive ||
-        nextEffect != _lastGuideEffect ||
-        nextDirection != _lastGuideDirection ||
-        nextGlowColor != _lastGuideGlowColor ||
-        nextBlur != _lastGuideBlur ||
-        nextPulse != _lastGuidePulse;
-    _lastGuideHoverIndex = hoverIdx;
-    _lastGuideHoverLevel = hoverLvl;
-    _lastGuideActiveIndex = activeIdx;
-    _lastGuideActiveLevel = activeLvl;
-    _lastGuideDuration = nextDuration;
-    _lastGuideRepeat = nextRepeat;
-    _lastGuideTraceHover = nextTraceHover;
-    _lastGuideTraceActive = nextTraceActive;
-    _lastGuideEffect = nextEffect;
-    _lastGuideDirection = nextDirection;
-    _lastGuideGlowColor = nextGlowColor;
-    _lastGuideBlur = nextBlur;
-    _lastGuidePulse = nextPulse;
+    final hover = (_guideHover?.index, _guideHover?.level);
+    final active = (guides?.activeIndex, guides?.activeLevel);
+    final look = hl == null
+        ? null
+        : (
+            hl.duration,
+            hl.repeat,
+            hl.traceOnHover,
+            hl.traceOnActive,
+            hl.effect.index,
+            hl.direction.index,
+            hl.glowColor?.toARGB32(),
+            hl.blurRadius,
+            hl.pulseLength,
+          );
+    final seen = _guideGlowSeen;
+    _guideGlowSeen = (hover: hover, active: active, look: look);
 
     if (hl == null || hl.duration <= Duration.zero) {
+      // Kept until the table goes: mounted or reparented rows may still hold a
+      // reference from the previous MzTableScope before updating.
       _hasCondGuideGlow = false;
       _guideGlowRepeating = false;
-      _guideGlow?.dispose();
-      _guideGlow = null;
+      if (_guideGlow case final ctrl?) {
+        ctrl.stop();
+        if (ctrl.value != 0) {
+          _suppressingGuideGlowTick = true;
+          try {
+            ctrl.reset();
+          } finally {
+            _suppressingGuideGlowTick = false;
+          }
+        }
+      }
       return;
     }
 
@@ -894,18 +959,16 @@ class _MzSliverTableState extends State<MzSliverTable>
       ctrl.duration = hl.duration;
     }
 
-    if (rescan) {
-      _hasCondGuideGlow = _scanConditionalGuideGlow(hl);
-    }
-    if (!_guideVisible) {
+    if (rescan) _hasCondGuideGlow = _scanConditionalGuideGlow(guides!, hl);
+    if (!_guideVisible || savingReducedMotion) {
       ctrl.stop();
       _guideGlowRepeating = false;
       return;
     }
     final hasAlways = _hasCondGuideGlow;
     final hasInteraction =
-        (hl.traceOnHover && hoverIdx != null) ||
-        (hl.traceOnActive && activeIdx != null);
+        (hl.traceOnHover && hover.$1 != null) ||
+        (hl.traceOnActive && active.$1 != null);
     if (!hasAlways && !hasInteraction) {
       ctrl.stop();
       _guideGlowRepeating = false;
@@ -922,9 +985,9 @@ class _MzSliverTableState extends State<MzSliverTable>
       final restartSweep =
           wasRepeating ||
           durationChanged ||
-          hlChanged ||
-          (hl.traceOnHover && hoverChanged) ||
-          (hl.traceOnActive && activeChanged);
+          look != seen.look ||
+          (hl.traceOnHover && hover.$1 != null && hover != seen.hover) ||
+          (hl.traceOnActive && active.$1 != null && active != seen.active);
       if (restartSweep) {
         ctrl.forward(from: 0);
       } else if (!ctrl.isCompleted && !ctrl.isAnimating) {
@@ -940,12 +1003,21 @@ class _MzSliverTableState extends State<MzSliverTable>
   void dismissTip() => gestures.dismissTip(tip);
 
   @override
-  void onTipPopoverHover({required bool entered}) => gestures.onPopoverHover(
-    entered: entered,
-    tips: tip,
-    exitDuration:
-        widget.tooltips?.exitDuration ?? const Duration(milliseconds: 180),
-  );
+  void onTipPopoverHover({
+    required bool entered,
+    MzCellTip? forTip,
+    bool defer = false,
+  }) {
+    if (!mounted) return;
+    gestures.onPopoverHover(
+      entered: entered,
+      tips: tip,
+      exitDuration:
+          widget.tooltips?.exitDuration ?? const Duration(milliseconds: 180),
+      forTip: forTip,
+      defer: defer,
+    );
+  }
 
   @override
   ValueListenable<MzTableVicinity?> get hover => _hover;
@@ -966,22 +1038,26 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   /// The cell whose tooltip may show (under the mouse, or pressed long),
   /// read as the pointer reached it; the overlay layer holds its
-  /// `RawTooltip` (§2.16).
+  /// `RawTooltip`.
   @override
   final ValueNotifier<MzCellTip?> tip = ValueNotifier(null);
 
   MzRowSelectionInput? _rowSelection;
 
-  /// The row selection's input (its anchor), §2.10; created only while
+  /// The row selection's input (its anchor); created only while
   /// selection is on so unused selection tree-shakes out of bare bundles.
+  @pragma('dart2js:prefer-inline')
+  @pragma('wasm:prefer-inline')
   @override
-  MzRowSelectionInput? get rowSelection => widget.selection == null
-      ? null
-      : (_rowSelection ??= MzRowSelectionInput());
+  MzRowSelectionInput? get rowSelection =>
+      widget.selection == null ? null : _madeRowSelection;
 
-  // The key of the row whose swipe actions are open: opening one closes
-  // the others (`MzRowSwiping`).
-  final ValueNotifier<MzScreenPointer?> _swipeOpen = ValueNotifier(null);
+  MzRowSelectionInput get _madeRowSelection =>
+      _rowSelection ??= MzRowSelectionInput(() => controller.existingRange);
+
+  // The row whose swipe actions are open ([MzTableRowShape.row]): opening one
+  // closes the others (`MzRowSwiping`).
+  final ValueNotifier<Key?> _swipeOpen = ValueNotifier(null);
   ScrollPosition? _swipeScroll;
 
   void _syncSwipeScroll() {
@@ -994,9 +1070,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     _swipeScroll?.addListener(_closeSwipeOnScroll);
   }
 
-  void _closeSwipeOnScroll() {
-    if (_swipeOpen.value != null) _swipeOpen.value = null;
-  }
+  void _closeSwipeOnScroll() => _swipeOpen.value = null;
 
   // Number of mounted tables currently disabling the browser context menu
   // (web): Flutter's [BrowserContextMenu] is a page-global boolean toggle.
@@ -1014,21 +1088,17 @@ class _MzSliverTableState extends State<MzSliverTable>
   MzTableController? _ownController;
   FocusNode? _ownFocusNode;
 
-  bool _listeningHardwareKey = false;
+  // Escape ends a drag of the table, also without the focus.
+  late final _escape = MzEscapeHandler(cancelActiveDrag);
   bool _editingBound = false;
   bool _rangeBound = false;
 
-  void _syncHardwareKey({bool active = true}) {
-    final want =
-        active &&
-        (widget.columnResizing != null ||
-            widget.columnReordering != null ||
-            widget.editing?.onFill != null);
-    if (want == _listeningHardwareKey) return;
-    _listeningHardwareKey = want;
-    final kb = HardwareKeyboard.instance;
-    want ? kb.addHandler(_onHardwareKey) : kb.removeHandler(_onHardwareKey);
-  }
+  void _syncEscape() =>
+      widget.columnResizing != null ||
+          widget.columnReordering != null ||
+          widget.editing?.onFill != null
+      ? _escape.start()
+      : _escape.stop();
 
   // The controller the table shows ([_takeController]).
   MzTableController? _controller;
@@ -1062,7 +1132,21 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   Listenable get marksListenable => _marks;
 
-  void _markChanged() => _marks.value++;
+  bool _markDeferred = false;
+
+  void _markChanged() {
+    if (WidgetsBinding.instance.schedulerPhase == .persistentCallbacks) {
+      if (_markDeferred) return;
+      _markDeferred = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _markDeferred = false;
+        if (mounted) _markChanged();
+      });
+      return;
+    }
+    _marks.value++;
+    _controller?.existingRange?.tellFollowed();
+  }
 
   /// The row of [at] now ([MzScreenPointer.rowIn]), or with [standIn] the row
   /// that shows its focus while it is gone ([mzStandInRow]): every piece of
@@ -1072,20 +1156,17 @@ class _MzSliverTableState extends State<MzSliverTable>
   /// keyed children on every build.
   ///
   /// A key found gone ends the pointer ([_screenStateFollows]), so it is
-  /// searched for once.
+  /// searched for once. With [live], one that was found is looked at again
+  /// there: an app that keeps its rows in one list may have sorted that list as
+  /// it heard of something, and answers of its new order before it builds.
   @override
-  int? rowOf(MzScreenPointer at, {bool standIn = false}) {
+  int? rowOf(MzScreenPointer at, {bool standIn = false, bool live = false}) {
     if (at.isHeader) return null;
     final (rows, kept) = (widget.delegate, (at.row, at.rowKey, widget));
     var last = _rowOf;
-    if (last == null || last.$1 != kept) {
-      final from = switch (last) {
-        ((final row, final key, _), final int own, _)
-            when key != null && row == at.row && key == at.rowKey =>
-          own,
-        _ => at.row,
-      };
-      final found = at.rowOfKey(rows, from);
+    if (last == null || last.$1 != kept || (live && last.$2 != null)) {
+      final same = last?.$1.$1 == at.row && last?.$1.$2 == at.rowKey;
+      final found = at.rowOfKey(rows, (same ? last?.$2 : null) ?? at.row);
       last = _rowOf = (kept, found, found ?? mzStandInRow(at.row, rows));
     }
     final own = at.kindAt(rows, last.$2);
@@ -1117,8 +1198,9 @@ class _MzSliverTableState extends State<MzSliverTable>
             !columnPlan.headerTips &&
             widget.pinning?.budget == null &&
             !columnPlan.hasMinimized)) {
-      return;
+      return dismissTip();
     }
+    if (ctrl.cursor.value?.active ?? false) return dismissTip();
     gestures.showKeyTip(
       tip,
       mzCursorTipOf(
@@ -1233,6 +1315,9 @@ class _MzSliverTableState extends State<MzSliverTable>
   }
 
   @override
+  MzTableDelegate get delegate => widget.delegate;
+
+  @override
   ({int first, int last})? get rowsInView => _visibleBody(whole: true);
 
   @override
@@ -1246,6 +1331,30 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   @override
   RenderObject? get rowsRender => _sliverKey.currentContext?.findRenderObject();
+
+  // The names of the rows that have widgets, on screen or kept alive, and of
+  // those in a drag, which it finds by them.
+  Set<Object> _namesInUse() {
+    final names = <Object>{};
+    void visit(Element element) => switch (element.widget.key) {
+      MzRowKey(:final value) => names.add(value),
+      _ => element.visitChildren(visit),
+    };
+    (_sliverKey.currentContext as Element?)?.visitChildren(visit);
+    rowList?.rekeyItems((key) {
+      if (key is MzRowKey) names.add(key.value);
+      return key;
+    });
+    return names;
+  }
+
+  @override
+  void rekeyRows(MzRowKeyChange newKeyOf) {
+    _rowSelection?.rekey(newKeyOf);
+    _keys.currentState?.rekeyMenu(newKeyOf);
+    rekeyRowMove(newKeyOf);
+    rowNames.rekey(_namesInUse(), newKeyOf);
+  }
 
   @override
   String? commitOpenEdit() => _keys.currentState?.commitDraft();
@@ -1317,16 +1426,6 @@ class _MzSliverTableState extends State<MzSliverTable>
       (widget.columnReordering != null && cancelMoveByKey()) ||
       (widget.editing?.onFill != null && gestures.cancelFillDrag());
 
-  bool _onHardwareKey(KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape &&
-        !focusNode.hasFocus &&
-        hasActiveDrag) {
-      return cancelActiveDrag();
-    }
-    return false;
-  }
-
   // Shows the cell of [column] in the laid-out row [row] through the
   // row's `showCellOnScreen` (its region scrolls, the body or a pinned
   // scroll area), as a focused cell's widget shows itself; false when
@@ -1344,7 +1443,7 @@ class _MzSliverTableState extends State<MzSliverTable>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _syncHardwareKey();
+    _syncEscape();
     PaintingBinding.instance.systemFonts.addListener(_clearText);
     _setDelegateListening(widget.delegate, add: true);
     _rowCount = widget.delegate.rowCount;
@@ -1370,6 +1469,7 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    textCache = textCache.forContext(context);
     _takeController();
     resolveColumnPlan();
     if (_swipeScroll != null) _syncSwipeScroll();
@@ -1402,20 +1502,26 @@ class _MzSliverTableState extends State<MzSliverTable>
       _setDelegateListening(delegate, add: true);
       if (mzTableRowsChanged(old, delegate)) generation++;
     }
+    textCache.treeGuides?.invalidate();
     textCache.capacity = widget.performance.textCacheSize;
     if (delegate.rowCount == 0 && _rowCount > 0) textCache.clear();
     if (oldWidget.columnResizing != null && widget.columnResizing == null) {
       cancelResize();
     }
-    _syncHardwareKey();
+    if ((oldWidget.filtering?.filterRow ?? false) &&
+        !(widget.filtering?.filterRow ?? false)) {
+      _controller?.dropPendingFilterDrafts();
+    }
+    _syncEscape();
     _syncBrowserMenu();
-    final columns = resolveColumnPlan();
+    final prevPlan = activeColumnPlan;
+    final was = resolveColumnPlan() ? prevPlan : null;
     _inDraftBuild(_controller?.existingDraft, () {
       _takeController();
       _syncControllerListeners();
       _inDraftBuild(_controller?.existingDraft, () {
         _updateFocusNode(oldWidget);
-        _screenStateFollows(rows: generation != stamp, columns: columns);
+        _screenStateFollows(rows: generation != stamp, was: was);
       });
     });
     assert(
@@ -1424,11 +1530,19 @@ class _MzSliverTableState extends State<MzSliverTable>
           mzDebugCheckRowKeys(delegate, _followsData(widget)),
       'a table whose features follow data has row keys',
     );
+    _syncGuidesAfterRowChange();
+  }
+
+  void _syncGuidesAfterRowChange() {
     final guides = _resolvedTreeGuides(theme);
     if (_guideHover case final gh?) {
-      if (gh.index case final hi? when hi >= delegate.rowCount) {
-        if (gh.setHover(null, null)) {
-          guides?.onGuideHover?.call(null, null);
+      if (gh.index case final hi? when hi >= widget.delegate.rowCount) {
+        if (gh.setHover(null, null) && guides?.onGuideHover != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _guideHover?.index == null) {
+              _resolvedTreeGuides(theme)?.onGuideHover?.call(null, null);
+            }
+          });
         }
       } else {
         gh.span = _computeGuideSpan(guides, gh.index, gh.level);
@@ -1452,19 +1566,19 @@ class _MzSliverTableState extends State<MzSliverTable>
     _ => null,
   };
 
-  // Between two builds ([rows]: the stamp moved; [columns]: a new plan)
-  // the screen state that points into rows and columns follows them, once,
-  // as `SliverReorderableList.didUpdateWidget` ends a drag; a keyed cell
+  // Between two builds ([rows]: the stamp moved; [was]: the plan before a new
+  // one) the screen state that points into rows and columns follows them,
+  // once, as `SliverReorderableList.didUpdateWidget` ends a drag; a keyed cell
   // is found again on every build (A9-2). The cursor and ranges are
   // addresses, clamped where read (`mzColumnPlaceOf`).
   //
   // Every draft (editor, filter boxes) whose cell leaves the table is
   // dropped unless the app holds its controller; without row keys the
-  // open edit's draft goes as the row count changes, so it is never
-  // written to another row (the cursor and other pointers stay at their
-  // index, as `ListView` keeps state by index). A cell leaves when
-  // its row is gone or its column is no longer shown (a filter box's
-  // draft: only when its column is removed).
+  // open edit's draft goes as the row count changes, and else belongs to
+  // its index like the cursor and other pointers, as `ListView` keeps
+  // state by index: rows that only change places are not told apart. A
+  // cell leaves when its row is gone or its column is no longer shown (a
+  // filter box's draft: only when its column is removed).
   //
   // - The open edit ends (a row edit too): the cursor is no longer
   //   active, and its draft goes with it ([_draftFollows]).
@@ -1474,17 +1588,19 @@ class _MzSliverTableState extends State<MzSliverTable>
   // - Screen state a controller's subclass keeps on rows follows them
   //   ([MzTableController.didChangeRows]), whoever holds the controller.
   //
-  // Nothing is reported: the app made the change (rule 5), as
-  // `SliverReorderableList` reports no end for the drag it cancels.
-  void _screenStateFollows({required bool rows, required bool columns}) {
+  // Nothing is reported: the app made the change (rule 5). Only a drag the
+  // app heard start is told over ([MzDragReport]).
+  void _screenStateFollows({required bool rows, MzColumnPlan? was}) {
     assert(
       !rows || mzDebugCheckRowKeys(widget.delegate, _followsData(widget)),
       'a table whose features follow data has row keys',
     );
     final ctrl = controller;
     final own = widget.controller == null;
-    if (columns && own) {
-      final plan = columnPlan;
+    final plan = columnPlan;
+    final cursor = ctrl.cursor;
+    if (rows || was != null) rangesFollow(columnsWidth, rows: rows, was: was);
+    if (was != null && own) {
       ctrl.dropFilterDrafts((id) => plan.columnById(id) != null);
     }
     // An unkeyed row is its index, as `ListView` keeps state by index:
@@ -1495,68 +1611,69 @@ class _MzSliverTableState extends State<MzSliverTable>
     ctrl.didChangeRows(rowGone);
     final counted = _rowCount != (_rowCount = widget.delegate.rowCount);
     if (gestures.fillDragSource case final source?) {
-      final count = widget.delegate.rowCount;
-      final leaves = columnPlan.leavesById;
       if (widget.editing?.onFill == null ||
-          count == 0 ||
-          source.rows.$2 >= count ||
+          source.rows.$2 >= _rowCount ||
           !rowEnabledAt(source.rows.$1) ||
-          !leaves.containsKey(source.anchorColumn) ||
-          !leaves.containsKey(source.focusColumn)) {
+          plan.leavesById[source.anchorColumn] == null ||
+          plan.leavesById[source.focusColumn] == null) {
         if (!gestures.cancelFillDrag(silent: true)) {
           gestures.rowPressDragEnd(null, silent: true);
         }
       } else {
-        gestures.clampFillDragTo(count, silent: true);
+        gestures.clampFillDragTo(_rowCount, silent: true);
       }
     }
-    final at = ctrl.cursor.value;
+    final at = cursor.value;
+    if (at == null || (cursor.of ?? this) != this) return;
     // A keyed cursor whose key is gone ends, as a keyed child's state goes
     // with its key (A9-2): on the row that takes its place
     // (`MzTableNavigation.handsFocusOn`), else nowhere, telling no one
     // (the rows read it as they build); its edit's draft goes (A2). The
     // app's open edit stays for the app, which holds its draft.
-    if (at != null &&
-        at.rowKey != null &&
+    if (at.rowKey != null &&
         (own || !at.active) &&
         rowOf(MzScreenPointer.cursor(at)) == null) {
       final to = (widget.navigation?.handsFocusOn ?? false)
           ? mzStandInRow(at.row, widget.delegate)
           : null;
-      ctrl.cursor.correct(
-        to,
-        rowKey: to == null ? null : widget.delegate.rowKey(to),
-      );
+      cursor.handOn(to, rowKey: to == null ? null : delegate.rowKey(to));
       if (at.active) ctrl.existingDraft?.clear();
       return;
     }
     final cell = ctrl.existingDraft?.cell;
-    if (cell == null || at == null || !at.active) return;
-    bool columnGone() =>
-        widget.editing == null ||
-        !columnPlan.leaves.any(
-          (c) =>
-              c.id == cell.column &&
-              MzTableKeysState.takesKeys(c) &&
-              (widget.editing!.editorFor?.call(c) ?? c.editor) != null,
-        );
+    if (cell == null || !at.active) return;
+    bool columnGone() => switch (plan.leavesById[cell.column]) {
+      final column? when MzTableKeysState.takesKeys(column) =>
+        MzTableEditScope.editorOf(widget.editing, column) == null,
+      _ => true,
+    };
     if ((cell.rowKey == null && (counted || rowGone(cell))) ||
         (own && (columnGone() || rowGone(cell)))) {
-      ctrl.cursor.correct(at.row, rowKey: at.rowKey);
+      cursor.correct(at.row, rowKey: at.rowKey);
       ctrl.existingDraft?.clear();
     }
   }
 
-  void _inDraftBuild(MzEditDraft? d, VoidCallback fn) {
-    if (d == null) return fn();
-    final prev = d.inBuild;
-    d.inBuild = true;
-    try {
-      fn();
-    } finally {
-      d.inBuild = prev;
+  @override
+  List<Object>? get columnOrder => switch (columnsWidth) {
+    final width? => columnPlan.columnOrderAt(width),
+    null => null,
+  };
+
+  @override
+  void rangesFollow(double? width, {required bool rows, MzColumnPlan? was}) {
+    final (ranges, at) = (controller.existingRange, controller.cursor);
+    if (ranges?.follow(this, at, rows: rows, width: width, was: was) ?? false) {
+      _markChanged();
     }
   }
+
+  @override
+  Iterable<(int, List<Object>)> selectedCells(MzTableDelegate? rows) =>
+      _keys.currentState?.selectedCells(rows) ?? const [];
+
+  void _inDraftBuild(MzEditDraft? d, VoidCallback fn) =>
+      d == null ? fn() : d.whileBuilding(fn);
 
   // The draft's one owner: the edit's draft goes whenever the cursor is
   // not active, whoever made it so (the user's Enter or Escape,
@@ -1568,6 +1685,13 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (!(controller.cursor.value?.active ?? false)) {
       controller.existingDraft?.clear();
     }
+  }
+
+  // The row that edits holds other values: rows merge by these
+  // (`MzColumn.spanRows`), as they do by those the app stages.
+  void _heldChanged() {
+    final inBuild = controller.existingDraft?.inBuild ?? false;
+    if (columnPlan.spansRows && !inBuild) setState(() {});
   }
 
   void _syncControllerListeners({bool active = true}) {
@@ -1585,10 +1709,14 @@ class _MzSliverTableState extends State<MzSliverTable>
       _editingBound = wantEdit;
       if (wantEdit) {
         ctrl.cursor.addListener(editMoved);
-        ctrl.draft.addListener(editMoved);
+        ctrl.draft
+          ..addListener(editMoved)
+          ..reported.addListener(_heldChanged);
       } else {
         ctrl.cursor.removeListener(editMoved);
-        ctrl.existingDraft?.removeListener(editMoved);
+        ctrl.existingDraft
+          ?..removeListener(editMoved)
+          ..reported.removeListener(_heldChanged);
       }
     }
   }
@@ -1651,9 +1779,11 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   void dispose() {
     _rowOf = null;
+    _sectionDecorationMemo = null;
+    _sectionSpacingMemo = null;
     _setDelegateListening(widget.delegate, add: false);
     PaintingBinding.instance.systemFonts.removeListener(_clearText);
-    _syncHardwareKey(active: false);
+    _escape.stop();
     WidgetsBinding.instance.removeObserver(this);
     gestures.fillPreview.removeListener(_markChanged);
     gestures.dispose();
@@ -1684,8 +1814,14 @@ class _MzSliverTableState extends State<MzSliverTable>
   void didHaveMemoryPressure() => textCache.clear();
 
   // The system's fonts changed: the laid-out texts are stale (the rows
-  // lay out again on their own, `RelayoutWhenSystemFontsChangeMixin`).
-  void _clearText() => textCache.clear();
+  // lay out again on their own, `RelayoutWhenSystemFontsChangeMixin`). Also
+  // invalidate cached `fit` width samples so auto-fit columns resize cleanly.
+  void _clearText() {
+    textCache.clear();
+    if (invalidateFitWidths() && mounted) {
+      setState(resolveColumnPlan);
+    }
+  }
 
   void _setDelegateListening(MzTableDelegate delegate, {required bool add}) {
     if (delegate case final Listenable l) {
@@ -1700,27 +1836,16 @@ class _MzSliverTableState extends State<MzSliverTable>
     generation++;
     _rowOf = null;
     if (widget.delegate.rowCount == 0 && _rowCount > 0) textCache.clear();
+    textCache.treeGuides?.invalidate();
     resolveColumnPlan();
     _inDraftBuild(
       _controller?.existingDraft,
-      () => _screenStateFollows(rows: true, columns: false),
+      () => _screenStateFollows(rows: true),
     );
-    final guides = _resolvedTreeGuides(theme);
-    if (_guideHover case final gh?) {
-      if (gh.index case final hi? when hi >= widget.delegate.rowCount) {
-        if (gh.setHover(null, null)) {
-          guides?.onGuideHover?.call(null, null);
-        }
-      } else {
-        gh.span = _computeGuideSpan(guides, gh.index, gh.level);
-      }
-    }
-    _syncGuideGlow(guides, rescan: true);
+    _syncGuidesAfterRowChange();
   });
 
-  // ---- Derived values (R12) ------------------------------------------------
-
-  // ---- Pointer input (§2.6, MzRowGestureBuilder) -------------------------
+  // ---- Pointer input (MzRowGestureBuilder) -------------------------------
 
   /// The rows' pointer input, over this State, as `TextField` holds its
   /// `TextSelectionGestureDetectorBuilder`.
@@ -1743,20 +1868,21 @@ class _MzSliverTableState extends State<MzSliverTable>
     widget.mergedCells,
     widget.delegate,
     columnPlan,
-    pending: widget.editing?.pending,
+    editing: widget.editing,
+    draft: controller.existingDraft,
     expandedDetails: widget.rowDetails?.expanded,
   );
 
   // ---- The list's slots ----------------------------------------------------
 
-  // ---- Column resizing and moves (§2.11, §2.12: the sessions) ----------
+  // ---- Column resizing and moves -----------------------------------------
 
   @override
   MzSliverState? get rowList => _sliverKey.currentState;
 
   @override
   bool rowEnabledAt(int index) =>
-      MzRowSelectionInput.enabledAt(widget.style, index);
+      MzRowSelectionInput.enabledAt(widget.delegate, widget.style, index);
 
   @override
   MzCellCursor get rowCursor => controller.cursor;
@@ -1765,12 +1891,11 @@ class _MzSliverTableState extends State<MzSliverTable>
   FocusNode get rowFocusNode => focusNode;
 
   @override
-  double? get columnsWidth {
-    final sliver = (tableNodeKey.currentContext as Element?)?.renderObject;
-    return sliver is RenderSliver && sliver.attached
-        ? sliver.constraints.crossAxisExtent
-        : null;
-  }
+  double? get columnsWidth =>
+      switch ((tableNodeKey.currentContext as Element?)?.renderObject) {
+        RenderMzTableNode(attached: true, :final columnsWidth) => columnsWidth,
+        _ => null,
+      };
 
   bool get _keysBusy =>
       (keys.currentState?.menuHoldsFocus ?? false) ||
@@ -1779,9 +1904,30 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   bool get rowKeysBusy => _keysBusy;
 
+  // Whether Alt+Left and Alt+Right resize a column of a table without
+  // navigation, which then takes the keyboard for them alone.
+  bool get _resizesByKey =>
+      widget.navigation == null &&
+      columnPlan.leaves.any(widget.columnResizing?.resizes ?? (_) => false);
+
+  Object? _resizeColumn;
+
   @override
-  Object? get cursorColumn =>
-      _keysBusy ? null : _controller?.cursor.value?.column;
+  void selectResizeColumn(Object columnId) => _resizeColumn = columnId;
+
+  @override
+  Object? get cursorColumn {
+    if (_keysBusy) return null;
+    if (_controller?.cursor.value?.column case final id?) return id;
+    if (!_resizesByKey) return null;
+    // The column whose header was pressed, wherever it is now, or the first
+    // that resizes while that one does not.
+    final resizes = widget.columnResizing!.resizes;
+    final pressed = columnPlan.leavesById[_resizeColumn];
+    return pressed != null && resizes(pressed)
+        ? _resizeColumn
+        : columnPlan.leaves.firstWhere(resizes).id;
+  }
 
   int _columnActionsMask = 0;
   Map<Type, Action<Intent>> _columnActionsMap = const {};
@@ -1832,9 +1978,11 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (off == _browserMenuOff) return;
     _browserMenuOff = off;
     if (off) {
-      if (_browserMenuOffCount++ == 0) BrowserContextMenu.disableContextMenu();
+      if (_browserMenuOffCount++ == 0) {
+        unawaited(BrowserContextMenu.disableContextMenu());
+      }
     } else if (--_browserMenuOffCount == 0) {
-      BrowserContextMenu.enableContextMenu();
+      unawaited(BrowserContextMenu.enableContextMenu());
     }
   }
 
@@ -1843,15 +1991,15 @@ class _MzSliverTableState extends State<MzSliverTable>
   /// ([_focusOutline]).
   @override
   bool tableFocused() =>
-      widget.navigation != null &&
-      focusNode.hasPrimaryFocus &&
-      _controller?.cursor.value == null;
+      focusNode.hasPrimaryFocus && _controller?.cursor.value == null;
 
   // While the table holds the keyboard with no cell focused yet (Tab came
   // in), its outline over the rows in view shows where the keyboard is,
   // until the first key places the cursor (WCAG 2.4.7), as the 1.x table's.
   Widget? _focusOutline(BorderSide? ring) {
-    if (widget.navigation == null || ring == null) return null;
+    if ((widget.navigation == null && !_resizesByKey) || ring == null) {
+      return null;
+    }
     final outline = BoxDecoration(border: Border.fromBorderSide(ring));
     return IgnorePointer(
       child: ListenableBuilder(
@@ -1870,9 +2018,10 @@ class _MzSliverTableState extends State<MzSliverTable>
       isStrip(id) && (!run || openStrip(id));
 
   // The [MzSliverTable.emptyBuilder] view after the header, as the
-  // table's one row (a row node of one cell, §2.17), with the footer slot's
+  // table's one row (a row node of one cell), with the footer slot's
   // rows under it, filling the rest of the viewport as a
-  // [SliverFillRemaining] ([MzSliverTable.emptyHasScrollBody]).
+  // [SliverFillRemaining] ([MzSliverTable.emptyHasScrollBody]), or not
+  // ([MzSliverTable.emptyFillsViewport]).
   Widget _emptyView(WidgetBuilder empty) {
     final Widget view = Semantics(
       role: .row,
@@ -1889,27 +2038,7 @@ class _MzSliverTableState extends State<MzSliverTable>
         final rows = trailingRows(context, 0);
         if (rows.isEmpty) return view;
         final footer = pinnedSlot(MzTableTokens.of(context), rows);
-        // SliverFillRemaining(hasScrollBody: true) forces exact remaining
-        // height onto its child: when the viewport is shorter than the
-        // trailing footer/scrollbar slot, clip the footer cleanly instead
-        // of letting Column overflow.
-        if (bounded && widget.emptyHasScrollBody) {
-          return LayoutBuilder(
-            builder: (_, box) => Column(
-              crossAxisAlignment: .stretch,
-              children: [
-                Expanded(child: view),
-                ClipRect(
-                  child: _MzBoundedSlot(
-                    maxHeight: box.maxHeight,
-                    child: footer,
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-        return Column(
+        Widget body(Widget footer) => Column(
           mainAxisSize: bounded ? .max : .min,
           crossAxisAlignment: .stretch,
           children: [
@@ -1917,11 +2046,24 @@ class _MzSliverTableState extends State<MzSliverTable>
             footer,
           ],
         );
+        // SliverFillRemaining(hasScrollBody: true) forces exact remaining
+        // height onto its child: when the viewport is shorter than the
+        // trailing footer/scrollbar slot, clip the footer cleanly instead
+        // of letting Column overflow.
+        if (!bounded || !widget.emptyHasScrollBody) return body(footer);
+        return LayoutBuilder(
+          builder: (_, box) => body(
+            ClipRect(
+              child: _MzBoundedSlot(maxHeight: box.maxHeight, child: footer),
+            ),
+          ),
+        );
       },
     );
     return SliverLayoutBuilder(
       builder: (context, constraints) =>
-          constraints.viewportMainAxisExtent.isFinite
+          widget.emptyFillsViewport &&
+              constraints.viewportMainAxisExtent.isFinite
           ? SliverFillRemaining(
               hasScrollBody: widget.emptyHasScrollBody,
               child: buildBody(bounded: true),
@@ -1963,6 +2105,38 @@ class _MzSliverTableState extends State<MzSliverTable>
     itemExtentBuilder: widget.itemExtentBuilder,
   );
 
+  (MzGroupDecorationBuilder, TextDirection, MzSectionDecoration)?
+  _sectionDecorationMemo;
+  (MzGroupSpacingBuilder, MzSectionSpacing)? _sectionSpacingMemo;
+
+  MzSectionDecoration? _sectionDecorationFor(TextDirection textDirection) {
+    final d = widget.grouping?.decoration;
+    if (d == null) return _sectionDecorationMemo = null;
+    if (_sectionDecorationMemo case (final prev, final dir, final built)
+        when prev == d && dir == textDirection) {
+      return built;
+    }
+    final built = MzSectionDecoration.builder(
+      (s) => groupSectionOf(s, d, textDirection),
+    );
+    _sectionDecorationMemo = (d, textDirection, built);
+    return built;
+  }
+
+  MzSectionSpacing? _sectionSpacingFor() {
+    final sp = widget.grouping?.spacing;
+    if (sp == null) return _sectionSpacingMemo = null;
+    if (_sectionSpacingMemo case (final prev, final built) when prev == sp) {
+      return built;
+    }
+    final built = MzSectionSpacing.builder((s) {
+      final g = groupOfSlot(s.headerIndex);
+      return g == null ? null : sp(g);
+    });
+    _sectionSpacingMemo = (sp, built);
+    return built;
+  }
+
   @override
   Widget build(BuildContext context) {
     final delegate = widget.delegate;
@@ -1977,19 +2151,8 @@ class _MzSliverTableState extends State<MzSliverTable>
       ),
       reorder: rowReorderConfig,
       pinning: widget.grouping?.pinning ?? const MzSliverPinning(),
-      sectionDecoration: switch (widget.grouping?.decoration) {
-        final d? => MzSectionDecoration.builder(
-          (s) => groupSectionOf(s, d, textDirection),
-        ),
-        null => null,
-      },
-      sectionSpacing: switch (widget.grouping?.spacing) {
-        final sp? => MzSectionSpacing.builder((s) {
-          final g = groupOfSlot(s.headerIndex);
-          return g == null ? null : sp(g);
-        }),
-        null => null,
-      },
+      sectionDecoration: _sectionDecorationFor(textDirection),
+      sectionSpacing: _sectionSpacingFor(),
       // One Tab stop where the table is one (MzTableTabStop).
       focus: widget.navigation != null || showsFilterRow
           ? _oneTabStop
@@ -2000,14 +2163,19 @@ class _MzSliverTableState extends State<MzSliverTable>
           chunkedMountBudget: pacing?.chunkedMountBudget,
           mountTimeBudget: pacing?.mountTimeBudget,
           progressiveMounting: pacing?.progressiveMounting ?? false,
-          progressiveJumps: pacing?.progressiveJumps ?? false,
+          progressiveJumps: pacing?.progressiveJumps ?? true,
           mountBudgetIncludesLayout: pacing?.mountBudgetIncludesLayout ?? true,
           placeholderBuilder: pacing?.placeholderBuilder,
-          firstLayoutFrames: MzSliverTable.mountFrames,
+          skeleton: pacing?.skeleton,
+          firstLayoutFrames:
+              pacing?.firstLayoutFrames ?? MzSliverTable.mountFrames,
         ),
       },
       // The rows' nodes are the table's children (MzTableNode).
       addSemanticIndexes: false,
+      // Prevent any ancestor MzSliverSemantics from injecting a node between
+      // RenderMzTableNode (role: table) and its RenderMzTableRow children.
+      semantics: MzSliverSemanticsResolver.disabled,
     );
     if (widget.emptyBuilder case final empty? when showsEmpty) {
       sliver = SliverMainAxisGroup(slivers: [sliver, _emptyView(empty)]);
@@ -2030,12 +2198,17 @@ class _MzSliverTableState extends State<MzSliverTable>
       );
     }
     final hasMarks = widget.navigation != null || widget.selection != null;
+    assert(
+      widget.selection?.cells == null || !widget.selection!.cells!.selectsRows,
+      'MzTableSelection.rows.cells must be a cell or column selection, '
+      'not another row selection.',
+    );
     final words = MzTableLocalizations.of(context);
     // The table's and its rows' position words: the strings', with the
     // header's set ones (`MzTableHeader.semanticsLabels`).
-    final rowWords = words.semanticsLabels.merge(
-      widget.header?.semanticsLabels,
-    );
+    final rowWords = words.semanticsLabels
+        .merge(widget.semanticsLabels)
+        .merge(widget.header?.semanticsLabels);
     // The table takes keys (and its keys' widget is there) only with a
     // setting that needs them, as before the overlay holds their box.
     final hasKeys =
@@ -2043,8 +2216,34 @@ class _MzSliverTableState extends State<MzSliverTable>
         widget.contextMenuBuilder != null ||
         widget.columnMenu != null ||
         widget.editing != null ||
+        widget.columnResizing != null ||
         showsFilterRow;
     final rowStamp = generation;
+    final parentSemantics = MzTableSemantics.maybeOf(context);
+    final effectiveSemantics = MzTableSemanticsResolver.merge(
+      parentSemantics,
+      widget.semantics,
+    );
+    final effectiveScopeId =
+        widget.semanticsId ?? MzTableSemantics.scopeIdOf(context);
+    final activeSemantics =
+        effectiveSemantics == null || effectiveSemantics.isDisabled
+        ? null
+        : effectiveSemantics;
+    ({Object? groupKey, int depth}) Function(int index)? rowSemanticsMeta;
+    if (activeSemantics != null &&
+        (widget.grouping != null || widget.tree != null)) {
+      final MzSliverTable(:delegate, :grouping, :tree) = widget;
+      rowSemanticsMeta = (index) {
+        // Rows laid out before the data got shorter ask once more.
+        if (index >= delegate.rowCount) return (groupKey: null, depth: 0);
+        final groupRow = grouping == null ? null : delegate.groupRowOf(index);
+        return (
+          groupKey: groupRow == null ? null : delegate.groupAt(groupRow)?.key,
+          depth: tree == null ? 0 : (delegate.treeAt(index)?.depth ?? 0),
+        );
+      };
+    }
     Widget overlay(BuildContext context, Widget? keys) => tableNode(
       context,
       keys,
@@ -2052,6 +2251,9 @@ class _MzSliverTableState extends State<MzSliverTable>
       rowWords: rowWords,
       leadRows: slotShape.lead,
       rowSpanStamp: rowStamp,
+      semantics: activeSemantics,
+      semanticsId: effectiveScopeId,
+      rowSemanticsMeta: rowSemanticsMeta,
     );
     // The tokens, resolved once here and provided to every row and cell
     // (one inherited read each), as `Theme` provides `ThemeData.fallback`
@@ -2081,7 +2283,7 @@ class _MzSliverTableState extends State<MzSliverTable>
                 selection: widget.selection,
                 rowSelection: rowSel,
                 focusOutline: _focusOutline(cells.focusedBorder),
-                onDismissTip: dismissTip,
+                onTip: (next) => gestures.tell(tip, next),
                 clipboard: widget.clipboard,
                 editing: widget.editing,
                 filterRow: showsFilterRow,
@@ -2089,6 +2291,7 @@ class _MzSliverTableState extends State<MzSliverTable>
                 contextMenuBuilder: widget.contextMenuBuilder,
                 contextMenuAnimationStyle: widget.contextMenuAnimationStyle,
                 columnMenu: cm,
+                columnResizing: _resizesByKey,
                 onColumnMenuKey: cm ? openColumnMenuByKey : null,
                 columnDialog: cm ? buildColumnDialog : null,
                 swiping: widget.rowSwiping,
@@ -2122,20 +2325,24 @@ class _MzSliverTableState extends State<MzSliverTable>
       treeGuides?.activeIndex,
       treeGuides?.activeLevel,
     );
+    final hasGuideGlow =
+        _guideGlow != null &&
+        treeGuides?.highlight != null &&
+        treeGuides!.highlight!.duration > Duration.zero;
     syncCellSaving();
-    return MzTableTheme(
+    final Widget scopedTable = MzTableTheme(
       data: scopedTheme,
       child: MzTableLocalizations.scope(
         context,
         child: MzTableScope(
           treeGuides: treeGuides,
           treeGuideHover: _guideHover,
-          treeGuideGlow: _guideGlow,
+          treeGuideGlow: hasGuideGlow ? _guideGlow : null,
           activeGuideSpan: activeGuideSpan,
-          onConditionalGuideGlow: _guideGlow != null
+          onConditionalGuideGlow: hasGuideGlow
               ? _onConditionalGuideGlowSeen
               : null,
-          isSuppressingGuideGlowTick: _guideGlow != null
+          isSuppressingGuideGlowTick: hasGuideGlow
               ? _isSuppressingGuideGlowTick
               : null,
           cursorMarks: hasMarks
@@ -2195,6 +2402,7 @@ class _MzSliverTableState extends State<MzSliverTable>
                   input: rowSel,
                   selection: widget.selection,
                   rows: delegate,
+                  stamp: rowStamp,
                   style: widget.style,
                   theme: theme,
                   child: actionsChild,
@@ -2202,6 +2410,16 @@ class _MzSliverTableState extends State<MzSliverTable>
         ),
       ),
     );
+    // Keep MzTableSemantics fixed in the widget tree so toggling widget-level
+    // semantics never remounts rows, and routes opened from inside the table
+    // automatically capture the effective merged resolver and scopeId.
+    return effectiveSemantics != null || effectiveScopeId != null
+        ? MzTableSemantics(
+            resolver: effectiveSemantics ?? MzTableSemanticsResolver.disabled,
+            scopeId: effectiveScopeId,
+            child: scopedTable,
+          )
+        : MzTableSemantics.empty(child: scopedTable);
   }
 }
 

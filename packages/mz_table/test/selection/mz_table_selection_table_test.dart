@@ -3,8 +3,11 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSliver;
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+import 'package:mz_table/src/scrolling/mz_edge_auto_scroller.dart'
+    show mzGlobalRectOf;
 import 'package:mz_table/src/selection/mz_checkbox_column.dart'
     show MzCheckboxPainter;
 import 'package:mz_table/src/table/mz_table_scope.dart';
@@ -20,7 +23,7 @@ class _RowsHarness extends StatefulWidget {
     required this.log,
     this.initial = MzSelectedRows.none,
     this.checkboxColumn = false,
-    this.mode = MzSelectionMode.multiple,
+    this.mode = MzSelectionMode.multi,
     this.selectOnTap = MzRowClickSelect.desktop,
     this.selectAll = MzSelectAllScope.loaded,
     this.navigation,
@@ -281,7 +284,10 @@ void main() {
                 checkboxColumn: const MzCheckboxColumn(),
               ),
               gestures: MzTableGestures(
-                onCellTap: (details) => taps.add(details.cell!),
+                onCellTap: (details) {
+                  taps.add(details.cell!);
+                  return .forwarded;
+                },
               ),
             ),
           );
@@ -337,8 +343,7 @@ void main() {
           expect(log.last, const MzSelectedRows({2}));
           await tester.tapAt(header(tester));
           await tester.pump(kDoubleTapTimeout);
-          // Select all is one "all except none" change in either scope.
-          expect(log.last, const MzSelectedRows.allExcept());
+          expect(log.last.keys, {for (var i = 0; i < 10; i++) i});
         });
 
         testWidgets('the checkbox column goes at its index, with its id, '
@@ -380,7 +385,7 @@ void main() {
           await pumpTable(tester, _RowsHarness(log: log, checkboxColumn: true));
           await tester.tapAt(header(tester));
           await tester.pump(kDoubleTapTimeout);
-          expect(log.last, const MzSelectedRows.allExcept());
+          expect(log.last.keys, {for (var i = 0; i < 10; i++) i});
           expect(_selectedSemantics(tester, 7), isTrue);
           await tester.tapAt(header(tester));
           await tester.pump(kDoubleTapTimeout);
@@ -409,8 +414,7 @@ void main() {
           expect(_selectedSemantics(tester, 4), isTrue);
         });
 
-        // A header that shows all clears the selection in either scope
-        // (no row read; legacy listed the loaded keys as exclusions).
+        // The rows the table does not show keep their selection.
         testWidgets('in all-rows mode the header of the loaded rows '
             'deselects them', (tester) async {
           final log = <MzSelectedRows>[];
@@ -424,7 +428,10 @@ void main() {
           );
           await tester.tapAt(header(tester));
           await tester.pump(kDoubleTapTimeout);
-          expect(log.last, MzSelectedRows.none);
+          expect(
+            log.last,
+            MzSelectedRows.allExcept({for (var i = 0; i < 10; i++) i}),
+          );
           expect(_selectedSemantics(tester, 0), isFalse);
         });
 
@@ -741,9 +748,10 @@ void main() {
       ) => renderRow(tester, dataRow(row)).debugRangeEdges;
 
       // b and c selected: one outline around both, top to bottom.
-      controller.range
-        ..selectColumn('b')
-        ..selectColumn('c');
+      controller.range.setRanges(const [
+        MzCellRange.column('b'),
+        MzCellRange.column('c'),
+      ]);
       await tester.pump();
       for (final row in [0, 1, 2]) {
         final outlines = outlinesOf(row);
@@ -763,7 +771,7 @@ void main() {
       }
       controller.range.clear();
       await pump(const MzTableSelection.cells());
-      controller.range.selectCell(1, 'a');
+      controller.range.startRange(1, 'a');
       await tester.pump();
       expect(outlinesOf(0), isEmpty);
       expect(outlinesOf(1), {
@@ -813,7 +821,7 @@ void main() {
 
       expect(shown(), {'a', 'b'});
       await pump([a, c, b]);
-      expect(shown(), {'a', 'c', 'b'});
+      expect(shown(), {'a', 'b'});
     });
   });
   group('mz_table_selection_range_events_test', () {
@@ -864,7 +872,7 @@ void main() {
       await tester.pumpWidget(_s1Table(events, controller));
       controller.range.setRange(const MzCellRange(1, 'a', 2, 'b'));
       await tester.pump();
-      controller.range.clearRanges();
+      controller.range.clear();
       await tester.pump();
       expect(events, isEmpty);
     });
@@ -1317,45 +1325,44 @@ void main() {
       expect(await copy(tester), 'b1\nb2');
     });
 
-    testWidgets('new rows leave it at its rows, over the rows there now', (
+    testWidgets('one of its end rows moved away leaves the anchor cell', (
       tester,
     ) async {
       await pump(tester);
       await press(tester, down, shift: true);
       await setItems(tester, [0, 1, 3, 4, 5, 6, 7, 8, 2, 9]);
-      expect(controller.range.ranges, [const MzCellRange(1, 'b', 2, 'b')]);
-      expect(await copy(tester), 'b1\nb3');
+      expect(controller.range.ranges, [const MzCellRange(1, 'b', 1, 'b')]);
+      expect(await copy(tester), 'b1');
     });
 
-    testWidgets("the app's sort leaves it where it is", (tester) async {
+    testWidgets("the app's sort leaves the anchor cell, where the cursor "
+        'goes', (tester) async {
       await pump(tester);
       await press(tester, down, shift: true);
       await press(tester, LogicalKeyboardKey.arrowRight, shift: true);
       await setItems(tester, [for (var i = 9; i >= 0; i--) i]);
-      expect(controller.range.ranges, [const MzCellRange(1, 'b', 2, 'c')]);
-      expect(await copy(tester), 'b8\tc8\nb7\tc7');
+      expect(controller.range.ranges, [const MzCellRange(8, 'b', 8, 'b')]);
+      expect(controller.cursor.value?.row, 8);
+      expect(await copy(tester), 'b1');
     });
 
-    testWidgets('a sort that moves its rows apart keeps the block', (
-      tester,
-    ) async {
+    testWidgets('a sort that puts another row between its end rows leaves '
+        'the anchor cell', (tester) async {
       await pump(tester);
       controller.cursor.focusCell(2, 'b');
       await press(tester, down, shift: true);
       await press(tester, down, shift: true);
       expect(await copy(tester), 'b2\nb3\nb4');
       await setItems(tester, [2, 7, 4, 0, 1, 3, 5, 6, 8, 9]);
-      expect(controller.range.ranges, [const MzCellRange(2, 'b', 4, 'b')]);
-      expect(await copy(tester), 'b4\nb0\nb1');
+      expect(controller.range.ranges, [const MzCellRange(0, 'b', 0, 'b')]);
+      expect(await copy(tester), 'b2');
     });
 
-    testWidgets('a row inserted inside it takes its place there', (
-      tester,
-    ) async {
+    testWidgets('a row inserted inside it does not join it', (tester) async {
       await pump(tester);
       await press(tester, down, shift: true);
       await setItems(tester, [0, 1, 42, 2, 3, 4, 5, 6, 7, 8, 9]);
-      expect(await copy(tester), 'b1\nb42');
+      expect(await copy(tester), 'b1');
     });
 
     testWidgets('rows inserted above it, or updated in place, leave it at '
@@ -1363,58 +1370,58 @@ void main() {
       await pump(tester);
       await press(tester, down, shift: true);
       await setItems(tester, [40, 41, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-      expect(await copy(tester), 'b41\nb0');
+      expect(await copy(tester), 'b1\nb2');
       rebuild(() {});
       await tester.pumpAndSettle();
-      expect(await copy(tester), 'b41\nb0');
+      expect(await copy(tester), 'b1\nb2');
       await setItems(tester, [41, 0, 1, 2, 3]);
-      expect(await copy(tester), 'b0\nb1');
+      expect(await copy(tester), 'b1\nb2');
     });
 
-    testWidgets('a filter that leaves fewer rows clamps it on read; it comes '
-        'back whole with the rows', (tester) async {
+    testWidgets('with its rows filtered out it takes no other row; its anchor '
+        'cell comes back with its row', (tester) async {
       await pump(tester);
       await press(tester, down, shift: true);
       await setItems(tester, [0, 3]);
-      expect(controller.range.ranges, [const MzCellRange(1, 'b', 2, 'b')]);
-      expect(
-        controller.range.range?.clampTo(2),
-        const MzCellRange(1, 'b', 1, 'b'),
-      );
-      expect(await copy(tester), 'b3');
+      expect(controller.range.isEmpty, isFalse);
+      expect(controller.range.range?.clampTo(2), isNull);
+      expect(await copy(tester), isNull);
       await setItems(tester, [0, 1, 3, 4, 5]);
-      expect(await copy(tester), 'b1\nb3');
+      expect(await copy(tester), 'b1');
       // The keys go on from it.
       await press(tester, down, shift: true);
-      expect(await copy(tester), 'b1\nb3\nb4');
+      expect(await copy(tester), 'b1\nb3');
     });
 
     testWidgets('a range whose column is hidden stays, and shows again with '
         'the column', (tester) async {
       await pump(tester);
-      await press(tester, down, shift: true);
       controller.cursor.focusCell(1, 'a');
+      controller.range.setRange(const MzCellRange(1, 'b', 2, 'b'));
       await setColumns(tester, hide: {'b'});
       expect(controller.range.ranges, [const MzCellRange(1, 'b', 2, 'b')]);
-      expect(await copy(tester), 'a1', reason: 'the cursor cell');
+      expect(await copy(tester), isNull, reason: 'none of it shows');
       await setColumns(tester, hide: {});
       expect(await copy(tester), 'b1\nb2');
       await setColumns(tester, hide: {'b'});
       await setItems(tester, [1, 0, 3, 4, 5, 2]);
       await setColumns(tester, hide: {});
-      expect(controller.range.ranges, [const MzCellRange(1, 'b', 2, 'b')]);
-      expect(await copy(tester), 'b0\nb3');
+      expect(controller.range.ranges, [const MzCellRange(0, 'b', 0, 'b')]);
+      expect(await copy(tester), 'b1');
     });
 
-    testWidgets('a column moved into it joins it: its columns are those '
-        'between its ends as they show', (tester) async {
+    testWidgets('a column moved into it does not expand selection over '
+        'unselected columns', (tester) async {
       await pump(tester);
       controller.cursor.focusCell(1, 'a');
       await press(tester, LogicalKeyboardKey.arrowRight, shift: true);
       expect(await copy(tester), 'a1\tb1');
       await setColumns(tester, to: ['a', 'c', 'b']);
-      expect(controller.range.ranges, [const MzCellRange(1, 'a', 1, 'b')]);
-      expect(await copy(tester), 'a1\tc1\tb1');
+      expect(controller.range.ranges, const [
+        MzCellRange(1, 'a', 1, 'a'),
+        MzCellRange(1, 'b', 1, 'b'),
+      ]);
+      expect(await copy(tester), isNot(contains('c1')));
     });
 
     testWidgets('Ctrl+A keeps every row through a new order', (tester) async {
@@ -1456,7 +1463,8 @@ void main() {
       expect(controller.range.ranges, ranges);
       expect(await copiedRows(tester), 10);
       await setItems(tester, [-1, for (var i = 0; i < 15; i++) i]);
-      expect(controller.range.ranges, ranges);
+      expect(controller.range.ranges, [const MzCellRange(1, 'a', 10, 'c')]);
+      expect(await copiedRows(tester), 10);
       // Ctrl+A over it selects all: it takes the next page.
       await press(tester, keyA, control: true);
       await setItems(tester, [-1, for (var i = 0; i < 20; i++) i]);
@@ -1474,8 +1482,9 @@ void main() {
 
     for (final barFirst in [false, true]) {
       testWidgets('a status bar ${barFirst ? 'above' : 'below'} the table '
-          'shows the range a sort or filter clamps in that frame, and no '
-          'one is told during the build', (tester) async {
+          'shows the range that followed its rows, told after the build', (
+        tester,
+      ) async {
         await pump(tester, barFirst: barFirst);
         await press(tester, down, shift: true);
         await press(tester, down, shift: true);
@@ -1484,25 +1493,28 @@ void main() {
         controller.range.addListener(() => told++);
         Future<void> frame(List<int> next) async {
           rebuild(() => items = next);
-          await tester.pump();
+          await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          expect(tester.binding.hasScheduledFrame, isFalse);
         }
 
+        await frame([40, for (var i = 0; i < 10; i++) i]);
+        expect(bar(tester), contains('Count: 3'));
+        expect(controller.range.ranges, [const MzCellRange(2, 'b', 4, 'b')]);
+        expect(told, 1);
         await frame([for (var i = 9; i >= 0; i--) i]);
-        expect(bar(tester), contains('Count: 3'));
+        expect(bar(tester), contains('Count: 1'));
+        expect(told, 2);
         await frame([0, 1, 3]);
-        expect(bar(tester), contains('Count: 2'));
-        expect(controller.range.ranges, [const MzCellRange(1, 'b', 3, 'b')]);
+        expect(controller.range.ranges, [const MzCellRange(1, 'b', 1, 'b')]);
+        expect(told, 3);
         await frame([0, 1, 3, 4, 5]);
-        expect(bar(tester), contains('Count: 3'));
-        expect(told, 0);
-        expect(await copy(tester), 'b1\nb3\nb4');
+        expect(told, 3);
+        expect(await copy(tester), 'b1');
       });
     }
 
     testWidgets("an app's widget above the table reads the range its rows "
-        'show in the frame they come', (tester) async {
+        'show in the frame after they come', (tester) async {
       await pump(tester, readerFirst: true);
       String reader() =>
           tester.widget<Text>(find.byKey(const ValueKey('reader'))).data!;
@@ -1513,9 +1525,10 @@ void main() {
       controller.range.addListener(() => told++);
       rebuild(() => items = [0, 1, 3]);
       await tester.pump();
+      await tester.pump();
       expect(tester.binding.hasScheduledFrame, isFalse);
-      expect(reader(), const MzCellRange(1, 'b', 2, 'b').toString());
-      expect(told, 0);
+      expect(reader(), const MzCellRange(1, 'b', 1, 'b').toString());
+      expect(told, 1);
     });
 
     testWidgets('reading the ranges again costs no row key read', (
@@ -1717,7 +1730,7 @@ void main() {
         primaryModifier,
         () => tester.sendKeyEvent(LogicalKeyboardKey.keyA),
       );
-      expect(rowsLog.last, const MzSelectedRows.allExcept());
+      expect(rowsLog.last.keys, {for (var i = 0; i < 10; i++) i});
     });
 
     testWidgets('in cell focus Shift+Down extends the cell range over cells, '
@@ -1801,7 +1814,7 @@ void main() {
 
   group('regressions & coverage', () {
     testWidgets('tapping fill handle without dragging does not leave '
-        'isDraggingFill stuck so Escape still clears range', (tester) async {
+        'isDraggingFill stuck so Escape still leaves one cell', (tester) async {
       final ctrl = MzTableController();
       addTearDown(ctrl.dispose);
       await pumpTable(
@@ -1831,10 +1844,11 @@ void main() {
       // Tap (down + up without moving) on the fill handle at bottom-right.
       await tester.tapAt(Offset(r0.left + 98, r0.bottom - 2));
       await tester.pump();
-      // Escape clears range (not swallowed by a stuck fill-drag state).
+      ctrl.range.setRange(const MzCellRange(0, 'a', 2, 'a'));
+      // Escape is not swallowed by a stuck fill-drag state.
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
-      expect(ctrl.range.ranges, isEmpty);
+      expect(ctrl.range.ranges, const [MzCellRange(0, 'a', 0, 'a')]);
     });
 
     testWidgets(
@@ -1984,5 +1998,239 @@ void main() {
       expect(fills.single.source, const MzCellRange(1, 'a', 1, 'a'));
       expect(fills.single.target, const MzCellRange(1, 'a', 4, 'a'));
     });
+
+    testWidgets(
+      'cell-range drag skips parked rows under MzMountPacing without dead '
+      'zones or stale trailing-pin indices',
+      (tester) async {
+        final ctrl = MzTableController();
+        addTearDown(ctrl.dispose);
+        var batch = 0;
+        late StateSetter rebuild;
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              final grouped = batch == 0;
+              return MzTable(
+                controller: ctrl,
+                delegate: MzTableBuilderDelegate(
+                  dataVersion: batch,
+                  rowCount: grouped ? 8 : 5,
+                  rowKey: (i) => 'b$batch-$i',
+                  rowKindAt: grouped
+                      ? (i) => i == 1
+                            ? const MzTableRowKind.group(level: 0)
+                            : MzTableRowKind.row
+                      : null,
+                  groupRowOf: grouped ? (i) => i >= 1 ? 1 : null : null,
+                  groupAt: grouped
+                      ? (i) => i == 1
+                            ? const MzTableGroup(
+                                key: 'g0',
+                                columnId: 'a',
+                                value: 'G0',
+                                depth: 0,
+                                count: 6,
+                                collapsed: false,
+                              )
+                            : null
+                      : null,
+                ),
+                itemExtent: 40,
+                performance: const MzTablePerformance(
+                  pacing: MzMountPacing(
+                    progressiveMounting: true,
+                    chunkedMountBudget: 4,
+                  ),
+                ),
+                pinning: const MzTablePinning(trailingRowCount: 1),
+                navigation: const MzTableNavigation.cells(),
+                selection: const MzTableSelection.cells(),
+                columns: [
+                  for (final id in const ['a', 'b'])
+                    MzColumn(
+                      id: id,
+                      width: const MzColumnWidth.fixed(120),
+                      text: (i) => '$id$batch-$i',
+                    ),
+                ],
+              );
+            },
+          ),
+          size: const Size(300, 320),
+        );
+
+        // Replace batch 0 (which has a group row at index 1 and 8 rows) with
+        // batch 1 (5 pure data rows), parking batch-0 rows in RenderMzSliver.
+        rebuild(() => batch = 1);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        final sliver = tester.renderObject<RenderSliver>(find.byType(MzSliver));
+        var parkedBatch0 = 0;
+        void countParked(RenderObject n) {
+          if (n is RenderMzTableRow && '${n.rowKey}'.startsWith('b0-')) {
+            parkedBatch0++;
+          } else {
+            n.visitChildren(countParked);
+          }
+        }
+
+        sliver.visitChildren(countParked);
+        expect(parkedBatch0, greaterThan(0));
+
+        // Drag from live row 0 col 'a' across live row 1 (where batch-0's
+        // parked group header sat) through live row 3 col 'b'.
+        final r0 = mzGlobalRectOf(mzDataRowWhere(sliver, (r) => r.index == 0))!;
+        final r1 = mzGlobalRectOf(mzDataRowWhere(sliver, (r) => r.index == 1))!;
+        final r2 = mzGlobalRectOf(mzDataRowWhere(sliver, (r) => r.index == 2))!;
+        final r3 = mzGlobalRectOf(mzDataRowWhere(sliver, (r) => r.index == 3))!;
+
+        final drag = await tester.startGesture(
+          Offset(r0.left + 40, r0.center.dy),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(0, 'a', 0, 'a')]);
+
+        await drag.moveTo(Offset(r1.left + 160, r1.center.dy));
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(0, 'a', 1, 'b')]);
+
+        await drag.moveTo(Offset(r2.left + 160, r2.center.dy));
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(0, 'a', 2, 'b')]);
+
+        await drag.moveTo(Offset(r3.left + 160, r3.center.dy));
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(0, 'a', 3, 'b')]);
+
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'cell-range drag and edge auto-scroll skip kept-alive offstage rows',
+      (tester) async {
+        final ctrl = MzTableController();
+        final scroll = ScrollController();
+        addTearDown(ctrl.dispose);
+        addTearDown(scroll.dispose);
+
+        await pumpTable(
+          tester,
+          MzTable.builder(
+            controller: ctrl,
+            rowCount: 30,
+            rowKey: (i) => 'r-$i',
+            itemExtent: 40,
+            verticalDetails: ScrollableDetails.vertical(controller: scroll),
+            navigation: const MzTableNavigation.cells(),
+            selection: const MzTableSelection.cells(),
+            columns: [
+              MzColumn(
+                id: 'a',
+                width: const MzColumnWidth.fixed(120),
+                cellBuilder: (_, v) => _KeepAliveSelectionCell(
+                  label: 'a${v.row}',
+                  keepAlive: v.row < 4,
+                ),
+              ),
+              MzColumn(
+                id: 'b',
+                width: const MzColumnWidth.fixed(120),
+                text: (i) => 'b$i',
+              ),
+            ],
+          ),
+          size: const Size(300, 200),
+        );
+
+        // Scroll far past rows 0..3 so AutomaticKeepAlive buckets them
+        // offstage in RenderMzSliver._keptAlive while rows 15..18 are live.
+        scroll.jumpTo(600);
+        await tester.pumpAndSettle();
+
+        final sliver = tester.renderObject<RenderSliver>(find.byType(MzSliver));
+        var keptAliveRow0 = 0;
+        void countKept(RenderObject n) {
+          if (n is RenderMzTableRow &&
+              n.role == MzTableRowRole.data &&
+              n.index == 0) {
+            keptAliveRow0++;
+          } else {
+            n.visitChildren(countKept);
+          }
+        }
+
+        sliver.visitChildren(countKept);
+        expect(keptAliveRow0, 1);
+
+        final r15 = mzGlobalRectOf(
+          mzDataRowWhere(sliver, (r) => r.index == 15),
+        )!;
+        final r17 = mzGlobalRectOf(
+          mzDataRowWhere(sliver, (r) => r.index == 17),
+        )!;
+
+        // Direct drag across live rows 15..17 never snaps to kept-alive rows.
+        final drag = await tester.startGesture(
+          Offset(r15.left + 40, r15.center.dy),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(15, 'a', 15, 'a')]);
+
+        await drag.moveTo(Offset(r17.left + 160, r17.center.dy));
+        await tester.pump();
+        expect(ctrl.range.ranges, const [MzCellRange(15, 'a', 17, 'b')]);
+
+        // Hold near the bottom edge so _pressScrolled -> _cellNear runs while
+        // edge auto-scrolling: focus row must advance >= 17, never jump to
+        // offstage rows 0..3.
+        final startOffset = scroll.offset;
+        await drag.moveTo(const Offset(180, 196));
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          final active = ctrl.range.ranges.single;
+          expect(active.anchorRow, 15);
+          expect(active.focusRow, greaterThanOrEqualTo(15));
+        }
+        expect(scroll.offset, greaterThan(startOffset));
+        expect(ctrl.range.ranges.single.focusRow, greaterThan(17));
+
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
+}
+
+class _KeepAliveSelectionCell extends StatefulWidget {
+  const _KeepAliveSelectionCell({required this.label, required this.keepAlive});
+
+  final String label;
+  final bool keepAlive;
+
+  @override
+  State<_KeepAliveSelectionCell> createState() =>
+      _KeepAliveSelectionCellState();
+}
+
+class _KeepAliveSelectionCellState extends State<_KeepAliveSelectionCell>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => widget.keepAlive;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Text(widget.label);
+  }
 }

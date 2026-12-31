@@ -1,8 +1,10 @@
 import 'dart:async';
 
-import 'package:mz_core/src/events/event_engine.dart'
-    show EventToken, RetryPolicy;
+import 'package:mz_core/src/events/event_ownership.dart'
+    show EventCallbackErrors;
 import 'package:mz_core/src/events/event_queue_pump.dart';
+import 'package:mz_core/src/events/event_token.dart' show EventToken;
+import 'package:mz_core/src/events/retry_policy.dart' show RetryPolicy;
 
 // Private sentinel distinguishing an event's own timeout from a
 // TimeoutException thrown by caller code inside buildAction.
@@ -38,6 +40,7 @@ abstract class EventAdmission<M, S, F extends Object>
   Timer? _timeoutTimer;
   Completer<Object?>? _timeoutCompleter;
   void Function()? _releaseSlot;
+  bool _isSlotGivenUp = false;
   bool _retryDeferred = false;
   bool _inQueue = false;
   bool _logicalFailureDelivered = false;
@@ -71,6 +74,7 @@ abstract class EventAdmission<M, S, F extends Object>
   @override
   void attachSlotRelease(void Function() release) {
     _releaseSlot = release;
+    if (_isSlotGivenUp) _releaseSlotOnce();
   }
 
   void _releaseSlotOnce() {
@@ -80,9 +84,11 @@ abstract class EventAdmission<M, S, F extends Object>
     release();
   }
 
-  /// Releases the queue slot early (for example, when superseded or canceled
-  /// by key) without waiting for the physical future to settle.
-  void releaseSlotEarly() => _releaseSlotOnce();
+  /// Frees the queue slot of a canceled admission now; its action may run on.
+  void giveUpSlot() {
+    _isSlotGivenUp = true;
+    _releaseSlotOnce();
+  }
 
   @override
   bool executeSelfSettling(void Function() onSlotComplete) {
@@ -112,8 +118,19 @@ abstract class EventAdmission<M, S, F extends Object>
   /// Automatic retry policy, if supplied.
   RetryPolicy? get retryPolicy;
 
+  /// Whether its own [timeout] ended this admission.
+  bool get hasTimedOut => _hasTimedOut;
+  bool _hasTimedOut = false;
+
   /// Registers admission and token ownership.
   void attachToOwner(M manager);
+
+  /// Called once when this ends, before its slot is free, [state] is published
+  /// and the callbacks run.
+  ///
+  /// [state] is `null` when the event was canceled directly or its lifecycle
+  /// failed.
+  void ending(S? state) {}
 
   /// Releases admission/token ownership and optional pending membership.
   void detachFromOwner(M? manager, {required bool wasQueued});
@@ -144,9 +161,6 @@ abstract class EventAdmission<M, S, F extends Object>
 
   /// Inserts this attached admission into the owner's dispatch queue.
   void insertIntoQueue(M manager);
-
-  /// Validates owner state before starting an action.
-  void validateBeforeStart(M manager);
 
   /// Captures any undo state and runs the typed action.
   FutureOr<Object?> buildAction(M manager);
@@ -186,7 +200,7 @@ abstract class EventAdmission<M, S, F extends Object>
     _manager = manager;
     try {
       attachToOwner(manager);
-      return true;
+      return !isTerminated;
     } on Object catch (error, stackTrace) {
       _abort(manager, error, stackTrace, reason: 'Event attachment failed');
     }
@@ -277,11 +291,15 @@ abstract class EventAdmission<M, S, F extends Object>
   }
 
   /// Finishes once, releases ownership, and resolves a requested result.
+  ///
+  /// The slot is free from then on, also while the action goes on. Only when
+  /// the event [hasOutcome] it is held until the end of [physicalCompletion].
   void terminate(
     M? manager, {
     S? state,
     Object? failure,
     StackTrace? failureStack,
+    bool hasOutcome = false,
   }) {
     if (_isTerminated) return;
     _isTerminated = true;
@@ -311,6 +329,12 @@ abstract class EventAdmission<M, S, F extends Object>
         firstStack ??= s;
       }
     }
+    try {
+      ending(state);
+    } on Object catch (e, s) {
+      firstError ??= e;
+      firstStack ??= s;
+    }
     final wasQueued = _inQueue;
     _inQueue = false;
     try {
@@ -320,17 +344,15 @@ abstract class EventAdmission<M, S, F extends Object>
       firstStack ??= s;
     }
     _manager = null;
-    if (_physicalActive == 0) {
-      final releaseSlot = _releaseSlot;
-      if (releaseSlot != null) {
-        _releaseSlot = null;
-        try {
-          releaseSlot();
-        } on Object catch (e, s) {
-          firstError ??= e;
-          firstStack ??= s;
-        }
+    try {
+      if (!hasOutcome) {
+        giveUpSlot();
+      } else if (_physicalActive == 0) {
+        _releaseSlotOnce();
       }
+    } on Object catch (e, s) {
+      firstError ??= e;
+      firstStack ??= s;
     }
     if (state case final value?) {
       try {
@@ -451,7 +473,7 @@ abstract class EventAdmission<M, S, F extends Object>
     FutureOr<Object?> pending, {
     void Function()? onSlotComplete,
   }) async {
-    if (onSlotComplete != null) _releaseSlot = onSlotComplete;
+    if (onSlotComplete != null) attachSlotRelease(onSlotComplete);
     Object? uncaughtError;
     StackTrace? uncaughtStack;
     try {
@@ -491,7 +513,6 @@ abstract class EventAdmission<M, S, F extends Object>
     if (checkCancellation(manager)) return null;
     S started;
     try {
-      validateBeforeStart(manager);
       started = startState();
     } on Object catch (error, stackTrace) {
       if (isTerminated) rethrow;
@@ -604,7 +625,7 @@ abstract class EventAdmission<M, S, F extends Object>
     Object? precomputedTimeoutError,
     StackTrace? precomputedTimeoutStack,
   }) async {
-    if (onSlotComplete != null) _releaseSlot = onSlotComplete;
+    if (onSlotComplete != null) attachSlotRelease(onSlotComplete);
     Future<Object?> settlement;
     Object? settlementError;
     StackTrace? settlementStack;
@@ -770,7 +791,12 @@ abstract class EventAdmission<M, S, F extends Object>
           data = await future;
         }
       } on _EventAttemptTimeout {
-        if (!isTerminated) cancel('Event timed out', manager);
+        try {
+          if (!isTerminated) timeOut(manager);
+        } on Object catch (error, stackTrace) {
+          // The action can go on for long, so this does not wait for its end.
+          handleAsyncError(error, stackTrace);
+        }
         return null;
       } on Object catch (error, stackTrace) {
         try {
@@ -856,8 +882,16 @@ abstract class EventAdmission<M, S, F extends Object>
     if (checkCancellation(manager)) return;
 
     _result = data;
-    terminate(manager, state: completeState(data));
-    completed(data);
+    _finish(manager, completeState(data), () => completed(data));
+  }
+
+  /// Ends in [state] and calls [deliver], also when a listener of the state
+  /// throws. Rethrows the first exception.
+  void _finish(M manager, S state, void Function() deliver) {
+    EventCallbackErrors()
+      ..invoke(() => terminate(manager, state: state, hasOutcome: true))
+      ..invoke(deliver)
+      ..rethrowIfPresent();
   }
 
   void _completeError(
@@ -888,8 +922,7 @@ abstract class EventAdmission<M, S, F extends Object>
       }
 
       if (checkCancellation(manager)) return;
-      terminate(manager, state: errorState(baseError));
-      failed(baseError);
+      _finish(manager, errorState(baseError), () => failed(baseError));
     } on Object catch (hookError, hookStack) {
       _abort(manager, hookError, hookStack);
     }
@@ -970,6 +1003,12 @@ abstract class EventAdmission<M, S, F extends Object>
       }
       handleAsyncError(error, stackTrace);
     }
+  }
+
+  /// Cancels this because it took too long.
+  void timeOut(M manager) {
+    _hasTimedOut = true;
+    cancel('Event timed out', manager);
   }
 
   /// Cancels the logical admission through its typed state.

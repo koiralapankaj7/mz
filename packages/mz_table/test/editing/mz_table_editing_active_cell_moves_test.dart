@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
@@ -864,11 +864,23 @@ Future<void> _s6PumpEqual(WidgetTester tester, Widget table) =>
 /// or equatable models.
 typedef _S6Person = ({int id, String name, String city});
 
-const _s6Blank = (id: 0, name: '', city: '');
+const ({String city, int id, String name}) _s6Blank = (
+  id: 0,
+  name: '',
+  city: '',
+);
 
-const _s6Ann = (id: 1, name: 'Ann', city: 'Oslo');
+const ({String city, int id, String name}) _s6Ann = (
+  id: 1,
+  name: 'Ann',
+  city: 'Oslo',
+);
 
-const _s6Bob = (id: 2, name: 'Bob', city: 'Rome');
+const ({String city, int id, String name}) _s6Bob = (
+  id: 2,
+  name: 'Bob',
+  city: 'Rome',
+);
 
 /// Rows of records keyed by their index (`k0`, `k1`, ...), not by their
 /// values, so equal records are different rows; the app writes an edit as
@@ -2047,7 +2059,7 @@ void main() {
                   for (final (j, text) in line.indexed) {
                     final column = columns[j];
                     final old = items[paste.row + k];
-                    final value = column.parse?.call(text) ?? text;
+                    final value = column.parse?.call(text!) ?? text;
                     final next = _s4Write(old, column.id, value);
                     calls.add('${old.name}${old.qty}>${next.name}${next.qty}');
                     items[paste.row + k] = next;
@@ -2719,8 +2731,8 @@ void main() {
   group('mz_table_editing_keyed_by_place_test', () {
     String? clipboard;
 
-    testWidgets('equal rows keyed by place: the paste starts at row 0, the '
-        'app skips the disabled row 1', (tester) async {
+    testWidgets('equal rows keyed by place: the paste starts at row 0 and '
+        'skips the disabled row 1', (tester) async {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
         (call) async =>
@@ -2761,8 +2773,13 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
       await tester.pump();
-      expect(pastes.map((e) => '${e.rowKey}=${e.values}'), [
-        'k0=[[x], [y], [z]]',
+      expect(pastes.single.targetRows, [0, 2]);
+      expect(pastes.single.values, [
+        ['x'],
+        ['y'],
+      ]);
+      expect(pastes.single.overflow, [
+        ['z'],
       ]);
     });
 

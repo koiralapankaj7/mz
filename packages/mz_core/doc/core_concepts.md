@@ -170,19 +170,33 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
   `cancel(reason:, retriable:)`. Subscribe to token transitions via
   `addStateListener` / `removeStateListener`. A cancelled token stays
   cancelled; retry with a fresh token.
+- **Unhandled failures**: a failure is received by the event's `onError` (or
+  else `EventManager.onUnhandledError`), a `listen(onError:)` listener, a
+  listener of `EventManager.operations` for its key, or an `EventLogger` whose
+  output has written it. An output that writes later (`LogOutput.isBuffered`:
+  the queued and the file outputs) can still lose it and does not count. A
+  failure nobody received when it happened goes once to `BaseError.onError`,
+  which prints it to the console and can be replaced, like
+  `FlutterError.onError`. It never reaches the zone, so it cannot end a
+  program.
 - **Timeouts vs retries**: `BaseEvent.timeout` cancels the attempt
   (`EventCancel` with `retriable: true`) without consulting `RetryPolicy`.
   Action failures consult `RetryPolicy` (`constant`, `linear`, or `exponential`
   backoff). Pausing an event or token during a retry wait defers the next
   attempt until resumed.
-- **Logical vs physical lifetime**: logical cancellation or timeout resolves
-  the caller's `Future` immediately, while `EventManager` retains the
-  concurrency slot and tracks `physicalActionCount` until the underlying
-  Dart `Future` settles. `await manager.disposeAsync()` stops admission and
-  waits for owned streams (`addEventStream`) and in-flight physical actions.
+- **Logical vs physical lifetime**: a cancel or timeout resolves the caller's
+  `Future` and lets the next event of the key or queue start at once. Dart
+  cannot abort the running action, so `physicalActionCount` still counts it
+  until its `Future` settles. `await manager.disposeAsync()` stops admission
+  and waits for owned streams (`addEventStream`) and in-flight physical actions.
 - **Batches**: `BatchEvent<T>` and standalone `EventBatchExecution<E, F>`
   support sequential and concurrent execution with `eagerError`, preserving
-  input result order and physical settlement of all started children.
+  input result order and physical settlement of all started children. The events
+  of a `BatchEvent` run beside the queue, each with its own `retryPolicy`,
+  `timeout`, token and listeners. They end with the batch: a batch that is
+  canceled or times out cancels them, and the ones it never started are canceled
+  when it fails. A batch that is tried again only runs what has not succeeded.
+  All its undoable events together are one step to undo.
 - **Optional logging**: `EventManager()` has `logger: null` by default. Attach
   an `EventLogger<T>()` (bounded to 256 retained admissions by default;
   caller-owned) when you want lifecycle history or output.
@@ -196,7 +210,9 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
   silently losing history, and disposal clears history without cancelling
   caller-owned actions.
 - `UndoRedoManager<T>` layers `UndoableEvent<T>` recording and execution on top
-  of `UndoHistoryStore`. Supply it to an open, idle `EventManager`.
+  of `UndoHistoryStore`. Undo and redo take their turn: they wait for the
+  undoable events that were added before them, and those that are added later
+  wait for them.
 
 ---
 
@@ -243,12 +259,17 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
 - **`MZLoggerX`**: convenience methods (`logger.info(...)`, etc.) accepting
   `name:`, `groupId:`, `id:`, `duration:`, and `metadata:`.
 - **`LogSanitizer`**: iteratively sanitizes strings and structured metadata
-  maps without mutating caller data, matching sensitive field substrings
-  case-insensitively. Bounds `maxDepth` (64), `maxNodes` (10,000),
-  `maxStringCodeUnits` (65,536), and `maxTotalCodeUnits` (1,048,576), rejecting
-  cycles, opaque objects, non-string keys, non-finite numbers, or limit
-  violations with `LogSanitizationException` (reason code only, never leaking
-  rejected payloads).
+  maps without mutating caller data. A key is sensitive when it contains a
+  secret name (`token`, `password`, `key`, ...) in any casing and joining,
+  except a few harmless names (`tokenCount`, `keyboardHeight`, `primaryKey`);
+  where the end of a value in text is uncertain, the rest of its line is
+  masked. Extend the names with
+  `{...LogSanitizer.defaultSensitiveFields, 'salary'}`. Bounds `maxDepth`
+  (64), `maxNodes` (10,000), `maxStringCodeUnits` (65,536), and
+  `maxTotalCodeUnits` (1,048,576), rejecting cycles, opaque objects, non-string
+  keys, non-finite numbers, or limit violations with
+  `LogSanitizationException` (reason code only, never leaking rejected
+  payloads).
 - **Outputs**:
   - `ConsoleOutput` + `LogFormatter` (entry lines unwrapped; group frames
     wrapped cleanly to `frameLength >= 11`).
@@ -256,8 +277,10 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
   - `MultiOutput` (fans out to every destination, collecting multiple failures
     into `MultiOutputException`; destinations remain caller-owned).
   - `QueuedLogOutput` (bounded FIFO batching that yields an event-loop turn
-    between batches; pauses automatic flushing on destination failure until
-    explicit `flush()` or `close()`).
+    between batches; it writes as soon as the destination is free, or after
+    `flushInterval` for fewer and larger batches; after a destination failure it keeps the batch and tries
+    again after `retryDelay`, or waits for `flush()` or `close()` when that is
+    `null`).
   - `logging_io.dart` (`FileOutput`, `BufferedFileOutput`,
     `RotatingFileOutput`) — Dart VM only, strictly separated from web bundles.
 

@@ -16,7 +16,13 @@ abstract final class SampleData {
 
   static const roles = ['Lead', 'Senior', 'Mid', 'Junior', 'Intern'];
 
-  static const cities = ['Toronto', 'Calgary', 'Vancouver', 'Halifax', null];
+  static const List<String?> cities = [
+    'Toronto',
+    'Calgary',
+    'Vancouver',
+    'Halifax',
+    null,
+  ];
 
   static const tags = ['remote', 'mentor', 'on-call', 'new', 'part-time'];
 

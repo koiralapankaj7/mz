@@ -12,6 +12,7 @@ import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/widgets/extent_easing.dart';
 import 'package:mz_slivers/src/widgets/sliver.dart';
+
 import '../support/test_rows.dart';
 
 const double _viewport = 600;
@@ -554,7 +555,7 @@ void main() {
       // Non-const invocation exercises constructor + hashCode directly.
       // ignore: prefer_const_constructors
       final a = MzExtentEasing();
-      // ignore: prefer_const_constructors
+      // ignore: prefer_const_constructors, a new instance on purpose
       final b = MzExtentEasing();
       expect(a, b);
       expect(a.hashCode, b.hashCode);

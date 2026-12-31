@@ -11,10 +11,11 @@ import 'package:flutter/services.dart'
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart'
     show
-        MzDropEdge,
         MzDropIndicator,
         MzHighlightDropIndicator,
-        MzLineDropIndicator;
+        MzLazySemanticsMixin,
+        MzLineDropIndicator,
+        MzSliverState;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart'
     show MzRowSpanAlignment;
 import 'package:mz_table/src/cells/mz_cell_tooltips.dart';
@@ -25,7 +26,8 @@ import 'package:mz_table/src/columns/mz_column_resizing.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/pinning/mz_strip_labels.dart';
-import 'package:mz_table/src/rendering/mz_row_cell.dart' show mzPixelsOf;
+import 'package:mz_table/src/rendering/mz_row_cell.dart'
+    show MzRowCell, mzPixelsOf;
 import 'package:mz_table/src/rendering/mz_text_cache.dart';
 import 'package:mz_table/src/rendering/render_mz_header_bands.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
@@ -35,6 +37,7 @@ import 'package:mz_table/src/scrolling/mz_table_scroll_context.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
 /// The parts the overlay sliver holds over the table's sliver.
@@ -103,23 +106,20 @@ void mzApplyDimensions(
   // widths do not depend on the offset, so running it again is applying
   // the dimensions again.
   var count = 0;
-  do {
-    if (position.applyContentDimensions(0, max)) break;
-    count += 1;
-  } while (count < _maxLayoutCyclesPerChild);
-  assert(() {
-    if (count >= _maxLayoutCyclesPerChild) {
-      throw FlutterError(
-        'A table exceeded its maximum number of sideways layout cycles.\n'
-        'Its sideways position kept correcting its offset for the '
-        "columns' widths (ScrollPosition.applyContentDimensions kept "
-        'returning false), as a RenderViewport whose offset never '
-        'settles.',
-      );
-    }
-    return true;
-  }(), 'The table position kept correcting its offset for new widths.');
+  while (!position.applyContentDimensions(0, max) &&
+      ++count < _maxLayoutCyclesPerChild) {}
+  assert(
+    count < _maxLayoutCyclesPerChild,
+    'A table exceeded its maximum number of sideways layout cycles: '
+    'ScrollPosition.applyContentDimensions kept returning false.',
+  );
 }
+
+/// Where the rows around a table's body are in its painted part: the header's
+/// start, the end of the header and the leading rows with it, and the start of
+/// the trailing rows and the footer.
+@internal
+typedef MzTableEdges = ({double header, double top, double bottom});
 
 /// The table's semantics node around its sliver: a [SemanticsRole.table] named
 /// [label] whose children are its rows ([SemanticsRole.row]).
@@ -144,7 +144,7 @@ void mzApplyDimensions(
 /// builds its paint asserts that no two data rows share a row key, as
 /// `debugChildrenHaveDuplicateKeys` does.
 ///
-/// **The overlay layer** (§2.16, §2.19 of the design) holds boxes painted
+/// **The overlay layer** holds boxes painted
 /// over the sliver, in its paint coordinates, so the table stays one
 /// sliver:
 ///
@@ -152,7 +152,7 @@ void mzApplyDimensions(
 ///   the context menu's anchor); it never moves the scroll offset, so the
 ///   focus can go to it without the rows scrolling.
 /// - [foreground] covers the rows' visible part under [foregroundTop]
-///   (scrolled away with the top rows unless [foregroundPinned]), painted
+///   (where these are as laid out: [edges]), painted
 ///   over the rows as `CustomPaint.foregroundPainter`; only its children
 ///   are hit.
 /// - [tooltip] covers the visible part too and puts its anchor over the
@@ -183,7 +183,7 @@ class MzTableNode
     this.foregroundTop = 0,
     this.foregroundRowsTop = 0,
     this.foregroundLeadingRows = 0,
-    this.foregroundPinned = true,
+    this.edges,
     this.label,
     this.relabel,
     this.focused,
@@ -201,30 +201,42 @@ class MzTableNode
     this.rowWords,
     this.words,
     this.rowSpanAlignment,
-    this.rowSpanTop = 0,
-    this.rowSpanBottom = 0,
     this.rowSpanStamp,
     this.columnDropIndicator,
     this.columnDropColor,
     this.displaceColumns = true,
     this.onVisibilityChanged,
+    this.onColumnsSolved,
+    this.semantics,
+    this.semanticsId,
+    this.rowSemanticsMeta,
   });
+
+  /// Active semantics resolver for this table and its rows, or `null` when
+  /// none or disabled.
+  final MzTableSemanticsResolver? semantics;
+
+  /// Optional scope identifier for [MzTableSemanticTarget.scopeId].
+  final String? semanticsId;
+
+  /// Lazy lookup returning `(groupKey, depth)` for a data row index, invoked
+  /// strictly inside `describeSemanticsConfiguration` when [semantics] is
+  /// active and semantics are enabled.
+  final ({Object? groupKey, int depth}) Function(int index)? rowSemanticsMeta;
 
   /// Callback called when the table sliver transitions between visible
   /// (`paintExtent > 0`) and offscreen (`paintExtent == 0` or detached).
   final ValueChanged<bool>? onVisibilityChanged;
 
+  /// Called in the layout that solves the columns anew (another plan, width or
+  /// preview), before the rows lay out, with the width they had before (null
+  /// at the first).
+  final ValueChanged<double?>? onColumnsSolved;
+
   /// Vertical alignment of unified multi-row merged cell content painted by
   /// [RenderMzTableNode], or null when per-row painting handles it (`top` or
   /// no row-spanning columns).
   final MzRowSpanAlignment? rowSpanAlignment;
-
-  /// Top pinned extent (header + filter + leading rows) above scrolling body
-  /// rows, used to clip and stick row-span labels.
-  final double rowSpanTop;
-
-  /// Bottom pinned extent (footer + trailing rows) below scrolling body rows.
-  final double rowSpanBottom;
 
   /// Opaque stamp that triggers a repaint of merged row-span labels when row
   /// data or cell theme changes.
@@ -277,9 +289,9 @@ class MzTableNode
   /// How many of the first rows pin with the header.
   final int foregroundLeadingRows;
 
-  /// Whether those rows pin; when not, they scroll away and [foreground]
-  /// starts higher as they go.
-  final bool foregroundPinned;
+  /// Where the rows around the body are as last laid out, pinned or scrolled
+  /// with it; null: there are none.
+  final MzTableEdges Function()? edges;
 
   /// The sideways offsets the rows paint at; null when they do not scroll
   /// sideways.
@@ -332,10 +344,10 @@ class MzTableNode
 
   @override
   Widget? childForSlot(MzTableNodeSlot slot) => switch (slot) {
-    MzTableNodeSlot.sliver => sliver,
-    MzTableNodeSlot.overlay => overlay,
-    MzTableNodeSlot.tooltip => tooltip,
-    MzTableNodeSlot.foreground => foreground,
+    .sliver => sliver,
+    .overlay => overlay,
+    .tooltip => tooltip,
+    .foreground => foreground,
   };
 
   @override
@@ -387,7 +399,8 @@ abstract interface class MzTableForeground {
 class RenderMzTableNode extends RenderSliver
     with
         SlottedContainerRenderObjectMixin<MzTableNodeSlot, RenderObject>,
-        RenderSliverHelpers
+        RenderSliverHelpers,
+        MzLazySemanticsMixin
     implements MzTableForeground, MouseTrackerAnnotation {
   /// Creates a [RenderMzTableNode] representing the render object of [_w] in
   /// [_textDirection].
@@ -414,57 +427,48 @@ class RenderMzTableNode extends RenderSliver
   /// Updates the render object from [next] and [direction].
   void update(MzTableNode next, TextDirection direction) {
     final old = _w;
-    final horizontalChanged = next.horizontal != old.horizontal;
-    final planChanged = !identical(next.plan, old.plan);
-    final relabelChanged = !identical(next.relabel, old.relabel);
-    void bind({required bool add}) {
-      if (horizontalChanged) _bindHorizontal(add: add);
-      if (planChanged) {
-        if (add) _lastPreview = _w.plan?.preview?.value;
-        _listen(_w.plan?.preview, _previewChanged, add: add);
-      }
-      if (relabelChanged) {
-        _listen(_w.relabel, markNeedsSemanticsUpdate, add: add);
-      }
-    }
-
-    if (attached) bind(add: false);
+    final (hCh, pCh, rCh) = (
+      next.horizontal != old.horizontal,
+      !identical(next.plan, old.plan),
+      !identical(next.relabel, old.relabel),
+    );
+    if (attached) _bind(add: false, h: hCh, p: pCh, r: rCh);
     _w = next;
     final dirChanged = direction != _textDirection;
     _textDirection = direction;
-    if (attached) bind(add: true);
-    if (horizontalChanged ||
-        planChanged ||
+    if (attached) _bind(add: true, h: hCh, p: pCh, r: rCh);
+    if (hCh ||
+        pCh ||
         next.positions != old.positions ||
         (_foreground != null &&
             (next.foregroundTop != old.foregroundTop ||
                 next.foregroundRowsTop != old.foregroundRowsTop ||
-                next.foregroundLeadingRows != old.foregroundLeadingRows ||
-                next.foregroundPinned != old.foregroundPinned))) {
+                next.foregroundLeadingRows != old.foregroundLeadingRows))) {
       markNeedsLayout();
     }
     scrollActions = next.scrollActions;
-    final labelChanged =
-        next.label != old.label &&
-        (_lastLabel == null || next.label?.call() != _lastLabel);
-    final focusChanged =
-        next.focused != old.focused &&
-        (_lastFocused == null ||
-            (next.focused?.call() ?? false) != _lastFocused);
+    final semCh =
+        next.semantics != old.semantics || next.semanticsId != old.semanticsId;
+    if (semCh && (next.semantics?.isDisabled ?? true)) {
+      stopWaitingForSemantics();
+    }
     if (dirChanged ||
-        labelChanged ||
-        focusChanged ||
-        (next.onFocus != null) != (old.onFocus != null)) {
+        semCh ||
+        (next.onFocus != null) != (old.onFocus != null) ||
+        (next.label != old.label &&
+            (_lastLabel == null || next.label?.call() != _lastLabel)) ||
+        (next.focused != old.focused &&
+            (_lastFocused == null ||
+                (next.focused?.call() ?? false) != _lastFocused))) {
       markNeedsSemanticsUpdate();
     }
-    if (next.rowCount != old.rowCount ||
+    if (semCh ||
+        next.rowCount != old.rowCount ||
         next.rowWords != old.rowWords ||
         !identical(next.words, old.words)) {
-      _rowsRelabel();
+      _markRowsSemantics(allRoles: semCh);
     }
     if (next.rowSpanAlignment != old.rowSpanAlignment ||
-        next.rowSpanTop != old.rowSpanTop ||
-        next.rowSpanBottom != old.rowSpanBottom ||
         next.rowSpanStamp != old.rowSpanStamp) {
       markNeedsPaint();
     }
@@ -482,77 +486,79 @@ class RenderMzTableNode extends RenderSliver
     return origin & Size(constraints.crossAxisExtent, painted.paintExtent);
   }
 
+  (int, int) get _pinnedRowBounds {
+    final count = _w.rowCount;
+    final p = _w.plan?.pinning;
+    final lead = math.min(p?.leadingRowCount ?? 0, count);
+    return (lead, count - math.min(p?.trailingRowCount ?? 0, count - lead));
+  }
+
+  void _visitVisibleRows(
+    double extent,
+    void Function(RenderMzTableRow row, double top, double bottom) fn,
+  ) {
+    if (_sliver == null) return;
+    void visit(RenderObject child) {
+      if (child is RenderMzTableNode) return;
+      if (child is! RenderMzTableRow) return mzVisitPainted(child, visit);
+      if (!child.attached || !child.hasSize || child.size.isEmpty) return;
+      final top = MatrixUtils.transformPoint(
+        child.getTransformTo(this),
+        .zero,
+      ).dy;
+      final bottom = top + child.size.height;
+      if (bottom > 0 && top < extent) fn(child, top, bottom);
+    }
+
+    visit(_sliver!);
+  }
+
   /// The visible body viewport rect of this table in [ancestor]'s coordinate
   /// space (or global coordinates when [ancestor] is null), excluding pinned
   /// headers, bands, filters, footers, and pinned rows outside [rowIndex]'s
   /// own band, or null before layout / when empty.
   Rect? bodyViewport({RenderObject? ancestor, int? rowIndex}) {
-    final extent = geometry?.paintExtent ?? 0;
-    final width = constraints.crossAxisExtent;
-    if (!attached || extent <= 0 || !width.isFinite || width <= 0) return null;
-    final sliver = _sliver;
-    final count = _w.rowCount;
-    final leadRows = math.min(_w.plan?.pinning?.leadingRowCount ?? 0, count);
-    final trailRows = math.min(
-      _w.plan?.pinning?.trailingRowCount ?? 0,
-      count - leadRows,
+    final (extent, width) = (
+      geometry?.paintExtent ?? 0,
+      constraints.crossAxisExtent,
     );
-    final trailStart = count - trailRows;
-    final isLead = rowIndex != null && rowIndex < leadRows;
-    final isTrail = rowIndex != null && rowIndex >= trailStart;
-    var bodyTop = _overlap;
-    var bodyBottom = extent;
+    if (!attached || extent <= 0 || !width.isFinite || width <= 0) return null;
+    final (leadRows, trailStart) = _pinnedRowBounds;
+    final (isLead, isTrail) = (
+      rowIndex != null && rowIndex < leadRows,
+      rowIndex != null && rowIndex >= trailStart,
+    );
+    var (bodyTop, bodyBottom) = (_overlap, extent);
     List<(double, double)>? groupRows;
-
-    void visit(RenderObject child) {
-      if (child is RenderMzTableNode) return;
-      if (child is! RenderMzTableRow) return child.visitChildren(visit);
-      if (!child.attached || !child.hasSize || child.size.isEmpty) return;
-      final t = child.getTransformTo(this);
-      final top = MatrixUtils.transformPoint(t, Offset.zero).dy;
-      final bottom = top + child.size.height;
-      if (bottom <= 0 || top >= extent) return;
+    _visitVisibleRows(extent, (child, top, bottom) {
       switch (child.role) {
         case .header || .band || .filter:
-          if (bottom > bodyTop) bodyTop = bottom;
+          bodyTop = math.max(bodyTop, bottom);
         case .footer:
-          if (top < bodyBottom) bodyBottom = top;
+          bodyBottom = math.min(bodyBottom, top);
         case .group:
           if (!isLead) (groupRows ??= []).add((top, bottom));
         case .data:
-          if (!isLead && child.index < leadRows) {
-            var leadBottom = bottom;
-            for (var p = child.parent; p != null && p != this; p = p.parent) {
-              if (p is RenderMzRowShape && p.hasSize) {
-                final pt = p.getTransformTo(this);
-                leadBottom = math.max(
-                  leadBottom,
-                  MatrixUtils.transformPoint(pt, Offset.zero).dy +
-                      p.size.height,
-                );
-                break;
-              }
+          final lead = !isLead && child.index < leadRows;
+          if (!lead && (isTrail || child.index < trailStart)) return;
+          var (t, b) = (top, bottom);
+          for (var p = child.parent; p != null && p != this; p = p.parent) {
+            if (p is RenderMzRowShape && p.hasSize) {
+              final py = MatrixUtils.transformPoint(
+                p.getTransformTo(this),
+                .zero,
+              ).dy;
+              t = math.min(t, py);
+              b = math.max(b, py + p.size.height);
+              break;
             }
-            if (leadBottom > bodyTop) bodyTop = leadBottom;
-          } else if (!isTrail && child.index >= trailStart) {
-            var trailTop = top;
-            for (var p = child.parent; p != null && p != this; p = p.parent) {
-              if (p is RenderMzRowShape && p.hasSize) {
-                final pt = p.getTransformTo(this);
-                trailTop = math.min(
-                  trailTop,
-                  MatrixUtils.transformPoint(pt, Offset.zero).dy,
-                );
-                break;
-              }
-            }
-            if (trailTop < bodyBottom) bodyBottom = trailTop;
           }
+          lead
+              ? bodyTop = math.max(bodyTop, b)
+              : bodyBottom = math.min(bodyBottom, t);
         case .placeholder || .custom:
       }
-    }
-
-    if (sliver != null) visit(sliver);
+    });
     if (groupRows case final groups?) {
       groups.sort((a, b) => a.$1.compareTo(b.$1));
       for (final (top, bottom) in groups) {
@@ -560,10 +566,9 @@ class RenderMzTableNode extends RenderSliver
       }
     }
     bodyTop = math.min(bodyTop, extent);
-    bodyBottom = math.max(bodyTop, bodyBottom);
     return MatrixUtils.transformRect(
       getTransformTo(ancestor),
-      Rect.fromLTRB(0, bodyTop, width, bodyBottom),
+      .fromLTRB(0, bodyTop, width, math.max(bodyTop, bodyBottom)),
     );
   }
 
@@ -575,18 +580,17 @@ class RenderMzTableNode extends RenderSliver
   double _foregroundStart = 0;
   double _scrolled = 0;
   double _overlap = 0;
+  MzTableEdges _edges = (header: 0, top: 0, bottom: double.infinity);
 
   /// Where row [index] starts in the foreground's box at the last layout,
   /// [top] below the first row's top in the rows (`index * extent` for
   /// rows of one extent): the rows scroll with the sliver's scroll offset,
-  /// the leading rows pinned with the header stay under what pins over
-  /// the sliver, and a header that does not pin scrolls away with them:
-  /// the table's own layout, as a sliver places a child by its layout
-  /// offset.
+  /// the leading rows are where the list pinned them, or scrolled them.
   @override
   double rowY(int index, double top) {
-    final pinned = _w.foregroundPinned && index < _w.foregroundLeadingRows;
-    final origin = pinned ? _overlap : -_scrolled;
+    final origin = index < _w.foregroundLeadingRows
+        ? _edges.top - _w.foregroundTop
+        : -_scrolled;
     return origin + _w.foregroundRowsTop + top - _foregroundStart;
   }
 
@@ -606,12 +610,23 @@ class RenderMzTableNode extends RenderSliver
     return null;
   }
 
-  void _bindHorizontal({required bool add}) {
-    if (_w.horizontal case final h?) {
-      for (final o in [h.body, ?h.leading, ?h.trailing]) {
+  void _bind({
+    required bool add,
+    bool h = true,
+    bool p = true,
+    bool r = true,
+  }) {
+    if (h && _w.horizontal != null) {
+      final ho = _w.horizontal!;
+      for (final o in [ho.body, ?ho.leading, ?ho.trailing]) {
         _listen(o, _offsetChanged, add: add);
       }
     }
+    if (p) {
+      if (add) _lastPreview = _w.plan?.preview?.value;
+      _listen(_w.plan?.preview, _previewChanged, add: add);
+    }
+    if (r) _listen(_w.relabel, markNeedsSemanticsUpdate, add: add);
   }
 
   MzColumnPreview? _lastPreview;
@@ -628,13 +643,6 @@ class RenderMzTableNode extends RenderSliver
     }
   }
 
-  void _bindAll({required bool add}) {
-    _bindHorizontal(add: add);
-    _listen(_w.relabel, markNeedsSemanticsUpdate, add: add);
-    if (add) _lastPreview = _w.plan?.preview?.value;
-    _listen(_w.plan?.preview, _previewChanged, add: add);
-  }
-
   void _offsetChanged() {
     _tooltip?.markNeedsLayout();
     if (_w.rowSpanAlignment != null ||
@@ -646,14 +654,14 @@ class RenderMzTableNode extends RenderSliver
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _bindAll(add: true);
+    _bind(add: true);
   }
 
   bool _wasVisible = true;
 
   @override
   void detach() {
-    _bindAll(add: false);
+    _bind(add: false);
     _wrappers.clear();
     if (_wasVisible) {
       _wasVisible = false;
@@ -689,19 +697,43 @@ class RenderMzTableNode extends RenderSliver
     constraints.growthDirection,
   );
 
+  MzColumnSolution? _solved;
+
+  /// The width the columns are solved at; null before the first layout.
+  double? get columnsWidth => _solved?.viewportWidth;
+
   @override
   void performLayout() {
-    if ((_w.plan, _w.positions) case (final plan?, final positions?)
+    if ((_w.plan, _w.positions) case (final plan?, final p?)
         when constraints.crossAxisExtent.isFinite) {
-      _applyDimensions(positions, plan.solve(constraints.crossAxisExtent));
+      final s = plan.solve(constraints.crossAxisExtent);
+      mzApplyDimensions(
+        p.body,
+        s.viewportWidth,
+        s.bodyContentWidth + s.leadingPinnedWidth + s.trailingPinnedWidth,
+      );
+      mzApplyDimensions(
+        p.leading,
+        s.leadingScrollAreaWidth,
+        s.leadingScrollAreaContentWidth,
+      );
+      mzApplyDimensions(
+        p.trailing,
+        s.trailingScrollAreaWidth,
+        s.trailingScrollAreaContentWidth,
+      );
+      if (!identical(_solved, s)) {
+        final before = columnsWidth;
+        _solved = s;
+        _w.onColumnsSolved?.call(before);
+      }
     }
-    final sliver = _sliver;
-    if (sliver == null) {
-      geometry = .zero;
-    } else {
+    if (_sliver case final sliver?) {
       sliver.layout(constraints, parentUsesSize: true);
       geometry = sliver.geometry;
       if (geometry!.scrollOffsetCorrection != null) return;
+    } else {
+      geometry = .zero;
     }
     final extent = geometry!.paintExtent;
     final visible = extent > 0 && geometry!.visible;
@@ -713,8 +745,6 @@ class RenderMzTableNode extends RenderSliver
         ? Size(constraints.crossAxisExtent, main)
         : Size(main, constraints.crossAxisExtent);
     final painted = BoxConstraints.tight(boxSize(extent));
-    // The tooltip's slot covers the painted part and places its anchor
-    // again, as the sliver may have moved the cell's row.
     if (_tooltip case final slot?) {
       invokeLayoutCallback<SliverConstraints>((_) => slot.markNeedsLayout());
       slot.layout(painted, parentUsesSize: true);
@@ -725,14 +755,12 @@ class RenderMzTableNode extends RenderSliver
     }
     _scrolled = constraints.scrollOffset;
     _overlap = math.max<double>(0, constraints.overlap);
+    if (_w.edges case final edges?) _edges = edges();
     if (_foreground case final box?) {
-      // Under what is pinned over the sliver (constraints.overlap) and
-      // the rows pinned at its top, or what still shows of them.
-      final top = _w.foregroundPinned
-          ? _w.foregroundTop
-          : math.max<double>(0, _w.foregroundTop - constraints.scrollOffset);
-      final start = math.min(extent, _overlap + top);
-      _foregroundStart = start;
+      final start = _foregroundStart = math.min(
+        extent,
+        math.max(_overlap, _edges.top),
+      );
       box.layout(
         BoxConstraints.tight(boxSize(extent - start)),
         parentUsesSize: true,
@@ -743,6 +771,7 @@ class RenderMzTableNode extends RenderSliver
         .up || .left => .zero,
       };
     }
+    invalidateSliverChildSemanticsOnScroll(this);
   }
 
   @override
@@ -773,75 +802,66 @@ class RenderMzTableNode extends RenderSliver
     Offset offset,
     MzColumnPreview preview,
   ) {
-    final plan = _w.plan;
-    final extent = geometry?.paintExtent ?? 0;
-    final width = constraints.crossAxisExtent;
-    if (plan == null || extent <= 0 || !width.isFinite) return;
-    final solution = plan.solve(width);
-    final h = _w.horizontal;
-    final bodyScroll = h == null ? 0.0 : mzPixelsOf(h.body);
-    final leadScroll = h == null ? 0.0 : mzPixelsOf(h.leading);
-    final trailScroll = h == null ? 0.0 : mzPixelsOf(h.trailing);
-    final rtl = _textDirection == .rtl;
-
-    Rect? physicalRectOf(Object columnId) {
-      final span = solution.shownSpanOf(
-        columnId,
-        scroll: bodyScroll,
-        leadingScrollAreaScroll: leadScroll,
-        trailingScrollAreaScroll: trailScroll,
+    final (plan, ext, w) = (
+      _w.plan,
+      geometry?.paintExtent ?? 0,
+      constraints.crossAxisExtent,
+    );
+    if (plan == null || ext <= 0 || !w.isFinite) return;
+    final (sol, h, rtl) = (
+      plan.solve(w),
+      _w.horizontal,
+      _textDirection == .rtl,
+    );
+    Rect? rectOf(Object id) {
+      final span = sol.shownSpanOf(
+        id,
+        scroll: h == null ? 0 : mzPixelsOf(h.body),
+        leadingScrollAreaScroll: h == null ? 0 : mzPixelsOf(h.leading),
+        trailingScrollAreaScroll: h == null ? 0 : mzPixelsOf(h.trailing),
       );
       if (span == null) return null;
-      final (s, e) = span;
-      final left = rtl ? width - e : s;
-      final right = rtl ? width - s : e;
-      if (right <= 0 || left >= width) return null;
-      return Rect.fromLTRB(
-        offset.dx + left.clamp(0.0, width),
-        offset.dy,
-        offset.dx + right.clamp(0.0, width),
-        offset.dy + extent,
-      );
+      final (l, r) = rtl ? (w - span.$2, w - span.$1) : span;
+      return r <= 0 || l >= w
+          ? null
+          : .fromLTRB(
+              offset.dx + l.clamp(0.0, w),
+              offset.dy,
+              offset.dx + r.clamp(0.0, w),
+              offset.dy + ext,
+            );
     }
 
     final accent = _w.columnDropColor ?? const Color(0xff1565c0);
     if (preview.dropTarget case (:final columnId, :final after, pin: _)
         when !_w.displaceColumns || _w.columnDropIndicator != null) {
-      final targetRect =
+      final id =
           _w.displaceColumns &&
               _w.columnDropIndicator is MzHighlightDropIndicator
-          ? physicalRectOf(preview.draggedId!)
-          : physicalRectOf(columnId);
-      if (targetRect == null) return;
-      (_w.columnDropIndicator ??
-              MzLineDropIndicator(color: accent, thickness: 2.5))
-          .paint(
-            canvas,
-            targetRect,
-            after ? MzDropEdge.after : MzDropEdge.before,
-            rtl ? AxisDirection.left : AxisDirection.right,
-          );
+          ? preview.draggedId!
+          : columnId;
+      if (rectOf(id) case final target?) {
+        (_w.columnDropIndicator ??
+                MzLineDropIndicator(color: accent, thickness: 2.5))
+            .paint(
+              canvas,
+              target,
+              after ? .after : .before,
+              rtl ? .left : .right,
+            );
+      }
       return;
     }
-
     if (_w.displaceColumns && preview.draggedId != null) {
-      final slotRect = physicalRectOf(preview.draggedId!);
-      if (slotRect == null) return;
-      final paint = Paint()
-        ..color = accent.withValues(alpha: 0.45)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5;
-      canvas
-        ..drawLine(
-          Offset(slotRect.left + 0.75, slotRect.top),
-          Offset(slotRect.left + 0.75, slotRect.bottom),
-          paint,
-        )
-        ..drawLine(
-          Offset(slotRect.right - 0.75, slotRect.top),
-          Offset(slotRect.right - 0.75, slotRect.bottom),
-          paint,
-        );
+      if (rectOf(preview.draggedId!) case final r?) {
+        final p = Paint()
+          ..color = accent.withValues(alpha: 0.45)
+          ..style = .stroke
+          ..strokeWidth = 1.5;
+        for (final x in [r.left + 0.75, r.right - 0.75]) {
+          canvas.drawLine(Offset(x, r.top), Offset(x, r.bottom), p);
+        }
+      }
     }
   }
 
@@ -849,191 +869,100 @@ class RenderMzTableNode extends RenderSliver
   // `mergesDown`) across contiguous visible rows in O(visible) time, so
   // labels stay sticky on scroll or center across the full merged height
   // without walking off-screen rows.
-  void _paintRowSpans(
-    Canvas canvas,
-    Offset offset,
-    MzRowSpanAlignment alignment,
-  ) {
-    final sliver = _sliver;
-    final extent = geometry?.paintExtent ?? 0;
-    if (sliver == null || extent <= 0) return;
-    final count = _w.rowCount;
-    final leadRows = math.min(_w.plan?.pinning?.leadingRowCount ?? 0, count);
-    final trailRows = math.min(
-      _w.plan?.pinning?.trailingRowCount ?? 0,
-      count - leadRows,
-    );
-    final trailStart = count - trailRows;
+  void _paintRowSpans(Canvas canvas, Offset offset, MzRowSpanAlignment align) {
+    final ext = geometry?.paintExtent ?? 0;
+    if (_sliver == null || ext <= 0) return;
+    final (leadRows, trailStart) = _pinnedRowBounds;
     final rows = <(RenderMzTableRow, double, double)>[];
-    var bodyTop = _w.foregroundPinned
-        ? _overlap + _w.rowSpanTop
-        : math.max(_overlap, _w.rowSpanTop - _scrolled);
-    var bodyBottom = extent - _w.rowSpanBottom;
-
-    void visit(RenderObject child) {
-      if (child is RenderMzTableNode) return;
-      if (child is! RenderMzTableRow) return child.visitChildren(visit);
-      if (!child.attached || !child.hasSize || child.size.isEmpty) return;
-      final t = child.getTransformTo(this);
-      final top = MatrixUtils.transformPoint(t, Offset.zero).dy;
-      final bottom = top + child.size.height;
-      if (bottom <= 0 || top >= extent) return;
-      if (child.role == .data) {
-        if (child.index < leadRows) {
-          var leadBottom = bottom;
-          for (var p = child.parent; p != null && p != this; p = p.parent) {
-            if (p is RenderMzRowShape && p.hasSize) {
-              final pt = p.getTransformTo(this);
-              leadBottom = math.max(
-                leadBottom,
-                MatrixUtils.transformPoint(pt, Offset.zero).dy + p.size.height,
-              );
-              break;
-            }
-          }
-          if (leadBottom > bodyTop) bodyTop = leadBottom;
-        } else if (child.index >= trailStart) {
-          var trailTop = top;
-          for (var p = child.parent; p != null && p != this; p = p.parent) {
-            if (p is RenderMzRowShape && p.hasSize) {
-              final pt = p.getTransformTo(this);
-              trailTop = math.min(
-                trailTop,
-                MatrixUtils.transformPoint(pt, Offset.zero).dy,
-              );
-              break;
-            }
-          }
-          if (trailTop < bodyBottom) bodyBottom = trailTop;
+    var bodyTop = math.max(_overlap, _edges.top);
+    _visitVisibleRows(ext, (c, top, bot) {
+      if (c.role == .data) {
+        if (c.windowCells.any((x) => x.joinsUp || x.joinsDown)) {
+          rows.add((c, top, bot));
         }
-        if (child.windowCells.any((c) => c.joinsUp || c.joinsDown)) {
-          rows.add((child, top, bottom));
-        }
-      } else if (child.role == .footer) {
-        bodyBottom = math.min(bodyBottom, top);
-      } else if ((child.role == .header ||
-              child.role == .band ||
-              child.role == .filter ||
-              child.role == .group) &&
-          top <= bodyTop + 1 &&
-          bottom > bodyTop) {
-        bodyTop = bottom;
+      } else if (c.role == .group && top <= bodyTop + 1 && bot > bodyTop) {
+        bodyTop = bot;
       }
-    }
-
-    visit(sliver);
-    bodyTop = math.min(bodyTop, extent);
-    bodyBottom = math.max(bodyTop, bodyBottom);
+    });
     if (rows.isEmpty) return;
+    bodyTop = math.min(bodyTop, ext);
+    final bodyBot = math.max(bodyTop, math.min(ext, _edges.bottom));
     rows.sort((a, b) => a.$1.index.compareTo(b.$1.index));
-
-    final colIds = <Object>{};
-    for (final (row, _, _) in rows) {
-      for (final cell in row.windowCells) {
-        if ((cell.joinsUp || cell.joinsDown) &&
-            cell.child == null &&
-            !cell.minimized) {
-          colIds.add(cell.column.id);
-        }
-      }
-    }
-
+    final colIds = {
+      for (final (r, _, _) in rows)
+        for (final c in r.windowCells)
+          if ((c.joinsUp || c.joinsDown) && c.child == null && !c.minimized)
+            c.column.id,
+    };
     for (final colId in colIds) {
-      var i = 0;
-      while (i < rows.length) {
-        final (firstRow, firstTop, firstBot) = rows[i];
-        final firstCell = firstRow.windowCells
-            .where((c) => c.column.id == colId)
-            .firstOrNull;
-        if (firstCell == null || (!firstCell.joinsUp && !firstCell.joinsDown)) {
+      MzRowCell? find(RenderMzTableRow r) =>
+          r.windowCells.where((c) => c.column.id == colId).firstOrNull;
+      for (var i = 0; i < rows.length;) {
+        final (r0, t0, b0) = rows[i];
+        final c0 = find(r0);
+        if (c0 == null || (!c0.joinsUp && !c0.joinsDown)) {
           i++;
           continue;
         }
-        var runTop = firstTop;
-        var runBot = firstBot;
-        var hasChild = firstCell.child != null;
-        var textRow = firstCell.text != null ? firstRow : null;
-        var textCell = firstCell.text != null ? firstCell : null;
-        var prevRow = firstRow;
-        var prevCell = firstCell;
-        var j = i + 1;
-        while (j < rows.length) {
-          final (nextRow, nextTop, nextBot) = rows[j];
-          if (nextRow.index != prevRow.index + 1 || !prevCell.joinsDown) break;
-          final nextCell = nextRow.windowCells
-              .where((c) => c.column.id == colId)
-              .firstOrNull;
-          if (nextCell == null || !nextCell.joinsUp) break;
-          if (nextCell.child != null) hasChild = true;
-          runTop = math.min(runTop, nextTop);
-          runBot = math.max(runBot, nextBot);
-          if (textCell == null && nextCell.text != null) {
-            textRow = nextRow;
-            textCell = nextCell;
-          }
-          prevRow = nextRow;
-          prevCell = nextCell;
-          j++;
+        var (runTop, runBot, hasChild) = (t0, b0, c0.child != null);
+        final run = [(r0, c0)];
+        for (i++; i < rows.length; i++) {
+          final (nr, nt, nb) = rows[i];
+          final (pr, pc) = run.last;
+          final nc = nr.index == pr.index + 1 && pc.joinsDown ? find(nr) : null;
+          if (nc == null || !nc.joinsUp) break;
+          hasChild |= nc.child != null;
+          runTop = math.min(runTop, nt);
+          runBot = math.max(runBot, nb);
+          run.add((nr, nc));
         }
-        i = j;
-        if (hasChild ||
-            textRow == null ||
-            textCell == null ||
-            textCell.text == null) {
-          continue;
-        }
-        final solution = textRow.solution;
-        final place = textRow.cellPlaceOf(textCell);
-        if (solution == null || place == null) continue;
-        final isPinnedRow =
-            firstRow.index < leadRows || firstRow.index >= trailStart;
-        final visTop = isPinnedRow
-            ? math.max(runTop, _overlap)
-            : math.max(runTop, bodyTop);
-        final visBot = isPinnedRow
-            ? math.min(runBot, extent)
-            : math.min(runBot, bodyBottom);
+        final (sol, place) = (r0.solution, r0.cellPlaceOf(c0));
+        if (hasChild || sol == null || place == null) continue;
+        final pin = r0.index < leadRows || r0.index >= trailStart;
+        final visTop = math.max(runTop, pin ? _overlap : bodyTop);
+        final visBot = math.min(runBot, pin ? ext : bodyBot);
         if (visBot <= visTop) continue;
-
-        final rowDx = MatrixUtils.transformPoint(
-          textRow.getTransformTo(this),
-          Offset.zero,
+        final dx = MatrixUtils.transformPoint(
+          r0.getTransformTo(this),
+          .zero,
         ).dx;
-        final hClip = textRow.visibleClipOf(solution, textCell.region);
-        final left = rowDx + math.max(place.$1, hClip.left);
-        final right = rowDx + math.min(place.$1 + place.$2, hClip.right);
-        if (right <= left) continue;
-
-        final text = textCell.restyled?.$2 ?? textCell.text!;
-        final paragraph = text.paragraph;
-        final rowH = textRow.size.height;
-        final double textY;
-        if (alignment == MzRowSpanAlignment.center) {
-          final raw = visTop + (visBot - visTop - paragraph.height) / 2;
-          final minY = runTop + text.padding.top;
-          final maxY = math.max(
-            minY,
-            runBot - text.padding.bottom - paragraph.height,
-          );
-          textY = raw.clamp(minY, maxY);
-        } else {
-          // Sticky: pin to top of visible span and ride out cleanly with the
-          // last row of the merged run.
-          final baseTop = math.min(math.max(runTop, visTop), runBot - rowH);
-          textY = baseTop + text.at(rowH).dy;
-        }
-        final clipRect = Rect.fromLTRB(
-          offset.dx + left,
-          offset.dy + visTop,
-          offset.dx + right,
-          offset.dy + visBot,
+        final hc = r0.visibleClipOf(sol, c0.region);
+        final (l, r) = (
+          dx + math.max(place.$1, hc.left),
+          dx + math.min(place.$1 + place.$2, hc.right),
         );
+        if (r <= l) continue;
+        final shown = run
+            .map((it) => (it.$1, it.$1.texts.lastPainted(it.$2)))
+            .where((it) => it.$2 != null)
+            .firstOrNull;
+        if (shown == null) continue;
+        final (tr, text!) = shown;
+        final (p, rh, minY) = (
+          text.paragraph,
+          tr.size.height,
+          runTop + text.padding.top,
+        );
+        final y = align == .center
+            ? (visTop + (visBot - visTop - p.height) / 2).clamp(
+                minY,
+                math.max(minY, runBot - text.padding.bottom - p.height),
+              )
+            : math.min(math.max(runTop, visTop), runBot - rh) + text.at(rh).dy;
         canvas
           ..save()
-          ..clipRect(clipRect, doAntiAlias: false);
-        paragraph.paint(
+          ..clipRect(
+            .fromLTRB(
+              offset.dx + l,
+              offset.dy + visTop,
+              offset.dx + r,
+              offset.dy + visBot,
+            ),
+            doAntiAlias: false,
+          );
+        p.paint(
           canvas,
-          Offset(offset.dx + rowDx + place.$1 + text.x, offset.dy + textY),
+          Offset(offset.dx + dx + place.$1 + text.x, offset.dy + y),
         );
         canvas.restore();
       }
@@ -1067,20 +996,12 @@ class RenderMzTableNode extends RenderSliver
     return constraints.axis == .vertical ? at.dx : at.dy;
   }
 
+  // The boxes over the sliver stay where they are in the viewport as it
+  // scrolls.
   @override
-  double childScrollOffset(RenderObject child) => 0;
-
-  bool _hitBox(
-    RenderBox box,
-    SliverHitTestResult result,
-    double mainAxisPosition,
-    double crossAxisPosition,
-  ) => hitTestBoxChild(
-    BoxHitTestResult.wrap(result),
-    box,
-    mainAxisPosition: mainAxisPosition,
-    crossAxisPosition: crossAxisPosition,
-  );
+  double childScrollOffset(RenderObject child) => child is RenderBox
+      ? constraints.scrollOffset + childMainAxisPosition(child)
+      : 0;
 
   @override
   bool hitTestChildren(
@@ -1088,37 +1009,34 @@ class RenderMzTableNode extends RenderSliver
     required double mainAxisPosition,
     required double crossAxisPosition,
   }) {
-    bool hitBox(RenderBox b) =>
-        _hitBox(b, result, mainAxisPosition, crossAxisPosition);
-    final tipHit = _tooltip != null && hitBox(_tooltip!);
-    if (_overlay case final box?
+    bool hit(RenderBox b) => hitTestBoxChild(
+      BoxHitTestResult.wrap(result),
+      b,
+      mainAxisPosition: mainAxisPosition,
+      crossAxisPosition: crossAxisPosition,
+    );
+    final tipHit = _tooltip != null && hit(_tooltip!);
+    if (_overlay case final b?
         when mainAxisPosition >= 0 &&
             mainAxisPosition < geometry!.paintExtent &&
-            hitBox(box)) {
+            hit(b)) {
       return true;
     }
-    if (_foreground != null && hitBox(_foreground!)) return true;
-    final sliver = _sliver;
-    if (sliver != null &&
-        sliver.geometry!.hitTestExtent > 0 &&
-        sliver.hitTest(
-          result,
-          mainAxisPosition: mainAxisPosition,
-          crossAxisPosition: crossAxisPosition,
-        )) {
-      return true;
-    }
-    return tipHit;
+    if (_foreground != null && hit(_foreground!)) return true;
+    final s = _sliver;
+    return (s != null &&
+            s.geometry!.hitTestExtent > 0 &&
+            s.hitTest(
+              result,
+              mainAxisPosition: mainAxisPosition,
+              crossAxisPosition: crossAxisPosition,
+            )) ||
+        tipHit;
   }
 
   @override
-  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    // The tooltip anchor says nothing of its own: a cell's tooltip is in
-    // its node's hint, as the rows build it.
-    if (_sliver case final sliver?) visitor(sliver);
-    if (_foreground case final box?) visitor(box);
-    if (_overlay case final box?) visitor(box);
-  }
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) =>
+      [?_sliver, ?_foreground, ?_overlay].forEach(visitor);
 
   @override
   PointerEnterEventListener? get onEnter => _w.onPointerEnter;
@@ -1134,16 +1052,13 @@ class RenderMzTableNode extends RenderSliver
       attached && (_w.onPointerEnter != null || _w.onPointerExit != null);
 
   @override
-  void handleEvent(PointerEvent event, SliverHitTestEntry entry) {
-    switch (event) {
-      case PointerDownEvent():
-        _w.onPointerDown?.call(event);
-      case PointerPanZoomStartEvent():
-        _w.onPointerPanZoomStart?.call(event);
-      case PointerSignalEvent():
-        _w.onPointerSignal?.call(event);
-    }
-  }
+  void handleEvent(PointerEvent event, SliverHitTestEntry entry) =>
+      switch (event) {
+        PointerDownEvent() => _w.onPointerDown?.call(event),
+        PointerPanZoomStartEvent() => _w.onPointerPanZoomStart?.call(event),
+        PointerSignalEvent() => _w.onPointerSignal?.call(event),
+        _ => null,
+      };
 
   // Throws when two data rows this sliver shows (those its semantics
   // visit: laid out, in the cache area) share a row key: each row needs a
@@ -1152,18 +1067,13 @@ class RenderMzTableNode extends RenderSliver
   bool _debugCheckRowKeys() {
     final at = <Object, int>{};
     FlutterError? error;
-    void visit(RenderObject child) {
-      if (error != null || child is RenderMzTableNode) return;
-      if (child is! RenderMzTableRow) {
-        return child.visitChildrenForSemantics(visit);
-      }
-      final key = child.rowKey;
-      if (child.role != .data || key == null) return;
-      final other = at[key];
-      if (other != null && other != child.index) {
-        final (a, b) = other < child.index
-            ? (other, child.index)
-            : (child.index, other);
+    void visit(RenderObject c) {
+      if (error != null || c is RenderMzTableNode) return;
+      if (c is! RenderMzTableRow) return c.visitChildrenForSemantics(visit);
+      final key = c.rowKey;
+      if (c.role != .data || key == null) return;
+      if (at[key] case final other? when other != c.index) {
+        final (a, b) = other < c.index ? (other, c.index) : (c.index, other);
         error = FlutterError(
           'Rows $a and $b of the table share the row key $key.\n'
           'Each row needs a key of its own (MzTableDelegate.rowKey), as '
@@ -1171,41 +1081,12 @@ class RenderMzTableNode extends RenderSliver
         );
         return;
       }
-      at[key] = child.index;
+      at[key] = c.index;
     }
 
     _sliver?.visitChildrenForSemantics(visit);
     if (error case final e?) throw e;
     return true;
-  }
-
-  // Applies [solution]'s widths to [positions], as a viewport applies its
-  // offset's dimensions in its layout.
-  static void _applyDimensions(
-    MzTableHorizontalPositions positions,
-    MzColumnSolution solution,
-  ) {
-    // The body's viewport is the whole table, its pinned columns in it,
-    // as a TableView's horizontal position holds its pinned columns
-    // (two_dimensional_scrollables): the same scroll range, and a
-    // scrollbar as wide as the table (MzScrollbarSpan) reads its track
-    // from these metrics (ScrollbarPainter).
-    final pinned = solution.leadingPinnedWidth + solution.trailingPinnedWidth;
-    mzApplyDimensions(
-      positions.body,
-      solution.viewportWidth,
-      solution.bodyContentWidth + pinned,
-    );
-    mzApplyDimensions(
-      positions.leading,
-      solution.leadingScrollAreaWidth,
-      solution.leadingScrollAreaContentWidth,
-    );
-    mzApplyDimensions(
-      positions.trailing,
-      solution.trailingScrollAreaWidth,
-      solution.trailingScrollAreaContentWidth,
-    );
   }
 
   @override
@@ -1215,12 +1096,11 @@ class RenderMzTableNode extends RenderSliver
       ..isSemanticBoundary = true
       ..explicitChildNodes = true
       ..role = .table;
-    if (_w.label case final label?) {
+    _lastLabel = _w.label?.call();
+    if (_lastLabel != null) {
       config
-        ..label = _lastLabel = label()
+        ..label = _lastLabel!
         ..textDirection = _textDirection;
-    } else {
-      _lastLabel = null;
     }
     if (_w.onFocus != null) {
       config
@@ -1235,77 +1115,71 @@ class RenderMzTableNode extends RenderSliver
     if (_scrollActions.contains(SemanticsAction.scrollRight)) {
       config.onScrollRight = () => _w.onScroll?.call(.scrollRight);
     }
+    if (_w.semantics case final r?
+        when !r.isDisabled && shouldResolveSemantics) {
+      r.applyTo(
+        config,
+        MzTableRootTarget(scopeId: _w.semanticsId),
+        textDirection: _textDirection,
+        preserveRole: true,
+        preserveBoundary: true,
+      );
+    }
+    recordSliverSemanticsBoundary(config);
   }
 
   void _focus() => _w.onFocus?.call();
 
-  /// Returns whether global [position] lands on an unoccluded laid-out data row
-  /// of this table (whose own tap handler commits or moves an open cell edit).
-  bool hitsDataRow(Offset position) {
-    final sliver = _sliver;
-    if (sliver == null) return false;
-    var (overNonData, overData) = (false, false);
-    void visit(RenderObject child) {
-      if (overNonData || child is RenderMzTableNode) return;
-      if (child is! RenderMzTableRow) return child.visitChildren(visit);
-      if (!child.attached || !child.hasSize) return;
-      if (!child.paintBounds.contains(child.globalToLocal(position))) return;
-      if (child.role == .data && (child.rowStyle?.enabled ?? true)) {
-        overData = true;
-      } else {
-        overNonData = true;
-      }
-    }
-
-    visit(sliver);
-    return overData && !overNonData;
+  /// Whether a press on [targets] (of a hit test, the topmost first) is one on
+  /// a data row of this table, whose own tap handler commits or moves an open
+  /// cell edit.
+  bool hitsDataRow(Iterable<HitTestTarget> targets) {
+    final row = targets.whereType<RenderMzTableRow>().firstOrNull;
+    return row != null &&
+        row.role == .data &&
+        row.isRowEnabled &&
+        targets.whereType<RenderMzTableNode>().first == this;
   }
 
   /// Actual laid-out header height and per-band top offsets when laid out
   /// (for example under `autoHeight: true`), or null when not laid out yet.
   ({double height, List<double> bandTops})? headerMetrics() {
-    final sliver = _sliver;
-    if (sliver == null) return null;
-    RenderMzHeaderBands? bands;
-    RenderMzTableRow? header;
-    void visit(RenderObject node) {
-      if (bands != null || header != null || node is RenderMzTableNode) return;
-      if (node is RenderMzHeaderBands) {
-        bands = node;
-      } else if (node is RenderMzTableRow && node.role == .header) {
-        header = node;
-      } else {
-        node.visitChildren(visit);
+    final s = _sliver;
+    if (s == null) return null;
+    ({double height, List<double> bandTops})? out;
+    void visit(RenderObject n) {
+      if (out != null || n is RenderMzTableNode) return;
+      if (n is RenderMzHeaderBands && n.attached && n.hasSize) {
+        out = (
+          height: n.size.height,
+          bandTops: [
+            for (var c = n.firstChild; c != null; c = n.childAfter(c))
+              (c.parentData! as MzHeaderBandsParentData).offset.dy,
+          ],
+        );
+      } else if (n is RenderMzTableRow &&
+          n.role == .header &&
+          n.attached &&
+          n.hasSize) {
+        out = (height: n.size.height, bandTops: const [0]);
+      } else if (n is! RenderMzHeaderBands && n is! RenderMzTableRow) {
+        mzVisitPainted(n, visit);
       }
     }
 
-    visit(sliver);
-    if (bands case final b? when b.attached && b.hasSize) {
-      return (
-        height: b.size.height,
-        bandTops: [
-          for (var c = b.firstChild; c != null; c = b.childAfter(c))
-            (c.parentData! as MzHeaderBandsParentData).offset.dy,
-        ],
-      );
-    }
-    if (header case final h? when h.attached && h.hasSize) {
-      return (height: h.size.height, bandTops: const [0]);
-    }
-    return null;
+    visit(s);
+    return out;
   }
 
   /// Visible vertical span of a [height]-tall header in overlay-local coords
   /// (`top`..`bottom`) plus the unclipped `origin` where band 0 begins, or
   /// null when the header has scrolled completely off-screen.
   ({double top, double bottom, double origin})? headerSpan(double height) {
-    final extent = geometry?.paintExtent ?? 0;
-    if (extent <= 0) return null;
-    final overlap = _overlap;
-    final origin = _w.foregroundPinned ? overlap : -_scrolled;
-    final top = math.max(overlap, origin);
-    final bottom = math.min(extent, origin + height);
-    return bottom > top ? (top: top, bottom: bottom, origin: origin) : null;
+    final ext = geometry?.paintExtent ?? 0;
+    if (ext <= 0) return null;
+    final o = _edges.header;
+    final (t, b) = (math.max(_overlap, o), math.min(ext, o + height));
+    return b > t ? (top: t, bottom: b, origin: o) : null;
   }
 
   /// Local Y-intervals `[top, bottom)` in [target]'s coordinates (within
@@ -1321,41 +1195,38 @@ class RenderMzTableNode extends RenderSliver
     final sliver = _sliver;
     if (sliver == null || toY <= fromY) return const [];
     final gaps = <(double, double)>[];
-    (double, double) yRangeOf(RenderBox box) {
-      final t = box.getTransformTo(target);
+    (double, double) yRange(RenderBox b) {
+      final t = b.getTransformTo(target);
       return (
-        MatrixUtils.transformPoint(t, Offset.zero).dy,
-        MatrixUtils.transformPoint(t, Offset(0, box.size.height)).dy,
+        MatrixUtils.transformPoint(t, .zero).dy,
+        MatrixUtils.transformPoint(t, Offset(0, b.size.height)).dy,
       );
     }
 
-    void collectKept(RenderObject node, List<(double, double)> keep) {
-      if (node is RenderMzTableNode) return;
-      if (node is! RenderMzTableRow) {
-        return node.visitChildren((c) => collectKept(c, keep));
+    void collect(RenderObject n, List<(double, double)> keep) {
+      if (n is RenderMzTableNode) return;
+      if (n is! RenderMzTableRow) {
+        return n.visitChildren((c) => collect(c, keep));
       }
-      if (node.attached &&
-          node.hasSize &&
-          !node.size.isEmpty &&
-          !node.mergesEdgeOf(columnId)) {
-        keep.add(yRangeOf(node));
+      if (n.attached &&
+          n.hasSize &&
+          !n.size.isEmpty &&
+          !n.mergesEdgeOf(columnId)) {
+        keep.add(yRange(n));
       }
     }
 
-    void visitSliver(RenderObject node) {
-      if (node is RenderMzTableNode) return;
-      if (node is RenderSliver) return node.visitChildren(visitSliver);
-      if (node is! RenderBox ||
-          !node.attached ||
-          !node.hasSize ||
-          node.size.isEmpty) {
+    void visit(RenderObject n) {
+      if (n is RenderMzTableNode) return;
+      if (n is RenderSliver) return mzVisitPainted(n, visit);
+      if (n is! RenderBox || !n.attached || !n.hasSize || n.size.isEmpty) {
         return;
       }
-      final (itemTop, itemBot) = yRangeOf(node);
-      if (itemBot <= fromY || itemTop >= toY) return;
+      final (iTop, iBot) = yRange(n);
+      if (iBot <= fromY || iTop >= toY) return;
       final keep = <(double, double)>[];
-      collectKept(node, keep);
-      final (start, end) = (math.max(fromY, itemTop), math.min(toY, itemBot));
+      collect(n, keep);
+      final (start, end) = (math.max(fromY, iTop), math.min(toY, iBot));
       if (keep.isEmpty) return gaps.add((start, end));
       if (keep.length > 1) keep.sort((a, b) => a.$1.compareTo(b.$1));
       var y = start;
@@ -1368,19 +1239,32 @@ class RenderMzTableNode extends RenderSliver
       if (end > y + 0.01) gaps.add((y, end));
     }
 
-    visitSliver(sliver);
+    visit(sliver);
     if (gaps.length > 1) gaps.sort((a, b) => a.$1.compareTo(b.$1));
     return gaps;
   }
 
-  /// See [MzTableNode.rowCount].
-  int get rowCount => _w.rowCount;
+  /// The backing table node widget configuration.
+  @internal
+  MzTableNode get raw => _w;
 
-  /// See [MzTableNode.rowWords].
-  MzTableSemanticsLabels? get rowWords => _w.rowWords;
+  @override
+  void onSemanticsActivated() {
+    super.onSemanticsActivated();
+    _markRowsSemantics(allRoles: true);
+  }
 
-  /// See [MzTableNode.words].
-  MzTableLocalizations? get words => _w.words;
+  void _markRowsSemantics({required bool allRoles}) {
+    void visit(RenderObject child) {
+      if (child is RenderMzTableNode) return;
+      if (child is! RenderMzTableRow) return child.visitChildren(visit);
+      if (allRoles || child.role == .data || child.role == .group) {
+        child.markNeedsSemanticsUpdate();
+      }
+    }
+
+    if (_sliver case final s?) visit(s);
+  }
 
   /// What the data or group row at [index] says of its place: "Row 1 of 20";
   /// null for nothing.
@@ -1388,18 +1272,6 @@ class RenderMzTableNode extends RenderSliver
   /// Read by the rows as their semantics update.
   String? rowPositionOf(int index) =>
       _w.rowWords?.rowPosition?.call(index + 1, _w.rowCount);
-
-  // The rows' position words changed: the rows the table laid out say
-  // theirs again (O(laid-out rows), their nodes only).
-  void _rowsRelabel() {
-    // Data and group rows say their places (group rows: "Row n of m").
-    for (final role in const [MzTableRowRole.data, MzTableRowRole.group]) {
-      mzDataRowWhere(_sliver, role: role, (r) {
-        r.markNeedsSemanticsUpdate();
-        return false;
-      });
-    }
-  }
 
   // The row and cell nodes wrapping a child node that is not a row, by
   // that node's id.
@@ -1423,29 +1295,30 @@ class RenderMzTableNode extends RenderSliver
         SemanticsNode(showOnScreen: showOnScreen),
         SemanticsNode(showOnScreen: showOnScreen),
       );
-      final world = child.transform == null
+      final w = child.transform == null
           ? child.rect
           : MatrixUtils.transformRect(child.transform!, child.rect);
       cell
         ..transform = null
-        ..rect = world
+        ..rect = w
         ..updateWith(
           config: SemanticsConfiguration()..role = .cell,
           childrenInInversePaintOrder: [child],
         );
-      row
-        ..transform = null
-        ..rect = world
-        ..updateWith(
-          config: SemanticsConfiguration()
-            ..role = .row
-            ..isHidden = child.flagsCollection.isHidden,
-          childrenInInversePaintOrder: [cell],
-        );
-      rows.add(row);
+      rows.add(
+        row
+          ..transform = null
+          ..rect = w
+          ..updateWith(
+            config: SemanticsConfiguration()
+              ..role = .row
+              ..isHidden = child.flagsCollection.isHidden,
+            childrenInInversePaintOrder: [cell],
+          ),
+      );
     }
     _wrappers.removeWhere((id, _) => !seen.contains(id));
-    node.updateWith(config: config, childrenInInversePaintOrder: rows);
+    super.assembleSemanticsNode(node, config, rows);
   }
 
   @override
@@ -1473,7 +1346,7 @@ mixin MzTableNodeBuilder
         MzColumnStripSession,
         MzColumnResizeSession,
         MzColumnMoveSession {
-  /// The cell whose tooltip may show (§2.16).
+  /// The cell whose tooltip may show.
   ValueNotifier<MzCellTip?> get tip;
 
   /// The row of [at] now (A7; [MzScreenPointer.rowIn]), or null when gone.
@@ -1506,19 +1379,42 @@ mixin MzTableNodeBuilder
   /// first [leadingRows] rows, where the body starts.
   double topExtent({bool filterRow = true, int leadingRows = 0});
 
-  /// Height of the pinned footer and trailing rows below scrolling body rows.
-  double get trailingPinnedExtent;
+  /// The rows' list, null before it is mounted.
+  MzSliverState? get rowList;
+
+  /// The slots' shape: the leading and trailing pinned rows, the slots
+  /// before the body rows and the body rows.
+  ({int lead, int trail, int top, int body}) get slotShape;
+
+  /// Where the rows around the body are, as last laid out.
+  MzTableEdges get bodyEdges {
+    final (lead: _, trail: _, :top, :body) = slotShape;
+    return (
+      header: rowList?.itemSpan(0)?.start ?? 0,
+      top: rowList?.itemSpan(top - 1)?.end ?? 0,
+      bottom: rowList?.itemSpan(top + body)?.start ?? double.infinity,
+    );
+  }
 
   /// Called when the table sliver enters or leaves the visible viewport.
   @protected
   void onSliverVisibilityChanged({required bool visible}) {}
+
+  /// Makes the selected ranges follow the columns, which were at [width] before
+  /// (null: at none yet), those of [was] if they are others now, and with
+  /// [rows] the rows.
+  void rangesFollow(double? width, {required bool rows, MzColumnPlan? was});
 
   /// Dismisses any active or waiting tooltip immediately.
   void dismissTip();
 
   /// Notifies the tooltip controller when the pointer enters or leaves an
   /// interactive tooltip popover.
-  void onTipPopoverHover({required bool entered});
+  void onTipPopoverHover({
+    required bool entered,
+    MzCellTip? forTip,
+    bool defer = false,
+  });
 
   /// The table's one sliver around its rows: the table node, the sideways
   /// positions' dimensions and pointer input, and the overlay layer: the keys'
@@ -1527,7 +1423,7 @@ mixin MzTableNodeBuilder
   ///
   /// A tip that shows (after its cell's wait, which builds nothing) builds it
   /// alone (the same sliver and keys widgets build nothing), with its
-  /// `RawTooltip` keyed by the tip (§2.16), made again on every build
+  /// `RawTooltip` keyed by the tip, made again on every build
   /// ([mzShownTip], A7).
   Widget tableNode(
     BuildContext context,
@@ -1536,25 +1432,32 @@ mixin MzTableNodeBuilder
     required MzTableSemanticsLabels rowWords,
     required int leadRows,
     Object? rowSpanStamp,
+    MzTableSemanticsResolver? semantics,
+    String? semanticsId,
+    ({Object? groupKey, int depth}) Function(int index)? rowSemanticsMeta,
   }) {
     final hasStrips = widget.pinning?.budget != null || columnPlan.hasMinimized;
     final hasTips =
-        widget.tooltips != null || columnPlan.headerTips || hasStrips;
+        widget.tooltips != null ||
+        widget.clipboard != null ||
+        columnPlan.headerTips ||
+        hasStrips;
     Widget buildNode(BuildContext context, MzCellTip? shownTip, Widget child) {
-      final fg = widget.foregroundBuilder;
-      final headerTop = topExtent(filterRow: false);
-      final hasRowSpans =
-          widget.mergedCells?.mergesDown != null || columnPlan.spansRows;
-      final spanAlign =
-          theme.cellTheme.rowSpanAlignment ?? MzRowSpanAlignment.sticky;
-      final useSpanOverlay = hasRowSpans && spanAlign != MzRowSpanAlignment.top;
+      final (fg, headerTop) = (
+        widget.foregroundBuilder,
+        topExtent(filterRow: false),
+      );
+      final align = theme.cellTheme.rowSpanAlignment ?? .sticky;
+      final span =
+          align != .top &&
+          (widget.mergedCells?.mergesDown != null || columnPlan.spansRows);
+      void Function(PointerEvent)? presence({required bool inside}) =>
+          kIsWeb ? (_) => onTablePointerPresence(inside: inside) : null;
       return MzTableNode(
         key: tableNodeKey,
         sliver: child,
-        rowSpanAlignment: useSpanOverlay ? spanAlign : null,
-        rowSpanTop: useSpanOverlay ? topExtent(leadingRows: leadRows) : 0,
-        rowSpanBottom: useSpanOverlay ? trailingPinnedExtent : 0,
-        rowSpanStamp: useSpanOverlay
+        rowSpanAlignment: span ? align : null,
+        rowSpanStamp: span
             ? Object.hash(
                 rowSpanStamp,
                 theme.cellTheme.rowSpanAlignment,
@@ -1565,8 +1468,11 @@ mixin MzTableNodeBuilder
         columnDropIndicator: widget.columnReordering?.dropIndicator,
         columnDropColor: MzTableTokens.of(context).colors.primary,
         displaceColumns: widget.columnReordering?.displaceColumns ?? true,
-        onVisibilityChanged: (visible) =>
-            onSliverVisibilityChanged(visible: visible),
+        onVisibilityChanged: (v) => onSliverVisibilityChanged(visible: v),
+        onColumnsSolved: (w) => rangesFollow(w, rows: false),
+        semantics: semantics,
+        semanticsId: semanticsId,
+        rowSemanticsMeta: rowSemanticsMeta,
         label: () => rowWords.tableSummary!(
           widget.delegate.rowCount,
           columnPlan.leaves.length,
@@ -1574,8 +1480,6 @@ mixin MzTableNodeBuilder
         rowCount: widget.delegate.rowCount,
         rowWords: rowWords,
         words: MzTableLocalizations.of(context),
-        // The table's node takes the keyboard focus (Tab lands on it),
-        // focused while it holds it with no cell or row focused yet.
         relabel: marksListenable,
         focused: tableFocused,
         onFocus: widget.navigation == null ? null : _focusTable,
@@ -1586,14 +1490,8 @@ mixin MzTableNodeBuilder
         onPointerDown: addHorizontalPointer,
         onPointerPanZoomStart: addHorizontalPointerPanZoom,
         onPointerSignal: handleHorizontalPointerSignal,
-        onPointerEnter: kIsWeb
-            ? (_) => onTablePointerPresence(inside: true)
-            : null,
-        onPointerExit: kIsWeb
-            ? (_) => onTablePointerPresence(inside: false)
-            : null,
-        // The keys' box, the strips' labels, the collapsed body and
-        // the resize handles.
+        onPointerEnter: presence(inside: true),
+        onPointerExit: presence(inside: false),
         overlay: switch ([
           ?keys,
           if (hasStrips)
@@ -1628,7 +1526,7 @@ mixin MzTableNodeBuilder
         foregroundTop: fg == null ? 0 : topExtent(leadingRows: leadRows),
         foregroundRowsTop: fg == null ? 0 : topExtent(),
         foregroundLeadingRows: leadRows,
-        foregroundPinned: widget.header?.pinned ?? true,
+        edges: () => bodyEdges,
         horizontal: horizontalOffsets,
         tooltip: hasTips && shownTip != null
             ? mzShownTip(this, shownTip, columnPlan)
@@ -1666,7 +1564,7 @@ mixin MzTableNodeBuilder
 @internal
 typedef MzTipInfo = ({bool cut, bool visible, bool strip});
 
-/// The slot of the table's one cell tooltip (§2.16), over the painted part
+/// The slot of the table's one cell tooltip, over the painted part
 /// of the table's node: it builds [builder]'s tooltip as it lays out, with
 /// whether its cell's text is cut off then, and lays its anchor over the
 /// cell ([cell]: its row, -1 for the header, and column id).
@@ -1720,40 +1618,54 @@ class RenderMzTipSlot extends RenderShiftedBox
   @override
   MzTipInfo get layoutInfo => _info;
 
-  // The cell's row now, if laid out.
-  RenderMzTableRow? get _row {
-    final (at, _) = cell!;
-    final sliver = (parent! as RenderMzTableNode)._sliver;
-    if (sliver == null) return null;
-    return mzDataRowWhere(
-      sliver,
-      (row) => at < 0 || row.index == at,
-      role: at < 0 ? .header : .data,
-    );
+  RenderMzTableRow? _forRow;
+
+  /// Marks this slot dirty from [row]'s layout pass while [row]'s parent
+  /// sliver is still laying out [row] (so `paintsChild` is not yet true).
+  void markFrom(RenderMzTableRow row) {
+    _forRow = row;
+    try {
+      markNeedsLayout();
+    } finally {
+      _forRow = null;
+    }
   }
 
+  // The cell's row now, if laid out.
+  RenderMzTableRow? get _row => mzDataRowWhere(
+    (parent! as RenderMzTableNode)._sliver,
+    (row) => cell!.$1 < 0 || row.index == cell!.$1,
+    role: cell!.$1 < 0 ? .header : .data,
+  );
+
   @override
-  RenderObject? get debugLayoutParent => _row ?? parent;
+  RenderObject? get debugLayoutParent => _forRow ?? _row ?? parent;
 
   @override
   void performLayout() {
     size = constraints.biggest;
-    final (row, id) = (_row, cell!.$2);
-    // Deeper than the row, as an overlay child is than its anchor: the
-    // slot and its bubble lay out after the row in a frame.
-    row?.redepthChild(this);
-    // The row is not this slot's child: its size and transform are read
-    // in a layout callback, as `OverlayPortal.overlayChildLayoutBuilder`
-    // reads its child's.
-    Rect? cellRect;
+    final (node, id) = (parent! as RenderMzTableNode, cell!.$2);
+    var (RenderMzTableRow? row, Rect? cellRect, visible) = (null, null, false);
     invokeLayoutCallback<BoxConstraints>((_) {
-      if (row?.cellRectOf(id) case final rect?) {
-        cellRect = MatrixUtils.transformRect(row!.getTransformTo(this), rect);
+      if (_row case final found?) {
+        if ((row = found).cellRectOf(id) case final rect?) {
+          final r = cellRect = MatrixUtils.transformRect(
+            found.getTransformTo(this),
+            rect,
+          );
+          final b =
+              (found.role == .data
+                  ? node.bodyViewport(ancestor: this, rowIndex: found.index)
+                  : null) ??
+              (Offset.zero & size);
+          visible = r.overlaps(b);
+        }
       }
     });
+    row?.redepthChild(this);
     _info = (
       cut: row?.isCutAt(id) ?? false,
-      visible: cellRect != null,
+      visible: visible,
       strip: row?.isMinimizedAt(id) ?? false,
     );
     runLayoutCallback();

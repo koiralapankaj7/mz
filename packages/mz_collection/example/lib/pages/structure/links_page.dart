@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection_example/data/employee.dart';
 import 'package:mz_collection_example/data/sample_data.dart';
 import 'package:mz_collection_example/shell/controls.dart';
 import 'package:mz_collection_example/shell/feature_scaffold.dart';
@@ -15,12 +16,12 @@ class LinksPage extends StatefulWidget {
 }
 
 class _LinksPageState extends State<LinksPage> with FeatureState<LinksPage> {
-  final _people = SampleData.employees(8);
+  final List<Employee> _people = SampleData.employees(8);
   final _links = LinkManager();
   late String _source = _people[0].id;
   late String _target = _people[3].id;
   var _type = 'reports_to';
-  var _direction = LinkDirection.outgoing;
+  LinkDirection _direction = LinkDirection.outgoing;
   var _next = 0;
 
   static const _types = ['reports_to', 'mentors', 'blocked_by'];

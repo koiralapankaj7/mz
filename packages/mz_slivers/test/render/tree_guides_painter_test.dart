@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -158,6 +160,90 @@ void main() {
       await tester.pump();
       expect(taps, [(2, 0), (2, 1)]);
     });
+
+    testWidgets(
+      'secondary, tertiary, and non-allowed guide rail clicks are ignored '
+      'without bricking subsequent primary mouse or touch taps',
+      (tester) async {
+        final taps = <(int, int)>[];
+
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: MzTreeGuides.rail(
+              color: _restColor,
+              indent: 24,
+              onGuideTap: (index, level) => taps.add((index, level)),
+            ),
+          ),
+        );
+
+        // Right-click (kSecondaryButton) on row 2 rail 0: ignored.
+        await tester.tapAt(
+          const Offset(12, 100),
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryButton,
+        );
+        await tester.pump();
+        expect(taps, isEmpty);
+
+        // Subsequent primary mouse left-click on the same guide rail still
+        // fires with exact (index, level).
+        await tester.tapAt(
+          const Offset(12, 100),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(taps, [(2, 0)]);
+
+        // Middle-click (kTertiaryButton) on row 2 rail 1: ignored.
+        await tester.tapAt(
+          const Offset(36, 100),
+          kind: PointerDeviceKind.mouse,
+          buttons: kTertiaryButton,
+        );
+        await tester.pump();
+        expect(taps, [(2, 0)]);
+
+        // Chorded click and zero-button press (exercising
+        // handleNonAllowedPointer) on row 2 rail 1: ignored without sticking.
+        await tester.tapAt(
+          const Offset(36, 100),
+          kind: PointerDeviceKind.mouse,
+          buttons: kPrimaryButton | kSecondaryButton,
+        );
+        await tester.pump();
+        await tester.tapAt(
+          const Offset(36, 100),
+          kind: PointerDeviceKind.mouse,
+          buttons: 0,
+        );
+        await tester.pump();
+        expect(taps, [(2, 0)]);
+
+        // Subsequent primary mouse left-click on the same guide rail (2, 1)
+        // and another row's guide rail (3, 0) still fire.
+        await tester.tapAt(
+          const Offset(36, 100),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        await tester.tapAt(
+          const Offset(12, 140),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(taps, [(2, 0), (2, 1), (3, 0)]);
+
+        // Subsequent touch taps on the same rail and another row's rail still
+        // fire with exact (index, level).
+        await tester.tapAt(const Offset(36, 100));
+        await tester.pump();
+        await tester.tapAt(const Offset(36, 140));
+        await tester.pump();
+        expect(taps, [(2, 0), (2, 1), (3, 0), (2, 1), (3, 1)]);
+      },
+    );
 
     testWidgets(
       'zero-widget onGuideHover fires deduplicated events without rebuilds',
@@ -557,9 +643,8 @@ void main() {
                   seenProgress.add(progress);
                   final dist = (pos - progress).abs();
                   if (dist > 0.25) return null;
-                  return const Color(
-                    0xFFEC4899,
-                  ).withValues(alpha: (1 - dist / 0.25).clamp(0.0, 1.0));
+                  return const Color(0xFFEC4899)
+                      .withValues(alpha: (1 - dist / 0.25).clamp(0.0, 1.0));
                 },
               ),
             ),
@@ -1201,7 +1286,9 @@ void main() {
         expect(ctrl.debugHoveredIndex, isNull);
         expect(hovers.last, (null, null));
 
-        // Hover row 1 and unmount: detach fires onGuideHover(null, null).
+        // Hover row 1 and unmount: clears internal hover state without calling
+        // onGuideHover(null, null) after dispose (preventing setState after
+        // dispose in unmounting parents).
         scrollController.jumpTo(0);
         await tester.pump();
         await mouse.moveTo(const Offset(12, 60));
@@ -1209,7 +1296,88 @@ void main() {
         expect(hovers.last, (1, 0));
 
         await tester.pumpWidget(const SizedBox.shrink());
-        expect(hovers.last, (null, null));
+        await tester.pump();
+        expect(ctrl.debugHoveredIndex, isNull);
+        expect(ctrl.debugHoveredLevel, isNull);
+        expect(hovers.last, (1, 0));
+      },
+    );
+
+    testWidgets(
+      'unmounting a StatefulWidget calling setState in onGuideHover while '
+      'hovered does not throw or fire post-frame exit after dispose, while '
+      'mounted data shrink and hover disable still fire exit',
+      (tester) async {
+        final events = <(int?, int?)>[];
+        final hostKey = GlobalKey<_TreeGuideHoverHostState>();
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 300)),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 400,
+                  height: 300,
+                  child: _TreeGuideHoverHost(key: hostKey, events: events),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(500, 500));
+
+        // 1. Hover row 2 while mounted -> setState updates cleanly.
+        final row2Y = tester.getCenter(find.text('r2')).dy;
+        await mouse.moveTo(Offset(12, row2Y));
+        await tester.pump();
+        expect(events.last, (2, 0));
+        expect(find.text('hover:2:0'), findsOneWidget);
+
+        // 2. Shrink itemCount below hovered row while mounted -> post-frame
+        // hover exit MUST still fire cleanly.
+        hostKey.currentState!.setCount(2);
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(events.last, (null, null));
+        expect(find.text('hover:null:null'), findsOneWidget);
+
+        // 3. Restore rows, hover row 1, then disable interactive hover while
+        // mounted -> post-frame hover exit MUST still fire cleanly.
+        hostKey.currentState!.setCount(5);
+        await tester.pump();
+        final row1Y = tester.getCenter(find.text('r1')).dy;
+        await mouse.moveTo(Offset(12, row1Y));
+        await tester.pump();
+        expect(events.last, (1, 0));
+
+        hostKey.currentState!.setInteractive(interactive: false);
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(events.last, (null, null));
+
+        // 4. Re-enable hover, hover row 1, then unmount the parent
+        // StatefulWidget -> MUST NOT throw setState() called after dispose()
+        // and MUST NOT invoke onGuideHover(null, null) after disposal.
+        hostKey.currentState!.setInteractive(interactive: true);
+        await tester.pump();
+        await mouse.moveTo(Offset(14, row1Y + 2));
+        await tester.pump();
+        expect(events.last, (1, 0));
+        final countBeforeUnmount = events.length;
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(events.length, countBeforeUnmount);
+        expect(events.last, (1, 0));
       },
     );
 
@@ -1620,7 +1788,1397 @@ void main() {
       );
       expect(sliver.debugNeedsPaint, isTrue);
     });
+
+    testWidgets(
+      'static active/hover branch shaders are cached across repaints and '
+      'resting/branch shaders clear cleanly on change and detach',
+      (tester) async {
+        const restGrad = LinearGradient(colors: [_restColor, _activeColor]);
+        const activeGradA = LinearGradient(colors: [_activeColor, _glowColor]);
+        const activeGradB = LinearGradient(colors: [_hoverColor, _glowColor]);
+        const hoverGrad = LinearGradient(colors: [_hoverColor, _activeColor]);
+        final key = GlobalKey();
+        var activeIdx = 2 as int?;
+        Gradient? activeGrad = activeGradA;
+        var wrapped = false;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 600)),
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  final list = SizedBox(
+                    key: key,
+                    width: 400,
+                    height: 600,
+                    child: CustomScrollView(
+                      slivers: [
+                        MzSliver.builder(
+                          itemCount: nodes.length,
+                          itemExtent: 40,
+                          treeInfoBuilder: (i) => nodes[i].$2,
+                          treeGuides: MzTreeGuides.rail(
+                            indent: 24,
+                            gradient: restGrad,
+                            activeIndex: activeIdx,
+                            activeGradient: activeGrad,
+                            hoverGradient: hoverGrad,
+                          ),
+                          itemBuilder: (_, i) => SizedBox(
+                            height: 40,
+                            child: Text(nodes[i].$1),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                  return wrapped
+                      ? ColoredBox(color: _restColor, child: list)
+                      : list;
+                },
+              ),
+            ),
+          ),
+        );
+
+        final sliver = _rawSliverRender(tester);
+        final ctrl = sliver.treeGuidesController!;
+        final activeShader1 = ctrl.debugCachedActiveShader;
+        expect(activeShader1, isNotNull);
+        expect(activeShader1!.debugDisposed, isFalse);
+
+        // Repaint without changing bounds or gradient -> reuses exact shader.
+        sliver.markNeedsPaint();
+        await tester.pump();
+        expect(identical(ctrl.debugCachedActiveShader, activeShader1), isTrue);
+
+        // Hover branch -> caches static hover shader across repaints.
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(12, 100));
+        await tester.pump();
+        final hoverShader1 = ctrl.debugCachedHoverShader;
+        expect(hoverShader1, isNotNull);
+        sliver.markNeedsPaint();
+        await tester.pump();
+        expect(identical(ctrl.debugCachedHoverShader, hoverShader1), isTrue);
+
+        // Changing activeGradient disposes the old cached shader.
+        rebuild(() => activeGrad = activeGradB);
+        await tester.pump();
+        expect(activeShader1.debugDisposed, isTrue);
+        final activeShader2 = ctrl.debugCachedActiveShader;
+        expect(activeShader2, isNotNull);
+        expect(identical(activeShader2, activeShader1), isFalse);
+
+        // Clearing activeIndex disposes the cached active shader.
+        rebuild(() => activeIdx = null);
+        await tester.pump();
+        expect(activeShader2!.debugDisposed, isTrue);
+        expect(ctrl.debugCachedActiveShader, isNull);
+
+        // Direct detach clears resting & hover shaders without leaving a
+        // dangling disposed shader reference; reparenting re-attaches cleanly.
+        final restBeforeDetach = ctrl.debugCachedRestingShader;
+        expect(restBeforeDetach, isNotNull);
+        ctrl.detach();
+        expect(ctrl.debugCachedRestingShader, isNull);
+        expect(ctrl.debugCachedHoverShader, isNull);
+        expect(restBeforeDetach!.debugDisposed, isTrue);
+        expect(hoverShader1!.debugDisposed, isTrue);
+        ctrl.attach();
+
+        // Reparent via GlobalKey and unmount cleanly.
+        rebuild(() => wrapped = true);
+        await tester.pump();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'failing Gradient.createShader does not poison resting or branch '
+      'shader caches on subsequent paints',
+      (tester) async {
+        final flakyRest = _FlakyOnceGradient(
+          const [Color(0xff94a3b8), Color(0xff64748b)],
+        );
+        final flakyActive = _FlakyOnceGradient(
+          const [Color(0xff2563eb), Color(0xff38bdf8)],
+        );
+
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: MzTreeGuides.rail(
+              indent: 24,
+              gradient: flakyRest,
+              activeIndex: 1,
+              activeGradient: flakyActive,
+            ),
+          ),
+        );
+
+        final sliver = _rawSliverRender(tester);
+        final ctrl = sliver.treeGuidesController!;
+
+        // First paint throws on flakyActive in _lightBranches._shine ->
+        // _BranchLight.lineShaderFor must not cache poisoned keys.
+        expect(tester.takeException(), isA<StateError>());
+        expect(ctrl.debugCachedActiveShader, isNull);
+
+        // Second paint retries flakyActive (succeeds!) and throws on
+        // flakyRest in _paintRows -> restingShaderFor must not poison keys.
+        sliver.markNeedsPaint();
+        await tester.pump();
+        expect(tester.takeException(), isA<StateError>());
+        expect(ctrl.debugCachedActiveShader, isNotNull);
+        expect(ctrl.debugCachedRestingShader, isNull);
+
+        // Third paint retries flakyRest and succeeds cleanly.
+        sliver.markNeedsPaint();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(ctrl.debugCachedActiveShader, isNotNull);
+        expect(ctrl.debugCachedRestingShader, isNotNull);
+      },
+    );
+
+    testWidgets(
+      'overlapping active (traceOnActive: false) and hovered '
+      '(traceOnHover: true) branches pass non-null glowShader on shared rows',
+      (tester) async {
+        // Active branch spans rows 0..4 (activeIndex: 4).
+        // Hovering rail 1 on row 2 ('leafA') highlights sub-branch rows 1..3.
+        // Row 2 (y in 80..120) carries both active rail 0 and hovered rail 1.
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: const MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeColor: _activeColor,
+              hoverColor: _hoverColor,
+              activeIndex: 4,
+              highlight: MzTreeGuideHighlight(
+                traceOnActive: false,
+                glowGradient: LinearGradient(
+                  colors: [Color(0xfff59e0b), Color(0xfffef08a)],
+                ),
+                duration: Duration(milliseconds: 400),
+              ),
+            ),
+          ),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        // Hover rail 1 of row 2 ('leafA', y = 80..120, rail 1 x = 24..48).
+        await mouse.moveTo(const Offset(36, 100));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final sliver = _rawSliverRender(tester);
+        final lines = <(Offset, Offset, Shader?)>[];
+        final layer = ContainerLayer();
+        addTearDown(layer.dispose);
+        sliver.paint(
+          _RecordingPaintingContext(
+            layer,
+            _LineRecordingCanvas(lines),
+            const Rect.fromLTWH(0, 0, 400, 600),
+          ),
+          Offset.zero,
+        );
+
+        final row2Lines = lines.where(
+          (l) =>
+              l.$1.dy >= 80 &&
+              l.$1.dy <= 120 &&
+              l.$2.dy >= 80 &&
+              l.$2.dy <= 120,
+        );
+        expect(row2Lines, isNotEmpty);
+        expect(
+          row2Lines.any((l) => l.$3 != null),
+          isTrue,
+          reason:
+              'shared row 2 must paint hovered branch glow with non-null '
+              'glowShader even when overlapping active traceOnActive: false '
+              'branch',
+        );
+      },
+    );
+
+    testWidgets(
+      'pinned header with overlapping active (traceOnActive: false) and '
+      'hovered (traceOnHover: true) branches paints non-null glowShader with '
+      'hover baseColor',
+      (tester) async {
+        // Row 1 is a pinned header at depth 2 carrying both:
+        // - active ancestor rail at level 0 (from activeIndex: 3 at depth 1)
+        // - hovered rail at level 1 (when hovering rail 1 on pinned row 1)
+        final pinnedNodes = <(String, MzTreeItemInfo)>[
+          ('root', const MzTreeItemInfo(hasChildren: true, expanded: true)),
+          (
+            'pinnedBranch',
+            const MzTreeItemInfo(
+              depth: 2,
+              hasChildren: true,
+              expanded: true,
+              ancestorLines: [true, true],
+            ),
+          ),
+          (
+            'leafA',
+            const MzTreeItemInfo(
+              depth: 3,
+              isLastSibling: true,
+              ancestorLines: [true, true, false],
+            ),
+          ),
+          ('activeSibling', const MzTreeItemInfo(depth: 1)),
+          ...List.generate(
+            12,
+            (i) => (
+              'tail$i',
+              const MzTreeItemInfo(depth: 1, ancestorLines: [true]),
+            ),
+          ),
+        ];
+
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+
+        Widget buildSliver(MzTreeGuides guides) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(400, 200)),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: 200,
+                child: CustomScrollView(
+                  controller: scrollController,
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: pinnedNodes.length,
+                      itemExtent: 40,
+                      itemKindBuilder: (i) => i == 1
+                          ? const MzSliverItemKind.header(level: 0)
+                          : MzSliverItemKind.item,
+                      treeInfoBuilder: (i) => pinnedNodes[i].$2,
+                      treeGuides: guides,
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 40, child: Text(pinnedNodes[i].$1)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Part 1: glowGradient must pass a non-null glowShader in
+        // paintPinnedChild even when active rail has traceOnActive: false.
+        await tester.pumpWidget(
+          buildSliver(
+            const MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeColor: _activeColor,
+              hoverColor: _hoverColor,
+              activeIndex: 3,
+              highlight: MzTreeGuideHighlight(
+                traceOnActive: false,
+                glowGradient: LinearGradient(
+                  colors: [Color(0xfff59e0b), Color(0xfffef08a)],
+                ),
+                duration: Duration(milliseconds: 400),
+              ),
+            ),
+          ),
+        );
+
+        // Scroll past row 0 and into row 1 so row 1 pins at y = 0..40.
+        scrollController.jumpTo(60);
+        await tester.pump();
+
+        final sliver = _rawSliverRender(tester);
+        expect(sliver.pinnedCount, 1);
+        expect(sliver.pinnedInPaintOrder(0), 1);
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        // Hover rail 1 (x = 24..48) of pinned row 1 (pinned at y = 0..40).
+        await mouse.moveTo(const Offset(36, 20));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final pinnedChild = sliver.itemChildren[1]!;
+        final lines = <(Offset, Offset, Shader?)>[];
+        sliver.treeGuidesController!.paintPinnedChild(
+          _LineRecordingCanvas(lines),
+          Offset.zero,
+          pinnedChild,
+        );
+        final rail1Lines = lines.where(
+          (l) => (l.$1.dx - 36).abs() < 1 && (l.$2.dx - 36).abs() < 1,
+        );
+        expect(rail1Lines, isNotEmpty);
+        expect(
+          rail1Lines.any((l) => l.$3 != null),
+          isTrue,
+          reason:
+              'pinned header with overlapping active (traceOnActive: false) '
+              'and hovered (traceOnHover: true) glowGradient must paint with '
+              'a non-null glowShader',
+        );
+
+        // Part 2: halo glow without glowColor/hl.color/glowGradient must build
+        // glowShader using hoverColor (green), NOT activeColor (blue).
+        const pureBlue = Color(0xff0000ff);
+        const pureGreen = Color(0xff00ff00);
+        await tester.pumpWidget(
+          buildSliver(
+            const MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeColor: pureBlue,
+              hoverColor: pureGreen,
+              activeIndex: 3,
+              highlight: MzTreeGuideHighlight(
+                traceOnActive: false,
+                glowWidth: 10,
+                duration: Duration(milliseconds: 400),
+                repeat: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final haloLines = <(Offset, Offset, Shader?)>[];
+        sliver.treeGuidesController!.paintPinnedChild(
+          _LineRecordingCanvas(haloLines),
+          Offset.zero,
+          sliver.itemChildren[1]!,
+        );
+        expect(
+          haloLines.any(
+            (l) =>
+                (l.$1.dx - 36).abs() < 1 &&
+                (l.$2.dx - 36).abs() < 1 &&
+                l.$3 != null,
+          ),
+          isTrue,
+        );
+
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder);
+        sliver.treeGuidesController!.paintPinnedChild(
+          canvas,
+          Offset.zero,
+          sliver.itemChildren[1]!,
+        );
+        final picture = recorder.endRecording();
+        final image = picture.toImageSync(60, 40);
+        final bytes = (await tester.runAsync(image.toByteData))!;
+        image.dispose();
+        picture.dispose();
+
+        // Sample (x = 39, y = 10): 3px off rail 1 (x = 36), above the
+        // horizontal elbow at y = 20, outside the 1.5px core stroke and
+        // squarely inside the 10px halo glowShader.
+        const offset = (10 * 60 + 39) * 4;
+        final g = bytes.getUint8(offset + 1);
+        final b = bytes.getUint8(offset + 2);
+        final a = bytes.getUint8(offset + 3);
+        expect(a, greaterThan(0), reason: 'halo glow must paint pixels');
+        expect(
+          g,
+          greaterThan(b),
+          reason:
+              'pinned header hover glowShader must use hoverColor (green), '
+              'not activeColor (blue)',
+        );
+
+        // Part 3: overlapping active (traceOnActive: false, activeGradient:
+        // null) + hovered (traceOnHover: true) with highlight.gradient != null
+        // must not leak highlight.gradient onto the active line shader of a
+        // pinned child (matches unpinned and mz_table).
+        var gradCalls = 0;
+        final grad = _CountingGradient(
+          const [Color(0xffff0000), Color(0xffffff00)],
+          onCreate: () => gradCalls++,
+        );
+        await tester.pumpWidget(
+          buildSliver(
+            MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeColor: pureBlue,
+              hoverColor: pureGreen,
+              activeIndex: 3,
+              highlight: MzTreeGuideHighlight(
+                traceOnActive: false,
+                gradient: grad,
+                duration: const Duration(milliseconds: 400),
+                repeat: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        gradCalls = 0;
+        final activeRailPaints = <Paint>[];
+        sliver.treeGuidesController!.paintPinnedChild(
+          _LinePaintCanvas(activeRailPaints, x: 12),
+          Offset.zero,
+          sliver.itemChildren[1]!,
+        );
+        expect(activeRailPaints, isNotEmpty);
+        expect(
+          gradCalls,
+          0,
+          reason:
+              'pinned active line with traceOnActive: false and '
+              'activeGradient: null must not build highlight.gradient shader',
+        );
+        expect(
+          activeRailPaints.every((p) => p.shader == null),
+          isTrue,
+          reason:
+              'pinned active line with traceOnActive: false and '
+              'activeGradient: null must not inherit highlight.gradient',
+        );
+      },
+    );
+
+    testWidgets(
+      'alwaysGlowWhen does not strip activeColor or spuriously glow '
+      'non-matching active rows in MzSliver',
+      (tester) async {
+        final items = [
+          ('root', const MzTreeItemInfo(hasChildren: true, expanded: true)),
+          ('r1', const MzTreeItemInfo(depth: 1)),
+          ('r2', const MzTreeItemInfo(depth: 1)),
+          ('r3', const MzTreeItemInfo(depth: 1, isLastSibling: true)),
+        ];
+        final guides = MzTreeGuides.solid(
+          indent: 24,
+          color: _restColor,
+          activeColor: _activeColor,
+          activeIndex: 1,
+          highlight: MzTreeGuideHighlight(
+            traceOnActive: false,
+            traceOnHover: false,
+            effect: MzTreeGlowEffect.trace,
+            glowColor: _glowColor,
+            duration: const Duration(milliseconds: 400),
+            repeat: true,
+            alwaysGlowWhen: (i, _) => i == 3,
+          ),
+        );
+
+        Widget build(double height) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: MediaQueryData(size: Size(400, height)),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: height,
+                child: CustomScrollView(
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: items.length,
+                      itemExtent: 40,
+                      treeInfoBuilder: (i) => items[i].$2,
+                      treeGuides: guides,
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 40, child: Text(items[i].$1)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // 1. Viewport height 100 -> row 3 (y=120..160) offscreen, progress=0:
+        // active row 1 (y=40..80) keeps _activeColor, NOT _restColor.
+        await tester.pumpWidget(build(100));
+        final sliver = _rawSliverRender(tester);
+        final offscreenRow1 = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(offscreenRow1, yMin: 40, yMax: 80),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 100,
+        );
+        expect(offscreenRow1, hasLength(2));
+        expect(
+          offscreenRow1.every(
+            (p) => p.color.toARGB32() == _activeColor.toARGB32(),
+          ),
+          isTrue,
+        );
+
+        // 2. Viewport height 200 -> row 3 visible and glowing: active row 1
+        // still paints only its 2 solid _activeColor strokes (no glow/trace).
+        await tester.pumpWidget(build(200));
+        await tester.pump(const Duration(milliseconds: 200));
+        final onscreenRow1 = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(onscreenRow1, yMin: 40, yMax: 80),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 200,
+        );
+        expect(onscreenRow1, hasLength(2));
+        expect(
+          onscreenRow1.every(
+            (p) =>
+                p.color.toARGB32() == _activeColor.toARGB32() &&
+                p.maskFilter == null,
+          ),
+          isTrue,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'unpinned alwaysGlowWhen row preserves gradient and activeColor halo '
+      'across hover and non-tracing selection',
+      (tester) async {
+        const pureRed = Color(0xffff0000);
+        const pureGreen = Color(0xff00ff00);
+        const pureBlue = Color(0xff0000ff);
+        final items = [
+          ('root', const MzTreeItemInfo(hasChildren: true, expanded: true)),
+          (
+            'parent',
+            const MzTreeItemInfo(
+              depth: 1,
+              hasChildren: true,
+              expanded: true,
+              ancestorLines: [true],
+            ),
+          ),
+          (
+            'live',
+            const MzTreeItemInfo(
+              depth: 2,
+              isLastSibling: true,
+              ancestorLines: [true, false],
+            ),
+          ),
+          ('other', const MzTreeItemInfo(depth: 1, isLastSibling: true)),
+        ];
+
+        Future<(int r, int g, int b, int a)> sampleUnpinnedPixel(
+          RenderMzSliver sliver, {
+          required int x,
+          required int y,
+        }) async {
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          sliver.treeGuidesController!.paintVisibleUnpinned(
+            canvas,
+            Offset.zero,
+            clipStart: 0,
+            clipEnd: 200,
+          );
+          final picture = recorder.endRecording();
+          final image = picture.toImageSync(80, 200);
+          final bytes = (await tester.runAsync(image.toByteData))!;
+          image.dispose();
+          picture.dispose();
+          final offset = (y * 80 + x) * 4;
+          return (
+            bytes.getUint8(offset),
+            bytes.getUint8(offset + 1),
+            bytes.getUint8(offset + 2),
+            bytes.getUint8(offset + 3),
+          );
+        }
+
+        Widget buildSliver(MzTreeGuides guides) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(400, 200)),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: 200,
+                child: CustomScrollView(
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: items.length,
+                      itemExtent: 40,
+                      treeInfoBuilder: (i) => items[i].$2,
+                      treeGuides: guides,
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 40, child: Text(items[i].$1)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+
+        // Scenario 1a: Hovering an unpinned alwaysGlowWhen row with
+        // traceOnHover: false, traceOnActive: false, highlight.gradient:
+        // liveGrad keeps liveGrad instead of stripping it via _hoverLight.
+        var liveCalls = 0;
+        final liveGrad = _CountingGradient(
+          const [pureRed, pureRed],
+          onCreate: () => liveCalls++,
+        );
+        await tester.pumpWidget(
+          buildSliver(
+            MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeColor: pureBlue,
+              hoverColor: pureGreen,
+              highlight: MzTreeGuideHighlight(
+                traceOnHover: false,
+                traceOnActive: false,
+                gradient: liveGrad,
+                duration: const Duration(milliseconds: 400),
+                repeat: true,
+                alwaysGlowWhen: (i, _) => i == 2,
+              ),
+            ),
+          ),
+        );
+        // Hover rail 1 (x = 36) of unpinned row 2 (y = 80..120).
+        await mouse.moveTo(const Offset(36, 100));
+        await tester.pump();
+
+        var sliver = _rawSliverRender(tester);
+        liveCalls = 0;
+        final hoverHlPaints = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(hoverHlPaints, yMin: 80, yMax: 120, x: 36),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 200,
+        );
+        expect(liveCalls, greaterThan(0));
+        expect(hoverHlPaints, isNotEmpty);
+        expect(
+          hoverHlPaints.every((p) => p.shader != null),
+          isTrue,
+          reason:
+              'hovering unpinned alwaysGlowWhen row must keep '
+              'highlight.gradient instead of stripping it',
+        );
+        final px1a = await sampleUnpinnedPixel(sliver, x: 36, y: 90);
+        expect(px1a.$4, greaterThan(0));
+        expect(
+          px1a.$1,
+          greaterThan(px1a.$2),
+          reason: 'hovered alwaysGlowWhen row must render liveGrad (red)',
+        );
+
+        // Scenario 1b: Hovering an unpinned alwaysGlowWhen row with
+        // activeGradient: liveGrad and hoverGradient: null (or green
+        // hoverGradient) keeps liveGrad instead of stripping or flipping.
+        const hoverGrad = LinearGradient(colors: [pureGreen, pureGreen]);
+        for (final hGrad in <Gradient?>[null, hoverGrad]) {
+          await tester.pumpWidget(
+            buildSliver(
+              MzTreeGuides.solid(
+                indent: 24,
+                color: _restColor,
+                activeColor: pureBlue,
+                hoverColor: pureGreen,
+                activeGradient: liveGrad,
+                hoverGradient: hGrad,
+                highlight: MzTreeGuideHighlight(
+                  traceOnHover: hGrad != null,
+                  traceOnActive: false,
+                  duration: const Duration(milliseconds: 400),
+                  repeat: true,
+                  alwaysGlowWhen: (i, _) => i == 2,
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          sliver = _rawSliverRender(tester);
+          final paints = <Paint>[];
+          sliver.treeGuidesController!.paintVisibleUnpinned(
+            _BandPaintCanvas(paints, yMin: 80, yMax: 120, x: 36),
+            Offset.zero,
+            clipStart: 0,
+            clipEnd: 200,
+          );
+          expect(paints, isNotEmpty);
+          expect(
+            paints.every((p) => p.shader != null),
+            isTrue,
+            reason:
+                'hovering unpinned alwaysGlowWhen row with activeGradient '
+                'and hoverGradient=$hGrad must keep activeShader',
+          );
+          final px = await sampleUnpinnedPixel(sliver, x: 36, y: 90);
+          expect(px.$4, greaterThan(0));
+          expect(
+            px.$1,
+            greaterThan(px.$2),
+            reason:
+                'hovering unpinned alwaysGlowWhen row must keep '
+                'activeGradient (red) instead of hoverGradient=$hGrad',
+          );
+        }
+
+        // Move pointer off the list before testing selection without hover.
+        await mouse.moveTo(const Offset(500, 500));
+        await tester.pump();
+
+        // Scenario 2: Selecting an unpinned alwaysGlowWhen row (activeIndex:
+        // 1 spans both parent row 1 and child row 2) with traceOnActive:
+        // false, highlight.gradient: liveGrad, activeGradient: null keeps
+        // liveGrad on row 2 without leaking it to non-matching row 1.
+        await tester.pumpWidget(
+          buildSliver(
+            MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeColor: pureBlue,
+              activeIndex: 1,
+              highlight: MzTreeGuideHighlight(
+                traceOnHover: false,
+                traceOnActive: false,
+                gradient: liveGrad,
+                duration: const Duration(milliseconds: 400),
+                repeat: true,
+                alwaysGlowWhen: (i, _) => i == 2,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        sliver = _rawSliverRender(tester);
+
+        final row2SelectedPaints = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(row2SelectedPaints, yMin: 80, yMax: 120, x: 36),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 200,
+        );
+        expect(row2SelectedPaints, isNotEmpty);
+        expect(
+          row2SelectedPaints.every((p) => p.shader != null),
+          isTrue,
+          reason:
+              'selected unpinned alwaysGlowWhen row with traceOnActive: false '
+              'and activeGradient: null must keep highlight.gradient',
+        );
+        final px2 = await sampleUnpinnedPixel(sliver, x: 36, y: 90);
+        expect(px2.$4, greaterThan(0));
+        expect(
+          px2.$1,
+          greaterThan(px2.$3),
+          reason:
+              'selected unpinned alwaysGlowWhen row must render liveGrad '
+              '(red), not solid activeColor (blue)',
+        );
+
+        final row1SelectedPaints = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(row1SelectedPaints, yMin: 40, yMax: 80, x: 12),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 200,
+        );
+        expect(row1SelectedPaints, isNotEmpty);
+        expect(
+          row1SelectedPaints.every(
+            (p) =>
+                p.shader == null && p.color.toARGB32() == pureBlue.toARGB32(),
+          ),
+          isTrue,
+          reason:
+              'non-matching active row in same branch must stay solid '
+              'activeColor without leaking highlight.gradient',
+        );
+
+        // Scenario 3: Hovering an unpinned alwaysGlowWhen row with outer halo
+        // (blurRadius > 0) and traceOnHover: true keeps activeColor (blue)
+        // halo instead of flipping to hoverColor (green).
+        await tester.pumpWidget(
+          buildSliver(
+            MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeColor: pureBlue,
+              hoverColor: pureGreen,
+              highlight: MzTreeGuideHighlight(
+                blurRadius: 4,
+                traceOnActive: false,
+                duration: const Duration(milliseconds: 400),
+                repeat: true,
+                alwaysGlowWhen: (i, _) => i == 2,
+              ),
+            ),
+          ),
+        );
+        await mouse.moveTo(const Offset(36, 100));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        sliver = _rawSliverRender(tester);
+
+        final haloPaints = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(haloPaints, yMin: 80, yMax: 120, x: 36),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 200,
+        );
+        expect(
+          haloPaints.any((p) => p.maskFilter != null && p.shader != null),
+          isTrue,
+          reason: 'outer halo must paint blurred glowShader on row 2',
+        );
+        // Sample (x = 39, y = 90): 3px right of rail 1 (x = 36), above elbow
+        // at y = 100, strictly inside the blurred halo glow.
+        final px3 = await sampleUnpinnedPixel(sliver, x: 39, y: 90);
+        expect(px3.$4, greaterThan(0), reason: 'halo must paint pixels');
+        expect(
+          px3.$3,
+          greaterThan(px3.$2),
+          reason:
+              'hovering unpinned alwaysGlowWhen row with outer halo must '
+              'keep activeColor (blue) halo, not flip to hoverColor (green)',
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'alwaysGlowWhen highlight.gradient does not leak onto non-tracing '
+      'active or hovered sibling rails',
+      (tester) async {
+        const pureRed = Color(0xffff0000);
+        const redGrad = LinearGradient(colors: [pureRed, pureRed]);
+        final items = <(String, MzTreeItemInfo)>[
+          ('root', const MzTreeItemInfo(hasChildren: true, expanded: true)),
+          ('glowing', const MzTreeItemInfo(depth: 1, ancestorLines: [true])),
+          ('target', const MzTreeItemInfo(depth: 1, isLastSibling: true)),
+        ];
+
+        Future<(int r, int g, int b, int a)> sampleUnpinnedPixel(
+          RenderMzSliver sliver, {
+          required int x,
+          required int y,
+        }) async {
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          sliver.treeGuidesController!.paintVisibleUnpinned(
+            canvas,
+            Offset.zero,
+            clipStart: 0,
+            clipEnd: 200,
+          );
+          final picture = recorder.endRecording();
+          final image = picture.toImageSync(80, 200);
+          final bytes = (await tester.runAsync(image.toByteData))!;
+          image.dispose();
+          picture.dispose();
+          final offset = (y * 80 + x) * 4;
+          return (
+            bytes.getUint8(offset),
+            bytes.getUint8(offset + 1),
+            bytes.getUint8(offset + 2),
+            bytes.getUint8(offset + 3),
+          );
+        }
+
+        // Case 1: Active row 2 level 0 with traceOnActive: false and no
+        // activeColor/activeGradient must NOT inherit row 1's alwaysGlowWhen
+        // highlight.gradient.
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: items,
+            treeGuides: MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              activeIndex: 2,
+              activeLevel: 0,
+              highlight: MzTreeGuideHighlight(
+                traceOnActive: false,
+                traceOnHover: false,
+                gradient: redGrad,
+                duration: const Duration(milliseconds: 400),
+                repeat: true,
+                alwaysGlowWhen: (i, _) => i == 1,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        var sliver = _rawSliverRender(tester);
+        final activeRow1Paints = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(activeRow1Paints, yMin: 40, yMax: 80, x: 12),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 200,
+        );
+        expect(activeRow1Paints, isNotEmpty);
+        expect(
+          activeRow1Paints.every((p) => p.shader != null),
+          isTrue,
+          reason: 'row 1 matches alwaysGlowWhen and must paint with redGrad',
+        );
+        final row1ActivePx = await sampleUnpinnedPixel(sliver, x: 12, y: 50);
+        expect(row1ActivePx.$4, greaterThan(0));
+        expect(row1ActivePx.$1, greaterThan(row1ActivePx.$3));
+
+        final activeRow2Paints = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(activeRow2Paints, yMin: 80, yMax: 120, x: 12),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 200,
+        );
+        expect(activeRow2Paints, isNotEmpty);
+        expect(
+          activeRow2Paints.every(
+            (p) =>
+                p.shader == null && p.color.toARGB32() == _restColor.toARGB32(),
+          ),
+          isTrue,
+          reason:
+              'non-tracing active row 2 level 0 must stay solid resting color '
+              'without leaking row 1 alwaysGlowWhen gradient',
+        );
+
+        // Case 2: Hovered row 2 level 0 with onGuideHover, traceOnHover: false,
+        // and no hoverColor/hoverGradient must NOT inherit row 1's gradient.
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: items,
+            treeGuides: MzTreeGuides.solid(
+              indent: 24,
+              color: _restColor,
+              onGuideHover: (_, _) {},
+              highlight: MzTreeGuideHighlight(
+                traceOnActive: false,
+                traceOnHover: false,
+                gradient: redGrad,
+                duration: const Duration(milliseconds: 400),
+                repeat: true,
+                alwaysGlowWhen: (i, _) => i == 1,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(const Offset(12, 100));
+        await tester.pump();
+
+        sliver = _rawSliverRender(tester);
+        expect(sliver.treeGuidesController!.debugHoveredIndex, 2);
+        expect(sliver.treeGuidesController!.debugHoveredLevel, 0);
+
+        final hoverRow1Paints = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(hoverRow1Paints, yMin: 40, yMax: 80, x: 12),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 200,
+        );
+        expect(hoverRow1Paints, isNotEmpty);
+        expect(
+          hoverRow1Paints.every((p) => p.shader != null),
+          isTrue,
+          reason: 'row 1 matches alwaysGlowWhen and must paint with redGrad',
+        );
+        final row1HoverPx = await sampleUnpinnedPixel(sliver, x: 12, y: 50);
+        expect(row1HoverPx.$4, greaterThan(0));
+        expect(row1HoverPx.$1, greaterThan(row1HoverPx.$3));
+
+        final hoverRow2Paints = <Paint>[];
+        sliver.treeGuidesController!.paintVisibleUnpinned(
+          _BandPaintCanvas(hoverRow2Paints, yMin: 80, yMax: 120, x: 12),
+          Offset.zero,
+          clipStart: 0,
+          clipEnd: 200,
+        );
+        expect(hoverRow2Paints, isNotEmpty);
+        expect(
+          hoverRow2Paints.every(
+            (p) =>
+                p.shader == null && p.color.toARGB32() == _restColor.toARGB32(),
+          ),
+          isTrue,
+          reason:
+              'non-tracing hovered row 2 level 0 must stay solid resting color '
+              'without leaking row 1 alwaysGlowWhen gradient',
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'pinned depth-0 root matching alwaysGlowWhen with no paintable guides '
+      'settles without starting an infinite glow repaint loop',
+      (tester) async {
+        final items = <(String, MzTreeItemInfo)>[
+          ('root', const MzTreeItemInfo(hasChildren: true, expanded: true)),
+          ('child', const MzTreeItemInfo(depth: 1, isLastSibling: true)),
+        ];
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 200)),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 400,
+                  height: 200,
+                  child: CustomScrollView(
+                    slivers: [
+                      MzSliver.builder(
+                        itemCount: items.length,
+                        itemExtent: 40,
+                        itemKindBuilder: (i) => i == 0
+                            ? const MzSliverItemKind.header(level: 0)
+                            : MzSliverItemKind.item,
+                        treeInfoBuilder: (i) => items[i].$2,
+                        treeGuides: MzTreeGuides.solid(
+                          indent: 24,
+                          color: _restColor,
+                          highlight: MzTreeGuideHighlight(
+                            alwaysGlowWhen: (i, info) => info.hasChildren,
+                            duration: const Duration(milliseconds: 400),
+                          ),
+                        ),
+                        itemBuilder: (_, i) =>
+                            SizedBox(height: 40, child: Text(items[i].$1)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final sliver = _rawSliverRender(tester);
+        expect(sliver.pinnedHeaders, contains(0));
+
+        await tester.pumpAndSettle();
+        expect(sliver.treeGuidesController!.debugIsGlowAnimating, isFalse);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'AlignmentDirectional gradients on MzTreeGuides render cleanly in LTR '
+      'and RTL, invalidate line shader cache on direction flip, and dispose',
+      (tester) async {
+        const dirLinear = LinearGradient(
+          begin: AlignmentDirectional.centerStart,
+          end: AlignmentDirectional.centerEnd,
+          colors: [_restColor, _activeColor],
+        );
+        const dirRadial = RadialGradient(
+          center: AlignmentDirectional.topStart,
+          focal: AlignmentDirectional.bottomEnd,
+          colors: [_activeColor, _hoverColor],
+        );
+        final activeSeenDirs = <TextDirection?>[];
+        final trackedActive = _DirectionalSpyGradient(
+          dirLinear,
+          activeSeenDirs,
+        );
+        final items = <(String, MzTreeItemInfo)>[
+          ('root', const MzTreeItemInfo(hasChildren: true, expanded: true)),
+          ('childA', const MzTreeItemInfo(depth: 1, ancestorLines: [true])),
+          ('childB', const MzTreeItemInfo(depth: 1, isLastSibling: true)),
+        ];
+
+        Widget buildApp({
+          required TextDirection direction,
+          required Gradient glowGradient,
+          bool includeActiveGradient = true,
+        }) => Directionality(
+          textDirection: direction,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(400, 200)),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: 200,
+                child: CustomScrollView(
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: items.length,
+                      itemExtent: 40,
+                      itemKindBuilder: (i) => i == 0
+                          ? const MzSliverItemKind.header(level: 0)
+                          : MzSliverItemKind.item,
+                      treeInfoBuilder: (i) => items[i].$2,
+                      treeGuides: MzTreeGuides.solid(
+                        indent: 24,
+                        gradient: dirLinear,
+                        activeGradient: includeActiveGradient
+                            ? trackedActive
+                            : null,
+                        hoverGradient: dirRadial,
+                        activeIndex: 1,
+                        onGuideHover: (_, _) {},
+                        highlight: MzTreeGuideHighlight(
+                          gradient: dirRadial,
+                          glowGradient: glowGradient,
+                          duration: const Duration(milliseconds: 400),
+                          blurRadius: 3,
+                        ),
+                      ),
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 40, child: Text(items[i].$1)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // 1. Render LTR with AlignmentDirectional LinearGradient glowGradient.
+        await tester.pumpWidget(
+          buildApp(direction: TextDirection.ltr, glowGradient: dirLinear),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        expect(activeSeenDirs, contains(TextDirection.ltr));
+
+        // Hover childB (row 2, y = 80..120) so hoverGradient (dirRadial) builds
+        // its shader in LTR.
+        final mouse = await tester.createGesture(
+          kind: ui.PointerDeviceKind.mouse,
+        );
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(12, 100));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // 2. Flip to RTL with AlignmentDirectional RadialGradient glowGradient:
+        // _BranchLight.lineShaderFor must invalidate cache and rebuild for RTL.
+        activeSeenDirs.clear();
+        await tester.pumpWidget(
+          buildApp(direction: TextDirection.rtl, glowGradient: dirRadial),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        expect(activeSeenDirs, contains(TextDirection.rtl));
+
+        // Hover childB on the RTL rail edge (x = 400 - 12 = 388) so
+        // hoverGradient (dirRadial) rebuilds with RTL.
+        await mouse.moveTo(const Offset(388, 100));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // 3. Also exercise highlight.gradient directly (without activeGradient
+        // shadowing it) in both RTL and LTR.
+        for (final dir in [TextDirection.rtl, TextDirection.ltr]) {
+          await tester.pumpWidget(
+            buildApp(
+              direction: dir,
+              glowGradient: dirRadial,
+              includeActiveGradient: false,
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.takeException(), isNull);
+        }
+
+        // 4. Unmount cleanly (verifies leak/shader disposal).
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
+}
+
+class _DirectionalSpyGradient extends Gradient {
+  const _DirectionalSpyGradient(this._inner, this.seenDirections)
+    : super(colors: const [_restColor, _activeColor]);
+
+  final Gradient _inner;
+  final List<TextDirection?> seenDirections;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    seenDirections.add(textDirection);
+    return _inner.createShader(rect, textDirection: textDirection);
+  }
+
+  @override
+  Gradient scale(double factor) => this;
+
+  @override
+  Gradient withOpacity(double opacity) => this;
+}
+
+class _CountingGradient extends LinearGradient {
+  const _CountingGradient(List<Color> colors, {required this.onCreate})
+    : super(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: colors,
+      );
+
+  final VoidCallback onCreate;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    onCreate();
+    return super.createShader(rect, textDirection: textDirection);
+  }
+}
+
+class _LinePaintCanvas implements Canvas {
+  _LinePaintCanvas(this.paints, {required this.x});
+
+  final List<Paint> paints;
+  final double x;
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    if ((p1.dx - x).abs() < 1 && (p2.dx - x).abs() < 1) {
+      paints.add(
+        Paint()
+          ..color = paint.color
+          ..shader = paint.shader
+          ..maskFilter = paint.maskFilter,
+      );
+    }
+  }
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
+}
+
+class _BandPaintCanvas implements Canvas {
+  _BandPaintCanvas(
+    this.paints, {
+    required this.yMin,
+    required this.yMax,
+    this.x,
+  });
+
+  final List<Paint> paints;
+  final double yMin;
+  final double yMax;
+  final double? x;
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    final midY = (p1.dy + p2.dy) * 0.5;
+    if (midY >= yMin &&
+        midY <= yMax &&
+        (x == null || ((p1.dx - x!).abs() < 1 && (p2.dx - x!).abs() < 1))) {
+      paints.add(
+        Paint()
+          ..color = paint.color
+          ..shader = paint.shader
+          ..maskFilter = paint.maskFilter,
+      );
+    }
+  }
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
+}
+
+class _LineRecordingCanvas implements Canvas {
+  _LineRecordingCanvas(this.lines);
+
+  final List<(Offset, Offset, Shader?)> lines;
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    lines.add((p1, p2, paint.shader));
+  }
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
+}
+
+class _RecordingPaintingContext extends PaintingContext {
+  _RecordingPaintingContext(
+    super._containerLayer,
+    this._canvas,
+    super.estimatedBounds,
+  );
+
+  final Canvas _canvas;
+
+  @override
+  Canvas get canvas => _canvas;
+}
+
+class _FlakyOnceGradient extends Gradient {
+  _FlakyOnceGradient(List<Color> colors)
+    : _threw = [false],
+      super(colors: colors);
+
+  final List<bool> _threw;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    if (!_threw[0]) {
+      _threw[0] = true;
+      throw StateError('transient shader creation failure');
+    }
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: colors,
+    ).createShader(rect, textDirection: textDirection);
+  }
+
+  @override
+  Gradient scale(double factor) => this;
+
+  @override
+  Gradient withOpacity(double opacity) => this;
 }
 
 class _MinimalDelegate extends MzSliverChildDelegate {
@@ -1629,4 +3187,62 @@ class _MinimalDelegate extends MzSliverChildDelegate {
 
   @override
   Widget build(BuildContext context, int index) => const SizedBox.shrink();
+}
+
+class _TreeGuideHoverHost extends StatefulWidget {
+  const _TreeGuideHoverHost({required this.events, super.key});
+
+  final List<(int?, int?)> events;
+
+  @override
+  State<_TreeGuideHoverHost> createState() => _TreeGuideHoverHostState();
+}
+
+class _TreeGuideHoverHostState extends State<_TreeGuideHoverHost> {
+  int _count = 5;
+  bool _interactive = true;
+  (int?, int?) _hovered = (null, null);
+
+  void setCount(int count) => setState(() => _count = count);
+
+  void setInteractive({required bool interactive}) =>
+      setState(() => _interactive = interactive);
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Text('hover:${_hovered.$1}:${_hovered.$2}'),
+      Expanded(
+        child: CustomScrollView(
+          slivers: [
+            MzSliver.builder(
+              itemCount: _count,
+              itemExtent: 40,
+              treeInfoBuilder: (i) => MzTreeItemInfo(
+                depth: i == 0 ? 0 : 1,
+                ancestorLines: const [true],
+              ),
+              treeGuides: _interactive
+                  ? MzTreeGuides.rail(
+                      color: _restColor,
+                      hoverColor: _hoverColor,
+                      indent: 24,
+                      // Unconditional setState (no `if (mounted)` guard) so any
+                      // post-dispose callback surfaces immediately as a
+                      // FlutterError.
+                      onGuideHover: (i, l) {
+                        setState(() {
+                          _hovered = (i, l);
+                          widget.events.add((i, l));
+                        });
+                      },
+                    )
+                  : const MzTreeGuides.rail(color: _restColor, indent: 24),
+              itemBuilder: (_, i) => SizedBox(height: 40, child: Text('r$i')),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
 }

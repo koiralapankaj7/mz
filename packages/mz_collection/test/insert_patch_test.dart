@@ -116,4 +116,40 @@ void main() {
     expect(projection.changes, [const ProjectionInsert(1, 1)]);
     expect(projection.getItem(1)!.id, 'top');
   });
+
+  for (final (place, of) in [
+    ('always between the last two', (int i, math.Random _) => (i + 1) ~/ 2 + 1),
+    ('at one place', (int i, math.Random _) => 1),
+    ('near one place', (int i, math.Random r) => 1 + r.nextInt(i.clamp(1, 9))),
+  ]) {
+    test('inserts and moves $place read O(log n) keys', () {
+      const count = 4000;
+      var keys = 0;
+      final controller = _make(
+        [for (var i = 0; i < 3; i++) (id: 'old$i', g: '', n: 0)],
+        grouped: false,
+        sorted: false,
+        filtered: false,
+        onKey: () => keys++,
+      );
+      addTearDown(controller.dispose);
+      final expected = [for (final item in controller.sourceItems) item.id];
+      final random = math.Random(7);
+      keys = 0;
+      for (var i = 0; i < count; i++) {
+        final at = of(i, random);
+        controller.insert(at, (id: '$i', g: '', n: i));
+        expected.insert(at, '$i');
+        if (i % 4 == 3) {
+          final from = random.nextInt(expected.length);
+          controller.move(from, at);
+          expected.insert(at, expected.removeAt(from));
+        }
+      }
+      expect(keys / count, lessThan(150));
+      expect([for (final item in controller.sourceItems) item.id], expected);
+      final ranks = [for (final id in expected) controller.sourceRankOf(id)!];
+      expect(ranks, [...ranks.toSet()]..sort());
+    });
+  }
 }

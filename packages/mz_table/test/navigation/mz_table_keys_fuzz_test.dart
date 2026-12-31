@@ -278,6 +278,7 @@ const _moves = {
 
 /// The table's scroll positions, for the checks.
 class _Scrolls {
+  final rows = ScrollController();
   final body = ScrollController();
   final leading = ScrollController();
   final trailing = ScrollController();
@@ -285,6 +286,7 @@ class _Scrolls {
   static double of(ScrollController c) => c.hasClients ? c.offset : 0;
 
   void dispose() {
+    rows.dispose();
     body.dispose();
     leading.dispose();
     trailing.dispose();
@@ -321,6 +323,7 @@ Future<void> _run(WidgetTester tester, int seed, {int steps = 40}) async {
         columns: fuzz.columns,
         delegate: rows,
         itemExtent: _rowHeight,
+        verticalDetails: ScrollableDetails.vertical(controller: scrolls.rows),
         horizontalDetails: ScrollableDetails.horizontal(
           controller: scrolls.body,
         ),
@@ -482,6 +485,7 @@ Future<void> _run(WidgetTester tester, int seed, {int steps = 40}) async {
         ? null
         : (before.rowKey, before.column);
     final scrollBefore = _Scrolls.of(scrolls.body);
+    final rowsBefore = _Scrolls.of(scrolls.rows);
     fuzz.log.add(name);
     for (final modifier in modifiers) {
       await tester.sendKeyDownEvent(modifier);
@@ -517,6 +521,13 @@ Future<void> _run(WidgetTester tester, int seed, {int steps = 40}) async {
       continue;
     }
 
+    // The rows a page key scrolls come to rest, also those of the key before,
+    // which the reveal of a cell waits for.
+    while (scrolls.rows.hasClients &&
+        scrolls.rows.position.isScrollingNotifier.value) {
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+    }
     _check(
       tester,
       controller,
@@ -524,8 +535,10 @@ Future<void> _run(WidgetTester tester, int seed, {int steps = 40}) async {
       scrolls,
       name: name,
       rangeBefore: rangeBefore,
+      editBefore: before != null && before.active ? before : null,
       focusBefore: focusBefore,
       scrollBefore: scrollBefore,
+      rowsBefore: rowsBefore,
       state,
     );
   }
@@ -539,33 +552,12 @@ void _check(
   String Function() state, {
   required String name,
   required MzCellRange? rangeBefore,
+  required MzCellPosition? editBefore,
   required (Object?, Object?)? focusBefore,
   required double scrollBefore,
+  required double rowsBefore,
 }) {
   final at = controller.cursor.value;
-  // Row focus: Left and Right (with Shift too) scroll the columns a step,
-  // as in a list, and leave the focus where it is.
-  final horizontal = name.endsWith('left') || name.endsWith('right');
-  if (fuzz.rowMode && horizontal && focusBefore != null) {
-    expect(
-      (at?.rowKey, at?.column),
-      focusBefore,
-      reason: 'row focus moved on $name; ${state()}',
-    );
-    final forward = name.endsWith('right') != fuzz.rtl;
-    final scroll = _Scrolls.of(scrolls.body);
-    final max = scrolls.body.hasClients
-        ? scrolls.body.position.maxScrollExtent
-        : 0.0;
-    expect(
-      forward
-          ? scroll > scrollBefore || scrollBefore >= max - 0.5
-          : scroll < scrollBefore || scrollBefore <= 0.5,
-      isTrue,
-      reason: '$name scrolled $scrollBefore to $scroll (max $max); ${state()}',
-    );
-  }
-  final moved = _moves.contains(name) && !(fuzz.rowMode && horizontal);
   final rows = fuzz.shown;
   final result = solutionOf(tester);
   final display = {
@@ -580,6 +572,55 @@ void _check(
       !result.budgetMinimizedIds.contains(id) &&
       (result.widthById[id] ?? 0) > 0;
 
+  if (fuzz.rowEdits &&
+      editBefore != null &&
+      (at?.active ?? false) &&
+      MzScreenPointer.cursor(at!).rowIn(rows) != null &&
+      shows(at.column) &&
+      !name.endsWith('tab')) {
+    // An open row edit whose cell shows takes Tab and Shift+Tab alone and
+    // leaves the other keys to its field: they move neither the edit nor the
+    // columns. A page key the field does not take scrolls the rows, as round a
+    // text field in a `ListView`; no other key does.
+    expect(
+      (at.rowKey, at.column, _Scrolls.of(scrolls.body)),
+      (editBefore.rowKey, editBefore.column, scrollBefore),
+      reason: '$name moved an open edit; ${state()}',
+    );
+    if (!name.startsWith('page')) {
+      expect(
+        _Scrolls.of(scrolls.rows),
+        rowsBefore,
+        reason: '$name scrolled the rows of an open edit; ${state()}',
+      );
+    }
+    return;
+  }
+  // Row focus: Left and Right (with Shift too) scroll the columns a step,
+  // as in a list, and leave the focus where it is.
+  final horizontal = name.endsWith('left') || name.endsWith('right');
+  if (fuzz.rowMode && horizontal && focusBefore != null) {
+    expect(
+      (at?.rowKey, at?.column),
+      focusBefore,
+      reason: 'row focus moved on $name; ${state()}',
+    );
+    final forward = name.endsWith('right') != fuzz.rtl;
+    final scroll = _Scrolls.of(scrolls.body);
+    final max = scrolls.body.hasClients
+        ? scrolls.body.position.maxScrollExtent
+        : 0.0;
+    // With pinned columns alone there is no column to scroll to.
+    expect(
+      result.bodyIds.isEmpty ||
+          (forward
+              ? scroll > scrollBefore || scrollBefore >= max - 0.5
+              : scroll < scrollBefore || scrollBefore <= 0.5),
+      isTrue,
+      reason: '$name scrolled $scrollBefore to $scroll (max $max); ${state()}',
+    );
+  }
+  final moved = _moves.contains(name) && !(fuzz.rowMode && horizontal);
   // A range the keys made or extended stays in columns that show.
   final ranges = controller.range.ranges;
   if ((name.startsWith('shift+') && name != 'shift+tab' || name == 'ctrl+a') &&
@@ -647,6 +688,14 @@ void _check(
 
   final width = result.widthById[id]!;
   final scroll = _Scrolls.of(scrolls.body);
+  // Tab from the last cell to edit ends the edit where it is: in row focus the
+  // row takes the focus back, and the columns stay as they are.
+  if (fuzz.rowMode &&
+      name.endsWith('tab') &&
+      editBefore?.rowKey == at.rowKey &&
+      scroll == scrollBefore) {
+    return;
+  }
   var covered = 0;
   for (var x = 0.5; x < result.viewportWidth; x += 1) {
     if (result.shownColumnAt(
@@ -700,8 +749,7 @@ void _check(
 }
 
 void main() {
-  // tool/fuzz/run.py runs more (FUZZ_SEEDS, FUZZ_SEED_START, FUZZ_SEED;
-  // fuzz_seeds.dart).
+  // fuzz_seeds.dart says how to run more, or one.
   for (final seed in fuzzSeeds(_seeds, first: 1)) {
     testWidgets(
       'keys keep the focused cell on a cell that shows (seed $seed)',

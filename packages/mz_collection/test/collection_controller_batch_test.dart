@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
@@ -84,7 +85,7 @@ void main() {
           ..addAll(_rows(5, 100));
         // Reads inside the batch see every edit.
         expect(controller.sourceItems.length, 65);
-        expect(controller.sectionIdOf('7'), startsWith('4'));
+        expect(controller.sectionIdOf('7'), startsWith('a:4/'));
         expect(controller.isBatching, isTrue);
         expect(controller.hasPendingChanges, isTrue);
         expect(seen, isEmpty);
@@ -531,6 +532,90 @@ void main() {
           }
         });
       }
+    });
+
+    test(
+      'afterBatch calls once the outermost batch has told its listeners',
+      () {
+        final controller = _controller();
+        final projection = CollectionProjection<_Row>(controller: controller);
+        addTearDown(projection.dispose);
+        final calls = <String>[];
+        controller.addListener(() => calls.add('listener'));
+        void call(String name) => controller.afterBatch(() {
+          calls.add(name);
+          _expectMatchesRebuild(projection);
+        });
+
+        call('now');
+        expect(calls, ['now']);
+        controller.batch(() {
+          controller.batch(() {
+            controller.removeAll(['1', '2', '3']);
+            call('first');
+          });
+          controller.remove('4');
+          call('second');
+          expect(calls, ['now']);
+        });
+        expect(calls, ['now', 'listener', 'first', 'second']);
+
+        expect(
+          () => controller.batch(() {
+            call('third');
+            throw StateError('Edits');
+          }),
+          throwsStateError,
+        );
+        expect(calls.last, 'third');
+        controller.batch(() {});
+        expect(calls, ['now', 'listener', 'first', 'second', 'third']);
+      },
+    );
+
+    for (final edits in <String, void Function(CollectionController<_Row>)>{
+      'a batch': (controller) => controller.batch(() {
+        controller.removeAll(['1', '2', '3']);
+      }),
+      'a change': (controller) => controller.remove('1'),
+    }.entries) {
+      test('afterBatch waits for all listeners of ${edits.key}', () {
+        final controller = _controller();
+        final calls = <String>[];
+        controller.addListener(() {
+          calls.add('first');
+          controller
+            ..afterBatch(() => calls.add('after'))
+            ..batch(() {});
+        });
+        final projection = CollectionProjection<_Row>(controller: controller);
+        addTearDown(projection.dispose);
+        controller
+          ..addListener(() => calls.add('last'))
+          ..afterBatch(() => _expectMatchesRebuild(projection));
+        edits.value(controller);
+        expect(calls, ['first', 'last', 'after']);
+      });
+    }
+
+    test('an error of afterBatch is handled like one of a listener', () {
+      final controller = _controller();
+      final calls = <String>[];
+      final errors = <Object>[];
+      runZonedGuarded(
+        () => expect(
+          () => controller.batch(() {
+            controller
+              ..afterBatch(() => throw StateError('Callback'))
+              ..afterBatch(() => calls.add('next'));
+            throw const FormatException('Edits');
+          }),
+          throwsFormatException,
+        ),
+        (error, _) => errors.add(error),
+      );
+      expect(calls, ['next']);
+      expect(errors, [isStateError]);
     });
   });
 }

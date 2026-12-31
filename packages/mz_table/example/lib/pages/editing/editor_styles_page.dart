@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
@@ -256,10 +256,13 @@ class _EditorStylesPageState extends State<EditorStylesPage>
 Future<DateTime?> _typedDate(
   BuildContext context,
   MzDatePickerDetails details,
-) => showDatePicker(
-  context: context,
-  initialDate: details.initialDate,
-  firstDate: details.firstDate,
-  lastDate: details.lastDate,
-  initialEntryMode: DatePickerEntryMode.inputOnly,
-);
+) async {
+  final day = await showDatePicker(
+    context: context,
+    initialDate: details.initialDate,
+    firstDate: details.firstDate,
+    lastDate: details.lastDate,
+    initialEntryMode: DatePickerEntryMode.inputOnly,
+  );
+  return day == null ? null : details.valueOn(day);
+}

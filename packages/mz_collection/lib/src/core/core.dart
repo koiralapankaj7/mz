@@ -26,6 +26,8 @@
 /// @docImport '../selection/selection_manager.dart';
 library;
 
+import 'dart:async';
+
 import 'package:listen/listen.dart' as listen;
 import 'package:meta/meta.dart';
 
@@ -117,7 +119,11 @@ mixin ChangeListenable implements listen.Listenable {
   /// is removed. Returns silently if the listener was not registered.
   /// {@endtemplate}
   @override
-  void removeListener(ChangeListener listener) => _listeners.remove(listener);
+  void removeListener(ChangeListener listener) {
+    if (_listeners.remove(listener)) {
+      _lifecycle.removals++;
+    }
+  }
 
   /// {@macro mz_collection.listenable_add_change_listener}
   void addChangeListener(ChangeListener listener) => addListener(listener);
@@ -145,13 +151,43 @@ mixin ChangeListenable implements listen.Listenable {
     if (count == 0) return;
     if (count == 1) {
       // Single listener - call directly without copy
-      _listeners[0]();
+      try {
+        _listeners[0]();
+      } on Object catch (error, stackTrace) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
       return;
     }
-    // Multiple listeners - snapshot to handle concurrent modification
+    // Multiple listeners - snapshot to handle concurrent modification.
+    // Re-check closure and live registration if any removal happened mid-loop
+    // so removed or disposed listeners are never invoked.
     final snapshot = List<ChangeListener>.of(_listeners);
+    final initialRemovals = _lifecycle.removals;
+    Set<int>? skipped;
     for (var i = 0; i < snapshot.length; i++) {
-      snapshot[i]();
+      if (_lifecycle.closed) return;
+      final listener = snapshot[i];
+      if (_lifecycle.removals != initialRemovals) {
+        var live = 0;
+        for (var j = 0; j < _listeners.length; j++) {
+          if (_listeners[j] == listener) live++;
+        }
+        var alreadyFired = 0;
+        for (var j = 0; j < i; j++) {
+          if (snapshot[j] == listener && !(skipped?.contains(j) ?? false)) {
+            alreadyFired++;
+          }
+        }
+        if (live <= alreadyFired) {
+          (skipped ??= <int>{}).add(i);
+          continue;
+        }
+      }
+      try {
+        listener();
+      } on Object catch (error, stackTrace) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
     }
   }
 
@@ -198,7 +234,10 @@ mixin ChangeListenable implements listen.Listenable {
   /// registrations, [close] permanently marks this object as disposed.
   /// {@endtemplate}
   void dispose() {
-    _listeners.clear();
+    if (_listeners.isNotEmpty) {
+      _listeners.clear();
+      _lifecycle.removals++;
+    }
   }
 
   /// Permanently closes this object and releases listeners via [dispose].
@@ -335,4 +374,7 @@ class _OwnerLifecycle {
 
   // Count of active nested ChangeListenable.applyConfigured calls.
   int configuring = 0;
+
+  // Monotonic counter incremented when listeners are removed or cleared.
+  int removals = 0;
 }

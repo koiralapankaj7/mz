@@ -3,8 +3,8 @@
 // render objects (`RenderMzTableRow.debugCellTexts`), as a test of `Text`
 // reads `RenderParagraph.text`.
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart'
     show MzSliverCounters, debugMzSliverCounters;
 import 'package:mz_table/material.dart';
@@ -65,6 +65,12 @@ Future<void> pumpApp(
     ),
   );
 }
+
+/// The columns selected whole in [range], each a range of its own.
+Set<Object> columnsOf(MzCellRangeController range) => {
+  for (final r in range.ranges)
+    if (r.isColumn) r.focusColumn,
+};
 
 /// The data rows the tables hold (on screen and in the cache extents).
 List<RenderMzTableRow> mountedDataRows() => [

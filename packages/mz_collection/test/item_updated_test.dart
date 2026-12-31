@@ -94,10 +94,10 @@ void main() {
     // In display order: section 0 before section 1.
     expect(seen, [
       isA<CollectionItemInserted>()
-          .having((c) => c.nodeId, 'nodeId', '0')
+          .having((c) => c.nodeId, 'nodeId', 'a:0')
           .having((c) => c.index, 'index', 10),
       isA<CollectionItemInserted>()
-          .having((c) => c.nodeId, 'nodeId', '1')
+          .having((c) => c.nodeId, 'nodeId', 'a:1')
           .having((c) => c.index, 'index', 1),
     ]);
     expect(edits, everyElement(isA<ProjectionInsert>()));
@@ -171,6 +171,25 @@ void main() {
     items.last.s = 15;
     controller.update('3', (b) => b);
     expect(controller.items.map((b) => b.s), [1, 10, 15, 20]);
+  });
+
+  test('the object held already is unchanged for upsertAll and applyDiff', () {
+    final held = _Box(1);
+    final controller = CollectionController<_Box>(keyOf: (b) => '${b.s}')
+      ..addAll([held, _Box(2)]);
+    addTearDown(controller.dispose);
+    final seen = <List<CollectionChange>>[];
+    controller.addChangeListener(() => seen.add(controller.changes));
+
+    controller
+      ..upsertAll([held])
+      ..applyDiff(upserts: [held]);
+    expect(seen, isEmpty);
+
+    expect(controller.upsertAll([held, _Box(3)]), 1);
+    expect(seen.single.whereType<CollectionItemUpdated>(), isEmpty);
+    controller.update('1', (b) => b);
+    expect(seen.last.single, isA<CollectionItemUpdated>());
   });
 }
 

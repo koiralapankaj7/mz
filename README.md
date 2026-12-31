@@ -2,11 +2,10 @@
 
 # MZ Packages
 
-**High-performance, modular Dart & Flutter packages — from pure-Dart foundations and collection state to 120 FPS virtualized slivers and enterprise data tables.**
+**Modular Dart & Flutter packages — from pure-Dart foundations and collection state to virtualized slivers and enterprise data tables.**
 
 [![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![Flutter & Dart](https://img.shields.io/badge/Flutter%20%26%20Dart-120%20FPS%20Ready-02569B?logo=flutter&logoColor=white)
 
 [Packages](#packages) • [Showcase](#showcase) • [Architecture](#architecture) • [Quick Start](#quick-start) • [Development](#development) • [Contributing](#contributing)
 
@@ -28,6 +27,7 @@
 | [**mz_collection**](packages/mz_collection/) | [![pub](https://img.shields.io/pub/v/mz_collection.svg)](https://pub.dev/packages/mz_collection) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_collection)](https://codecov.io/gh/koiralapankaj7/mz) | Pure Dart | Collection state management with filtering, sorting, grouping, trees, selection, pagination, and aggregation |
 | [**mz_slivers**](packages/mz_slivers/) | [![pub](https://img.shields.io/pub/v/mz_slivers.svg)](https://pub.dev/packages/mz_slivers) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_slivers)](https://codecov.io/gh/koiralapankaj7/mz) | Flutter | One lazy sliver for lists, grids, masonry & custom layouts with nested pinned headers/footers and drag reorder |
 | [**mz_table**](packages/mz_table/) | [![pub](https://img.shields.io/pub/v/mz_table.svg)](https://pub.dev/packages/mz_table) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_table)](https://codecov.io/gh/koiralapankaj7/mz) | Flutter | Virtualized enterprise data table (`MzTable` & `MzSliverTable`) with pinning, editing, range selection & export |
+| [**mz_hierarchy**](packages/mz_hierarchy/) | [![pub](https://img.shields.io/pub/v/mz_hierarchy.svg)](https://pub.dev/packages/mz_hierarchy) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_hierarchy)](https://codecov.io/gh/koiralapankaj7/mz) | Flutter | 120 FPS virtualized 2D org chart & hierarchy renderer (`MzHierarchyView`) with Buchheim-Walker layout, pan/zoom & canvas connectors |
 | [**mz_lints**](packages/mz_lints/) | [![pub](https://img.shields.io/pub/v/mz_lints.svg)](https://pub.dev/packages/mz_lints) | - | Analyzer | Custom Dart lint rules and IDE quick fixes for Flutter apps |
 
 ## Architecture
@@ -35,15 +35,16 @@
 Each package owns a single concern with strict downward-only dependencies — render packages stay data-agnostic and never import data/collection engines:
 
 ```text
-L2  Flutter Renderers     mz_table  (MzTable, MzSliverTable, columns, editing, selection)
+L2  Flutter Renderers     mz_table      (MzTable, MzSliverTable, columns, editing, selection)
+                          mz_hierarchy  (MzHierarchyView, Buchheim-Walker 2D layout, pan/zoom, connectors)
                              │
-                          mz_slivers (1D lazy sliver, nested pinned sections, list/grid/masonry, reorder)
+                          mz_slivers    (1D lazy sliver, nested pinned sections, list/grid/masonry, reorder)
 
 L1  Pure-Dart Logic       mz_collection (sort, filter, group, tree, selection, pagination, aggregation)
 
-L0  Pure-Dart Foundation  mz_core (Controller, DisposalScope, EventManager, Debouncer, Memoizer, Logger)
+L0  Pure-Dart Foundation  mz_core       (Controller, DisposalScope, EventManager, Debouncer, Memoizer, Logger)
 
-Dev Tooling               mz_lints (Dart analyzer plugin & quick fixes)
+Dev Tooling               mz_lints      (Dart analyzer plugin & quick fixes)
 ```
 
 ## Quick Start
@@ -53,7 +54,7 @@ Dev Tooling               mz_lints (Dart analyzer plugin & quick fixes)
 
 ```yaml
 dependencies:
-  mz_core: ^2.0.0
+  mz_core: ^3.0.0
 ```
 
 ```dart
@@ -76,13 +77,13 @@ scope.disposeSync();
 
 ```yaml
 dependencies:
-  mz_slivers: ^0.1.1
+  mz_slivers: ^0.3.0
 ```
 
 ```dart
 import 'package:mz_slivers/mz_slivers.dart';
 
-CustomScrollView(
+final list = CustomScrollView(
   slivers: [
     MzSliver.builder(
       itemCount: items.length,
@@ -90,7 +91,7 @@ CustomScrollView(
       itemBuilder: (context, index) => ItemRow(items[index]),
     ),
   ],
-)
+);
 ```
 
 </details>
@@ -100,20 +101,20 @@ CustomScrollView(
 
 ```yaml
 dependencies:
-  mz_table: ^0.1.0
+  mz_table: ^0.4.0
 ```
 
 ```dart
 import 'package:mz_table/mz_table.dart';
 
-MzTable.builder(
+final table = MzTable.builder(
   rowCount: people.length,
   rowKey: (row) => people[row].id,
   columns: [
     MzColumn(id: 'name', title: 'Name', text: (row) => people[row].name),
     MzColumn(id: 'age', title: 'Age', text: (row) => '${people[row].age}'),
   ],
-)
+);
 ```
 
 </details>
@@ -123,7 +124,7 @@ MzTable.builder(
 
 ```yaml
 dependencies:
-  mz_collection: ^0.0.1
+  mz_collection: ^0.2.0
 ```
 
 ```dart
@@ -137,18 +138,42 @@ final controller = CollectionController<Task>(
 </details>
 
 <details>
+<summary><strong>🌳 mz_hierarchy — Virtualized 2D org chart &amp; hierarchy view</strong></summary>
+
+```yaml
+dependencies:
+  mz_hierarchy: ^0.2.0
+```
+
+<!-- not checked: mz_hierarchy is not released with the others -->
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:mz_hierarchy/mz_hierarchy.dart';
+
+MzHierarchyView<Employee>(
+  items: employees,
+  keyOf: (e) => e.id,
+  parentKeyOf: (e) => e.managerId,
+  orientation: MzHierarchyOrientation.compact,
+  nodeBuilder: (context, employee, info) => Center(child: Text(employee.name)),
+)
+```
+
+</details>
+
+<details>
 <summary><strong>🛠️ mz_lints — Custom Dart analyzer plugin</strong></summary>
 
 ```yaml
 # pubspec.yaml
 dev_dependencies:
-  mz_lints: ^0.1.0
+  mz_lints: ^0.2.0
 ```
 
 ```yaml
 # analysis_options.yaml
 plugins:
-  mz_lints: ^0.1.0
+  mz_lints: ^0.2.0
 ```
 
 </details>
@@ -170,7 +195,7 @@ cd packages/mz_core && dart pub get && dart test
 
 ## Contributing
 
-Contributions are welcome! Please read our [Contributing Guide](CONTRIBUTING.md) and [Release Guidelines](docs/RELEASE.md) before submitting a pull request.
+Contributions are welcome! Please read our [Contributing Guide](CONTRIBUTING.md) and [Release Guidelines](RELEASE.md) before submitting a pull request.
 
 ## License
 

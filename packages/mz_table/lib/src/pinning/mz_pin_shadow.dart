@@ -2,12 +2,15 @@
 library;
 
 import 'dart:math' as math;
+import 'dart:ui' as ui show Gradient;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
+
+const Object _unset = Object();
 
 // ============================================================================
 // MzPinShadow — boundary shadow between pinned and body regions
@@ -92,7 +95,10 @@ class MzPinShadow with Diagnosticable {
     this.trailing = true,
     this.scrollArea = false,
     this.painter,
-  }) : assert(width >= 0, 'MzPinShadow: width must be >= 0'),
+  }) : assert(
+         width >= 0 && width < double.infinity,
+         'MzPinShadow: width must be finite and >= 0',
+       ),
        assert(appearDistance > 0, 'MzPinShadow: appearDistance must be > 0');
 
   /// Disabled shadow configuration for turning off
@@ -159,8 +165,8 @@ class MzPinShadow with Diagnosticable {
 
   /// Returns a copy of this [MzPinShadow] with the given fields replaced.
   ///
-  /// A non-null [painter] cannot be cleared through [copyWith]; constructing a
-  /// fresh [MzPinShadow.new] restores the default gradient.
+  /// Pass `null` explicitly for [painter] to clear it and restore the default
+  /// gradient; omit it to preserve the existing painter.
   MzPinShadow copyWith({
     Color? color,
     double? width,
@@ -169,7 +175,7 @@ class MzPinShadow with Diagnosticable {
     bool? leading,
     bool? trailing,
     bool? scrollArea,
-    MzPinShadowPainter? painter,
+    Object? painter = _unset,
   }) => MzPinShadow(
     color: color ?? this.color,
     width: width ?? this.width,
@@ -178,7 +184,9 @@ class MzPinShadow with Diagnosticable {
     leading: leading ?? this.leading,
     trailing: trailing ?? this.trailing,
     scrollArea: scrollArea ?? this.scrollArea,
-    painter: painter ?? this.painter,
+    painter: identical(painter, _unset)
+        ? this.painter
+        : painter as MzPinShadowPainter?,
   );
 
   /// Linearly interpolates between [a] and [b] at fraction [t].
@@ -258,15 +266,26 @@ class MzPinShadow with Diagnosticable {
 @internal
 final class MzPinEdgePainter {
   // Cached (color, left, right, fadeRight, paint) per edge slot: leading body,
-  // trailing body, leading scroll area, trailing scroll area.
+  // trailing body, leading scroll area, trailing scroll area. Shared across
+  // all rows of a table via MzTextCache.pinEdges so the first horizontal scroll
+  // allocates one shader instead of one per row.
   final List<(Color, double, double, bool, Paint)?> _gradients = .filled(
     4,
     null,
   );
   final Paint _stroke = Paint()..style = .stroke;
 
-  /// Releases all cached gradient shaders.
-  void clear() => _gradients.fillRange(0, _gradients.length, null);
+  /// Releases cached gradient shaders.
+  void clear() {
+    for (var i = 0; i < _gradients.length; i++) {
+      if (_gradients[i] case (_, _, _, _, final paint)) {
+        final shader = paint.shader;
+        paint.shader = null;
+        shader?.dispose();
+        _gradients[i] = null;
+      }
+    }
+  }
 
   static double _intensity(
     MzPinShadow shadow,
@@ -351,12 +370,17 @@ final class MzPinEdgePainter {
               f == fadeRight) {
         fill = kept;
       } else {
-        fill = (_gradients[slot]?.$5 ?? Paint())
-          ..shader = LinearGradient(
-            begin: fadeRight ? .centerLeft : .centerRight,
-            end: fadeRight ? .centerRight : .centerLeft,
-            colors: [color, color.withValues(alpha: 0)],
-          ).createShader(area);
+        final prev = _gradients[slot]?.$5;
+        final oldShader = prev?.shader;
+        if (prev != null) prev.shader = null;
+        _gradients[slot] = null;
+        oldShader?.dispose();
+        fill = (prev ?? Paint())
+          ..shader = ui.Gradient.linear(
+            Offset(fadeRight ? area.left : area.right, 0),
+            Offset(fadeRight ? area.right : area.left, 0),
+            [color, color.withValues(alpha: 0)],
+          );
         _gradients[slot] = (color, area.left, area.right, fadeRight, fill);
       }
       canvasOf().drawRect(clipped, fill);

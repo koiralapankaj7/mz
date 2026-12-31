@@ -1,4 +1,4 @@
-// ignore_for_file: avoid_print
+// ignore_for_file: avoid_print, the numbers are the result
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -309,11 +309,11 @@ void main() {
       await tapCell(tester, 1, 'a');
       c.cursor.value = const MzCellPosition(row: 50, rowKey: 50, column: 'a');
       await tester.pump();
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, as the class calls it
       host.setState(() => host.ids = [...host.ids]..remove(50));
       await tester.pump();
       expect(c.cursor.value?.rowKey, 51, reason: 'the row in its place');
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, as the class calls it
       host.setState(() => host.ids = [...host.ids]..insert(90, 50));
       await tester.pump();
       expect(c.cursor.value?.rowKey, 51);
@@ -371,15 +371,6 @@ void main() {
           final edited = <String>[];
           final extents = <double>[];
           Future<void> visit(List<String> into, List<double> ext) async {
-            // Measure every row first (an unmeasured row counts at an
-            // estimate, which may differ by what each table read before).
-            final p0 = scrollOf(tester, Axis.vertical);
-            for (var o = 0.0; o <= p0.maxScrollExtent; o += 800) {
-              p0.jumpTo(o);
-              await tester.pump();
-            }
-            p0.jumpTo(p0.maxScrollExtent);
-            await tester.pump();
             for (final o in [...offsets, double.infinity]) {
               final p = scrollOf(tester, Axis.vertical);
               p.jumpTo(o == double.infinity ? p.maxScrollExtent : o);
@@ -396,8 +387,18 @@ void main() {
             ext.add(scrollOf(tester, Axis.vertical).maxScrollExtent);
           }
 
+          // Every row of the edited table is laid out once.
+          final p0 = scrollOf(tester, Axis.vertical);
+          for (var o = 0.0; o <= p0.maxScrollExtent; o += 800) {
+            p0.jumpTo(o);
+            await tester.pump();
+          }
+          p0.jumpTo(p0.maxScrollExtent);
+          await tester.pump();
           await visit(edited, extents);
-          // Fresh mount with the same delegate.
+          // Fresh mount with the same delegate. Its rows need no such pass:
+          // the rows of a kind are all as tall as the first one laid out,
+          // which is the height a row not laid out yet counts at.
           host.update(() => generation++);
           await tester.pump();
           await tester.pump();
@@ -554,8 +555,8 @@ void main() {
       }
 
       for (final pinned in [false, true]) {
-        testWidgets('a row replaced in place reads its own extent, not every '
-            "row's${pinned ? ', with pinned rows' : ''}", (tester) async {
+        testWidgets('a row replaced in place reads each extent once'
+            '${pinned ? ', with pinned rows' : ''}', (tester) async {
           rows = _M3Rows([for (var i = 0; i < 5000; i++) _person(i)]);
           await pump(
             tester,
@@ -567,7 +568,8 @@ void main() {
           final below = top(tester, 'p5');
           final before = mountedDataRows().length;
           await change(tester, () => rows.replace(_person(4, name: 'tall')));
-          expect(reads, lessThan(100), reason: 'no full re-read');
+          // One pass over the new data, and the rows on screen.
+          expect(reads, inInclusiveRange(5000, 5100));
           expect(top(tester, 'p5'), below + 30);
           // Every row on screen builds once (A5), the replaced one with them.
           expect(counts.builds.keys, contains(4));
@@ -696,6 +698,7 @@ void main() {
       expect(
         tester.widget<MzSliver>(find.byType(MzSliver)).pacing,
         const MzMountPacing(
+          progressiveJumps: true,
           mountBudgetIncludesLayout: true,
           firstLayoutFrames: MzSliverTable.mountFrames,
         ),

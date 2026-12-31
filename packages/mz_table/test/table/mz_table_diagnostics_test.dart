@@ -11,6 +11,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_table/mz_table.dart';
 
@@ -29,6 +30,7 @@ final _reportedLive = <String, Diagnosticable Function()>{
     rowCount: 1,
     columns: const [MzColumn(id: 'a', title: 'A')],
   ),
+  'MzTableSlots': () => const MzTableSlots(child: SizedBox.shrink()),
   'MzSliverTable': () => MzSliverTable.builder(
     rowCount: 1,
     columns: const [MzColumn(id: 'a', title: 'A')],
@@ -37,7 +39,7 @@ final _reportedLive = <String, Diagnosticable Function()>{
 
 /// The sources of lib/src, by path, in path order, so a class is found
 /// the same way on every platform.
-final _sources = {
+final Map<String, String> _sources = {
   for (final f
       in Directory('lib/src')
           .listSync(recursive: true)
@@ -87,7 +89,7 @@ void main() {
       r'InheritedTheme|InheritedModel)\b',
       multiLine: true,
     ).allMatches(File(_baseline).readAsStringSync()))
-      if (_bodyOf(m[1]!) case final body?) m[1]!: body,
+      m[1]!: ?_bodyOf(m[1]!),
   };
 
   test('the library has its widgets', () {

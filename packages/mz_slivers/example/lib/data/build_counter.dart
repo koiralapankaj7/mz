@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 /// Counts builds per key so pages can show which rows actually rebuilt.
@@ -22,10 +24,12 @@ class BuildCounter extends ChangeNotifier {
     _total++;
     if (_scheduled) return;
     _scheduled = true;
-    Future<void>.microtask(() {
-      _scheduled = false;
-      if (hasListeners) notifyListeners();
-    });
+    unawaited(
+      Future<void>.microtask(() {
+        _scheduled = false;
+        if (hasListeners) notifyListeners();
+      }),
+    );
   }
 
   /// Clears every count.

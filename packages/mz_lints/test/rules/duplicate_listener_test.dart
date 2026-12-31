@@ -41,8 +41,20 @@ class SizedBox extends Widget {
 }
 ''')
       ..addFile('lib/src/change_notifier.dart', r'''
-class ChangeNotifier {
+abstract class Listenable {
+  const Listenable();
+  void addListener(void Function() listener);
+  void removeListener(void Function() listener);
+}
+abstract class Animation<T> extends Listenable {
+  const Animation();
+  void addStatusListener(void Function() listener);
+  void removeStatusListener(void Function() listener);
+}
+class ChangeNotifier implements Listenable {
+  @override
   void addListener(void Function() listener) {}
+  @override
   void removeListener(void Function() listener) {}
   void dispose() {}
   void notifyListeners() {}
@@ -55,9 +67,16 @@ class ValueNotifier<T> extends ChangeNotifier {
   ValueNotifier(this.value);
   T value;
 }
-class AnimationController extends ChangeNotifier {
+class AnimationController extends Animation<double> {
+  @override
+  void addListener(void Function() listener) {}
+  @override
+  void removeListener(void Function() listener) {}
+  @override
   void addStatusListener(void Function() listener) {}
+  @override
   void removeStatusListener(void Function() listener) {}
+  void dispose() {}
 }
 ''');
 
@@ -492,9 +511,10 @@ class _MyWidgetState extends State<MyWidget> {
 
   // didUpdateWidget tests - duplicate addListener detection
 
-  Future<void> test_addListener_in_didUpdateWidget_single_no_lint() async {
-    // Single addListener is not a duplicate
-    await assertNoDiagnostics(r'''
+  Future<void> test_addListener_in_didUpdateWidget_alone_reports_lint() async {
+    // Every rebuild of the parent adds the listener once more.
+    await assertDiagnostics(
+      r'''
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
 
@@ -511,7 +531,9 @@ class _MyWidgetState extends State<MyWidget> {
 
   void _onChange() {}
 }
-''');
+''',
+      [lint(317, 40)],
+    );
   }
 
   Future<void> test_addListener_in_didUpdateWidget_with_remove_before() async {
@@ -598,9 +620,10 @@ class _MyWidgetState extends State<MyWidget> {
   // didChangeDependencies tests
 
   Future<void>
-  test_addListener_in_didChangeDependencies_single_no_lint() async {
-    // Single addListener is not a duplicate
-    await assertNoDiagnostics(r'''
+  test_addListener_in_didChangeDependencies_alone_reports_lint() async {
+    // Every change of a dependency adds the listener once more.
+    await assertDiagnostics(
+      r'''
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
 
@@ -617,7 +640,9 @@ class _MyWidgetState extends State<MyWidget> {
 
   void _onChange() {}
 }
-''');
+''',
+      [lint(303, 34)],
+    );
   }
 
   Future<void> test_addListener_in_didChangeDependencies_with_remove() async {

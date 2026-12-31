@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mz_collection/pagination.dart';
 import 'package:mz_collection_example/pagination/data/fake_server.dart';
@@ -134,7 +135,7 @@ class _RequestsDemoState extends State<RequestsDemo> {
         ? 'TicketQuery'
         : 'BasicPaginationRequest';
     _log.info('$type: edge ${request.edge.id}, extra ${request.extra}');
-    _fetcher.fetch(request);
+    unawaited(_fetcher.fetch(request));
   }
 
   void _restart() {

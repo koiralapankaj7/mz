@@ -77,9 +77,8 @@ void main() {
 
     test('rule 2: another item count changed', () {
       expect(
-        _builder(
-          dataVersion: 1,
-        ).structureChanged(_builder(itemCount: 3, dataVersion: 1)),
+        _builder(dataVersion: 1)
+            .structureChanged(_builder(itemCount: 3, dataVersion: 1)),
         isTrue,
       );
     });
@@ -142,10 +141,8 @@ void main() {
 
     test('rule 2: another type of delegate changed', () {
       expect(
-        MzSliverChildListDelegate(const [
-          SizedBox(),
-          SizedBox(),
-        ]).structureChanged(_builder()),
+        MzSliverChildListDelegate(const [SizedBox(), SizedBox()])
+            .structureChanged(_builder()),
         isTrue,
       );
     });
@@ -234,12 +231,10 @@ void main() {
           const MzSliverItemKind.itemAt(0),
         ],
       );
-      final index = MzSliverIndex.compileDelegate(data);
+      final index = MzSliverIndex.of(data);
       expect(index.sectionOf(3), 2);
       expect(index.sectionOf(4), 0, reason: 'back in the outer group');
       expect(index.sectionOf(6), isNull, reason: 'the footer closed it');
-      expect(data.sectionOf(1), 0);
-      expect(data.sectionEndOf(1), 5);
       expect(data.dataVersion, isNotNull);
 
       final flat = MzSliverChildListDelegate(const [
@@ -304,8 +299,6 @@ void main() {
   test('base MzSliverChildDelegate defaults return plain ungrouped items', () {
     const delegate = _MinimalDelegate();
     expect(delegate.kindOf(0), MzSliverItemKind.item);
-    expect(delegate.sectionOf(0), isNull);
-    expect(delegate.sectionEndOf(0), isNull);
     expect(delegate.findChildIndexCallback, isNull);
     expect(delegate.dataVersion, isNull);
     expect(delegate.extentOf(0), isNull);

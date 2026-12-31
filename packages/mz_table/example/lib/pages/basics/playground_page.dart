@@ -1,12 +1,12 @@
-import 'dart:math' as math;
+import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:mz_collection/mz_collection.dart' show fillSeries;
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
 import 'package:mz_table_example/data/employee_index_table_data.dart';
-import 'package:mz_table_example/pages/editing/fill_series.dart';
 import 'package:mz_table_example/pages/tree/employee_detail_panel.dart';
 import 'package:mz_table_example/shell/controls.dart';
 import 'package:mz_table_example/shell/gallery_page.dart';
@@ -294,143 +294,49 @@ class _PlaygroundPageState extends State<PlaygroundPage>
   }
 
   void _fill(MzCellFill fill) {
-    final MzCellFill(:source, :target) = fill;
-    final rowCount = data.rows.rowCount;
-    final a = source.anchorRow;
-    final b = source.focusRow;
-    final to = target.focusRow;
-    final leaves = data.shownColumns;
-    final c0 = leaves.indexWhere((c) => c.id == source.anchorColumn);
-    final c1 = leaves.indexWhere((c) => c.id == source.focusColumn);
-    if (a < 0 ||
-        b < 0 ||
-        to < 0 ||
-        a >= rowCount ||
-        b >= rowCount ||
-        to >= rowCount ||
-        c0 < 0 ||
-        c1 < 0) {
-      return;
-    }
-    final top = math.min(a, b);
-    final bottom = math.max(a, b);
-    final down = to > bottom;
-    final sourceItems = <Employee>[
-      for (var i = top; i <= bottom; i++)
-        if (itemAt(i) case final e?) e,
-    ];
-    final targetItems = <Employee>[];
-    if (down) {
-      for (var i = bottom + 1; i <= to; i++) {
-        if (itemAt(i) case final e?) targetItems.add(e);
-      }
-    } else {
-      for (var i = top - 1; i >= to; i--) {
-        if (itemAt(i) case final e?) targetItems.add(e);
-      }
-    }
-    if (sourceItems.isEmpty || targetItems.isEmpty) return;
-    final selectedColumns = leaves.sublist(
-      math.min(c0, c1),
-      math.max(c0, c1) + 1,
-    );
+    final sourceItems = [for (final r in fill.sourceRows) ?itemAt(r)];
+    final targetItems = [for (final r in fill.targetRows) ?itemAt(r)];
+    if (sourceItems.isEmpty) return;
     data.batch(() {
-      for (final column in selectedColumns) {
-        final reads = data.readsOf(column.id);
+      for (final column in fill.targetColumns) {
+        final reads = data.readsOf(column);
         if (reads?.write == null) continue;
-        final seeds = [
-          for (final item in sourceItems)
-            switch (reads!.value?.call(item)) {
-              final value? => column.format?.call(value) ?? '$value',
-              null => data.textOf(column.id, item),
-            },
-        ];
-        final texts = fillSeries(
-          down ? seeds : seeds.reversed.toList(),
-          targetItems.length,
-        );
-        for (var k = 0; k < targetItems.length; k++) {
-          Object? value = texts[k];
-          if (column.parse case final parse?) {
-            try {
-              value = parse(texts[k]);
-            } on FormatException {
-              continue;
-            }
-          }
-          data.write(targetItems[k], column.id, value);
+        final read = reads!.value ?? reads.text!;
+        final seeds = [for (final item in sourceItems) read(item)];
+        final values = fill.series
+            ? fillSeries(seeds, targetItems.length)
+            : [
+                for (var k = 0; k < targetItems.length; k++)
+                  seeds[k % seeds.length],
+              ];
+        for (final (k, value) in values.indexed) {
+          data.write(targetItems[k], column, value);
         }
       }
     });
-    controller.range.setRange(
-      MzCellRange(
-        down ? top : bottom,
-        selectedColumns.first.id,
-        to,
-        selectedColumns.last.id,
-      ),
-    );
+    controller.range.setRange(fill.target);
   }
 
   int get _selectedRowCount =>
       data.shown.where((e) => data.selected.contains(data.keyOf(e))).length;
 
   Widget _cellSelectionStatus(BuildContext context) {
-    final ranges = controller.range.ranges;
-    if (ranges.isEmpty) return const SizedBox.shrink();
-    final rows = data.rows;
-    final shownColumns = data.shownColumns;
-    if (ranges.length == 1) {
-      final clamped = ranges.single.clampTo(rows.rowCount);
-      if (clamped == null) return const SizedBox.shrink();
-      final (r0, r1) = clamped.rows;
-      final c0 = shownColumns.indexWhere((c) => c.id == clamped.anchorColumn);
-      final c1 = shownColumns.indexWhere((c) => c.id == clamped.focusColumn);
-      if (r0 < 0 || c0 < 0 || c1 < 0) return const SizedBox.shrink();
-      var dataRows = 0;
-      for (var r = math.min(r0, r1); r <= math.max(r0, r1); r++) {
-        if (rows.rowKindAt(r).isRow) dataRows++;
-      }
-      final colCount = (c1 - c0).abs() + 1;
-      final cellCount = dataRows * colCount;
-      if (cellCount == 0) return const SizedBox.shrink();
-      if (cellCount == 1) return const Text('1 cell selected');
-      return Text('$cellCount cells selected ($dataRows × $colCount)');
-    }
-    final cells = <(int, int)>{};
-    for (final range in ranges) {
-      final clamped = range.clampTo(rows.rowCount);
-      if (clamped == null) continue;
-      final (r0, r1) = clamped.rows;
-      final c0 = shownColumns.indexWhere((c) => c.id == clamped.anchorColumn);
-      final c1 = shownColumns.indexWhere((c) => c.id == clamped.focusColumn);
-      if (r0 < 0 || c0 < 0 || c1 < 0) continue;
-      for (var r = math.min(r0, r1); r <= math.max(r0, r1); r++) {
-        if (!rows.rowKindAt(r).isRow) continue;
-        for (var c = math.min(c0, c1); c <= math.max(c0, c1); c++) {
-          cells.add((r, c));
-        }
-      }
-    }
-    if (cells.isEmpty) return const SizedBox.shrink();
-    return Text('${cells.length} cells selected (${ranges.length} ranges)');
+    final cells = controller.selectedCells(rows: data.rows).toList();
+    final count = cells.fold(0, (sum, row) => sum + row.$2.length);
+    if (count == 0) return const SizedBox.shrink();
+    if (count == 1) return const Text('1 cell selected');
+    final ranges = controller.range.ranges.length;
+    final columns = {for (final (_, ids) in cells) ...ids}.length;
+    final shape = ranges == 1 ? '${cells.length} × $columns' : '$ranges ranges';
+    return Text('$count cells selected ($shape)');
   }
 
   Map<MzRangeAggregate, num> _rangeAggregates(MzCellRange range) {
-    final rows = data.rows;
-    final shownColumns = data.shownColumns;
-    final clamped = range.clampTo(rows.rowCount);
-    if (clamped == null) return const {};
-    final (r0, r1) = clamped.rows;
-    final c0 = shownColumns.indexWhere((c) => c.id == clamped.anchorColumn);
-    final c1 = shownColumns.indexWhere((c) => c.id == clamped.focusColumn);
-    if (r0 < 0 || c0 < 0 || c1 < 0) return const {};
+    final columns = {for (final c in data.shownColumns) c.id: c};
     final numbers = <num>[
-      for (var r = math.min(r0, r1); r <= math.max(r0, r1); r++)
-        if (rows.rowKindAt(r).isRow)
-          for (var c = math.min(c0, c1); c <= math.max(c0, c1); c++)
-            if (shownColumns[c].value?.call(r) case final num n when n.isFinite)
-              n,
+      for (final (row, ids) in controller.selectedCells(rows: data.rows))
+        for (final id in ids)
+          if (columns[id]?.value?.call(row) case final num n when n.isFinite) n,
     ];
     if (numbers.isEmpty) return const {};
     final sum = numbers.fold<num>(0, (a, b) => a + b);
@@ -441,52 +347,44 @@ class _PlaygroundPageState extends State<PlaygroundPage>
     };
   }
 
-  void _clearRanges(List<MzCellRange> ranges) {
-    final leaves = data.shownColumns;
-    final rowCount = data.rows.rowCount;
+  void _clearCells(Iterable<(int, List<Object>)> cells) {
+    final columns = {for (final c in data.shownColumns) c.id: c};
     data.batch(() {
-      for (final range in ranges) {
-        final clamped = range.clampTo(rowCount);
-        if (clamped == null) continue;
-        final (r0, r1) = clamped.rows;
-        final c0 = leaves.indexWhere((c) => c.id == clamped.anchorColumn);
-        final c1 = leaves.indexWhere((c) => c.id == clamped.focusColumn);
-        if (r0 < 0 || c0 < 0 || c1 < 0) continue;
-        for (var r = math.min(r0, r1); r <= math.max(r0, r1); r++) {
-          final e = itemAt(r);
-          if (e == null) continue;
-          for (var c = math.min(c0, c1); c <= math.max(c0, c1); c++) {
-            final col = leaves[c];
-            if (col.id == 'start' ||
-                col.id == 'level' ||
-                data.readsOf(col.id)?.write == null) {
-              continue;
-            }
-            final blank = switch (col.id) {
-              'salary' || 'bonus' || 'rating' || 'projects' => 0,
-              'active' => false,
-              _ when col.filterKind == MzFilterInputKind.date => null,
-              _ => '',
-            };
-            data.write(e, col.id, blank);
+      final items = [for (final (row, ids) in cells) (itemAt(row), ids)];
+      for (final (item, ids) in items) {
+        for (final id in ids) {
+          if (item == null ||
+              id == 'start' ||
+              id == 'level' ||
+              data.readsOf(id)?.write == null) {
+            continue;
           }
+          final blank = switch (id) {
+            'salary' || 'bonus' || 'rating' || 'projects' => 0,
+            'active' => false,
+            _ when columns[id]?.filterKind == MzFilterInputKind.date => null,
+            _ => '',
+          };
+          data.write(item, id, blank);
         }
       }
     });
   }
 
   void _openColumnPanel() {
-    showMzColumnPanel(
-      context: context,
-      builder: (context, close) => ListenableBuilder(
-        listenable: data,
-        builder: (context, _) => MzColumnPanel(
-          columns: data.columns,
-          hiding: columnHiding,
-          pinning: tablePinning,
-          reordering: columnReordering(),
-          grouping: data.grouping(),
-          onClose: close,
+    unawaited(
+      showMzColumnPanel(
+        context: context,
+        builder: (context, close) => ListenableBuilder(
+          listenable: data,
+          builder: (context, _) => MzColumnPanel(
+            columns: data.columns,
+            hiding: columnHiding,
+            pinning: tablePinning,
+            reordering: columnReordering(),
+            grouping: data.grouping(),
+            onClose: close,
+          ),
         ),
       ),
     );
@@ -666,8 +564,8 @@ class _PlaygroundPageState extends State<PlaygroundPage>
           cellMarks: data.marks,
           clipboard: MzTableClipboard(
             onPaste: data.paste(context),
-            onClear: (e) => _clearRanges(e.ranges),
-            onCut: (e) => _clearRanges(e.ranges),
+            onClear: (e) => _clearCells(e.cells),
+            onCut: (e) => _clearCells(e.cells),
           ),
           tooltips: const MzCellTooltips(overflow: true),
           emptyBuilder: (context) => Center(

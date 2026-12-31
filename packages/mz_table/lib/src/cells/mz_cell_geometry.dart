@@ -12,6 +12,8 @@ import 'package:flutter/foundation.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
+import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
+import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 
@@ -75,7 +77,8 @@ class MzMergedCells with Diagnosticable {
   /// Returning `1` (or less) produces a standard single-column cell. A span
   /// stops automatically at pinning-region boundaries ([MzColumn.pin]).
   /// Covered cells are not painted, keyboard navigation skips over them, taps
-  /// route to the spanning cell, and semantics expose a single cell.
+  /// route to the spanning cell, semantics expose a single cell, and copy, cut,
+  /// clear, paste and fill take that one cell.
   final int Function(int index, MzColumn column)? columnSpan;
 
   /// Predicate determining whether the cell at `(index, column)` merges
@@ -126,7 +129,8 @@ class MzCellGeometry {
     this.leaves, {
     this.plan,
     this.solution,
-    this.pending,
+    this.editing,
+    this.draft,
     this.expandedDetails,
   });
 
@@ -138,7 +142,8 @@ class MzCellGeometry {
     MzTableDelegate delegate,
     MzColumnPlan plan, {
     double? width,
-    Map<Object, Map<Object, Object?>>? pending,
+    MzTableEditing? editing,
+    MzEditDraft? draft,
     Set<Object>? expandedDetails,
   }) {
     if (merged == null && !plan.spansRows) return null;
@@ -151,7 +156,8 @@ class MzCellGeometry {
           : plan.displayLeaves,
       plan: plan,
       solution: solved,
-      pending: pending,
+      editing: editing,
+      draft: draft,
       expandedDetails: expandedDetails,
     );
   }
@@ -171,9 +177,12 @@ class MzCellGeometry {
   /// The solved column regions when built at a known viewport width, or null.
   final MzColumnSolution? solution;
 
-  /// Staged edits (`MzTableEditing.pending`), so `spanRows` columns reflect
-  /// pending edits before commit.
-  final Map<Object, Map<Object, Object?>>? pending;
+  /// The table's editing settings, or null when it does not edit: a `spanRows`
+  /// column merges by the values its rows hold ([MzTableEditScope.stagedIn]).
+  final MzTableEditing? editing;
+
+  /// The table's draft (`MzTableController.draft`), or null with [editing].
+  final MzEditDraft? draft;
 
   /// Keys of rows with expanded detail panels (`MzRowDetails.expanded`),
   /// which break `spanRows` vertical runs below them.
@@ -244,7 +253,14 @@ class MzCellGeometry {
   /// [MzColumn.text]s).
   ///
   /// Group, special, and pinned row boundaries end a run.
-  bool mergesUp(int row, MzColumn column) {
+  bool mergesUp(
+    int row,
+    MzColumn column, {
+    List<int>? Function()? aboveStarts,
+    List<int>? Function()? rowStarts,
+    List<MzColumn>? resolvedLeaves,
+    Map<Object, int>? leafIndex,
+  }) {
     if (row <= 0 || row >= delegate.rowCount) return false;
     // Never merge a scrolling body row with an adjacent pinned leading or
     // trailing row so pinned rows always keep their own label and divider.
@@ -254,6 +270,24 @@ class MzCellGeometry {
     if (!delegate.rowKindAt(row).isRow || !delegate.rowKindAt(row - 1).isRow) {
       return false;
     }
+    if (spansColumns) {
+      final cols = resolvedLeaves ?? leavesFor(solution);
+      final at =
+          leafIndex?[column.id] ?? cols.indexWhere((c) => c.id == column.id);
+      if (at >= 0) {
+        final a = aboveStarts != null ? aboveStarts() : startsOf(row - 1);
+        final b = rowStarts != null ? rowStarts() : startsOf(row);
+        if (a != null || b != null) {
+          if ((a?[at] ?? at) != at || (b?[at] ?? at) != at) return false;
+          for (var i = at + 1; i < cols.length; i++) {
+            final inA = (a?[i] ?? i) == at;
+            final inB = (b?[i] ?? i) == at;
+            if (inA != inB) return false;
+            if (!inA) break;
+          }
+        }
+      }
+    }
     if (expandedDetails case final open?
         when open.isNotEmpty &&
             open.contains(delegate.rowKey(row - 1) ?? (row - 1))) {
@@ -261,17 +295,12 @@ class MzCellGeometry {
     }
     if (merges != null) return merges(row, column);
     if (column.spanRowsWhen case final joins?) return joins(row - 1, row);
-    if (pending case final staged? when staged.isNotEmpty) {
-      final a = staged[delegate.rowKey(row - 1) ?? (row - 1)];
-      final b = staged[delegate.rowKey(row) ?? row];
-      if ((a?.containsKey(column.id) ?? false) ||
-          (b?.containsKey(column.id) ?? false)) {
-        Object? val(int r, Map<Object, Object?>? p) =>
-            p != null && p.containsKey(column.id)
-            ? p[column.id]
-            : (column.value != null ? column.value!(r) : column.text?.call(r));
-        return val(row - 1, a) == val(row, b);
-      }
+    final above = MzTableEditScope.stagedIn(delegate, row - 1, editing, draft);
+    final own = MzTableEditScope.stagedIn(delegate, row, editing, draft);
+    if ((above?.containsKey(column.id) ?? false) ||
+        (own?.containsKey(column.id) ?? false)) {
+      return MzTableEditScope.startOf(column, row - 1, above).$1 ==
+          MzTableEditScope.startOf(column, row, own).$1;
     }
     if (column.value case final value?) return value(row - 1) == value(row);
     if (column.text case final text?) return text(row - 1) == text(row);
@@ -291,7 +320,6 @@ class MzCellGeometry {
       identical(other.solution, solution) &&
       other._leadRows == _leadRows &&
       other._trailStart == _trailStart &&
-      _pendingEquals(other.pending, pending) &&
       setEquals(other.expandedDetails, expandedDetails);
 
   @override
@@ -301,18 +329,9 @@ class MzCellGeometry {
     solution,
     _leadRows,
     _trailStart,
-    pending?.length,
     expandedDetails?.length,
   );
 }
-
-bool _pendingEquals(
-  Map<Object, Map<Object, Object?>>? a,
-  Map<Object, Map<Object, Object?>>? b,
-) => a == null || b == null
-    ? a == b
-    : a.length == b.length &&
-          a.entries.every((e) => mapEquals(b[e.key], e.value));
 
 MzColumnPin _regionOfPin(MzColumnPin pin) => switch (pin) {
   MzColumnPin.leadingWhenScrolledPast ||
@@ -388,6 +407,11 @@ class MzTableVicinity {
   /// The stable key of the row from [MzTableDelegate.rowKey], or `null` when
   /// the delegate does not provide row keys.
   final Object? rowKey;
+
+  /// This cell, with the key that [newKeyOf] gives for [rowKey].
+  @internal
+  MzTableVicinity rekeyed(Object? Function(Object? key) newKeyOf) =>
+      MzTableVicinity(row: row, column: column, rowKey: newKeyOf(rowKey));
 
   @override
   bool operator ==(Object other) =>

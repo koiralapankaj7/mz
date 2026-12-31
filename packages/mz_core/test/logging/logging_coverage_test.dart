@@ -260,34 +260,34 @@ void main() {
       },
     );
 
-    test('rejects non-finite doubles in both ASCII and StringBuffer paths', () {
-      final writes = <String>[];
-      final output = JsonOutput(prettyPrint: false, writer: writes.add);
+    test(
+      'serializes non-finite doubles safely in both ASCII and StringBuffer '
+      'paths',
+      () {
+        final writes = <String>[];
+        final output = JsonOutput(prettyPrint: false, writer: writes.add);
 
-      final asciiBad = LogEntry(
-        name: 'bad-double',
-        level: LogLevel.info,
-        timestamp: DateTime.utc(2026),
-        metadata: const {'v': double.nan},
-      );
-      expect(
-        () => output.writeEntry(asciiBad),
-        throwsA(isA<JsonUnsupportedObjectError>()),
-      );
+        final asciiBad = LogEntry(
+          name: 'bad-double',
+          level: LogLevel.info,
+          timestamp: DateTime.utc(2026),
+          metadata: const {'v': double.nan},
+        );
+        output.writeEntry(asciiBad);
+        expect((jsonDecode(writes.last) as Map)['v'], 'NaN');
 
-      // Force fallback to _writeCompactEntry via non-ASCII key before double.
-      final fallbackBad = LogEntry(
-        name: 'bad-double-fallback',
-        level: LogLevel.info,
-        timestamp: DateTime.utc(2026),
-        metadata: const {'café': 'ok', 'v': double.infinity},
-      );
-      expect(
-        () => output.writeEntry(fallbackBad),
-        throwsA(isA<JsonUnsupportedObjectError>()),
-      );
-      expect(writes, isEmpty);
-    });
+        // Force fallback to _writeCompactEntry via non-ASCII key before double.
+        final fallbackBad = LogEntry(
+          name: 'bad-double-fallback',
+          level: LogLevel.info,
+          timestamp: DateTime.utc(2026),
+          metadata: const {'café': 'ok', 'v': double.infinity},
+        );
+        output.writeEntry(fallbackBad);
+        expect((jsonDecode(writes.last) as Map)['v'], 'Infinity');
+        expect(writes, hasLength(2));
+      },
+    );
 
     test('handles metadata collisions with canonical keys accurately', () {
       final writes = <String>[];
@@ -528,10 +528,7 @@ void main() {
 
             // Pretty output decodes identically and preserves sign/magnitude.
             final prettyOut = <String>[];
-            JsonOutput(
-              colorize: false,
-              writer: prettyOut.add,
-            ).writeEntry(entry);
+            JsonOutput(writer: prettyOut.add).writeEntry(entry);
             final decodedPretty = jsonDecode(prettyOut.single) as Map;
             expect(decodedPretty['v'], numVal);
             if (numVal == 0 && numVal.isNegative) {
@@ -551,21 +548,20 @@ void main() {
             timestamp: ts,
             metadata: {'pad': 'p' * 960, 'bad': bad},
           );
+          final compactLines = <String>[];
+          JsonOutput(
+            prettyPrint: false,
+            writer: compactLines.add,
+          ).writeEntry(entry);
           expect(
-            () => JsonOutput(
-              prettyPrint: false,
-              writer: (_) {},
-            ).writeEntry(entry),
-            throwsA(isA<JsonUnsupportedObjectError>()),
-            reason: 'compact should reject $bad',
+            (jsonDecode(compactLines.single) as Map)['bad'],
+            bad.toString(),
           );
+          final prettyLines = <String>[];
+          JsonOutput(writer: prettyLines.add).writeEntry(entry);
           expect(
-            () => JsonOutput(
-              colorize: false,
-              writer: (_) {},
-            ).writeEntry(entry),
-            throwsA(isA<JsonUnsupportedObjectError>()),
-            reason: 'pretty should reject $bad',
+            (jsonDecode(prettyLines.single) as Map)['bad'],
+            bad.toString(),
           );
         }
       },

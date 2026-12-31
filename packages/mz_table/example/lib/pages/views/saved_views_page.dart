@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
@@ -133,7 +133,7 @@ class _SavedViewsPageState extends State<SavedViewsPage>
   void _saveNow() {
     _pendingSave?.cancel();
     _pendingSave = null;
-    _store.write(_viewKey, jsonEncode(_view().toJson()));
+    unawaited(_store.write(_viewKey, jsonEncode(_view().toJson())));
   }
 
   /// The view now.

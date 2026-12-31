@@ -27,7 +27,7 @@ class _DirectManager extends EventManager<void> {
 
 void main() {
   test(
-    'timeout resolves logically while sequential capacity stays occupied',
+    'a timed out event no longer holds back the next one',
     () {
       fakeAsync((clock) {
         final manager = EventManager<void>(
@@ -63,14 +63,13 @@ void main() {
         );
         clock.elapse(const Duration(milliseconds: 3));
         expect(logicalDone, isTrue);
-        expect(following, isFalse);
-        expect(manager.activeEventCount, 1);
+        expect(following, isTrue);
+        expect(manager.activeEventCount, 0);
         expect(manager.physicalActionCount, 1);
         physical.complete('late');
         clock
           ..flushMicrotasks()
           ..elapse(Duration.zero);
-        expect(following, isTrue);
         expect(manager.physicalActionCount, 0);
         manager.dispose();
         clock.flushMicrotasks();
@@ -78,7 +77,7 @@ void main() {
     },
   );
 
-  test('timeout cannot bypass a concurrent physical capacity limit', () {
+  test('maxConcurrency counts no timed out event', () {
     fakeAsync((clock) {
       final manager = EventManager<void>(
         mode: const Concurrent(maxConcurrency: 2),
@@ -112,13 +111,10 @@ void main() {
         ),
       );
       clock.elapse(const Duration(milliseconds: 3));
-      expect(third, isFalse);
+      expect(third, isTrue);
+      expect(manager.activeEventCount, 1);
       expect(manager.physicalActionCount, 2);
       first.complete(null);
-      clock
-        ..flushMicrotasks()
-        ..elapse(Duration.zero);
-      expect(third, isTrue);
       second.complete(null);
       clock.flushMicrotasks();
       manager.dispose();
@@ -157,7 +153,8 @@ void main() {
 
   for (final asynchronousFirst in [false, true]) {
     test(
-      'retry retains physical capacity after cancellation ($asynchronousFirst)',
+      'an event canceled in its second attempt no longer holds back the next '
+      'one ($asynchronousFirst)',
       () {
         fakeAsync((clock) {
           final manager = EventManager<void>(
@@ -202,13 +199,11 @@ void main() {
           clock
             ..flushMicrotasks()
             ..elapse(Duration.zero);
-          expect(following, isFalse);
+          expect(following, isTrue);
           expect(manager.physicalActionCount, 1);
           physical.complete(null);
-          clock
-            ..flushMicrotasks()
-            ..elapse(Duration.zero);
-          expect(following, isTrue);
+          clock.flushMicrotasks();
+          expect(manager.physicalActionCount, 0);
           manager.dispose();
           clock.flushMicrotasks();
         });

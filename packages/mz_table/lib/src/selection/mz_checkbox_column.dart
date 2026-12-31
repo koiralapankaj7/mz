@@ -8,16 +8,22 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSemanticsAnnotation;
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_width.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableColors, MzTableTokens;
+
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
 
 /// Configuration for the built-in row-selection checkbox column of an
 /// [MzTable] or [MzSliverTable].
@@ -80,7 +86,7 @@ class MzCheckboxColumn with Diagnosticable {
 
   /// The accessible column title displayed in column menus and panels.
   ///
-  /// Defaults to `'Select'` when `null`.
+  /// When `null`, falls back to [MzTableLocalizations.selectionColumnTitle].
   final String? title;
 
   /// Custom checkbox geometry and colors for this column.
@@ -91,6 +97,8 @@ class MzCheckboxColumn with Diagnosticable {
   final MzCheckboxStyle? style;
 
   /// Whether the header cell displays a tri-state select-all checkbox.
+  ///
+  /// It speaks for the rows of [MzTableSelection.selectAll].
   ///
   /// Defaults to `true`.
   final bool selectAll;
@@ -148,19 +156,23 @@ const Set<MzColumnAction> _kCheckboxActions = {
   MzColumnAction.menu,
 };
 
-/// Returns a new column list with the checkbox column described by [settings]
-/// inserted at [MzCheckboxColumn.index] and painted by [paint].
+/// Returns [columns] with the column that [checkbox] describes inserted at
+/// [MzCheckboxColumn.index] and painted by [paint], or [columns] without one.
+///
+/// The string of [checkbox] names a column without [MzCheckboxColumn.title].
 @internal
 List<MzColumnNode> mzWithCheckboxColumn(
   List<MzColumnNode> columns,
-  MzCheckboxColumn settings,
+  (MzCheckboxColumn?, String) checkbox,
   MzCellPaintCallback paint,
 ) {
+  final (settings, name) = checkbox;
+  if (settings == null) return columns;
   final column = MzColumn(
     id: settings.id,
     width: settings.width,
     pin: settings.pin,
-    title: settings.title ?? 'Select',
+    title: settings.title ?? name,
     actions: _kCheckboxActions,
     paint: paint,
     headerBuilder: settings.selectAll ? _selectAllHeader : _noHeader,
@@ -200,26 +212,35 @@ class MzSelectAllCheckboxScope extends InheritedWidget {
     super.key,
   });
 
-  /// Creates an [MzSelectAllCheckboxScope] computed from [selection], [rows],
-  /// [style], and [theme] via [input].
+  /// Creates an [MzSelectAllCheckboxScope] computed from [selection], [rows]
+  /// (at their [stamp]), [style], and [theme] via [input].
   factory MzSelectAllCheckboxScope.rows(
     BuildContext context, {
     required MzRowSelectionInput input,
     required MzTableSelection? selection,
     required MzTableDelegate rows,
+    required int stamp,
     required MzTableStyle? style,
     required MzTableThemeData theme,
     required Widget child,
-  }) => MzSelectAllCheckboxScope(
-    value: input.selectAllValue(selection, rows, style),
-    enabled: input.selectAllEnabled(selection, rows, style),
-    onToggle: () => input.toggleAll(selection, rows, style),
-    style: mzCheckboxStyle(selection?.checkboxColumn?.style, theme),
-    label:
-        selection?.checkboxColumn?.selectAllLabel ??
-        MzTableLocalizations.of(context).selectAllRows,
-    child: child,
-  );
+  }) {
+    final (:value, :enabled) = input.selectAllBox(
+      selection,
+      rows,
+      style,
+      stamp: stamp,
+    );
+    return MzSelectAllCheckboxScope(
+      value: value,
+      enabled: enabled,
+      onToggle: () => input.toggleAll(selection, rows, style, value: value),
+      style: mzCheckboxStyle(selection?.checkboxColumn?.style, theme),
+      label:
+          selection?.checkboxColumn?.selectAllLabel ??
+          MzTableLocalizations.of(context).selectAllRows,
+      child: child,
+    );
+  }
 
   /// The tri-state selection state: `true` for all selected, `false` for none
   /// selected, and `null` for partially selected.
@@ -278,13 +299,26 @@ class _MzSelectAllCheckboxState extends State<MzSelectAllCheckbox> {
     if (scope == null) return const SizedBox.shrink();
     final enabled = scope.enabled;
     final value = scope.value;
-    return Semantics(
-      container: true,
-      label: scope.label,
-      checked: value ?? false,
-      mixed: value == null,
-      enabled: enabled,
-      onTap: enabled ? _toggle : null,
+    final label = scope.label;
+    final dir = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final resolver = MzTableSemantics.maybeOf(context);
+    final scopeId = MzTableSemantics.scopeIdOf(context);
+    return MzSemanticsAnnotation<MzTableSemanticTarget>(
+      resolver: resolver,
+      target: MzTableHeaderCheckboxTarget(scopeId: scopeId),
+      baseSignature: (label, value, enabled, dir),
+      preserveBoundary: true,
+      textDirection: dir,
+      describeBase: (config) {
+        config
+          ..isSemanticBoundary = true
+          ..label = label
+          ..textDirection = dir
+          ..isChecked = value ?? false
+          ..isCheckStateMixed = value == null
+          ..isEnabled = enabled;
+        if (enabled) config.onTap = _toggle;
+      },
       child: FocusableActionDetector(
         enabled: enabled,
         shortcuts: _kActivate,
@@ -337,13 +371,16 @@ class MzCheckboxPainter extends CustomPainter {
   /// focused.
   final Color? focusColor;
 
+  final Paint _fill = Paint();
+  final Paint _stroke = Paint()..style = PaintingStyle.stroke;
+
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     if (focusColor case final color?) {
-      canvas.drawCircle(rect.center, style.size * 0.9, Paint()..color = color);
+      canvas.drawCircle(rect.center, style.size * 0.9, _fill..color = color);
     }
-    style.paint(canvas, rect, value: value);
+    mzPaintCheckbox(canvas, rect, style, _fill, _stroke, value: value);
   }
 
   @override
@@ -429,22 +466,24 @@ class MzCheckboxStyle with Diagnosticable {
           borderColor: borderColor ?? defaults.borderColor,
         );
 
-  /// Creates a copy of this style with the given fields replaced by the
-  /// non-null parameter values.
+  /// Creates a copy of this style with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [activeColor], [checkColor], or [borderColor]
+  /// to clear them; omit them to preserve the existing values.
   MzCheckboxStyle copyWith({
     double? size,
     double? radius,
     double? borderWidth,
-    Color? activeColor,
-    Color? checkColor,
-    Color? borderColor,
+    Object? activeColor = _unset,
+    Object? checkColor = _unset,
+    Object? borderColor = _unset,
   }) => MzCheckboxStyle(
     size: size ?? this.size,
     radius: radius ?? this.radius,
     borderWidth: borderWidth ?? this.borderWidth,
-    activeColor: activeColor ?? this.activeColor,
-    checkColor: checkColor ?? this.checkColor,
-    borderColor: borderColor ?? this.borderColor,
+    activeColor: _opt(activeColor, this.activeColor),
+    checkColor: _opt(checkColor, this.checkColor),
+    borderColor: _opt(borderColor, this.borderColor),
   );
 
   /// Linearly interpolates between two [MzCheckboxStyle] objects.
@@ -478,47 +517,8 @@ class MzCheckboxStyle with Diagnosticable {
   /// Draws a checked mark when [value] is `true`, an unchecked outline when
   /// `false`, and an indeterminate horizontal dash when `null`. Any `null`
   /// colors fall back to [MzTableColors.neutral].
-  void paint(Canvas canvas, Rect rect, {required bool? value}) {
-    final box = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: rect.center, width: size, height: size),
-      Radius.circular(radius),
-    );
-    if (value == false) {
-      canvas.drawRRect(
-        box.deflate(borderWidth / 2),
-        // Made per paint, as Flutter's checkbox painter makes its paints
-        // (no state shared between tables).
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = borderWidth
-          ..color = borderColor ?? MzTableColors.neutral.outline,
-      );
-      return;
-    }
-    canvas.drawRRect(
-      box,
-      Paint()..color = activeColor ?? MzTableColors.neutral.primary,
-    );
-    final mark = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = borderWidth * 1.4
-      ..color = checkColor ?? MzTableColors.neutral.onPrimary;
-    final (r, s) = (box.outerRect, box.outerRect.width);
-    if (value == null) {
-      canvas.drawLine(
-        Offset(r.left + s * 0.25, r.center.dy),
-        Offset(r.right - s * 0.25, r.center.dy),
-        mark,
-      );
-    } else {
-      final b = Offset(r.left + s * 0.42, r.top + s * 0.72);
-      canvas
-        ..drawLine(Offset(r.left + s * 0.22, r.top + s * 0.52), b, mark)
-        ..drawLine(b, Offset(r.left + s * 0.78, r.top + s * 0.3), mark);
-    }
-  }
+  void paint(Canvas canvas, Rect rect, {required bool? value}) =>
+      mzPaintCheckbox(canvas, rect, this, Paint(), Paint(), value: value);
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
@@ -552,4 +552,57 @@ class MzCheckboxStyle with Diagnosticable {
     checkColor,
     borderColor,
   );
+}
+
+/// Paints a tri-state checkbox centered inside [rect] on [canvas] using
+/// caller-owned reusable [fill] and [stroke] paints to avoid per-row
+/// allocations during paint.
+@internal
+void mzPaintCheckbox(
+  Canvas canvas,
+  Rect rect,
+  MzCheckboxStyle style,
+  Paint fill,
+  Paint stroke, {
+  required bool? value,
+}) {
+  final box = RRect.fromRectAndRadius(
+    Rect.fromCenter(center: rect.center, width: style.size, height: style.size),
+    Radius.circular(style.radius),
+  );
+  if (value == false) {
+    canvas.drawRRect(
+      box.deflate(style.borderWidth / 2),
+      stroke
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.butt
+        ..strokeJoin = StrokeJoin.miter
+        ..strokeWidth = style.borderWidth
+        ..color = style.borderColor ?? MzTableColors.neutral.outline,
+    );
+    return;
+  }
+  canvas.drawRRect(
+    box,
+    fill..color = style.activeColor ?? MzTableColors.neutral.primary,
+  );
+  final mark = stroke
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..strokeWidth = style.borderWidth * 1.4
+    ..color = style.checkColor ?? MzTableColors.neutral.onPrimary;
+  final (r, s) = (box.outerRect, box.outerRect.width);
+  if (value == null) {
+    canvas.drawLine(
+      Offset(r.left + s * 0.25, r.center.dy),
+      Offset(r.right - s * 0.25, r.center.dy),
+      mark,
+    );
+  } else {
+    final b = Offset(r.left + s * 0.42, r.top + s * 0.72);
+    canvas
+      ..drawLine(Offset(r.left + s * 0.22, r.top + s * 0.52), b, mark)
+      ..drawLine(b, Offset(r.left + s * 0.78, r.top + s * 0.3), mark);
+  }
 }

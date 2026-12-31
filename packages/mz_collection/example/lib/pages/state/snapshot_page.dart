@@ -77,7 +77,7 @@ class SnapshotPage extends StatefulWidget {
 
 class _SnapshotPageState extends State<SnapshotPage>
     with FeatureState<SnapshotPage> {
-  final _rows = SampleData.employees(30);
+  final List<Employee> _rows = SampleData.employees(30);
   late final _source = _Stack(_rows);
   late final _target = _Stack(_rows);
   var _json = '';

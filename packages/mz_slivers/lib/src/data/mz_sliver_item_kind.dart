@@ -34,7 +34,8 @@ import 'package:flutter/foundation.dart';
 ///   equivalents for [MzSliver.list].
 @immutable
 final class MzSliverItemKind {
-  const MzSliverItemKind._(this._role, this._level, this.pinned);
+  const MzSliverItemKind._(this._role, this._level, this.pinned)
+    : closes = null;
 
   /// Creates a group header [MzSliverItemKind] opening a section at [level].
   ///
@@ -42,13 +43,34 @@ final class MzSliverItemKind {
   /// section is the nearest open header with a strictly lower level.
   ///
   /// When [pinned] is `true` (the default), the header sticks to the leading
-  /// edge of the viewport while its section scrolls through. When `false`, the
-  /// header scrolls with the rows while still opening a section for
+  /// edge of the viewport while its section scrolls through, as long as the
+  /// pinned rows leave some of the viewport free: a header that would take the
+  /// last of it scrolls with its rows, and so do the deeper ones. When `false`,
+  /// the header scrolls with the rows while still opening a section for
   /// [MzSectionDecoration], [MzSectionSpacing], and section drags.
-  const MzSliverItemKind.header({required int level, this.pinned = true})
-    : assert(level >= 0 && level <= _maxLevel, 'level must be in 0..32767'),
-      _role = _kHeader,
-      _level = level;
+  ///
+  /// The header ends the open sections at [level] and deeper, or from [closes]
+  /// on (`0..level`). So one that stacks by its [level] under other headers of
+  /// a section can follow a nested section it is no part of:
+  ///
+  /// ```text
+  ///   header(level: 0)              Fruits
+  ///   header(level: 1)                Apples
+  ///   item                              Gala
+  ///   header(level: 2)                Prices   <- in Apples
+  ///   header(level: 2, closes: 1)     Totals   <- in Fruits, after Apples
+  /// ```
+  const MzSliverItemKind.header({
+    required int level,
+    this.pinned = true,
+    this.closes,
+  }) : assert(level >= 0 && level <= _maxLevel, 'level must be in 0..32767'),
+       assert(
+         closes == null || closes >= 0 && closes <= level,
+         'closes must be in 0..level',
+       ),
+       _role = _kHeader,
+       _level = level;
 
   /// Creates a group footer [MzSliverItemKind] closing the open section at
   /// [level].
@@ -57,15 +79,29 @@ final class MzSliverItemKind {
   /// footer sticks to the trailing edge of the viewport while its section is
   /// in view; a pinned footer's matching section header must also be pinned
   /// (asserted in debug builds). With no open header at [level], the footer
-  /// acts as a top-level footer pinned while the entire sliver is in view.
+  /// acts as a top-level footer pinned while the entire sliver is in view. One
+  /// that would take the last free space below the pinned headers scrolls with
+  /// its rows, and so do the deeper ones. The headers of its own section count
+  /// at their full extents, also before they are pinned, so a footer that fits
+  /// does not go and come back as they arrive.
   ///
   /// When [pinned] is `false`, the footer scrolls with the rows while still
   /// closing its section for [MzSectionSpacing.beforeFooter] and
   /// [MzSectionDecoration.includeFooter] at zero pinning cost.
-  const MzSliverItemKind.footer({required int level, this.pinned = true})
-    : assert(level >= 0 && level <= _maxLevel, 'level must be in 0..32767'),
-      _role = _kFooter,
-      _level = level;
+  ///
+  /// With [closes] (`0..level`), the footer first ends the open sections from
+  /// that level on, so it is not the footer of a nested section right above it.
+  const MzSliverItemKind.footer({
+    required int level,
+    this.pinned = true,
+    this.closes,
+  }) : assert(level >= 0 && level <= _maxLevel, 'level must be in 0..32767'),
+       assert(
+         closes == null || closes >= 0 && closes <= level,
+         'closes must be in 0..level',
+       ),
+       _role = _kFooter,
+       _level = level;
 
   /// Creates a plain item [MzSliverItemKind] placed explicitly at [level].
   ///
@@ -77,7 +113,8 @@ final class MzSliverItemKind {
     : assert(level >= 0 && level <= _maxLevel, 'level must be in 0..32767'),
       _role = _kItem,
       _level = level,
-      pinned = false;
+      pinned = false,
+      closes = null;
 
   /// A plain row belonging to the nearest open section above it.
   static const MzSliverItemKind item = MzSliverItemKind._(_kItem, null, false);
@@ -95,6 +132,17 @@ final class MzSliverItemKind {
   ///
   /// Always `false` for plain items ([item] and [MzSliverItemKind.itemAt]).
   final bool pinned;
+
+  /// The level from which on this header or footer ends the open sections
+  /// before it takes its place, or `null` for what its [level] ends.
+  ///
+  /// Always `null` for items.
+  final int? closes;
+
+  /// The level from which on this row ends the open sections, or `null` for
+  /// [item], which ends none.
+  @internal
+  int? get endsFrom => closes ?? (isFooter ? _level! + 1 : _level);
 
   /// Whether this kind represents a plain item ([item] or
   /// [MzSliverItemKind.itemAt]).
@@ -115,16 +163,19 @@ final class MzSliverItemKind {
       other is MzSliverItemKind &&
       other._role == _role &&
       other._level == _level &&
-      other.pinned == pinned;
+      other.pinned == pinned &&
+      other.closes == closes;
 
   @override
-  int get hashCode => Object.hash(_role, _level, pinned);
+  int get hashCode => Object.hash(_role, _level, pinned, closes);
 
   @override
-  String toString() => switch (_role) {
-    _kHeader => 'MzSliverItemKind.header(level: $_level, pinned: $pinned)',
-    _kFooter => 'MzSliverItemKind.footer(level: $_level, pinned: $pinned)',
-    _ when _level == null => 'MzSliverItemKind.item',
-    _ => 'MzSliverItemKind.itemAt($_level)',
-  };
+  String toString() {
+    if (isItem) {
+      return 'MzSliverItemKind.${_level == null ? 'item' : 'itemAt($_level)'}';
+    }
+    final closing = closes == null ? '' : ', closes: $closes';
+    return 'MzSliverItemKind.${isHeader ? 'header' : 'footer'}'
+        '(level: $_level, pinned: $pinned$closing)';
+  }
 }

@@ -13,7 +13,6 @@ import '../support/row_counters.dart';
 import '../support/table_harness.dart';
 
 // ---- layout (render_mz_table_row_layout_test.dart) ----
-// ignore_for_file: cascade_invocations
 // A row's cells: their widths (fixed, flex, fraction, span, a width type
 // switched at run time), the pinned regions at the edges and the body
 // between them at the sideways offset, left to right and right to left,
@@ -175,7 +174,7 @@ double _end(WidgetTester tester, Object id) =>
 // takes back at a wider view (same column, same width) moves its cell to
 // the pin, also while the body is scrolled.
 
-final _columns = [
+final List<MzColumn> _columns = [
   for (var c = 0; c < 10; c++)
     MzColumn(
       id: 'c$c',
@@ -1498,7 +1497,7 @@ void main() {
           ) async {
             await setUpTable(tester);
             await measure(() async {
-              controller.range.selectCell(3, 4);
+              controller.range.startRange(3, 4);
               await tester.pump();
             });
             expect(counters.buildCount, 0);
@@ -1511,7 +1510,7 @@ void main() {
             expect(renderRow(tester, dataRow(3)).debugSelectedCells, {4});
 
             await measure(() async {
-              controller.range.selectCell(3, 4, selected: false);
+              controller.range.clear();
               await tester.pump();
             });
             expect(counters.buildCount, 0);
@@ -1523,12 +1522,12 @@ void main() {
             testWidgets('a selected painted cell paints in its selected text '
                 'style, laid out again at paint ($name)', (tester) async {
               await setUpTable(tester);
-              controller.range.selectCell(3, 4);
+              controller.range.startRange(3, 4);
               await tester.pump();
               final row = renderRow(tester, dataRow(3));
               expect(row.debugTextStyles[4]?.color, _selectedText);
               expect(row.debugTextStyles[3]?.color, isNot(_selectedText));
-              controller.range.selectCell(3, 4, selected: false);
+              controller.range.clear();
               await tester.pump();
               expect(row.debugTextStyles[4]?.color, isNot(_selectedText));
             });
@@ -1538,7 +1537,7 @@ void main() {
             testWidgets('a selected widget cell takes its selected text style '
                 '($name)', (tester) async {
               await setUpTable(tester);
-              controller.range.selectCell(3, 4);
+              controller.range.startRange(3, 4);
               await tester.pump();
               // A mounted cell reads its look from the text style above it.
               final text = tester.widget<RichText>(

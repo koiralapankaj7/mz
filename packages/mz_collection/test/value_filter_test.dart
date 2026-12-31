@@ -139,6 +139,102 @@ void main() {
       expect(ValueFilterParser.describe(after), '>2024-02-01');
     });
 
+    test('a date that no calendar has is refused, not counted on from', () {
+      for (final text in [
+        '2026-02-30',
+        '20260230',
+        '2026-02-29',
+        '2026-13-01',
+        '2026-00-10',
+        '2026-04-31T10:00',
+        '2026-03-07T25:00',
+        '>2026-02-30',
+        '2026-01-01..2026-02-30',
+      ]) {
+        expect(
+          () => ValueFilterParser.date(text),
+          throwsFormatException,
+          reason: text,
+        );
+      }
+      for (final (text, day) in [
+        ('2024-02-29', DateTime(2024, 2, 29)),
+        ('20240229', DateTime(2024, 2, 29)),
+        ('2026-12-31T23:59', DateTime(2026, 12, 31)),
+        ('2026-12-31 10:30:15.5', DateTime(2026, 12, 31)),
+      ]) {
+        expect(
+          ValueFilterParser.date(text),
+          ValueFilter.compare(ValueOperator.equals, day),
+          reason: text,
+        );
+      }
+    });
+
+    test('out-of-range years, 10-digit numbers and boundary dates never throw '
+        'ArgumentError', () {
+      for (final text in [
+        '4155550199',
+        '9001230101',
+        '2757610101',
+        '999999-01-01',
+        '-999999-01-01',
+        '+275761-01-01',
+        '-271822-01-01',
+        '300000-01-01',
+        '584942-01-01',
+        '+275760-09-14',
+        '-271821-04-19',
+        '+275760-09-13T01:00:00+05:00',
+        '-271821-04-19T23:00:00-02:00',
+        '2026-02-31',
+        '2026-01-00',
+        '2026-03-07T24:00',
+        '4155550199..2026-01-01',
+        '2026-01-01..4155550199',
+        '+275761-01-01..2026-01-01',
+        '999999-01-01..2026-01-01',
+        '>4155550199',
+        '<=999999-01-01',
+      ]) {
+        expect(
+          () => ValueFilterParser.date(text),
+          throwsFormatException,
+          reason: text,
+        );
+      }
+
+      // Exact UTC min/max endpoints may or may not fit in local midnight
+      // depending on the host time zone, but must never throw ArgumentError.
+      for (final text in [
+        '+275760-09-13T00:00:00Z',
+        '-271821-04-20T00:00:00Z',
+      ]) {
+        try {
+          expect(ValueFilterParser.date(text), isNotNull, reason: text);
+        } on FormatException {
+          // Expected when local time zone shifts the endpoint out of range.
+        }
+      }
+
+      for (final (text, day) in [
+        ('2026-01-15', DateTime(2026, 1, 15)),
+        ('20260115', DateTime(2026, 1, 15)),
+        ('+002026-01-01', DateTime(2026)),
+        ('-000100-01-01', DateTime(-100)),
+        ('+275760-09-12', DateTime(275760, 9, 12)),
+        ('-271821-04-21', DateTime(-271821, 4, 21)),
+        ('2026-01-15T23:30:00Z', DateTime(2026, 1, 15)),
+        ('2026-01-15T10:30:00+02:00', DateTime(2026, 1, 15)),
+      ]) {
+        expect(
+          ValueFilterParser.date(text),
+          ValueFilter.compare(ValueOperator.equals, day),
+          reason: text,
+        );
+      }
+    });
+
     test('a date range reads in a format whose dates end in a dot', () {
       const months = ['янв.', 'февр.', 'мар.'];
       String format(Object? value) => switch (value) {
@@ -360,6 +456,25 @@ void main() {
         ValueFilter.where(test, name: 'x'),
       );
     });
+
+    test('a range from JSON ends where it did', () {
+      ValueFilter? read(Object? json) =>
+          ValueFilter.fromJson(jsonDecode(jsonEncode(json)));
+      final utc = ValueFilter.range(
+        min: DateTime.utc(2024),
+        max: DateTime.utc(2024, 1, 2, 23, 59, 59, 999, 999),
+      );
+      expect(read(utc.toJson()), utc);
+      // What an older version wrote for a day of the calendar.
+      final day = ValueFilter.range(
+        min: DateTime(2024),
+        max: DateTime(2024, 1, 2, 23, 59, 59, 999, 999),
+      );
+      expect(
+        read(day.toJson()),
+        ValueFilter.range(min: DateTime(2024), max: DateTime(2024, 1, 2)),
+      );
+    });
   });
 
   group('FieldFilter', () {
@@ -397,6 +512,23 @@ void main() {
       other.restoreState(FilterSnapshot.fromJson(json as Map<String, dynamic>));
       expect(restored.values, saved.values);
       expect(other.filter(_people).map((p) => p.name), ['Ada']);
+    });
+
+    test('a set of values takes NaN as one of them', () {
+      const values = [0 / 0, 2.0, 0 / 0, 1.0];
+      final filter = ValueFilter.values({0 / 0, 2.0});
+      expect(filter.matches(0 / 0), isTrue);
+      expect(filter.matches(1.0), isFalse);
+      expect(filter, ValueFilter.values({2.0, double.nan}));
+      expect(
+        filter.hashCode,
+        ValueFilter.values({2.0, double.nan}).hashCode,
+      );
+      expect(filter, isNot(ValueFilter.values({2.0, 1.0})));
+      expect(
+        distinctValues(values, (v) => v, limit: 3)?.map((v) => '$v'),
+        unorderedEquals(['1.0', '2.0', 'NaN']),
+      );
     });
 
     test('value counts and distinct values for a checklist', () {

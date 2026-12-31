@@ -8,15 +8,23 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSliverItemKind;
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/footer/mz_table_footer.dart';
+import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/header/mz_table_header.dart';
 import 'package:mz_table/src/pinning/mz_pin_budget.dart';
 import 'package:mz_table/src/pinning/mz_pin_shadow.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
+
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+double? _optDouble(Object? value, double? current) =>
+    identical(value, _unset) ? current : (value as num?)?.toDouble();
 
 // ============================================================================
 // Pinning: pinned rows and columns, and how much room pinned columns take
@@ -147,14 +155,17 @@ class MzTablePinThemeData with Diagnosticable {
 
   /// Returns a copy of this [MzTablePinThemeData] with the given fields
   /// replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve the
+  /// existing value.
   MzTablePinThemeData copyWith({
-    MzPinShadow? shadow,
-    Color? fill,
-    Color? minimizedFill,
+    Object? shadow = _unset,
+    Object? fill = _unset,
+    Object? minimizedFill = _unset,
   }) => MzTablePinThemeData(
-    shadow: shadow ?? this.shadow,
-    fill: fill ?? this.fill,
-    minimizedFill: minimizedFill ?? this.minimizedFill,
+    shadow: _opt(shadow, this.shadow),
+    fill: _opt(fill, this.fill),
+    minimizedFill: _opt(minimizedFill, this.minimizedFill),
   );
 
   /// Linearly interpolates between [a] and [b] at fraction [t].
@@ -209,6 +220,9 @@ class MzTablePinThemeData with Diagnosticable {
 ///    with that group; outside any group, it pins beneath the table header.
 ///    Rows at the same [level] replace each other, while rows at higher
 ///    [level] values stack below lower levels.
+///    Count levels from 0 up: those of a row and of the groups around it add
+///    up, one more for each of these groups, and the sum has to stay below
+///    32,767.
 ///  * [MzRowPin.trailing] pins a section-closing row to the trailing (bottom)
 ///    edge while its enclosing group (or the table, when ungrouped) is visible.
 ///
@@ -283,6 +297,128 @@ final class MzRowPin {
 
 enum _MzRowPinEdge { none, leading, trailing }
 
+/// The kinds that the slots of a table's rows have in the rows' sliver: what
+/// each opens or closes there and whether it pins.
+@internal
+final class MzRowSlotKinds {
+  /// Creates the kinds of the rows of a table from its [MzTableGrouping], or
+  /// null when none is a group row, and its [MzTablePinning.rowPin].
+  ///
+  /// The rows before the first one given pin with the header and have no slot,
+  /// so a group row among them opens no section.
+  MzRowSlotKinds(this._rows, this._first, this._grouping, this._rowPin);
+
+  final MzTableDelegate _rows;
+  final int _first;
+  final MzTableGrouping? _grouping;
+  final MzRowPinBuilder? _rowPin;
+
+  // One more than the deepest level of a pin: a group row that does not pin
+  // takes it, as it replaces no pinned row of the group around it.
+  late final int _belowPins = Iterable<int>.generate(_rows.rowCount).fold(
+    0,
+    (deepest, row) => math.max(deepest, (_rowPin!(row)?.level ?? 0) + 1),
+  );
+
+  // Whether a group row with [pin] pins.
+  bool _pins(MzRowPin? pin) => pin?.isLeading ?? _grouping?.pinned ?? true;
+
+  // The kind of the group row [group]: deeper by its pin level and by those of
+  // the groups around it, which it pins below.
+  MzSliverItemKind _headerOf(int group) {
+    var at = _rows.rowKindAt(group).level + 1;
+    for (int? g = group; _rowPin != null && g != null && g >= _first;) {
+      final pin = _rowPin(g);
+      at += _pins(pin) ? pin?.level ?? 0 : _belowPins;
+      g = _rows.groupRowOf(g);
+    }
+    return .header(level: at, pinned: _pins(_rowPin?.call(group)));
+  }
+
+  /// The kind of the slots of a run of rows of one [kind], at a [level] one
+  /// more than that of the group around them and 0 outside every group, where
+  /// no row has a pin of its own.
+  MzSliverItemKind ofRun(MzTableRowKind kind, int level) {
+    final MzTableGrouping(:pinned, :pinFooters) = _grouping!;
+    if (kind.isGroupFooter) {
+      return .footer(level: kind.level + 1, pinned: pinned && pinFooters);
+    }
+    final at = (kind.isGroup ? kind.level : level) + 1;
+    if (at > 2 || (kind.isGroup && !pinned)) {
+      return kind.isGroup ? .header(level: at, pinned: pinned) : .itemAt(at);
+    }
+    if (kind.isGroup) {
+      return at == 1 ? const .header(level: 1) : const .header(level: 2);
+    }
+    return at == 1 ? const .itemAt(1) : const .itemAt(2);
+  }
+
+  /// The kind of the slot of row [index], as the rows tell it.
+  MzSliverItemKind of(int index) {
+    final kind = _grouping == null
+        ? MzTableRowKind.row
+        : _rows.rowKindAt(index);
+    final own = kind.isGroup ? _headerOf(index) : null;
+    if (own != null && _rowPin == null) return own;
+    final pin = own == null ? _rowPin?.call(index) : null;
+    final pins = pin != null && pin.isPinned;
+    if (_grouping == null && !pins) return .item;
+    final grouped = _grouping != null;
+    final group = grouped ? _rows.groupRowOf(index) : null;
+    late final header = group != null && group >= _first && group < index
+        ? _headerOf(group)
+        : null;
+    if (kind.isGroupFooter) {
+      final all = _grouping!.pinned && _grouping.pinFooters;
+      return .footer(
+        level: header?.level ?? kind.level + 1,
+        pinned: (pin?.isTrailing ?? all) && (header?.pinned ?? true),
+      );
+    }
+    // Only a row that comes after another group closes what that opened: a
+    // pinned row above in the same group stays pinned over this one.
+    final before = grouped && index > _first ? _groupAfter(index - 1) : group;
+    final returns = before != group;
+    if (!pins && !returns) return own ?? .item;
+    // The level of what is right in the row's group. Level 0 is the header's.
+    final around = group == null ? 0 : _rows.rowKindAt(group).level + 1;
+    final inside = (header?.level ?? around) + 1;
+    // A row after a nested group ends that group and what pins in it: the
+    // pinned rows of its own group that the nested one stacked under stay.
+    var ended = inside;
+    for (var left = returns ? before : null; left != null;) {
+      final around = _rows.groupRowOf(left);
+      if (around == group && left >= _first) ended = _headerOf(left).level!;
+      left = around;
+    }
+    if (own == null && !pins) return .itemAt(ended);
+    // Its level only stacks it: right in its group, it is in no nested one.
+    final closes = returns ? ended : null;
+    if (pin == null || pin.isLeading) {
+      final level = own?.level ?? inside + pin!.level;
+      final from = closes?.clamp(0, level);
+      return .header(level: level, pinned: own?.pinned ?? true, closes: from);
+    }
+    // The row that ends a group is its footer. Another one pins for the table:
+    // no header has its level, so it ends no pinned row above it.
+    final ends =
+        (header?.pinned ?? false) &&
+        (index + 1 == _rows.rowCount || _rows.groupRowOf(index + 1) != group) &&
+        (returns || !(_rowPin!(index - 1)?.isTrailing ?? false));
+    if (ends) return .footer(level: inside - 1);
+    return .footer(level: 32767, closes: closes);
+  }
+
+  // The group row of the innermost group open below row [index], or null.
+  int? _groupAfter(int index) {
+    final kind = _rows.rowKindAt(index);
+    if (kind.isGroup) return index;
+    final group = _rows.groupRowOf(index);
+    if (!kind.isGroupFooter || group == null) return group;
+    return _rows.groupRowOf(group);
+  }
+}
+
 /// Signature for callbacks configured on [MzTablePinning.rowPin] that override
 /// vertical pinning for delegate row [index].
 ///
@@ -298,6 +434,8 @@ typedef MzRowPinBuilder = MzRowPin? Function(int index);
 /// Individual columns declare their pin mode on [MzColumn.pin].
 /// [leadingRowCount] and [trailingRowCount] pin fixed counts of rows at the top
 /// and bottom of the delegate, while [rowPin] provides per-row sticky pinning.
+/// The column header, its filter row and the leading rows pin together, as long
+/// as they leave some of the viewport free for the other rows.
 ///
 /// [budget] releases plain pinned columns into the scrolling body (or minimizes
 /// them first) when the viewport narrows. [leadingExtent], [trailingExtent],
@@ -415,30 +553,33 @@ class MzTablePinning with Diagnosticable {
   final ValueChanged<MzColumnPinChange>? onPinChanged;
 
   /// Returns a copy of this [MzTablePinning] with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzTablePinning copyWith({
     int? leadingRowCount,
     int? trailingRowCount,
-    MzRowPinBuilder? rowPin,
-    MzPinBudget? budget,
-    MzScrollAreaFit? fit,
-    MzPinExtent? leadingExtent,
-    MzPinExtent? trailingExtent,
-    MzScrollAreaFit? leadingFit,
-    MzScrollAreaFit? trailingFit,
-    double? minimizedExtent,
-    ValueChanged<MzColumnPinChange>? onPinChanged,
+    Object? rowPin = _unset,
+    Object? budget = _unset,
+    Object? fit = _unset,
+    Object? leadingExtent = _unset,
+    Object? trailingExtent = _unset,
+    Object? leadingFit = _unset,
+    Object? trailingFit = _unset,
+    Object? minimizedExtent = _unset,
+    Object? onPinChanged = _unset,
   }) => MzTablePinning(
     leadingRowCount: leadingRowCount ?? this.leadingRowCount,
     trailingRowCount: trailingRowCount ?? this.trailingRowCount,
-    rowPin: rowPin ?? this.rowPin,
-    budget: budget ?? this.budget,
-    fit: fit ?? this.fit,
-    leadingExtent: leadingExtent ?? this.leadingExtent,
-    trailingExtent: trailingExtent ?? this.trailingExtent,
-    leadingFit: leadingFit ?? this.leadingFit,
-    trailingFit: trailingFit ?? this.trailingFit,
-    minimizedExtent: minimizedExtent ?? this.minimizedExtent,
-    onPinChanged: onPinChanged ?? this.onPinChanged,
+    rowPin: _opt(rowPin, this.rowPin),
+    budget: _opt(budget, this.budget),
+    fit: _opt(fit, this.fit),
+    leadingExtent: _opt(leadingExtent, this.leadingExtent),
+    trailingExtent: _opt(trailingExtent, this.trailingExtent),
+    leadingFit: _opt(leadingFit, this.leadingFit),
+    trailingFit: _opt(trailingFit, this.trailingFit),
+    minimizedExtent: _optDouble(minimizedExtent, this.minimizedExtent),
+    onPinChanged: _opt(onPinChanged, this.onPinChanged),
   );
 
   @override
@@ -539,13 +680,14 @@ class MzColumnPinChange {
     List<MzColumnNode> list,
     int level, {
     bool? open,
+    bool collapsedAncestor = false,
   }) {
     var anyShown = false;
     (MzColumn, int)? first;
     for (final node in list) {
       if (node case MzColumn(:final hidden, :final groupShow) when !hidden) {
         first ??= (node, level);
-        if (mzGroupShows(groupShow, open: open)) {
+        if (!collapsedAncestor && mzGroupShows(groupShow, open: open)) {
           anyShown = true;
           record(node, level);
         }
@@ -554,15 +696,21 @@ class MzColumnPinChange {
         :final collapsible,
         :final expanded,
       )) {
+        final collapseSubtree =
+            collapsedAncestor || (open == false && collapsible);
         final inner = walk(
           children,
           level + 1,
           open: open == false ? false : (collapsible ? expanded : open),
+          collapsedAncestor: collapseSubtree,
         );
         first ??= inner.first;
         if (inner.anyShown) {
           anyShown = true;
-        } else if (collapsible && (open ?? true) && inner.first != null) {
+        } else if (collapsible &&
+            !collapsedAncestor &&
+            (open ?? true) &&
+            inner.first != null) {
           anyShown = true;
           record(inner.first!.$1, inner.first!.$2);
         }

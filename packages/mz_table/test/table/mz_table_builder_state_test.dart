@@ -11,6 +11,7 @@ import '../support/counting_delegate.dart';
 import '../support/edit_harness.dart';
 import '../support/grouped_rows.dart';
 import '../support/perf_harness.dart';
+import '../support/row_runs.dart';
 import '../support/table_harness.dart';
 
 void main() {
@@ -239,7 +240,7 @@ void main() {
           );
           expect(columnTexts(tester, 'name'), ['c', 'a', 'b']);
           final host = tester.state<_HostState>(find.byType(_Host));
-          // ignore: invalid_use_of_protected_member
+          // ignore: invalid_use_of_protected_member, the test calls it as the class does
           host.setState(() => host.names = [...host.names]..sort());
           await tester.pump();
           expect(columnTexts(tester, 'name'), ['a', 'b', 'c']);
@@ -251,7 +252,7 @@ void main() {
         'out again', (tester) async {
       await tester.pumpWidget(const _Host(columnsInField: true, keyed: false));
       final host = tester.state<_HostState>(find.byType(_Host));
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.names[1] = 'z');
       await tester.pump();
       expect(columnTexts(tester, 'name'), ['c', 'z', 'b']);
@@ -264,7 +265,7 @@ void main() {
       );
       expect(find.text('cell c'), findsOneWidget);
       final host = tester.state<_HostState>(find.byType(_Host));
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.names = [...host.names]..sort());
       await tester.pump();
       expect(find.text('cell c'), findsOneWidget);
@@ -281,7 +282,7 @@ void main() {
       final host = tester.state<_CustomRowHostState>(
         find.byType(_CustomRowHost),
       );
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(() => host.banner = 'after');
       await tester.pump();
       expect(find.text('after'), findsOneWidget);
@@ -775,7 +776,7 @@ void main() {
           'ValueNotifier<MzTableVicinity?>': 1,
           'ValueNotifier<MzColumnPreview?>': 1,
           'ValueNotifier<MzCellTip?>': 1,
-          'ValueNotifier<MzScreenPointer?>': 1,
+          'ValueNotifier<Key?>': 1,
           'ValueNotifier<Object?>': 1,
           'MzCellCursor': 1,
         };
@@ -840,7 +841,7 @@ bool _paintsLine(WidgetTester tester, int row, {required bool top}) {
 }
 
 // --- Helpers from mz_table_builder_cost_test.dart ---
-final _cols = bigTableColumns();
+final List<MzColumnNode> _cols = bigTableColumns();
 
 /// [bigTableColumns] reading the list [rows] gives as it is now.
 List<MzColumnNode> _colsOf(List<PRow> Function() rows) => [
@@ -981,7 +982,7 @@ Widget _detail(BuildContext context, int index) => Text('detail $index');
 
 void _ignore(Object _) {}
 
-void _tap(MzRowTapDetails _) {}
+MzGestureResult _tap(MzRowTapDetails _) => .forwarded;
 
 class _Field extends StatefulWidget {
   const _Field();
@@ -1007,24 +1008,29 @@ class _FieldState extends State<_Field> {
 typedef _Item = ({String id, String label});
 
 // --- Helpers from mz_table_builder_unversioned_changes_test.dart ---
-final _m5Cols = bigTableColumns();
+final List<MzColumnNode> _m5Cols = bigTableColumns();
 
 Widget _groupRow(BuildContext context, int index, MzTableGroup group) =>
     SizedBox(height: rowH, child: Text('${group.value}'));
 
 /// Grouped rows with no data version, counting their row kinds: the
-/// table reads them as they show (a group row's place is the delegate's
-/// own index of its group starts).
+/// table reads them as they show (their runs are the delegate's own, made
+/// outside the counts).
 class _Grouped extends MzTableDelegate {
   _Grouped(this.entries, this.calls)
-    : _starts = [
-        for (var i = 0; i < entries.length; i++)
-          if (entries[i] is MzTableGroup) i,
-      ];
+    : rowRuns = rowRunsOf([
+        for (final entry in entries)
+          if (entry is MzTableGroup)
+            MzTableRowKind.group(level: entry.depth)
+          else
+            MzTableRowKind.row,
+      ]);
 
   final List<Object> entries;
   final DelegateCalls calls;
-  final List<int> _starts;
+
+  @override
+  final MzTableRowRuns rowRuns;
 
   @override
   int get rowCount => entries.length;
@@ -1032,10 +1038,7 @@ class _Grouped extends MzTableDelegate {
   @override
   MzTableRowKind rowKindAt(int index) {
     calls.rowKindAt++;
-    return switch (entries[index]) {
-      final MzTableGroup g => MzTableRowKind.group(level: g.depth),
-      _ => MzTableRowKind.row,
-    };
+    return super.rowKindAt(index);
   }
 
   @override
@@ -1050,21 +1053,4 @@ class _Grouped extends MzTableDelegate {
     final MzTableGroup g => g,
     _ => null,
   };
-
-  /// A data row's group row; a group row (one level) is in none.
-  @override
-  int? groupRowOf(int index) {
-    if (entries[index] is MzTableGroup) return null;
-    var lo = 0;
-    var hi = _starts.length;
-    while (lo < hi) {
-      final mid = (lo + hi) >>> 1;
-      if (_starts[mid] <= index) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    return lo == 0 ? null : _starts[lo - 1];
-  }
 }

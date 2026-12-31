@@ -1,6 +1,8 @@
 // Consolidated tests for rendering/render_mz_table_row_text_test.dart.
 
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:math' show Random;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -12,6 +14,7 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/perf_harness.dart';
 import '../support/table_harness.dart';
 
@@ -89,6 +92,8 @@ Future<VoidCallback> _pumpTable(
   return () => setState(() {});
 }
 
+String _long(int row) => 'row $row with a text of more than one line';
+
 ScrollPosition _vertical(WidgetTester tester) => tester
     .stateList<ScrollableState>(find.byType(Scrollable))
     .firstWhere((s) => s.axisDirection == AxisDirection.down)
@@ -98,10 +103,12 @@ MzTextCache _cache(WidgetTester tester) =>
     MzTableScope.of(tester.element(find.byType(RawMzTableRow).first)).textCache;
 
 /// The painted cells of one body row's column window.
-int _windowCells(WidgetTester tester) => rowsOf(
-  tester,
-  role: MzTableRowRole.data,
-).map((row) => row.debugParagraphs.length).reduce((a, b) => a > b ? a : b);
+Iterable<RenderMzTableRow> _dataRows(WidgetTester tester) =>
+    rowsOf(tester, role: MzTableRowRole.data);
+
+/// The texts of a row in the view that are in the view themselves.
+int _paintedCells(WidgetTester tester) =>
+    _dataRows(tester).map((row) => row.debugParagraphs.length).reduce(math.max);
 
 /// Paragraphs laid out while [action] runs.
 Future<int> _layoutsDuring(
@@ -313,17 +320,246 @@ void main() {
   group('cache', () {
     const style = TextStyle(fontSize: 13);
 
+    for (final rowHeight in [30.0, null]) {
+      testWidgets('a text the engine refuses is reported and leaves only its '
+          'own cell blank, in rows ${rowHeight ?? 'of automatic height'}', (
+        tester,
+      ) async {
+        final halfAnEmoji = '\u{1F600}'.substring(0, 1);
+        final columns = [
+          MzColumn(
+            id: 'merged',
+            width: const MzColumnWidth.fixed(100),
+            text: (row) => row == 0 ? halfAnEmoji : '${row ~/ 3}',
+            spanRowsWhen: (a, b) => a ~/ 3 == b ~/ 3,
+          ),
+          for (final id in ['a', 'b'])
+            MzColumn(
+              id: id,
+              width: const MzColumnWidth.fixed(100),
+              text: (row) => id == 'a' && row == 1 ? halfAnEmoji : '$id $row',
+            ),
+        ];
+        Future<void> pump() => tester.pumpWidget(
+          MaterialApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                height: 200,
+                child: MzTable.builder(
+                  rowCount: 6,
+                  itemExtentBuilder: (_) => rowHeight,
+                  tooltips: const MzCellTooltips(overflow: true),
+                  columns: columns,
+                ),
+              ),
+            ),
+          ),
+        );
+        await pump();
+        expect('${tester.takeException()}', contains('exceptions (2)'));
+        // Those of b and of the merged cell, whose first row has no text.
+        expect(_dataRows(tester).elementAt(1).debugParagraphs, hasLength(2));
+        await pump();
+
+        final row = _dataRows(tester).elementAt(1);
+        expect(row.isCutAt('a'), isFalse);
+        expect(row.debugTextRects.keys, contains('b'));
+        expect(row.debugTextRects.keys, isNot(contains('a')));
+        expect(
+          _dataRows(tester).elementAt(3).debugPaintedParagraphs,
+          contains('merged'),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final (column, place) in [(1, 'in'), (7, 'out of')]) {
+      group('in a column $place the window that sets the row height,', () {
+        var text = '';
+        final columns = [
+          for (var c = 0; c < 8; c++)
+            MzColumn(
+              id: c,
+              width: const MzColumnWidth.fixed(100),
+              maxLines: null,
+              drivesHeight: true,
+              text: (row) => row == 1 && c == column ? text : 'c$c r$row',
+            ),
+        ];
+        Future<void> show(
+          WidgetTester tester,
+          String value, {
+          ScrollController? sideways,
+        }) => tester.pumpWidget(
+          MaterialApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                height: 200,
+                child: MzTable.builder(
+                  rowCount: 4,
+                  dataVersion: text = value,
+                  itemExtentBuilder: (_) => null,
+                  horizontalDetails: ScrollableDetails.horizontal(
+                    controller: sideways,
+                  ),
+                  performance: const MzTablePerformance(columnCacheExtent: 0),
+                  columns: columns,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        testWidgets('a text the engine refuses is reported once', (
+          tester,
+        ) async {
+          final sideways = ScrollController();
+          addTearDown(sideways.dispose);
+          final reports = <String>[];
+          final report = FlutterError.onError;
+          FlutterError.onError = (details) => reports.add('${details.context}');
+          final halfAnEmoji = '\u{1F600}'.substring(0, 1);
+          for (var i = 0; i < 2; i++) {
+            await show(tester, halfAnEmoji, sideways: sideways);
+          }
+          for (final offset in [30.0, 110.0, 500.0, 110.0, 0.0]) {
+            sideways.jumpTo(offset);
+            await tester.pump();
+          }
+          final first = reports.length;
+          // It counts anew once the cell showed another text.
+          await show(tester, 'whole', sideways: sideways);
+          await show(tester, halfAnEmoji, sideways: sideways);
+          FlutterError.onError = report;
+          expect(reports, everyElement(contains('row 1, column $column')));
+          expect((first, reports.length), (1, 2));
+        });
+
+        testWidgets('another text gives the row its height', (tester) async {
+          double height() => _dataRows(tester).elementAt(1).size.height;
+          await show(tester, 'short');
+          final short = height();
+          await show(tester, 'one\ntwo\nthree');
+          expect(height(), greaterThan(short));
+          await show(tester, 'short');
+          expect(height(), short);
+        });
+      });
+    }
+
+    testWidgets('only the texts in the view are laid out', (tester) async {
+      await _pumpTable(tester, 'view', style: style);
+      final rows = _dataRows(tester).toList();
+      final (inView, outside) = (rows.take(10), rows.skip(10));
+      expect(outside, isNotEmpty, reason: 'the cache area has rows');
+      for (final row in inView) {
+        expect(row.debugParagraphs, hasLength(10));
+        expect(row.debugCellTexts.length, greaterThan(10));
+      }
+      for (final row in outside) {
+        expect(row.debugParagraphs, isEmpty);
+        expect(row.debugCellTexts.length, greaterThan(10));
+      }
+    });
+
+    testWidgets('the text of merged cells is laid out in the view only', (
+      tester,
+    ) async {
+      MzColumn column(int id, {bool isMerged = false}) => MzColumn(
+        id: id,
+        width: const MzColumnWidth.fixed(100),
+        text: (row) => isMerged ? 'merged ${row ~/ 3}' : '$id $row',
+        spanRowsWhen: isMerged ? (a, b) => a ~/ 3 == b ~/ 3 : null,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              height: 240,
+              child: MzTable.builder(
+                rowCount: 60,
+                itemExtent: 40,
+                performance: const MzTablePerformance(columnCacheExtent: 500),
+                columns: [
+                  column(0, isMerged: true),
+                  for (var id = 1; id < 4; id++) column(id),
+                  column(4, isMerged: true),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final rows = [..._dataRows(tester)];
+      expect(rows.length, greaterThan(5));
+      expect(rows.first.debugWindow, contains(4));
+      for (final row in rows) {
+        final isInView = row.index < 5; // The header is as high as a row.
+        expect(
+          row.debugParagraphs,
+          hasLength(isInView ? (row.index % 3 == 0 ? 3 : 2) : 0),
+          reason: 'row ${row.index}',
+        );
+      }
+    });
+
+    testWidgets('a text that was not laid out yet still answers for its cell', (
+      tester,
+    ) async {
+      await _pumpTable(tester, 'ask', style: style);
+      final row = _dataRows(tester).last;
+      expect(row.debugParagraphs, isEmpty);
+      expect(row.isCutAt(3), isTrue);
+      expect(row.debugParagraphs, hasLength(1));
+      expect(row.isCutAt('no such column'), isFalse);
+    });
+
+    testWidgets('rows as high as their texts lay them out before the paint', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: MzTable.builder(
+              rowCount: 200,
+              itemExtentBuilder: (_) => null,
+              columns: const [
+                MzColumn(
+                  id: 'a',
+                  width: .fixed(80),
+                  maxLines: null,
+                  text: _long,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final last = _dataRows(tester).last;
+      expect(last.debugParagraphs, hasLength(1));
+      expect(
+        last.size.height,
+        greaterThanOrEqualTo(last.debugParagraphs.single.height),
+      );
+    });
+
     testWidgets('scrolling one row lays out only the new row', (tester) async {
       final rebuild = await _pumpTable(tester, 'one', style: style);
       rebuild();
       await tester.pump();
-      final window = _windowCells(tester);
-      expect(window, greaterThan(10));
+      final painted = _paintedCells(tester);
+      expect(painted, 10);
       final layouts = await _layoutsDuring(tester, () async {
         _vertical(tester).jumpTo(40);
         await tester.pump();
       });
-      expect(layouts, window);
+      expect(layouts, painted);
     });
 
     testWidgets('rows scrolled back into view lay out no text', (tester) async {
@@ -1155,6 +1391,232 @@ void main() {
       expect(textRect.center.dy, closeTo(18, 2));
       expect(textRect.right, closeTo(160 - 8, 2));
     });
+
+    testWidgets(
+      'narrow cell at 2.0x text scale does not vanish blank when ellipsis '
+      'exceeds inner width',
+      (tester) async {
+        await pumpApp(
+          tester,
+          MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: Directionality(
+              textDirection: TextDirection.rtl,
+              child: MzTableTheme(
+                data: const MzTableThemeData(
+                  dataRowHeight: 42,
+                  cellStyle: MzCellStyle(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  ),
+                ),
+                child: SizedBox(
+                  width: 200,
+                  height: 200,
+                  child: MzTable.builder(
+                    rowCount: 1,
+                    columns: [
+                      MzColumn(
+                        id: 'num',
+                        title: '#',
+                        width: const MzColumnWidth.fixed(46),
+                        text: (_) => '10',
+                        numeric: true,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final row = renderRow(tester, dataRow(0));
+        expect(row.isCutAt('num'), isTrue);
+        final para = row.debugParagraphs.single;
+        final metrics = para.paragraph.computeLineMetrics();
+        // Must paint visible glyphs rather than a 0px blank ellipsized line.
+        expect(
+          metrics.isNotEmpty ? metrics.first.width : 0,
+          greaterThan(0),
+          reason:
+              'width=${para.width} layoutWidth=${para.layoutWidth} '
+              'metrics=$metrics rect=${row.debugTextRects['num']}',
+        );
+        expect(para.width, greaterThan(0));
+      },
+    );
+  });
+
+  group('a text wider than its cell', () {
+    // What a reader takes for one character each.
+    const characters = [
+      'e\u0301', // e and an accent
+      'n\u0303', // n and a tilde
+      '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', // a family
+      '\u{1F1F3}\u{1F1F5}', // a flag
+      '\u0634', // an Arabic letter
+      '7',
+      'W',
+    ];
+    for (final seed in fuzzSeeds(30)) {
+      testWidgets('shows its first character at its start edge (seed $seed)', (
+        tester,
+      ) async {
+        final random = Random(seed);
+        final first = characters[random.nextInt(characters.length)];
+        final text = [
+          first,
+          for (var i = 0; i < 6; i++)
+            characters[random.nextInt(characters.length)],
+        ].join();
+        final direction = TextDirection.values[random.nextInt(2)];
+        final alignment = AlignmentDirectional(random.nextInt(3) - 1.0, 0);
+        // Between the padding and an ellipsis with one character.
+        final width = 17.0 + random.nextInt(12);
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(800, 600)),
+            child: Directionality(
+              textDirection: direction,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: width,
+                  child: MzTable.builder(
+                    rowCount: 1,
+                    header: null,
+                    columns: [
+                      MzColumn(
+                        id: 'a',
+                        width: MzColumnWidth.fixed(width),
+                        cellStyle: MzCellStyle(alignment: alignment),
+                        text: (_) => text,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final row = rowsOf(tester).single;
+        final painted = row.debugParagraphs.single.paragraph;
+        final reason = '$text in $width $direction $alignment';
+        expect(row.isCutAt('a'), isTrue, reason: reason);
+        expect(
+          painted.getGlyphInfoAt(0)?.graphemeClusterCodeUnitRange,
+          TextRange(start: 0, end: first.length),
+          reason: reason,
+        );
+        final at = row.debugTextRects['a']!;
+        expect(
+          direction == TextDirection.ltr ? at.left : at.right,
+          moreOrLessEquals(direction == TextDirection.ltr ? 8 : width - 8),
+          reason: reason,
+        );
+      });
+    }
+  });
+
+  group('the labels of a header and a band', () {
+    const alignments = <AlignmentGeometry>[
+      Alignment.topLeft,
+      Alignment.center,
+      Alignment.bottomRight,
+      AlignmentDirectional.topEnd,
+      AlignmentDirectional.centerStart,
+      AlignmentDirectional.bottomCenter,
+    ];
+    for (final seed in fuzzSeeds(20)) {
+      testWidgets('stand where the style of the row places them (seed $seed)', (
+        tester,
+      ) async {
+        final random = Random(seed);
+        AlignmentGeometry? some() => random.nextBool()
+            ? null
+            : alignments[random.nextInt(alignments.length)];
+        MzCellStyle? styleOf(AlignmentGeometry? alignment) =>
+            alignment == null ? null : MzCellStyle(alignment: alignment);
+
+        final (band, header) = (some(), some());
+        final (own, cells) = (some(), some());
+        final direction = TextDirection.values[random.nextInt(2)];
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(800, 600)),
+            child: Directionality(
+              textDirection: direction,
+              child: MzTableTheme(
+                data: MzTableThemeData(
+                  headerTheme: MzTableRowThemeData(
+                    height: 80,
+                    cellStyle: styleOf(header),
+                  ),
+                  bandTheme: MzTableRowThemeData(
+                    height: 60,
+                    cellStyle: styleOf(band),
+                  ),
+                ),
+                child: MzTable.builder(
+                  rowCount: 1,
+                  columns: [
+                    MzColumnGroup(
+                      id: 'group',
+                      label: 'Group',
+                      children: [
+                        MzColumn(
+                          id: 'a',
+                          title: 'A',
+                          width: const MzColumnWidth.fixed(300),
+                          headerStyle: styleOf(own),
+                          cellStyle: styleOf(cells),
+                          text: (row) => '$row',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        void expectAt(MzTableRowRole role, double height, Alignment at) {
+          final text = rowsOf(
+            tester,
+            role: role,
+          ).single.debugTextRects.values.single;
+          final column = tester.getSize(find.byType(MzTable)).width;
+          final left = direction == TextDirection.ltr ? 0.0 : column - 300;
+          final room = Rect.fromLTWH(left, 0, 300, height);
+          expect(
+            text,
+            rectMoreOrLessEquals(
+              at.inscribe(
+                text.size,
+                const EdgeInsets.symmetric(horizontal: 8).deflateRect(room),
+              ),
+              epsilon: 1,
+            ),
+            reason: '$role: band $band header $header own $own cells $cells',
+          );
+        }
+
+        expectAt(
+          MzTableRowRole.band,
+          60,
+          (band ?? Alignment.center).resolve(direction),
+        );
+        final ofCells = (cells ?? AlignmentDirectional.centerStart).resolve(
+          direction,
+        );
+        expectAt(
+          MzTableRowRole.header,
+          80,
+          own?.resolve(direction) ??
+              (cells == null ? header?.resolve(direction) : null) ??
+              Alignment(ofCells.x, 0),
+        );
+      });
+    }
   });
 }
 

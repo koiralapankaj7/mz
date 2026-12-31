@@ -1,4 +1,4 @@
-part of '../../../pagination.dart';
+part of '../pagination.dart';
 
 /// A growable, listenable store of paginated items.
 ///

@@ -1,19 +1,24 @@
-/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:mz_table/material.dart';
 /// @docImport 'package:mz_table/mz_table.dart';
 ///
 /// Material Design theming, UI slots, and companion widgets for
-/// `package:mz_table/mz_table.dart`, built on `package:material_ui/material_ui.dart`.
+/// `package:mz_table/mz_table.dart`, built on `package:flutter/material.dart`.
 ///
 /// The core library (`package:mz_table/mz_table.dart`) depends only on
 /// Flutter's widgets layer, providing plain default widgets for column menus,
 /// tooltips, swipe strips, filter inputs, and date editors. This library
-/// targets `package:material_ui/material_ui.dart`: it supplies Material UI
+/// targets `package:flutter/material.dart`: it supplies Material UI
 /// implementations via [MzMaterialTableSlots], integrates [MzTableThemeData]
-/// into `material_ui`'s [ThemeData.extensions] via [MzTableThemeExtension] and
-/// [MzMaterialTableTheme] (distinct from `package:flutter/material.dart`'s
-/// `ThemeData`), and exports Material companion widgets including
+/// into [ThemeData.extensions] via [MzTableThemeExtension] and
+/// [MzMaterialTableTheme], and exports Material companion widgets including
 /// [MzTableMaterialContextMenu] and [MzTablePager].
+///
+/// `package:material_ui` has classes of its own under the same names. In an app
+/// on it, put that package's `MaterialUiCompatibilityBridge` above
+/// [MzMaterialTableTheme] in `MaterialApp.builder`, and a [Material] of
+/// `package:flutter/material.dart` around the tables: these widgets then find
+/// the app's theme and localizations and a surface to draw on.
 ///
 /// ```dart
 /// MzMaterialTableTheme(

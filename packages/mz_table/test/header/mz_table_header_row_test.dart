@@ -430,4 +430,154 @@ void main() {
       }
     },
   );
+
+  for (final (resize, reorder) in [
+    (true, true),
+    (true, false),
+    (false, true),
+  ]) {
+    testWidgets('a sortable header cell says its label on the node that sorts '
+        '(resize: $resize, reorder: $reorder)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        final sorts = <MzSortChange>[];
+        await pumpTable(
+          tester,
+          MzTable.builder(
+            rowCount: 3,
+            columns: [
+              MzColumn(
+                id: 'name',
+                title: 'Name',
+                width: const MzColumnWidth.resizable(160),
+                text: (i) => 'n$i',
+              ),
+              MzColumn(
+                id: 'age',
+                title: 'Age',
+                width: const MzColumnWidth.resizable(120),
+                text: (i) => '$i',
+              ),
+            ],
+            sorting: MzTableSorting(sortKeys: const [], onSort: sorts.add),
+            columnResizing: resize ? MzColumnResizing(onResize: (_) {}) : null,
+            columnReordering: reorder
+                ? MzColumnReordering(onReorder: (_) {})
+                : null,
+          ),
+        );
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        bool sortsNode(SemanticsNode n) {
+          final data = n.getSemanticsData();
+          return data.role == SemanticsRole.columnHeader &&
+              data.hasAction(SemanticsAction.tap);
+        }
+
+        final sortNodes = find.semantics.byPredicate(sortsNode).evaluate();
+        expect(
+          sortNodes.map((n) => n.getSemanticsData().label),
+          unorderedEquals(['Name', 'Age']),
+        );
+        // Said once: the label inside the cell is not a second node.
+        expect(
+          find.semantics
+              .byPredicate((n) => n.getSemanticsData().label == 'Name')
+              .evaluate(),
+          hasLength(1),
+        );
+        // The resize and move actions stay reachable.
+        if (resize) {
+          expect(
+            find.semantics.byPredicate(
+              (n) => n.getSemanticsData().hasAction(SemanticsAction.increase),
+            ),
+            findsWidgets,
+          );
+        }
+        if (reorder) {
+          expect(
+            find.semantics.byPredicate(
+              (n) =>
+                  n.getSemanticsData().customSemanticsActionIds?.any(
+                    (id) =>
+                        CustomSemanticsAction.getAction(id)?.label ==
+                        'Move right',
+                  ) ??
+                  false,
+            ),
+            findsWidgets,
+          );
+        }
+        final name = sortNodes.firstWhere(
+          (n) => n.getSemanticsData().label == 'Name',
+        );
+        tester
+            .renderObject(headerRow())
+            .owner!
+            .semanticsOwner!
+            .performAction(name.id, SemanticsAction.tap);
+        await tester.pump();
+        expect(sorts, hasLength(1));
+      } finally {
+        semantics.dispose();
+      }
+    });
+  }
+
+  testWidgets(
+    'screen-reader header tap routes MzColumnIntent.select to column selection '
+    'without sorting',
+    (tester) async {
+      await withSemantics(tester, () async {
+        final sorts = <MzSortChange>[];
+        final selected = <MzCellRangeChange>[];
+        MzColumnIntent? intent = MzColumnIntent.select;
+        await pumpTable(
+          tester,
+          MzTable.builder(
+            rowCount: 3,
+            columns: [
+              MzColumn(
+                id: 'a',
+                title: 'Alpha',
+                width: const MzColumnWidth.fixed(120),
+                text: (i) => 'a$i',
+              ),
+              MzColumn(
+                id: 'b',
+                title: 'Beta',
+                actions: MzColumnAction.defaults.difference({
+                  MzColumnAction.select,
+                }),
+                width: const MzColumnWidth.fixed(120),
+                text: (i) => 'b$i',
+              ),
+            ],
+            header: MzTableHeader(onColumnTap: (_) => intent),
+            sorting: MzTableSorting(sortKeys: const [], onSort: sorts.add),
+            selection: MzTableSelection.columns(onRangeChanged: selected.add),
+          ),
+        );
+
+        // MzColumnIntent.select selects 'a' and does not sort.
+        tester.semantics.tap(find.semantics.byLabel('Alpha'));
+        await tester.pump();
+        expect(sorts, isEmpty);
+        expect(selected.single.columns, {'a'});
+
+        // MzColumnIntent.select on a non-selectable column does not fall
+        // through to sorting.
+        tester.semantics.tap(find.semantics.byLabel('Beta'));
+        await tester.pump();
+        expect(sorts, isEmpty);
+        expect(selected, hasLength(1));
+
+        // MzColumnIntent.sort still sorts cleanly.
+        intent = MzColumnIntent.sort;
+        tester.semantics.tap(find.semantics.byLabel('Alpha'));
+        await tester.pump();
+        expect(sorts.single.columnId, 'a');
+      });
+    },
+  );
 }

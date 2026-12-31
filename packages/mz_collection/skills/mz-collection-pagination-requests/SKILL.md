@@ -15,8 +15,8 @@ a layout widget.
 `Paginator<T>.manual()` and `.infinite()` preserve the original data lifecycle.
 Call `onStart(request)` before loading and pass the returned generation to
 `onComplete` or `onError`. Reset/cancel retire old generations, but do not cancel
-arbitrary transport futures. To clear a failed request yourself (for example
-with `ignoreError`), call `invalidateGeneration(request, generation)`, not
+arbitrary transport futures. To clear a failed request yourself without
+recording a `PageError`, call `invalidateGeneration(request, generation)`, not
 `invalidate(request)`, which also clears a newer request for that key. The caller owns loaders and transport resources.
 `singleFlight: true` loads one page at a time across every key; `reset(reopen:
 [edge])` keeps an edge loadable for the next run's first page.

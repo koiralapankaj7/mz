@@ -22,7 +22,10 @@ const _gates = <String, int>{
   // 2026-12-03 Bucket A polish: @internal pin-flag helpers on MzSliverIndex
   // (+28).
   // 2026-12-06 treeInfoOf / treeInfoBuilder (+5).
-  'data': 1130,
+  // 2026-12-19 QA hardening: structureChanged section builders, top-level
+  // footer sectionEndOf, uniformItems extent validation, non-header
+  // sectionOf assert (+7).
+  'data': 1137,
   // owner-approved 2026-11-27: 1M-row group expand flat (H9-7).
   // 2026-11-28 re-architecture: each folder lowered to its size after the
   // code moved by subject (item store and its interface to layout/, the
@@ -38,7 +41,11 @@ const _gates = <String, int>{
   // section-card clipping (+44).
   // 2026-12-03 audit ratchet: -15 under prior gate.
   // 2026-12-03 Bucket A polish: readability & named constants (+25).
-  'layout': 2105,
+  // 2026-12-22 QA audit fixes: SLV-4 zero-plateau skip, SLV-5 custom grid
+  // offsetsMonotonic, LEAD-2/LEAD-10 masonry column monotonicity & zero-gap
+  // placement, SLV-7/PERF-5/PERF-8 lazy deferred masonry computeLayout &
+  // geometric buffer growth (+192).
+  'layout': 2277,
   // owner-approved 2026-11-27: spare-row deferral (H9-6).
   // Fix wave 2: down by MzSliverItemVisibility, _markVisible and the
   // visible-first fill (31 lines).
@@ -73,7 +80,27 @@ const _gates = <String, int>{
   // (avoid setState-during-build), activeIndex/conditional glow bounds &
   // empty-list ticker stop, data-before-treeGuides ordering (+27).
   // 2026-12-10 maxAnimatedViewports viewport teleport-then-animate (+7).
-  'render': 6534,
+  // 2026-12-19 QA hardening: visibleRange empty-band check, zero-extent paint
+  // & read caps, revealItem release guards & animation safety (including
+  // !hasPixels completion), layoutTransition pre-start cancel, treeGuides OOB
+  // tap/hover guard (+29).
+  // 2026-12-19 disposal hardening: RenderMzSliver.dispose drops direct children
+  // so externally retained child RenderObjects cannot retain the sliver (+6).
+  // 2026-12-19 root-level lazy semantics injection: RenderMzSliver
+  // describeSemanticsConfiguration & MzLazySemanticsMixin (+34).
+  // 2026-12-20 Wave E Defect #1: Flutter 3.47 scroll-semantics child transform
+  // invalidation on RenderMzSliver (+3).
+  // 2026-12-20 Wave F1: wire RenderMzSliver to MzSemanticsResolver.applyTo
+  // (-2).
+  // 2026-12-20 Wave I1: exclude non-pinned rows completely occluded behind
+  // active sticky headers/footers & overlap in visitChildrenForSemantics (+21).
+  // 2026-12-22 Wave 3a SRP: MzMountPacing.skeleton dual-skeleton assert (+4).
+  // 2026-12-22 QA audit fixes: SLV-1 deferred scroll-end relayout, SLV-2
+  // _fillUncovered change tracking, SLV-3 same-index re-estimate anchor,
+  // SLV-4 zero-plateau skipping & probe pruning, SLV-6 stale pre-jump anchor
+  // discard, SLV-9 reduced-motion glow, TIN-23 -1 pin-depth init, TEN-14
+  // declared-extent running-mean drift, OLD-v lazy flat-list extents (+195).
+  'render': 6824,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -84,7 +111,21 @@ const _gates = <String, int>{
   // cursor UX (+163).
   // 2026-12-04 widgets-only refactor: PhysicalModel/PhysicalShape proxy,
   // ancestor surface resolution, OverlayPortal drag proxy (+106).
-  'reorder': 4595,
+  // 2026-12-19 QA hardening: mid-drag config/data/layout-swap crash fixes,
+  // _onDragStart exception cleanup (including null session), GlobalKey
+  // reparent safety, onReorderEnd finally, semanticIndex order,
+  // keptAlive/layoutDeferred filtering, drop-indicator repaint, followDragSet
+  // & pinned z-order, MzReorderConfig ==/hashCode, indicator/drop guards
+  // (+169).
+  // 2026-12-19 API hardening: sentinel nullable-clearing MzReorderConfig
+  // copyWith (+5) & _followRows reentrant readItems fix (-1).
+  // 2026-12-19 root-level lazy semantics injection: MzDragHandle /
+  // MzOverlayDragHandle semantics, itemKeyOf & live index listeners (+160).
+  // 2026-12-20 Wave F1: wire MzDragHandle to MzSemanticsResolver.applyTo
+  // (+1 actual, ratcheted to 4925).
+  // 2026-12-22 QA audit fixes: SLV-10 bounded far masonry preview backtrack &
+  // sentinel dedup (+14).
+  'reorder': 4939,
   // Fix wave 2: MzSliver.visibleFirst and its next-frame fill deleted (20).
   // 2026-12-02: MzSliverPinning.clipRows defaults to true (+7) +
   // MzSectionDecoration.followsPin (+10) + clipBehavior (+10).
@@ -101,7 +142,37 @@ const _gates = <String, int>{
   // 2026-12-07 0.2.1 audit fixes: MzTreeGuideRowInput/MzMutableTreeGuideInput,
   // reversed axes & horizontal elbow, clamped lerp, named asserts (+442).
   // 2026-12-10 maxAnimatedViewports on revealIndex & ensureVisible (+11).
-  'widgets': 7295,
+  // 2026-12-19 QA hardening: _focusInLayout loop cap, inactive context/rect
+  // guards, boundary arrow propagation, focusedLeaf/KeepAlive/handOff fixes,
+  // masonry/in-item focus fixes, _ItemPool stale-key eviction, TickerMode
+  // mid-drag cancel, treeGuides overshooting curve/shader leak/dash/NaN/
+  // reversed-glow/traceOnHover/computeBranchBits fixes (+207).
+  // 2026-12-19 API hardening: sentinel nullable-clearing copyWith on
+  // MzTreeItemInfo, MzTreeGuideHighlight, MzTreeGuides, MzSliverFocus,
+  // MzMountPacing, MzSliverItemReuse, MzSectionDecoration (+20).
+  // 2026-12-19 root-level lazy semantics injection: MzSliverSemantics,
+  // MzSliverSemanticsResolver, MzSliverSemanticTarget, MzLazySemanticsMixin &
+  // MzSliver wiring (+651).
+  // 2026-12-19 Flutter 3.47 identifier-only semantics dirty workaround (+11).
+  // 2026-12-20 Wave E1: single-owner shared semantics engine
+  // (MzSemanticsResolver<T> with {Object? identity},
+  // mzMergeSemanticsProperties, mzApplySemanticsProperties,
+  // MzLazySemanticsMixin, MzSemanticsAnnotation<T>,
+  // MzSliverSemanticsAnnotation<T>) extracted beside sliver_semantics.dart
+  // and shared with mz_table & collection_view (+361 net in widgets/, -579 in
+  // mz_table).
+  // 2026-12-20 Wave E Defect #1: MzLazySemanticsMixin scroll-semantics child
+  // transform invalidation & RenderMzSliverSemanticsAnnotation hooks (+57).
+  // 2026-12-20 Wave F1: MzSemanticsResolver.isIdentifierOnly & zero-allocation
+  // applyTo fast path (+60).
+  // 2026-12-20 tidy: folded single-file semantics/ bucket into widgets/ as
+  // widgets/mz_semantics.dart (+988 actual, ratcheted to 8661; 0 net across
+  // lib/).
+  // 2026-12-20 Flutter Web 3.47.x GenericRole -> SemanticIncrementable
+  // transition fix in MzLazySemanticsMixin (+25).
+  // 2026-12-22 Wave 3a SRP: MzMountPacing.skeleton + MzTreeGuides.rail (+31).
+  // 2026-12-22 QA audit fixes: sentinel dedup & SLV-8 build-time assert (-7).
+  'widgets': 8710,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -126,7 +197,31 @@ const _gates = <String, int>{
 // 2026-12-07 0.2.1 audit fixes across render/ and widgets/ (+813).
 // 2026-12-07 real-world scenario P1 fixes in render/ (+27).
 // 2026-12-10 maxAnimatedViewports on revealIndex & ensureVisible (+3).
-const _libCap = 21699;
+// 2026-12-19 enterprise QA hardening pass across data/render/reorder/widgets
+// (+422).
+// 2026-12-19 API hardening: sentinel nullable-clearing copyWith across
+// reorder/ and widgets/ (+25) & _followRows reentrant readItems fix (-1).
+// 2026-12-19 disposal hardening: RenderMzSliver.dispose drops children (+6).
+// 2026-12-19 root-level lazy SemanticsProperties injection across render/,
+// reorder/, and widgets/ (+845).
+// 2026-12-19 live Chrome QA fixes: MzItemPlaces stale grid _tiles clear (+3)
+// and Flutter 3.47 identifier-only semantics dirty workaround (+11).
+// 2026-12-20 Wave E1: unified shared semantics engine in widgets/mz_semantics.dart
+// (MzSemanticsResolver<T> with {Object? identity}, MzSemanticsAnnotation<T>,
+// MzSliverSemanticsAnnotation<T>) (+361 in mz_slivers, -579 in mz_table).
+// 2026-12-20 Wave E Defect #1: Flutter 3.47 scroll-semantics child transform
+// invalidation across MzLazySemanticsMixin, RenderMzSliver, and
+// RenderMzSliverSemanticsAnnotation (+60 code lines, ratcheted to 23426).
+// 2026-12-20 Wave F1: zero-allocation MzSemanticsResolver.applyTo fast path
+// (+60 in widgets/, -2 in render/, +1 in reorder/; +59 net).
+// 2026-12-20 Wave I1: sticky-header/footer semantics occlusion exclusion in
+// RenderMzSliver (+21 in render/).
+// 2026-12-20 Flutter Web 3.47.x GenericRole -> SemanticIncrementable
+// transition fix in MzLazySemanticsMixin (+25 in widgets/).
+// 2026-12-22 Wave 3a SRP: MzMountPacing.skeleton + MzTreeGuides.rail fix (+35).
+// 2026-12-22 QA audit fixes: SLV-1..SLV-10, LEAD-2, LEAD-10, TIN-23, TEN-14,
+// OLD-v, PERF-5/8 lazy masonry, sentinel dedup (+399).
+const _libCap = 23945;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.
@@ -170,7 +265,7 @@ void main() {
   for (final MapEntry(key: folder, value: gate) in _gates.entries) {
     test('$folder stays within its gate of $gate code lines', () {
       final lines = _linesOf('src/$folder');
-      // ignore: avoid_print
+      // ignore: avoid_print, the numbers are the result
       print('SIZE $folder: $lines of $gate');
       expect(lines, lessThanOrEqualTo(gate), reason: '$folder: $lines lines');
     });
@@ -178,7 +273,7 @@ void main() {
 
   test('all of lib stays within its cap of $_libCap code lines', () {
     final lines = _linesOf('');
-    // ignore: avoid_print
+    // ignore: avoid_print, the numbers are the result
     print('SIZE lib: $lines of $_libCap');
     expect(lines, lessThanOrEqualTo(_libCap), reason: 'lib: $lines lines');
   });

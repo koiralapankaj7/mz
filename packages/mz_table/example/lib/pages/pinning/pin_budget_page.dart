@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
 import 'package:mz_table_example/data/employee_index_table_data.dart';
@@ -43,7 +43,7 @@ class _PinBudgetPageState extends State<PinBudgetPage> with EmployeeTableData {
   final _maxLeading = _Limit(enabled: false, fraction: true);
   final _maxTrailing = _Limit(enabled: false, fraction: false, pixels: 220);
   final _minBody = _Limit(enabled: true, fraction: false, pixels: 300);
-  var _order = _Order.trailingFirst;
+  _Order _order = _Order.trailingFirst;
   var _keepOutermost = true;
   var _rtl = false;
 

@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
 import 'package:mz_table_example/data/employee_index_table_data.dart';
@@ -22,15 +22,15 @@ enum _CellLook { tokens, primary, warning, success }
 class _CellColumnSelectionPageState extends State<CellColumnSelectionPage>
     with EmployeeTableData {
   final _log = EventLog();
-  MzSelectionMode _cellMode = MzSelectionMode.multiple;
+  MzSelectionMode _cellMode = MzSelectionMode.multi;
   bool _columns = true;
   bool _headerSelects = true;
   _CellLook _look = _CellLook.tokens;
 
-  static const _modes = {
+  static const Map<MzSelectionMode, String> _modes = {
     MzSelectionMode.none: 'none',
     MzSelectionMode.single: 'single',
-    MzSelectionMode.multiple: 'multiple',
+    MzSelectionMode.multi: 'multiple',
   };
 
   @override
@@ -44,8 +44,7 @@ class _CellColumnSelectionPageState extends State<CellColumnSelectionPage>
 
   /// The selected cells, as `row/column` (a range: `from → to`).
   List<String> _selectedCells() => [
-    for (final (row, column) in controller.range.cells) '$row/$column',
-    for (final r in controller.range.ranges)
+    for (final r in controller.range.ranges.where((r) => !r.isColumn))
       if (r.anchorRow == r.focusRow && r.anchorColumn == r.focusColumn)
         '${r.anchorRow}/${r.anchorColumn}'
       else
@@ -53,13 +52,16 @@ class _CellColumnSelectionPageState extends State<CellColumnSelectionPage>
   ];
 
   String _readout() {
-    final selection = controller.range;
     final cells = _selectedCells();
+    final columns = [
+      for (final r in controller.range.ranges)
+        if (r.isColumn) r.focusColumn,
+    ];
     final shown = cells.take(10).join(', ');
     return 'cell mode: ${_cellMode.name}, columns: $_columns\n'
         'ranges: ${cells.length}\n'
         'cells: ${cells.length > 10 ? '$shown, ...' : shown}\n'
-        'columns: ${selection.columns.join(', ')}';
+        'columns: ${columns.join(', ')}';
   }
 
   Color? _cellColor(MzTableColors colors) => switch (_look) {
@@ -97,9 +99,9 @@ class _CellColumnSelectionPageState extends State<CellColumnSelectionPage>
       title: 'Cell & column selection',
       description:
           'selection: MzTableSelection.cells(range: false, columns: '
-          'true) keeps cells (row index, column id) and columns (id) in '
-          "the controller's MzCellRangeController. Click a cell to select it, Ctrl/Cmd+click to add one; "
-          'click a header to toggle its column (MzTableHeader(onColumnTap:) '
+          'true) keeps cells and whole columns as ranges in '
+          "the controller's MzCellRangeController. Click a cell to select it, Ctrl/Cmd+click to add one or take it out; "
+          'click a header to select its column (MzTableHeader(onColumnTap:) '
           'returning MzColumnIntent.select instead of sorting). Switch the '
           'mode to single to keep only the last one, or none for no cell '
           'selection (MzTableSelection.columns() then selects columns '
@@ -130,9 +132,12 @@ class _CellColumnSelectionPageState extends State<CellColumnSelectionPage>
           ),
           selection: _cellSelection,
           gestures: MzTableGestures(
-            onCellTap: (d) => _log.add(
-              'onCellTap #${d.index} ${d.column}: ${itemAt(d.index)?.name}',
-            ),
+            onCellTap: (d) {
+              _log.add(
+                'onCellTap #${d.index} ${d.column}: ${itemAt(d.index)?.name}',
+              );
+              return .forwarded;
+            },
           ),
         ),
       ),
@@ -189,14 +194,18 @@ class _CellColumnSelectionPageState extends State<CellColumnSelectionPage>
           children: [
             ActionsControl(
               actions: {
-                'selectCell(first, name)': first == null
+                'startRange(first, name)': first == null
                     ? null
-                    : () => selection.selectCell(0, 'name'),
-                'selectCell(first, salary)': first == null
+                    : () => selection.startRange(0, 'name'),
+                'startRange(first, salary, add: true)': first == null
                     ? null
-                    : () => selection.selectCell(0, 'salary'),
-                'selectColumn(salary)': () => selection.selectColumn('salary'),
-                'selectColumn(city)': () => selection.selectColumn('city'),
+                    : () => selection.startRange(0, 'salary', add: true),
+                'setRange(column salary)': () =>
+                    selection.setRange(const MzCellRange.column('salary')),
+                'setRanges(+ column city)': () => selection.setRanges([
+                  ...selection.ranges,
+                  const MzCellRange.column('city'),
+                ]),
                 'clear()': selection.clear,
               },
             ),

@@ -1,5 +1,4 @@
 import 'dart:collection';
-import 'dart:math' as math;
 
 import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 
@@ -24,11 +23,6 @@ extension IndexTables on MzSliverIndex {
   Map<String, Object?> debugTables() {
     List<int> perItem(int Function(int) read) =>
         List<int>.unmodifiable([for (var i = 0; i < itemCount; i++) read(i)]);
-    // The unread ranges, found a range at a time.
-    final unread = <(int, int)>[];
-    for (var i = 0; i < itemCount; i = math.max(i + 1, unreadEnd(i))) {
-      if (unreadEnd(i) > i) unread.add((i, unreadEnd(i)));
-    }
     return <String, Object?>{
       'itemCount': itemCount,
       'flags': perItem(flagsAt),
@@ -56,7 +50,6 @@ extension IndexTables on MzSliverIndex {
       'sectionParentIndex': perItem(sectionParentAt),
       'sectionDepths': perItem(sectionDepthAt),
       'sectionBoundaries': sectionBoundaries.asUnmodifiableView(),
-      'unread': List<(int, int)>.unmodifiable(unread),
     };
   }
 }

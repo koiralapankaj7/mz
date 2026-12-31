@@ -54,7 +54,7 @@ class _GuideRowData {
   );
 }
 
-/// Interactive showcase of zero-widget, 120 FPS [MzTreeGuides]:
+/// Interactive showcase of [MzTreeGuides], painted without widgets:
 /// File Tree presets (solid/dashed/rounded), Reddit-style clickable vertical
 /// rails (`onGuideTap`), Twitter/X variable-height thread cards across spacing
 /// gaps, custom `Canvas` painters, gradients, `repaint` hooks, and directional
@@ -131,7 +131,7 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
       id: 'pkg',
       depth: 0,
       title: 'packages/mz_slivers',
-      subtitle: 'Zero-widget 120 FPS sliver engine',
+      subtitle: 'Painted by the sliver, no widgets',
       author: 'pankaj',
       hasChildren: true,
       accent: palette[0],
@@ -223,9 +223,8 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
                   'seamless bridging across MzListLayout spacing gaps — even '
                   'with variable-height cards!',
             _ =>
-              '${i + 1}/$threadLen Plus O(1) rail hit-testing & paint-only '
-                  'glow shaders keep every scroll frame well under 8.33 ms '
-                  'at 120 FPS on Chrome.',
+              '${i + 1}/$threadLen Plus rails that can be tapped, and a glow '
+                  'that only repaints.',
           },
           subtitle: 'Thread post #${i + 1} · ${12 + (i % 4) * 7} replies',
           author: switch (i % 3) {
@@ -633,11 +632,11 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
           children: [
             ValueListenableBuilder<String>(
               valueListenable: _hoverReadout,
-              builder: (_, v, __) => ReadoutControl(label: 'Hovered', value: v),
+              builder: (_, v, _) => ReadoutControl(label: 'Hovered', value: v),
             ),
             ValueListenableBuilder<String>(
               valueListenable: _activeReadout,
-              builder: (_, v, __) => ReadoutControl(label: 'Active', value: v),
+              builder: (_, v, _) => ReadoutControl(label: 'Active', value: v),
             ),
             ReadoutControl(label: 'Item builds', value: '$_rowBuilds'),
           ],
@@ -739,9 +738,8 @@ class _TreeGuideRow extends StatelessWidget {
                       isReddit
                           ? '${node.author} · ${node.subtitle}'
                           : node.subtitle,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -813,9 +811,8 @@ class _ThreadCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         node.subtitle,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ],
                   ),

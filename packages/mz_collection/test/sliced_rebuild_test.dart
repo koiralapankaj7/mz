@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 typedef _R = ({String id, int a, int amount});
@@ -18,7 +19,7 @@ List<String> _shape(CollectionController<_R> controller) {
   final rows = [
     for (var i = 0; i < projection.totalSlots; i++)
       if (projection.isHeader(i))
-        'H${projection.headerAt(i)!.groupId}'
+        'H${groupKeysOf(projection.headerAt(i)!.groupId).join('/')}'
       else
         projection.getItem(i)!.id,
   ];
@@ -420,7 +421,7 @@ void main() {
       final at = projection.totalSlots - 1;
       final item = projection.getItem(at)!;
       expect(projection.indexOfKey(item.id), at);
-      expect(s.c.sectionIdOf(item.id), '${item.a}');
+      expect(s.c.sectionIdOf(item.id), 'a:${item.a}');
       s.c.settle();
       expect(projection.isGrouped, isFalse);
       expect(projection.totalSlots, 40);

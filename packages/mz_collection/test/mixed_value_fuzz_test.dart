@@ -177,9 +177,17 @@ final class _Managers {
 
 /// The rows a projection shows: 'H:<section id>' for a header, else the
 /// item's id.
+/// The keys of a group id, escaped as they are in it.
+String _keysOf(String groupId) => [
+  for (final part in groupId.split('/')) part.substring(part.indexOf(':') + 1),
+].join('/');
+
 List<String> _slots(CollectionProjection<_M> p) => [
   for (var i = 0; i < p.totalSlots; i++)
-    if (p.isHeader(i)) 'H:${p.headerAt(i)!.groupId}' else p.getItem(i)!.id,
+    if (p.isHeader(i))
+      'H:${_keysOf(p.headerAt(i)!.groupId)}'
+    else
+      p.getItem(i)!.id,
 ];
 
 /// The rows the documented rules give for [source] (nothing collapsed).
@@ -234,7 +242,12 @@ List<String> _model(List<_M> source, _Setup s, _Query q) {
       if (value == null) {
         direct.add(m);
       } else {
-        (buckets['$value'] ??= []).add(m);
+        final text = value == 0
+            ? '0'
+            : value is double && '$value'.endsWith('.0')
+            ? '$value'.substring(0, '$value'.length - 2)
+            : '$value';
+        (buckets[text] ??= []).add(m);
       }
     }
     var keys = buckets.keys.toList();
@@ -257,7 +270,8 @@ List<String> _model(List<_M> source, _Setup s, _Query q) {
       keys = keys..sort((a, b) => first(a) - first(b));
     }
     for (final key in keys) {
-      final id = parentId == null ? key : '$parentId/$key';
+      final escaped = key.replaceAll('%', '%25').replaceAll('/', '%2F');
+      final id = parentId == null ? escaped : '$parentId/$escaped';
       out.add('H:$id');
       level(buckets[key]!, depth + 1, id);
     }

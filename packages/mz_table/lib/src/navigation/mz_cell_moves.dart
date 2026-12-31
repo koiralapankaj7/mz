@@ -10,7 +10,8 @@ import 'package:mz_table/src/rows/mz_table_tree.dart';
 /// A plain value of the table's reads (the delegate's row kinds, the row
 /// styles' enabled bits, `MzTableNavigation.canActivate`), handed to the
 /// pure [mzMoveCell], as `TextLayoutMetrics` is handed to `EditableText`'s
-/// caret moves. Each read is made only for the rows a move passes.
+/// caret moves. Each read is made only for the rows a move passes, and of
+/// those only for the ones [nextRow] does not pass over.
 @immutable
 class MzCellGrid {
   /// Creates an [MzCellGrid]: a grid of [rowCount] rows and [columnCount] shown
@@ -21,6 +22,7 @@ class MzCellGrid {
     required this.isRow,
     required this.canFocus,
     this.isGroup,
+    this.nextRow,
     this.cellStart,
     this.treeAt,
     this.pageRows = 10,
@@ -47,6 +49,13 @@ class MzCellGrid {
   /// a range extension goes over them.
   final bool Function(int index)? isGroup;
 
+  /// The first row from `index` on (itself included) in `step` that is one of
+  /// the table's, as far as runs of rows tell, and with `focus` one that the
+  /// focus may rest on; null for none.
+  ///
+  /// The rows it passes over are not asked about. Null: each one is.
+  final int? Function(int index, int step, {required bool focus})? nextRow;
+
   /// The column a merged cell over `column` of data row `row` starts at
   /// (`MzCellGeometry.startOf`): Up and Down into a covered column land on the
   /// spanning cell.
@@ -71,10 +80,30 @@ class MzCellGrid {
   /// Whether the focus rests on rows ([MzTableMove.nextCell] leaves).
   final bool rowMode;
 
-  /// The next data row from [from] (itself included) in [step], or -1.
-  int itemRow(int from, int step) {
+  /// The next data row from [from] (itself included) in [step], also one closed
+  /// to the focus, or -1.
+  int itemRow(int from, int step) => rowWhere(from, step, isRow, focus: false);
+
+  /// The next row from [from] (itself included) in [step] that [test]
+  /// accepts, with [focus] one that the focus may rest on, or -1: the one walk
+  /// over the rows.
+  int rowWhere(
+    int from,
+    int step,
+    bool Function(int index) test, {
+    bool focus = true,
+  }) {
     for (var i = from; i >= 0 && i < rowCount; i += step) {
-      if (isRow(i)) return i;
+      if (nextRow case final next?) {
+        final to = next(i, step, focus: focus);
+        assert(
+          to == null || (to - i) * step >= 0,
+          'the next row from $i lies the other way: $to',
+        );
+        if (to == null || to < 0 || to >= rowCount) return -1;
+        i = step > 0 ? math.max(i, to) : math.min(i, to);
+      }
+      if (test(i)) return i;
     }
     return -1;
   }
@@ -86,28 +115,21 @@ class MzCellGrid {
   /// The next stop from [from] (itself included) in [step]: a data row
   /// whose cell in [column] may take the focus, or a group row; -1 for
   /// none.
-  int rowWith(int from, int step, int column) {
-    for (var i = from; i >= 0 && i < rowCount; i += step) {
-      if (groupAt(i) || (isRow(i) && canFocus(i, startOf(i, column)))) {
-        return i;
-      }
-    }
-    return -1;
-  }
+  int rowWith(int from, int step, int column) => rowWhere(
+    from,
+    step,
+    (i) => groupAt(i) || (isRow(i) && canFocus(i, startOf(i, column))),
+  );
 
   /// The next group or data row from [from] (itself included) in [step],
   /// or -1.
-  int groupOrRow(int from, int step) {
-    for (var i = from; i >= 0 && i < rowCount; i += step) {
-      if (groupAt(i) || isRow(i)) return i;
-    }
-    return -1;
-  }
+  int groupOrRow(int from, int step) =>
+      rowWhere(from, step, (i) => groupAt(i) || isRow(i));
 
   /// The nearest cell of row [row] from [column] in [step] that may take
   /// the focus, or null.
   (int, int)? inRow(int row, int column, int step) {
-    if (row < 0 || row >= rowCount) return null;
+    if (row < 0 || row >= rowCount || !isRow(row)) return null;
     for (var c = column; c >= 0 && c < columnCount; c += step) {
       if (canFocus(row, c)) return (row, c);
     }
@@ -118,17 +140,12 @@ class MzCellGrid {
   /// rest of the row, then the next rows) that may take the focus, or
   /// null.
   (int, int)? from(int row, int column, int step) {
-    var r = row;
-    var c = column;
-    while (r >= 0 && r < rowCount) {
-      if (isRow(r)) {
-        if (inRow(r, c, step) case final cell?) return cell;
-      }
-      r = itemRow(r + step, step);
-      if (r < 0) return null;
-      c = step > 0 ? 0 : columnCount - 1;
-    }
-    return null;
+    if (row < 0 || row >= rowCount) return null;
+    var cell = inRow(row, column, step);
+    if (cell != null) return cell;
+    final edge = step > 0 ? 0 : columnCount - 1;
+    rowWhere(row + step, step, (i) => (cell = inRow(i, edge, step)) != null);
+    return cell;
   }
 }
 
@@ -182,12 +199,13 @@ MzCellMove? mzMoveCell(
   int ahead(int step) =>
       !between ? column + step : (step > 0 ? focused : focused - 1);
   // Row focus has one stop per row: Home and End go to the first and last
-  // row, the edges are the arrows'.
+  // row, as the table's start and end do; the edges are the arrows'.
   final move = !grid.rowMode
       ? key
       : switch (key) {
-          MzTableMove.rowStart => MzTableMove.tableStart,
-          MzTableMove.rowEnd => MzTableMove.tableEnd,
+          MzTableMove.rowStart ||
+          MzTableMove.tableStart => MzTableMove.firstRow,
+          MzTableMove.rowEnd || MzTableMove.tableEnd => MzTableMove.lastRow,
           MzTableMove.leftEdge => MzTableMove.left,
           MzTableMove.rightEdge => MzTableMove.right,
           _ => key,
@@ -240,9 +258,7 @@ MzCellMove? mzMoveCell(
       final step = end ? -1 : 1;
       final col = end ? last : 0;
       final stop = grid.groupOrRow(edge, step);
-      target = grid.rowMode
-          ? _edgeRow(grid, column, last: end)
-          : grid.groupAt(stop)
+      target = grid.groupAt(stop)
           ? (stop, col)
           : grid.from(grid.itemRow(edge, step), col, step);
     case MzTableMove.nextCell || MzTableMove.previousCell:
@@ -258,7 +274,8 @@ MzCellMove? mzMoveCell(
   }
   final towardEnd = _towardEnd.contains(move);
   // Nowhere to go: the focus stays in its row, on a cell it may take.
-  target ??= grid.groupAt(row) || grid.canFocus(row, column)
+  target ??=
+      grid.groupAt(row) || (grid.isRow(row) && grid.canFocus(row, column))
       ? (row, column)
       : grid.from(row, column, 1) ?? grid.from(row, column, -1);
   if (target == null) return null;
@@ -273,7 +290,7 @@ MzCellMove? mzMoveCell(
 
 // The moves toward the table's end, the ones a move past the last row
 // (`MzCursorPastEnd`) is made by.
-const _towardEnd = {
+const Set<MzTableMove> _towardEnd = {
   MzTableMove.down,
   MzTableMove.pageDown,
   MzTableMove.lastRow,
@@ -298,14 +315,11 @@ MzCellMove? _groupMove(
   var step = 1;
   // From a group row a data row is a stop when any of its cells takes the
   // keys: the move lands on the first one ([from]), as the 1.x table's.
-  int stop(int from, int step) {
-    for (var i = from; i >= 0 && i < count; i += step) {
-      if (grid.groupAt(i) || (grid.isRow(i) && grid.inRow(i, 0, 1) != null)) {
-        return i;
-      }
-    }
-    return -1;
-  }
+  int stop(int from, int step) => grid.rowWhere(
+    from,
+    step,
+    (i) => grid.groupAt(i) || grid.inRow(i, 0, 1) != null,
+  );
 
   final int target;
   switch (move) {
@@ -321,27 +335,22 @@ MzCellMove? _groupMove(
     case MzTableMove.lastRow:
       step = -1;
       target = stop(count - 1, -1);
-    case MzTableMove.down:
-      target = stop(index + 1, 1);
-    case MzTableMove.up:
-      step = -1;
-      target = stop(index - 1, -1);
-    case MzTableMove.pageDown:
-      final to = stop(math.min(count - 1, index + grid.pageRows), -1);
-      target = to > index ? to : stop(index + 1, 1);
-    case MzTableMove.pageUp:
-      step = -1;
-      final to = stop(math.max(0, index - grid.pageRows), 1);
-      target = to >= 0 && to < index ? to : stop(index - 1, -1);
+    case MzTableMove.down || MzTableMove.up:
+      step = move == MzTableMove.down ? 1 : -1;
+      target = stop(index + step, step);
+    case MzTableMove.pageDown || MzTableMove.pageUp:
+      step = move == MzTableMove.pageDown ? 1 : -1;
+      final aim = (index + step * grid.pageRows).clamp(0, count - 1);
+      final to = stop(aim, -step);
+      final isAhead = to >= 0 && (to - index) * step > 0;
+      target = isAhead ? to : stop(index + step, step);
     case MzTableMove.tableStart:
-      if (!grid.rowMode) col = 0;
-      target = grid.rowMode ? stop(0, 1) : grid.groupOrRow(0, 1);
+      col = 0;
+      target = grid.groupOrRow(0, 1);
     case MzTableMove.tableEnd:
-      if (!grid.rowMode) col = last;
+      col = last;
       step = -1;
-      target = grid.rowMode
-          ? stop(count - 1, -1)
-          : grid.groupOrRow(count - 1, -1);
+      target = grid.groupOrRow(count - 1, -1);
     case MzTableMove.nextCell || MzTableMove.previousCell:
       // Row focus: Tab leaves the table, as from a data row.
       if (grid.rowMode) return null;
@@ -414,14 +423,14 @@ int? _treeWalk(MzCellGrid grid, int row, {required bool forward}) {
   if (grid.rowCount == 0 || grid.columnCount == 0) return null;
   final at = row.clamp(0, grid.rowCount - 1);
   final c = column.clamp(0, grid.columnCount - 1);
-  for (final step in const [1, -1]) {
-    for (var i = at; i >= 0 && i < grid.rowCount; i += step) {
-      if (grid.groupAt(i)) return (i, c);
-      if (!grid.isRow(i)) continue;
-      if (grid.inRow(i, c, 1) ?? grid.inRow(i, c, -1) case final cell?) {
-        return cell;
-      }
-    }
+  (int, int)? cell;
+  bool enters(int i) {
+    cell = grid.groupAt(i)
+        ? (i, c)
+        : grid.inRow(i, c, 1) ?? grid.inRow(i, c, -1);
+    return cell != null;
   }
-  return null;
+
+  if (grid.rowWhere(at, 1, enters) < 0) grid.rowWhere(at - 1, -1, enters);
+  return cell;
 }

@@ -7,26 +7,37 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
-import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 
+import 'package:mz_lints/src/utils/class_walk.dart';
+import 'package:mz_lints/src/utils/disposable_utils.dart';
 import 'package:mz_lints/src/utils/ignore_info.dart';
+import 'package:mz_lints/src/utils/tracked_object.dart';
 
-/// A lint rule that verifies used `ChangeNotifier` fields created in
-/// `StatefulWidget` `State` classes are disposed in `dispose()`.
+/// A lint rule that verifies used disposable notifier and controller fields
+/// created in `StatefulWidget` `State` classes are disposed in `dispose()`.
 ///
 /// Reports a warning when all three conditions hold:
 ///
-/// 1. A `ChangeNotifier` subclass is instantiated as a field in a `State`
-///    class.
+/// 1. A disposable notifier/controller (such as `ChangeNotifier`,
+///    `AnimationController`, `TextEditingController`, `ScrollController`,
+///    `TabController`, `PageController`, `FocusNode`, `ValueNotifier`, or
+///    `mz_*`/`collection_view` controllers) is instantiated and owned by a
+///    `State` class (either via a field initializer, `initState` assignment, or
+///    `??=` lazy getter).
 /// 2. That field is referenced elsewhere in the class (excluding `dispose()`).
-/// 3. The field is not disposed in `dispose()`.
+/// 3. The object is not disposed in `dispose()`.
+///
+/// `dispose()` and `close()` both end an object, called directly, through a
+/// helper, getter or loop, or handed as a tear-off to whoever runs it. A field
+/// that holds either a given object or one of its own, as in
+/// `widget.controller ?? ScrollController()`, needs its own one disposed.
 ///
 /// Unused notifiers do not trigger a warning because they are eligible for
-/// garbage collection without leaking listener registrations. Detects any type
-/// extending, mixing in, or implementing Flutter's `ChangeNotifier` (including
-/// `TextEditingController`, `ScrollController`, `AnimationController`,
-/// `TabController`, `PageController`, `FocusNode`, and `ValueNotifier`).
+/// garbage collection without leaking listener registrations. Static lookups
+/// such as `PrimaryScrollController.of(context)` and
+/// `DefaultTabController.of(context)` are not owned allocations and are never
+/// reported.
 ///
 /// **BAD:**
 /// ```dart
@@ -54,16 +65,6 @@ import 'package:mz_lints/src/utils/ignore_info.dart';
 /// }
 /// ```
 ///
-/// **OK (unused, no warning):**
-/// ```dart
-/// class _MyWidgetState extends State<MyWidget> {
-///   final _controller = TextEditingController(); // OK: unused
-///
-///   @override
-///   Widget build(BuildContext context) => const Text('Hello');
-/// }
-/// ```
-///
 /// See also:
 ///
 /// * [AddDisposeMethod], which generates a `dispose()` method for this rule.
@@ -83,8 +84,8 @@ class DisposeNotifier extends AnalysisRule {
     : super(
         name: 'dispose_notifier',
         description:
-            'ChangeNotifier subclasses created in StatefulWidget State '
-            'classes must be disposed to prevent memory leaks.',
+            'Disposable notifiers and controllers created in StatefulWidget '
+            'State classes must be disposed to prevent memory leaks.',
       );
 
   @override
@@ -96,7 +97,9 @@ class DisposeNotifier extends AnalysisRule {
     RuleContext context,
   ) {
     final visitor = _Visitor(this);
-    registry.addClassDeclaration(this, visitor);
+    registry
+      ..addClassDeclaration(this, visitor)
+      ..addMixinDeclaration(this, visitor);
   }
 }
 
@@ -107,192 +110,86 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitClassDeclaration(ClassDeclaration node) {
-    // Check if this class extends State<T>
-    if (!_isStateClass(node)) return;
+    if (!isStateClass(node)) return;
+    final classBody = node.body;
+    if (classBody is! BlockClassBody) return;
+    _analyzeStateDeclaration(
+      node,
+      classBody,
+      node.declaredFragment?.element,
+    );
+  }
 
-    // Get the compilation unit and ignore info
-    final unit = node.root as CompilationUnit;
+  @override
+  void visitMixinDeclaration(MixinDeclaration node) {
+    if (!isStateMixin(node)) return;
+    final classBody = node.body;
+    if (classBody is! BlockClassBody) return;
+    _analyzeStateDeclaration(
+      node,
+      classBody,
+      node.declaredFragment?.element,
+    );
+  }
+
+  void _analyzeStateDeclaration(
+    AstNode declaration,
+    BlockClassBody classBody,
+    InterfaceElement? enclosingElement,
+  ) {
+    final unit = declaration.root as CompilationUnit;
     final ignoreInfo = IgnoreInfo.fromUnit(unit);
     final ruleName = DisposeNotifier.code.lowerCaseName;
 
-    // Check if this rule is ignored for the entire file
     if (ignoreInfo.isIgnoredForFile(ruleName)) return;
 
-    final classBody = node.body;
-    if (classBody is! BlockClassBody) return;
+    final referencedNames = _getReferencedNames(classBody, enclosingElement);
+    final walk = ClassWalk.of(classBody);
 
-    // Find all notifier fields created in this class
-    final notifierFields = <FieldDeclaration, List<VariableDeclaration>>{};
-
-    for (final member in classBody.members) {
-      if (member is FieldDeclaration) {
-        final notifiers = <VariableDeclaration>[];
-        for (final variable in member.fields.variables) {
-          if (_isNotifierCreation(variable)) {
-            notifiers.add(variable);
-          }
-        }
-        if (notifiers.isNotEmpty) {
-          notifierFields[member] = notifiers;
-        }
-      }
-    }
-
-    if (notifierFields.isEmpty) return;
-
-    // Find the dispose method and check what's disposed
-    final disposedNames = _getDisposedNames(node);
-
-    // Find all referenced field names (excluding in dispose method)
-    final referencedNames = _getReferencedNames(node);
-
-    // Report any notifiers that are referenced but not disposed
-    for (final entry in notifierFields.entries) {
-      for (final variable in entry.value) {
-        final name = variable.name.lexeme;
-        // Only warn if the notifier is actually used somewhere
-        if (referencedNames.contains(name) && !disposedNames.contains(name)) {
-          // Check if this specific line is ignored
-          if (!ignoreInfo.isIgnoredAtNode(ruleName, variable, unit)) {
-            rule.reportAtNode(variable, arguments: [name]);
-          }
-        }
-      }
+    for (final MapEntry(key: name, value: made) in walk.madeFor.entries) {
+      final undisposed = made.where(
+        (m) => _needsDisposal(m.object) && !walk.isDisposed(m.object),
+      );
+      if (undisposed.isEmpty || !referencedNames.contains(name)) continue;
+      final declaration = walk.fields[name]!;
+      final isIgnored = [
+        declaration,
+        for (final object in undisposed) object.node,
+      ].any((n) => ignoreInfo.isIgnoredAtNode(ruleName, n, unit));
+      if (!isIgnored) rule.reportAtNode(declaration, arguments: [name]);
     }
   }
 
-  // Returns true if this class extends State<T>.
-  bool _isStateClass(ClassDeclaration node) {
-    final extendsClause = node.extendsClause;
-    final superclass = extendsClause?.superclass;
-    final element = superclass?.element;
-    // Check if it's State or extends State
-    return element != null && _extendsState(element);
+  bool _needsDisposal(TrackedObject object) {
+    final type = object.createdType;
+    return type != null && isDisposableNotifierType(type);
   }
 
-  // Recursively checks if the element extends Flutter's State class.
-  bool _extendsState(Element element) {
-    if (element is! InterfaceElement) return false;
-
-    // Check the class name and library
-    if (element.name == 'State') {
-      final library = element.library;
-      final libraryName = library.name;
-      if (libraryName != null && libraryName.startsWith('flutter.')) {
-        return true;
-      }
-      // Also check the library identifier
-      final libraryId = library.identifier;
-      if (libraryId.contains('flutter')) {
-        return true;
-      }
-    }
-
-    // Check superclass
-    final supertype = element.supertype;
-    if (supertype != null) {
-      final superElement = supertype.element;
-      if (_extendsState(superElement)) return true;
-    }
-
-    return false;
-  }
-
-  // Checks if the variable is initialized with a ChangeNotifier creation.
-  bool _isNotifierCreation(VariableDeclaration variable) {
-    final initializer = variable.initializer;
-    if (initializer == null) return false;
-
-    // Check for constructor invocation
-    DartType? type;
-    if (initializer is InstanceCreationExpression) {
-      type = initializer.staticType;
-    } else if (initializer is MethodInvocation) {
-      // Handle factory methods
-      type = initializer.staticType;
-    }
-    return type != null && _isChangeNotifierType(type);
-  }
-
-  // Checks if the type extends ChangeNotifier (covering Flutter controllers
-  // and notifiers such as TextEditingController and ValueNotifier).
-  bool _isChangeNotifierType(DartType type) {
-    if (type is! InterfaceType) return false;
-    return _extendsChangeNotifier(type.element);
-  }
-
-  // Recursively checks if the element extends ChangeNotifier.
-  bool _extendsChangeNotifier(InterfaceElement element) {
-    final name = element.name;
-
-    // Check if this is ChangeNotifier itself
-    if (name == 'ChangeNotifier') {
-      final library = element.library;
-      final libraryId = library.identifier;
-      if (libraryId.contains('flutter') || libraryId.contains('foundation')) {
-        return true;
-      }
-    }
-
-    // Check superclass
-    final supertype = element.supertype;
-    if (supertype != null) {
-      if (_extendsChangeNotifier(supertype.element)) return true;
-    }
-
-    // Check mixins (ChangeNotifier is often used as a mixin)
-    for (final mixin in element.mixins) {
-      if (_extendsChangeNotifier(mixin.element)) return true;
-    }
-
-    // Check interfaces
-    for (final interface in element.interfaces) {
-      if (_extendsChangeNotifier(interface.element)) return true;
-    }
-
-    return false;
-  }
-
-  // Returns names of notifiers disposed in the dispose method.
-  Set<String> _getDisposedNames(ClassDeclaration node) {
-    final disposed = <String>{};
-    if (node.body case final BlockClassBody classBody) {
-      for (final member in classBody.members) {
-        if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
-          final body = member.body;
-          if (body is BlockFunctionBody) {
-            body.block.accept(_DisposeVisitor(disposed));
-          }
-        }
-      }
-    }
-
-    return disposed;
-  }
-
-  // Returns names of fields referenced in methods (excluding dispose).
-  Set<String> _getReferencedNames(ClassDeclaration node) {
+  // Returns names of fields referenced in methods, constructors, or other
+  // field initializers (excluding dispose).
+  Set<String> _getReferencedNames(
+    BlockClassBody classBody,
+    InterfaceElement? enclosingElement,
+  ) {
     final referenced = <String>{};
-    final classBody = node.body;
-    if (classBody is! BlockClassBody) return referenced;
+    final visitor = _ReferenceVisitor(referenced, enclosingElement);
 
     for (final member in classBody.members) {
-      // Skip the dispose method - we handle that separately
       if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
         continue;
       }
 
-      // Check method bodies
-      if (member is MethodDeclaration) {
-        member.body.accept(_ReferenceVisitor(referenced));
-      }
-
-      // Check constructor initializers
-      if (member is ConstructorDeclaration) {
-        for (final initializer in member.initializers) {
-          initializer.accept(_ReferenceVisitor(referenced));
+      if (member is FieldDeclaration) {
+        for (final variable in member.fields.variables) {
+          variable.initializer?.accept(visitor);
         }
-        member.body.accept(_ReferenceVisitor(referenced));
+      } else if (member is MethodDeclaration) {
+        member.body.accept(visitor);
+      } else if (member is ConstructorDeclaration) {
+        for (final initializer in member.initializers) {
+          initializer.accept(visitor);
+        }
+        member.body.accept(visitor);
       }
     }
 
@@ -300,37 +197,47 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 }
 
-// Visitor that finds dispose() calls in a method body.
-class _DisposeVisitor extends RecursiveAstVisitor<void> {
-  final Set<String> disposedNames;
-
-  _DisposeVisitor(this.disposedNames);
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (node.methodName.name == 'dispose') {
-      final target = node.target;
-      if (target is SimpleIdentifier) {
-        disposedNames.add(target.name);
-      } else if (target is PrefixedIdentifier) {
-        disposedNames.add(target.identifier.name);
-      } else if (target is PropertyAccess) {
-        // Handle this._controller.dispose()
-        disposedNames.add(target.propertyName.name);
-      }
-    }
-    super.visitMethodInvocation(node);
-  }
-}
-
-// Visitor that finds identifier references in a method body.
+// Visitor that finds identifier references belonging to the enclosing class.
 class _ReferenceVisitor extends RecursiveAstVisitor<void> {
   final Set<String> referencedNames;
+  final InterfaceElement? enclosingElement;
 
-  _ReferenceVisitor(this.referencedNames);
+  _ReferenceVisitor(this.referencedNames, this.enclosingElement);
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.inDeclarationContext()) return;
+    final parent = node.parent;
+    // Skip property access on non-`this` receivers (e.g. other.controller).
+    if (parent is PrefixedIdentifier && identical(parent.identifier, node)) {
+      return;
+    }
+    if (parent is PropertyAccess &&
+        identical(parent.propertyName, node) &&
+        parent.realTarget is! ThisExpression) {
+      return;
+    }
+    // Skip method names called on other receivers (e.g. other.controller()).
+    if (parent is MethodInvocation &&
+        identical(parent.methodName, node) &&
+        parent.realTarget != null &&
+        parent.realTarget is! ThisExpression) {
+      return;
+    }
+
+    final element = node.element;
+    if (element != null && enclosingElement != null) {
+      if (element is LocalVariableElement ||
+          element is FormalParameterElement ||
+          element is TopLevelVariableElement) {
+        return;
+      }
+      final owner = element.enclosingElement;
+      if (owner is InterfaceElement && owner != enclosingElement) {
+        return;
+      }
+    }
+
     referencedNames.add(node.name);
     super.visitSimpleIdentifier(node);
   }

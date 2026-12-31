@@ -476,11 +476,11 @@ void main() {
       'P0 #1: _QueuedEvent._fromRunningFast throwing at all 4 promotion sites '
       'never deadlocks pump or leaks unhandled async rejections',
       () async {
-        // Site 1: _handleFastSyncThrowNoDone (no onDone, sync throw + retry)
-        // Site 1b: _runFastLoggedNoDone -> _handleFastSyncThrowNoDone
-        // Site 2: _promoteFastAsyncNoDone (no onDone, async return)
-        // Site 3: _addFastEvent sync throw + retry (with onDone)
-        // Site 4: _addFastEvent async return (with onDone)
+        // Site 1: _handleFastSyncThrow (no onDone, sync throw + retry)
+        // Site 1b: _runFastLoggedNoDone -> _handleFastSyncThrow
+        // Site 2: _promoteFastAsync (no onDone, async return)
+        // Site 3: _handleFastSyncThrow (with onDone, sync throw + retry)
+        // Site 4: _promoteFastAsync (with onDone, async return)
         for (final site in [
           'syncNoDone',
           'syncLoggedNoDone',
@@ -508,24 +508,23 @@ void main() {
               //   read is _isFastCancelled after retryPolicy (1), then
               //   _fromRunningFast -> attach (2).
               // - syncLoggedNoDone: retryPolicy arms counting; reads are
-              //   _isFastCancelled after retryPolicy (1), observeEvent in
-              //   _materializeFastToTracked (2), _isFastCancelled after
-              //   materialize (3), _isFastCancelled in
-              //   _handleFastSyncThrowNoDone (4), then _fromRunningFast ->
+              //   _isFastCancelled after retryPolicy (1), isCancelled (2) and
+              //   observeEvent (3) in _materializeFastToTracked,
+              //   _isFastCancelled after it (4), then _fromRunningFast ->
               //   attach (5).
               // For async return:
               // - asyncNoDone (with timeout so inline fast async is skipped):
               //   buildAction arms counting; reads are _isFastCancelled at
               //   entry (1), _isFastCancelled before _fromRunningFast (2), then
               //   _fromRunningFast -> attach (3).
-              // - asyncWithDone: buildAction arms counting; reads are
-              //   _isFastCancelled (1), then _fromRunningFast -> attach (2).
+              // - asyncWithDone: the same reads, as onDone skips the inline
+              //   fast async.
               throwOnArmedRead: switch (site) {
                 'syncNoDone' => 2,
                 'syncLoggedNoDone' => 5,
                 'asyncNoDone' => 3,
                 'syncWithDone' => 2,
-                'asyncWithDone' => 2,
+                'asyncWithDone' => 3,
                 _ => throw AssertionError(site),
               },
               timeoutDuration: site == 'asyncNoDone'
@@ -1692,7 +1691,7 @@ void main() {
     );
 
     test(
-      'Pass 11 P0-2: _promoteFastAsyncNoDone ignores distinct '
+      'Pass 11 P0-2: _promoteFastAsync ignores distinct '
       'precomputedSettlement when isCancelled or _QueuedEvent._fromRunningFast '
       'throws',
       () async {
@@ -2572,13 +2571,15 @@ void main() {
           );
         }
 
-        // 4. First error wins when EventLogger rendering throws synchronously
-        // before onDone, and onDone still executes.
+        // 4. First error wins when the logger throws synchronously before
+        // onDone, and onDone still executes. A result whose toString throws is
+        // no such error.
         for (final fastConfig in [true, false]) {
-          final out = _CaptureGroupOutput();
+          final logBoom = StateError('log-boom-$fastConfig');
           final log = EventLogger<void>(
-            output: out,
+            output: _RejectingOutput(),
             filter: fastConfig ? null : (_, _) => false,
+            onError: (_, _) => throw logBoom,
           );
           final mgr = EventManager<void>(logger: log);
           addTearDown(() async {
@@ -2586,7 +2587,6 @@ void main() {
             log.dispose();
           });
 
-          final logBoom = StateError('log-toString-boom-$fastConfig');
           final doneBoom = StateError('done-listener-boom-$fastConfig');
           var onDoneCalls = 0;
           final event = _Pass15BuildActionEvent(
@@ -2597,7 +2597,7 @@ void main() {
                   throw doneBoom;
                 },
               );
-              return _Pass15ThrowingToString(logBoom);
+              return _Pass15ThrowingToString(StateError('no text'));
             },
           );
 
@@ -4071,6 +4071,14 @@ class _ReentrantOnDoneSelfEvent extends BaseEvent<void> {
   }
 }
 
+class _RejectingOutput extends LogOutput {
+  @override
+  void writeEntry(LogEntry entry) => throw StateError('rejected');
+
+  @override
+  Future<void> flush() async {}
+}
+
 class _CaptureGroupOutput extends LogOutput {
   final groups = <(LogGroup, List<LogEntry>)>[];
 
@@ -4264,9 +4272,6 @@ class _Pass11Admission extends EventAdmission<Object, Object, Object> {
 
   @override
   void insertIntoQueue(Object manager) {}
-
-  @override
-  void validateBeforeStart(Object manager) {}
 
   @override
   void recordCompletion(Object manager) {}

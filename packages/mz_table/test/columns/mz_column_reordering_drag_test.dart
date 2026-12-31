@@ -446,8 +446,10 @@ void main() {
     // header cell's moves).
     List<String> moves(WidgetTester tester, String label) => [
       for (final id
-          in tester
-                  .getSemantics(find.text(label))
+          in find.semantics
+                  .byLabel(label)
+                  .evaluate()
+                  .single
                   .getSemanticsData()
                   .customSemanticsActionIds ??
               const <int>[])
@@ -479,7 +481,7 @@ void main() {
         _column('b'),
         _column('c', pin: MzColumnPin.leading),
       ]);
-      final node = tester.getSemantics(find.text('Ha'));
+      final node = find.semantics.byLabel('Ha').evaluate().single;
       final left = node.getSemanticsData().customSemanticsActionIds!.firstWhere(
         (id) => CustomSemanticsAction.getAction(id)?.label == 'Move left',
       );
@@ -557,10 +559,10 @@ void main() {
 
 // Ported from the "handles disposed mid-gesture" group of
 // test/legacy/columns/mz_column_values_handles_test.dart: a drag whose
-// header cell goes (its column gone) ends with its pointer, reported, not
-// while the tree is locked; a table that goes reports nothing more, as a
-// Draggable unmounted calls no onDragEnd (legacy's handles outlived their
-// table). The resize case is in mz_column_resizing_drag_test.dart.
+// header cell or whose table goes is reported as cancelled, as a Draggable
+// tells onDraggableCanceled of an unmounted one: once the frame is over, not
+// while the tree is locked. The resize case is in
+// mz_column_resizing_drag_test.dart.
 void _goneMidGesture() {
   for (final how in ['its column', 'the table']) {
     testWidgets('a move whose header cell goes mid-drag ($how)', (
@@ -606,16 +608,16 @@ void _goneMidGesture() {
       await tester.pump();
       // OverlayEntry.remove() during build/dispose completes on the next frame.
       await tester.pump();
-      // Nothing is reported as the tree builds; both unmounting the table and
-      // removing the dragged column cancel the drag and remove overlay
-      // feedback before pointer-up.
-      expect(events.last, isA<MzColumnReorderUpdate>());
+      // Both unmounting the table and removing the dragged column cancel the
+      // drag and remove overlay feedback before pointer-up.
       expect(find.byType(MzHeaderDragFeedback), findsNothing);
       await g.up();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(events.last, isA<MzColumnReorderUpdate>());
-      expect(events.whereType<MzColumnReorderEnd>(), isEmpty);
+      final end = events.whereType<MzColumnReorderEnd>().single;
+      expect(end.cancelled, isTrue);
+      expect((end.from, end.to), (0, 0));
+      expect(end.applyTo(columns), columns);
       expect(find.byType(MzHeaderDragFeedback), findsNothing);
     });
   }
@@ -819,7 +821,7 @@ void _goneMidGesture() {
       await g1.up();
       await tester.pumpAndSettle();
 
-      // 2. Disabling columnReordering mid-drag cancels without reporting End.
+      // 2. Disabling columnReordering mid-drag cancels, reported.
       events.clear();
       final g2 = await tester.startGesture(
         cellRect(tester, headerRow(), 'a')!.center,
@@ -831,7 +833,7 @@ void _goneMidGesture() {
       await tester.pump();
       await g2.up();
       await tester.pumpAndSettle();
-      expect(events.whereType<MzColumnReorderEnd>(), isEmpty);
+      expect(events.whereType<MzColumnReorderEnd>().single.cancelled, isTrue);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1235,7 +1237,10 @@ void _goneMidGesture() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(events.whereType<MzColumnReorderEnd>(), isEmpty);
+      final gone = events.whereType<MzColumnReorderEnd>().single;
+      expect(gone.cancelled, isTrue);
+      expect((gone.from, gone.to), (1, 1));
+      events.clear();
 
       // Subsequent drag on remaining column works normally.
       final g2 = await tester.startGesture(
@@ -1248,6 +1253,267 @@ void _goneMidGesture() {
       await tester.pumpAndSettle();
       expect(events.whereType<MzColumnReorderEnd>(), hasLength(1));
       expect(events.whereType<MzColumnReorderEnd>().single.from, isNot(-1));
+    },
+  );
+
+  testWidgets(
+    'ghost-mode column drag on widget cells retains and releases OpacityLayer '
+    'without leaking engine layer handles',
+    (tester) async {
+      var mode = MzDragSourceMode.ghost;
+      late StateSetter rebuild;
+      await pumpApp(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return MzTable.builder(
+              rowCount: 4,
+              rowKey: (i) => i,
+              itemExtent: 40,
+              columns: [
+                MzColumn(
+                  id: 'a',
+                  title: 'A',
+                  width: const MzColumnWidth.fixed(100),
+                  cellBuilder: (_, cell) => Text('A${cell.row}'),
+                ),
+                MzColumn(
+                  id: 'b',
+                  title: 'B',
+                  width: const MzColumnWidth.fixed(100),
+                  cellBuilder: (_, cell) => Text('B${cell.row}'),
+                ),
+                MzColumn(
+                  id: 'c',
+                  title: 'C',
+                  width: const MzColumnWidth.fixed(100),
+                  cellBuilder: (_, cell) => Text('C${cell.row}'),
+                ),
+              ],
+              columnReordering: MzColumnReordering(
+                sourceMode: mode,
+                onReorder: (_) {},
+              ),
+            );
+          },
+        ),
+        size: const Size(360, 240),
+      );
+
+      final gesture = await tester.startGesture(
+        cellRect(tester, headerRow(), 'a')!.center,
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      // Move several frames while ghost OpacityLayer is pushed and reused.
+      for (var step = 0; step < 4; step++) {
+        await gesture.moveBy(const Offset(35, 0));
+        await tester.pump();
+      }
+      // Switch to hidden (releases OpacityLayer) and back to ghost.
+      rebuild(() => mode = MzDragSourceMode.hidden);
+      await tester.pump();
+      rebuild(() => mode = MzDragSourceMode.ghost);
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'unmounting MzTable while dragging header over sibling MzTableGroupPanel '
+    'cancels post-frame without widget-tree-locked setState error',
+    (tester) async {
+      for (final reorderEnabled in [true, false]) {
+        final grouped = <List<Object>>[];
+        final events = <MzColumnReorderEvent>[];
+        final cols = [_column('a', width: 120), _column('b', width: 120)];
+        final grouping = MzTableGrouping(
+          onGroupingChanged: (c) => grouped.add(c.columnIds),
+        );
+        var showTable = true;
+        late StateSetter rebuild;
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return Column(
+                children: [
+                  MzTableGroupPanel(columns: cols, grouping: grouping),
+                  Expanded(
+                    child: showTable
+                        ? MzTable.builder(
+                            rowCount: 2,
+                            columns: cols,
+                            grouping: grouping,
+                            columnReordering: reorderEnabled
+                                ? MzColumnReordering(onReorder: events.add)
+                                : null,
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+
+        final g = await tester.startGesture(
+          cellRect(tester, headerRow(), 'a')!.center,
+          kind: PointerDeviceKind.mouse,
+        );
+        await g.moveTo(tester.getCenter(find.byType(MzTableGroupPanel)));
+        await tester.pump();
+        expect(
+          find.byType(
+            reorderEnabled ? MzHeaderDragFeedback : MzGroupChip,
+          ),
+          findsOneWidget,
+        );
+
+        // Unmount MzTable while its drag avatar is entered in the sibling
+        // MzTableGroupPanel's DragTarget (dispose() runs in finalizeTree).
+        rebuild(() => showTable = false);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Post-frame Drag.cancel() clears the drag avatar and leaves the
+        // sibling DragTarget cleanly on the next frame.
+        await tester.pump();
+        expect(find.byType(MzHeaderDragFeedback), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        await g.moveBy(const Offset(5, 0));
+        await g.up();
+        await tester.pumpAndSettle();
+        expect(grouped, isEmpty);
+        if (reorderEnabled) {
+          expect(events.whereType<MzColumnReorderEnd>().single.cancelled, true);
+        }
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'hiding/removing dragged column, collapsing its group, or clearing '
+    'columnReordering while hovering sibling MzTableGroupPanel cancels '
+    'post-frame without setState-during-build error',
+    (tester) async {
+      for (final trigger in const ['remove', 'hide', 'collapse', 'disable']) {
+        final grouped = <List<Object>>[];
+        final events = <MzColumnReorderEvent>[];
+        final grouping = MzTableGrouping(
+          onGroupingChanged: (c) => grouped.add(c.columnIds),
+        );
+        var showTarget = true;
+        var hideTarget = false;
+        var groupExpanded = true;
+        var reorderOn = true;
+        late StateSetter rebuild;
+
+        List<MzColumnNode> buildCols() => [
+          MzColumnGroup(
+            id: 'grp',
+            label: 'Group',
+            collapsible: true,
+            expanded: groupExpanded,
+            children: [
+              MzColumn(
+                id: 'sum',
+                title: 'Sum',
+                groupShow: MzColumnGroupShow.closed,
+                width: const MzColumnWidth.fixed(100),
+                text: (i) => 's$i',
+              ),
+              if (showTarget)
+                MzColumn(
+                  id: 'a',
+                  title: 'Ha',
+                  hidden: hideTarget,
+                  groupShow: MzColumnGroupShow.open,
+                  width: const MzColumnWidth.fixed(120),
+                  text: (i) => 'a$i',
+                ),
+            ],
+          ),
+          _column('b', width: 120),
+        ];
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              final cols = buildCols();
+              return Column(
+                children: [
+                  MzTableGroupPanel(columns: cols, grouping: grouping),
+                  Expanded(
+                    child: MzTable.builder(
+                      rowCount: 2,
+                      columns: cols,
+                      grouping: grouping,
+                      columnReordering: reorderOn
+                          ? MzColumnReordering(onReorder: events.add)
+                          : null,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+
+        final g = await tester.startGesture(
+          cellRect(tester, headerRow(), 'a')!.center,
+          kind: PointerDeviceKind.mouse,
+        );
+        await g.moveTo(tester.getCenter(find.byType(MzTableGroupPanel)));
+        await tester.pump();
+        expect(find.byType(MzHeaderDragFeedback), findsOneWidget);
+
+        // Mutate the table during build (didUpdateWidget -> reconcileMove ->
+        // cancelMove -> _dropMove) while hovering over sibling DragTarget.
+        rebuild(() {
+          switch (trigger) {
+            case 'remove':
+              showTarget = false;
+            case 'hide':
+              hideTarget = true;
+            case 'collapse':
+              groupExpanded = false;
+            case 'disable':
+              reorderOn = false;
+          }
+        });
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'trigger=$trigger');
+
+        await tester.pump();
+        expect(
+          find.byType(MzHeaderDragFeedback),
+          findsNothing,
+          reason: 'trigger=$trigger',
+        );
+
+        await g.moveBy(const Offset(5, 0));
+        await g.up();
+        await tester.pumpAndSettle();
+        expect(grouped, isEmpty, reason: 'trigger=$trigger');
+        expect(
+          events.whereType<MzColumnReorderEnd>().single.cancelled,
+          isTrue,
+          reason: 'trigger=$trigger',
+        );
+        expect(tester.takeException(), isNull, reason: 'trigger=$trigger');
+      }
     },
   );
 }

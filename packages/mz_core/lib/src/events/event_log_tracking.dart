@@ -234,7 +234,7 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
       return null;
     }
     if (subscription.group case final group?) {
-      final active = hasActiveLogGroup(group.id);
+      final active = hasOpenLogGroup(group.id);
       if (!_ownsRendering(event, subscription)) return null;
       if (active) return group;
     }
@@ -264,17 +264,20 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
   static int _groupCounter = 0;
 
   /// Completes only the group owned by this admission.
+  ///
+  /// Returns what [endLogGroup] returns, and `false` when the group is not
+  /// active.
   @protected
-  void completeTrackedEventGroup(E event, LogGroup group) {
+  bool completeTrackedEventGroup(E event, LogGroup group) {
     final subscription = _lookupSubscription(event);
     if (subscription == null ||
         !_ownsRendering(event, subscription) ||
         !identical(subscription.group, group)) {
-      return;
+      return false;
     }
     subscription.group = null;
     try {
-      if (hasActiveLogGroup(group.id)) completeGroup(group.id);
+      return hasOpenLogGroup(group.id) && endLogGroup(group);
     } finally {
       discardLogGroup(group.id);
     }
@@ -362,13 +365,23 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
     }
     _fastActiveEvent = event;
     _history.addLast(_fastSlot);
-    if (maxHistorySize case final limit?) {
-      while (_history.length > limit) {
-        final oldest = _history.removeFirst();
-        if (oldest is _EventLogSubscription<E>) {
-          _release(oldest.event, oldest);
+    try {
+      if (maxHistorySize case final limit?) {
+        while (_history.length > limit) {
+          final oldest = _history.removeFirst();
+          if (oldest is _EventLogSubscription<E>) {
+            _release(oldest.event, oldest);
+          } else if (identical(oldest, _fastSlot)) {
+            _fastActiveEvent = null;
+          }
         }
       }
+    } on Object {
+      if (identical(_fastActiveEvent, event)) {
+        _fastActiveEvent = null;
+        _history.removeWhere((item) => identical(item, _fastSlot));
+      }
+      rethrow;
     }
     return ++_fastActiveGeneration;
   }
@@ -379,7 +392,7 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
       return null;
     }
     if (subscription.group case final group?) {
-      final active = hasActiveLogGroup(group.id);
+      final active = hasOpenLogGroup(group.id);
       if (!_ownsRendering(event, subscription)) return null;
       if (active) return group;
     }

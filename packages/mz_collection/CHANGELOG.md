@@ -5,6 +5,365 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.2.0
+
+### Breaking changes
+
+**Reading a collection**
+
+- `CollectionController.visibleItems` is an `Iterable`, as `items` is, and
+  neither copies the items any more. Use `visibleItems.toList()` to read by
+  index, or to change the collection while going through them.
+- `items`, `visibleItems`, projections, totals and searches
+  (`CellSearch.collection`) follow one order, the one on screen: child sections
+  before the items of a section itself, and a parent of a tree right before its
+  descendants. `items.first` and `items.last` are the first and last row also in
+  item trees and next to items without a group.
+- The numbers of `sourceRankOf` tell the order only; they are no longer
+  consecutive.
+
+**Open and closed groups**
+
+- `CollectionController` keeps what was opened and closed for groups and tree
+  branches that are shown, hidden by a filter or not loaded yet, so the order of
+  loading, sorting, filtering and rebuilding no longer matters.
+  - Group ids name their grouping option: `status:open/priority:high` instead of
+    `open/high`. Build them with `CollectionController.groupIdFor(['open',
+    'high'])` and read their keys with `CollectionController.groupKeysOf(id)`.
+    Saved states with the old ids are still read. A loader of one group's items
+    gets the same ids: send `groupKeysOf(id)` to a server, not the id.
+  - `setAllExpanded` and `collapseToLevel` also hold for groups that load later.
+  - A branch closed while a filter opens the branches of its matches stays
+    closed when the filter ends.
+  - `setExpanded` throws an `ArgumentError` for an id that cannot name anything
+    in the collection.
+  - `CollapseSnapshot.hasExpandedIds` is removed. A captured snapshot has a
+    version and records decisions, not a list of closed nodes.
+- `isExpanded` and `isBranchExpanded` answer for a group or branch that a filter
+  hides, and for an item without children, what it is once they show: `true` in
+  a collection that starts open. They said `false`.
+
+**Selection**
+
+- `CollectionController.selectAll` selects the items held now, not the ones that
+  load later. For every row of the query, loaded or not, call
+  `SelectionManager.selectAllExcept`; only that makes a scope `isInverted`, and
+  it ends when a remote filter asks for other rows. To take a view of a large
+  selection without a key per row, ask `CollectionController.keysLeftOut`.
+- `CollectionController.clear` drops the ticks of its own items only. Other
+  collections and scopes of a shared `SelectionManager` keep theirs. To empty
+  the whole selection, call `selection.clearAll()` as well.
+- A key goes with its item. Deleting items, also by a key that is not loaded,
+  takes them out of the selection, and so does a refresh that no longer has
+  them. A key left out of every row of the query stays left out through a
+  refresh or `restoreState`.
+
+**Filters, sorts and groups**
+
+- `setAll`, `addAll`, `removeAll` and `replaceAll` of a `Filter` take values of
+  the filter's type, so a wrong one is an error of the compiler. They are
+  extension methods (`FilterValues`).
+- `Filter.test`, `valueFromJson` and `onChanged` are getters, no longer fields.
+  `Filter.adoptClosuresOf` takes those of another filter and keeps the values.
+- A `Filter` whose values are not text, numbers, booleans or dates needs the new
+  `valueFromJson` to restore them from a saved snapshot. Such values, for
+  example enums, used to disappear silently after an app restart; restoring them
+  without it now throws a `StateError`, after everything else of the snapshot is
+  restored.
+- `label` of a `SortOption`, `SortValue`, `GroupOption` and `Filter` is never
+  null. It is the `id` when none was given, also after `copyWith(label: null)`.
+- `copyWith` of `PageError`, `SortOption` (and its subclasses, including
+  `ComparatorSortOption.secondaryComparator`), `Filter`, `CollectionSnapshot`,
+  `NodeLink` and `Node` clears a nullable field when passed an explicit `null`
+  (`pageError.copyWith(onRetry: null)`), keeps it when omitted, and throws a
+  `TypeError` for a value of the wrong type. `PageRequest` and `EdgeState` keep
+  their explicit `clear*` flags.
+- A state in a URL (`toQueryString`) survives a router that takes the query
+  apart and writes it again. A comma or backslash inside an id or a value has a
+  backslash before it (`%5C%2C`). Addresses of 0.1 are read as before, but for a
+  single id with a comma in it (`selected=a%2Cb` names two ids now), two
+  backslashes in a row (they are one now) and the text `\0` (it is `null` now).
+- Declared sections stand first on a level without a group sort, in the order
+  they were declared in, whatever they hold. The empty ones stood after the
+  others, so a section moved with its first and last item. Give the group a
+  `sortOption` for another order.
+- A declared section belongs to the options that group when it is declared:
+  sections of the statuses are not there while the teams group, and are again
+  once the statuses do. They stood among the teams.
+- `GroupInfo.totalCount` is the declared number of items of a section until its
+  last page has come (`declareSection(values, totalCount: 57)`), and the items
+  that are there from then on. `group.node.flattenedLength` is the number of
+  loaded ones. Nothing changes without a declared number.
+
+- Equal numbers have one group key: rows with `1` and `1.0` from JSON are in one
+  section, and `declareSection([1])` is the section of both. The key of a whole
+  double is `1` on every platform, as it was in JavaScript, and no longer `1.0`.
+  State that you saved with such a key needs the new one, or a `keyBuilder` that
+  gives the former.
+
+**Search**
+
+- `CellSearch` matches every pattern without backtracking. It finds what Dart's
+  `RegExp` finds, and no pattern freezes the app any more: nested repeats such
+  as `(\d{1,3}\.){3}\d{1,3}` work again, and `^(a|aa)+$` is done at once. A
+  group with flags, `(?i:a)`, also finds what `RegExp` misses. Named groups,
+  `(?=a)`, `(?!a)`, `(?<=a)` and `(?<!a)` work as before. Two kinds of patterns
+  are refused now, with a `patternError` that says what to change:
+  - those that refer back to the text of a group: `(\w+) \1`, `(?<n>a)\k<n>`;
+  - those whose counted repeats have more than 10,485 steps when they are
+    written out, such as `\w{1,5000}`. Use a lower count, or none: `\w+`.
+
+**Pages, filling and export**
+
+- Removed `Paginator.ignoreError`. A failed page is in the state of its edge
+  (`EdgeState`), and `PageError.onRetry` loads it again.
+- The pages below a group or an item of a tree are those of
+  `PaginationEdge.node(id)`. An item called `trailing` no longer shares them
+  with the end of the list. For any other id nothing changes.
+- `fillSeries<T>` continues the values of any type and returns the same type:
+  numbers step in decimals (`[0.1, 0.2]` -> `[0.3]`), dates keep their time of
+  day and UTC and step across daylight saving changes. A date of a class of your
+  own is continued with its own `add`, and repeats where that gives another
+  class. Texts continue as before.
+- Removed `rowsPerSlice` from `ExportGrid.toXlsxAsync`. It works in slices of a
+  few milliseconds and no longer blocks at the end.
+
+### Added
+
+**Settings and queries**
+
+- `CollectionController.reevaluate()`: filters, sorts and groups all items again
+  and reads the parents of a tree again, for a query whose closures answer
+  differently now. Filter values, the selection and what is expanded stay.
+- The settings of a `CollectionController` can change while it lives.
+  `defaultPageSize`, `dataLoader`, `sliceThreshold`, `sliceBudget`, `yieldSlice`
+  and `revisionOf` can be set, and `setTree` nests the items or lets them lie
+  flat. Running loads, undo steps and changes that are being saved go on.
+- `CollectionController.collapseToLevel`, `setBranchExpanded` and
+  `isBranchExpanded` (an item of a grouped tree, whatever its key looks like),
+  and `initialExpandDepth`: how many levels of tree branches start open, which
+  can change later without a new collection.
+- `CollectionSnapshot.withChanges(from:, to:)`: a snapshot with what changed
+  between two others. So a stored state that arrives late does not undo what the
+  user did meanwhile.
+
+**Items that come, go and change**
+
+- `CollectionController.declareSections` declares several sections with one
+  rebuild, also in place of the ones before (`replace: true`).
+- `CollectionController.flatten`, which unpacks items that hold others whichever
+  way they come in: a call, a page or a stream. It returns the items with their
+  parents (`CollectionFlatItems`), so an item moves when only its parent
+  changed.
+- `CollectionController.rekey`: an item goes on under another key, such as a new
+  one that the server gave its key. Its place, selection, open branches, edits
+  and undo steps go with it. `addKeyListener` tells who else holds keys, and
+  `CollectionProjection.rekeyedSlotId` and `FieldChange.withKey` help them.
+- `CollectionController.overlay`: a `CollectionOverlay` changes the items that a
+  page, a stream, a refresh or the application brings before they are stored, so
+  that they do not take an edit off the screen that is not saved yet.
+  `CollectionOverlay.removed` is called once a removal went through, and not at
+  all when a callback of the app stops it, so the values laid over the items
+  stay.
+- `CollectionController.onReplacing`, called before a list, a page, a refresh or
+  a snapshot replaces all items, so that its owner can change how they are read,
+  and `afterBatch`, which calls back once no batch is in progress and the
+  listeners know the rows.
+- `CollectionController.replaceAll(items, keepSelection: true)`, for items that
+  answer another query than the ones before: selected items missing from them
+  stay selected.
+- `CollectionItemInserted.entry` and `CollectionItemUpdated.replacement` are
+  public: the item a change is about, also when later changes moved it.
+- `CollectionProjection.hiddenItems`: the items that closed sections and tree
+  branches between two positions hide.
+
+**Selection, edits and export**
+
+- `SelectionManager.select(key, item: ...)`: a key selected together with its
+  item stays selected whatever happens to the rows, until it is unticked,
+  cleared or passed to `removeKeys`, and `itemOf` gives the item back.
+  `clearAll(keepGiven: true)` clears all but those.
+- `CollectionEdits.setFields`, which writes several cells as one step, with the
+  types `ItemField` and `FieldChange`. `CollectionEdits(write: ...)` hands the
+  values of every edit, undo and redo to the application, which can save them.
+  It tells with `settle` which ones were stored or given up for newer ones, and
+  with `forget` which ones the server refused: a refused edit is no step.
+  `settle(isOpen: true)` says that one that was given up can still be answered.
+  An undo puts back what each cell showed before the edit, whatever the server
+  made of that edit and whoever has changed the cell since. Edits of rows that
+  are not in the list now, as after a change of the page, can be undone once
+  their rows are back.
+- `ItemField.areSame`, which says whether an edit from one value to the other
+  changes a field.
+- `ExportGrid.toMaps({bool useDisplayText = false})` and
+  `ExportGrid.toJson({bool pretty = false, String indent = '  ', bool
+  useDisplayText = false})`, which name missing and repeated headers apart,
+  write a `DateTime` in ISO 8601, and write what JSON cannot hold as its display
+  text.
+
+### Changed
+
+**Speed**
+
+- Adding, inserting, removing, moving and updating items change the structure in
+  place in every collection: also several items at once in groups, item trees
+  and filtered trees, and items with several group values. These used to rebuild
+  it and read every item. Up to 16 items that move are reported one by one,
+  first those that leave, then those that come, then the sections that move;
+  more are one `CollectionRebuilt`.
+- A grouped tree lays out only the sections that a change touches, and items are
+  added to a tree or between two others without reading the rest.
+- A snapshot of a stream in another order moves the rows that are elsewhere in
+  one edit. One that moved some thousands of 100,000 rows blocked the app for up
+  to two seconds.
+- Opening or closing everything reads the rows once: a grouped tree of 100,000
+  rows opens in 10 ms, before in 64. It keeps the totals instead of adding them
+  up again.
+- `CollectionController.flushUpdates` applies all queued updates as one edit:
+  1,000 of 100,000 sorted rows took 390 ms, now 9. When a callback throws on one of
+  them, none is applied. Those ahead of it used to stay.
+- The totals of groups that share items follow each edit, instead of asking for
+  the key of every item again.
+- `Node.findNode`, `isExpanded`, `mayHaveChildren`, `setExpanded` and
+  `treeSelectionStateOf` find a node without a walk through the tree.
+- Finding many rows by key after a sort, and adding thousands of items at one
+  place, no longer reads the rows around them for each one.
+- A search for a pattern that can begin with anything (`.{0,100}a`) takes a
+  twentieth of the time.
+
+**When something of the application throws**
+
+- An edit changes nothing when a filter, a sort, a group value or a group sort
+  throws on an item. `upsertAll` and `applyDiff` used to keep the first half,
+  and a group sort that threw left the collection damaged.
+- After a query or a setting that throws on an item, the next edit builds the
+  structure anew. The item can be removed, and the query then holds.
+- An aggregate that throws on an item throws when it is read. It used to keep
+  the listeners of a `CollectionProjection` from hearing of the edit, and its
+  totals stayed wrong.
+- A listener that throws no longer keeps the others from hearing of a change.
+  Its error goes to the zone.
+
+**Undo**
+
+- An edit that a listener makes of another one belongs to the same undo step,
+  and so does what a callback or listener of an undo edits. An undo asked for in
+  a transaction or a listener follows it. Later undos and reverts ended with
+  other values.
+- An undo, redo or revert of `CollectionEdits` is done when the call returns, so
+  an edit made right after it can no longer fall into the middle and get lost.
+  `revert` notifies the controller once, and restores the accepted rows, their
+  order and their values exactly, also after more steps than the history keeps.
+- A transaction of `CollectionEdits` whose callback throws during an undo, redo
+  or revert is put back as it was, so it can be tried again as a whole. It used
+  to stay half undone, and `revert` could then leave it so and report no
+  changes. Where that fails too, it becomes two steps: the part done and the
+  part undone.
+- The same value entered twice in a cell is one step to undo, and no undo is
+  offered that changes nothing after a value was stored late.
+- When what a `revert` of `CollectionEdits` wrote is refused, the edits it took
+  back are steps again. An undo and a redo that are both refused leave a step of
+  several fields whole.
+- Indexed `CollectionEdits`'s undo history by cell and gated idle-step eviction
+  scans so refused `revert()` / `forget()` scales in O(N) (under 15 ms at 3,000
+  steps, down from ~1,188 ms) while keeping simple undo semantics: each field's
+  own edits stay ordered, cross-field/cross-row refused reverts restore in
+  refusal arrival order (merging consecutive cells from the same multi-cell
+  step), and a field already holding its accepted value during `revert()` sends
+  no revert write (refusing an unsettled edit back to that accepted value does
+  not restore earlier steps cleared by `revert()`).
+- Preserved the unwrap chain of timed-out saves in `CollectionEdits` so a
+  timed-out save stored late no longer causes `undo()` to skip the intermediate
+  value.
+
+### Fixed
+
+**Order, groups and trees**
+
+- `LinkManager` now indexes `LinkDirection.incoming` links consistently with
+  `NodeLink.canTraverseFrom` (and uses an O(V + E) `Queue` with parent-map
+  path reconstruction in BFS traversal).
+- `CollectionProjection` incremental patches now look up section/tree runs via
+  O(1) run indices (`_nodeRuns`/`_treeRuns`), `StructurePatcher` caches
+  per-parent child order when sorting joined sections, `HighlightRules` falls
+  back to lazy rebuild on large update batches or pure move pairs, and
+  `CollectionPager` disposes idle child adapters on reset, replacement, or
+  removed nodes.
+- `Node` uses `_positions` for O(1) index/remove/replace lookups, avoids copying
+  child keys in `childIndex`, and notifies only ancestors whose collapse state
+  changed in `expandToThis`; `SortManager.sortSliced` starts from 16-element
+  insertion runs, `bindStream(diff: true)` skips rank/LIS allocations when order
+  is unchanged, `CellSearch` uses native `String.indexOf` when case folding is
+  off, and `ExportGrid` streams CSV/TSV/HTML and precomputes XLSX column labels.
+- `CollectionController.bindStream` with `diff: true` follows the order of each
+  snapshot, also when only the order changed.
+- `CollectionController.restoreState` holds what it restores of open and closed
+  groups and branches until their items arrive.
+- The order of groups after an item moved or named its groups in another order,
+  and an outer group that stayed in its old place when its first item left it
+  under a sort of the items.
+- `sectionOf`, `sectionIdOf` and `sectionIndexOf`, which could name a section
+  under grouping by several values. They name none there.
+- `indexOfSlotId`, which did not find an item of a grouping by several values
+  while no groups show.
+- A group value with a `/` no longer makes the id of another group. The label of
+  its header shows the value as it is.
+- A page adapter of a tree no longer mixes up a node and an edge of the same
+  name.
+- Items stay in order when a listener of the refresh that a remote sort starts
+  changes the local sort. As with filters, the items are sorted first, and then
+  the server is asked.
+- `SortManager.setCurrentById` sorts again after `SortOrder.none`. Values of
+  different types always sort in the same order.
+- `CollectionController.configure` followed a manager that had changed before the
+  call only after the next edit, so the rows were sorted, filtered or grouped the
+  old way until then.
+- A tree accepted a cycle of parents that a filter hid. It is refused at once now.
+
+**Selection, filters and search**
+
+- A row that was unticked in one collection no longer comes back ticked when
+  another collection of the same `SelectionManager` drops it.
+- A filter with a nullable type restored unknown text as `null`, and
+  `toQueryString` lost the `null` of such a filter: it is written as `$null` and
+  no longer read back as an empty text, or not at all.
+- `FilterCriteria.toQueryParams` and `fromQueryParams` keep every character of a
+  value, and a `FilterSnapshot` keeps dates through JSON. `fromQueryParams`
+  threw for a value with both a comma or percent sign and a non-ASCII letter,
+  such as `Café, Inc.`.
+- A text filter such as `3.0` comes back from a URL as it was written, NaN and
+  infinity in a number filter no longer make `jsonEncode` of the state throw, and a
+  range of dates in UTC keeps its end through JSON.
+- Non-existent typed dates (such as February 31) are rejected instead of rolling
+  into the next month.
+- `NaN` is treated as a single distinct value in value sets and value counts.
+- A `CellSearch` that reached its limit stays right as items change. It dropped
+  to a single match when an update moved a match to another field.
+- A `CellSearch` finds the new text of an item that was changed in place, and is no
+  longer cut off at its limit once the match beyond it is gone.
+- A search pattern of any depth is read without running out of stack.
+
+**Pages**
+
+- A later page that brings a stored item again puts its newer version in the place
+  of the stored one. Of two items with one key in one page the last counts.
+- When the refresh of a section fails, the next page that loads replaces its old
+  items instead of joining them.
+
+**Totals, filling and export**
+
+- Sums and averages add up without the rounding errors of large and small values
+  side by side, also in a column with an infinite value, where they were NaN.
+  `first` and `last` follow a section that moves, and the highlights "above
+  average" and "below average" mark nothing in a column whose values are all the
+  same, and stay right after a very large number was corrected.
+- `CollectionController.queueUpdates` lost what it was given after a flush in
+  the same call.
+- `ExportGrid` writes texts that a spreadsheet would read as a formula as text,
+  also after a line break and with a full-width `=`; keeps empty rows at the end
+  of a CSV file; and writes dates before 1900 as text in an XLSX file.
+- `fillSeries` keeps leading zeros.
+
 ## 0.1.1
 
 - **Snapshot `fromJson` hardening against malformed, partial, or untyped persisted payloads**:

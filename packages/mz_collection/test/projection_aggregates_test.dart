@@ -6,6 +6,8 @@ import 'dart:math' as math;
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 typedef _R = ({String id, String a, String b, int v, List<String> tags});
 
 _R _row(String id, String a, String b, int v, [List<String>? tags]) =>
@@ -306,7 +308,7 @@ void main() {
   });
 
   test('random changes match a fresh pass', () {
-    for (var seed = 0; seed < 30; seed++) {
+    for (final seed in fuzzSeeds(30)) {
       final random = math.Random(seed);
       final nested = seed.isOdd;
       make(rows(4, 15), nested: nested, sorted: seed % 3 == 0);

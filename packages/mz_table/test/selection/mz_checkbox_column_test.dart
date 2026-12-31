@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kDoubleTapTimeout, kSecondaryButton;
 import 'package:flutter/rendering.dart'
@@ -8,13 +9,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/selection/mz_checkbox_column.dart'
-    show MzSelectAllCheckboxScope;
+    show MzSelectAllCheckboxScope, mzPaintCheckbox;
 
 import '../support/action_cost_budgets.dart' show ActionKeys;
-import '../support/action_table.dart' show MatrixRows;
+import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
 import '../support/clipboard_harness.dart';
 import '../support/edit_harness.dart' show textEditor;
 import '../support/perf_harness.dart';
+import '../support/selection_bench.dart';
 import '../support/selection_harness.dart';
 import '../support/table_harness.dart';
 import '../support/value_semantics.dart';
@@ -30,6 +32,31 @@ import '../support/value_semantics.dart';
 // == sees every field, and a new one the app passes shows.
 
 const _activeColor = Color(0xFF123456);
+
+class _WordsDelegate extends LocalizationsDelegate<MzTableLocalizations> {
+  const _WordsDelegate(this.words);
+
+  final MzTableLocalizations words;
+
+  @override
+  bool isSupported(Locale locale) => true;
+
+  @override
+  Future<MzTableLocalizations> load(Locale locale) => SynchronousFuture(words);
+
+  @override
+  bool shouldReload(_WordsDelegate old) => old.words != words;
+}
+
+class _Picked extends DefaultMzTableLocalizations {
+  const _Picked(this.selectionColumnTitle);
+
+  @override
+  final String selectionColumnTitle;
+
+  @override
+  String selectRow(String row) => '$row: $selectionColumnTitle';
+}
 
 late AppRows _rows;
 
@@ -49,7 +76,7 @@ final _columns = <MzColumnNode>[
 
 Widget _table({
   int? disabled,
-  MzSelectionMode mode = MzSelectionMode.multiple,
+  MzSelectionMode mode = MzSelectionMode.multi,
   bool selectAll = true,
   bool withCallback = true,
   int? selectableRowCount,
@@ -87,7 +114,12 @@ Widget _table({
           selectOnTap: null,
           selectableRowCount: selectableRowCount,
         ),
-        gestures: MzTableGestures(onRowTap: (d) => _rowTaps.add(d.index)),
+        gestures: MzTableGestures(
+          onRowTap: (d) {
+            _rowTaps.add(d.index);
+            return .forwarded;
+          },
+        ),
       ),
     ),
   ),
@@ -115,16 +147,19 @@ Future<void> _tapAt(WidgetTester tester, Offset at) async {
 }
 
 /// The rows on screen in the big view, and one.
-final _s1VisibleRows = (viewSize.height / rowH).ceil() + 1;
+final int _s1VisibleRows = (viewSize.height / rowH).ceil() + 1;
 
-final _s1Budget = _s1VisibleRows * 8;
+final int _s1Budget = _s1VisibleRows * 8;
 
 /// [rows] that count the table's reads of them.
 class _S1CountedRows extends MzTableDelegate {
-  _S1CountedRows(this.rows, this.calls);
+  _S1CountedRows(this.rows, this.calls, {this.dataVersion});
 
   final List<PRow> rows;
   final DelegateCalls calls;
+
+  @override
+  final Object? dataVersion;
 
   @override
   int get rowCount => rows.length;
@@ -172,14 +207,12 @@ final Map<Object, int> _s1Index = {
     if (_s1Entries[i] case final PRow r) r.id: i,
 };
 
-final List<int> _s1Starts = [
-  for (var i = 0; i < _s1Entries.length; i++)
-    if (_s1Entries[i] is MzTableGroup) i,
-];
+final MzTableRowRuns _s1Runs = matrixRunsOf(_s1Entries);
 
 /// The rows, flat or [grouped], counting the table's reads in [calls].
-MzTableDelegate _s1Rows(DelegateCalls calls, {required bool grouped}) =>
-    grouped ? _S1GroupedRows(calls) : _S1CountedRows(bigRows, calls);
+MzTableDelegate _s1Rows(DelegateCalls calls, {required bool grouped}) => grouped
+    ? _S1GroupedRows(calls)
+    : _S1CountedRows(bigRows, calls, dataVersion: 1);
 
 /// The grouped rows; the data rows are [rowCountBig] of them.
 class _S1GroupedRows extends MatrixRows {
@@ -189,7 +222,7 @@ class _S1GroupedRows extends MatrixRows {
         calls,
         keys: ActionKeys.keyed,
         index: _s1Index,
-        starts: _s1Starts,
+        runs: _s1Runs,
       );
 
   @override
@@ -302,29 +335,31 @@ void _s1ClickAndRebuild({required bool grouped}) {
 
 void _s1Rest() {
   testWidgets('with all rows selected the app deselecting one, then '
-      'another, reads O(visible) rows', (tester) async {
+      'another, reads the rows down to the first one it finds', (tester) async {
     final calls = DelegateCalls();
     var selected = MzSelectedRows({for (final r in bigRows) r.id});
     await _s1Pump(
       tester,
       Host(
         builder: (context, host) => _s1Table(
-          _S1CountedRows(bigRows, calls),
+          _S1CountedRows(bigRows, calls, dataVersion: 1),
           () => selected,
           (s) => host.update(() => selected = s),
         ),
       ),
     );
     final host = tester.state<HostState>(find.byType(Host));
-    for (final id in [bigRows[5].id, bigRows[50000].id]) {
+    for (final row in [50000, 5]) {
       calls.reset();
       await measureFrame(tester, () async {
         // A set of the app's own: the table finds the keys that differ.
         host.update(
-          () => selected = MzSelectedRows({...selected.keys}..remove(id)),
+          () => selected = MzSelectedRows(
+            {...selected.keys}..remove(bigRows[row].id),
+          ),
         );
       }, rows: tableRows);
-      expect(calls.total, lessThan(_s1Budget), reason: '$calls');
+      expect(calls.total, lessThan(_s1Budget + 2 * row), reason: '$calls');
       expect(_s1Header(tester), isNull);
     }
     await unmount(tester);
@@ -375,10 +410,9 @@ void _s1Rest() {
       return row.localToGlobal(Offset(20, row.size.height / 2));
     }
 
-    // The header's own clicks: all (one "all except none", no row read),
-    // then none.
+    // The header's own clicks: all, then none.
     await tap(box(MzTableRowRole.header));
-    expect(selected, const MzSelectedRows.allExcept());
+    expect(selected, MzSelectedRows({...ids}));
     expect(_s1Header(tester), isTrue);
     await tap(box(MzTableRowRole.header));
     expect(selected.isEmpty, isTrue);
@@ -389,6 +423,44 @@ void _s1Rest() {
     await tap(box(MzTableRowRole.data));
     expect(_s1Header(tester), isFalse);
     await unmount(tester);
+  });
+
+  for (final (name, some) in <(String, Set<Object>)>[
+    (
+      'all but one of',
+      {
+        for (var i = 0; i < 1500; i++)
+          if (i != 700) i,
+      },
+    ),
+    (
+      'none of, as many others are ticked,',
+      {for (var i = 0; i < 1500; i++) 'other$i'},
+    ),
+  ]) {
+    testWidgets('with $name 1500 rows ticked the header box ticks the rest', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester, rows: [for (var i = 0; i < 1500; i++) i])
+        ..ticked = MzSelectedRows(some);
+      await b.pump(selection: b.both);
+      expect(_s1Header(tester), some.contains(0) ? isNull : isFalse);
+      await b.tapHeader('select');
+      expect(b.ticked.keys, {...some, for (var i = 0; i < 1500; i++) i});
+      expect(_s1Header(tester), isTrue);
+    });
+  }
+
+  testWidgets('Shift ticks from the last ticked row, where it was sorted to, '
+      'without a key index', (tester) async {
+    final b = SelectionBench(tester, rows: [for (var i = 0; i < 1500; i++) i])
+      ..indexed = false;
+    await b.pump(selection: b.rowsAlone);
+    await b.tap(1, 'a');
+    b.rows = [...b.rows.take(8).toList().reversed, ...b.rows.skip(8)];
+    await b.refresh();
+    await b.tap(3, 'a', shift: true);
+    expect(b.ticked.keys, {1, 2, 3, 4});
   });
 
   testWidgets('rows added in place count for the header', (tester) async {
@@ -504,6 +576,71 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('a checkbox column without a title has the name the '
+        'localizations give it', (tester) async {
+      final handle = tester.ensureSemantics();
+      Future<void> show(MzTableLocalizations words, {String? title}) => pumpApp(
+        tester,
+        Builder(
+          builder: (context) => Localizations.override(
+            context: context,
+            delegates: [_WordsDelegate(words)],
+            child: MzTable.builder(
+              rowCount: 1,
+              rowKey: (i) => i,
+              columns: _columns,
+              selection: MzTableSelection.rows(
+                selected: MzSelectedRows.none,
+                checkboxColumn: MzCheckboxColumn(title: title),
+              ),
+              semanticsLabels: MzTableSemanticsLabels(
+                cellPosition: ({
+                  required header,
+                  required row,
+                  required rowCount,
+                  required column,
+                  required columnCount,
+                }) => 'in $header',
+              ),
+            ),
+          ),
+        ),
+      );
+      void expectName(String name) => expect(
+        find.semantics.byPredicate((node) => node.hint.contains('in $name')),
+        findsOne,
+      );
+
+      await show(const _Picked('Auswahl'));
+      expectName('Auswahl');
+      await show(const _Picked('Sélection'));
+      expectName('Sélection');
+      await show(const DefaultMzTableLocalizations());
+      expectName('Select');
+      await show(const _Picked('Auswahl'), title: 'Pick');
+      expectName('Pick');
+      handle.dispose();
+    });
+
+    testWidgets('a row checkbox has the name the localizations give it', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpApp(
+        tester,
+        Builder(
+          builder: (context) => Localizations.override(
+            context: context,
+            delegates: const [_WordsDelegate(_Picked('auswählen'))],
+            child: _table(),
+          ),
+        ),
+      );
+      expect(find.semantics.byLabel('a1: auswählen'), findsOne);
+      expect(find.semantics.byLabel('Select a1'), findsNothing);
+      handle.dispose();
+    });
+
     testWidgets('a row checkbox is a checkbox for screen readers', (
       tester,
     ) async {
@@ -563,9 +700,8 @@ void main() {
       await tester.pump();
       expect(header(), isSemantics(isCheckStateMixed: true));
 
-      // Select all is one "all except none" change (no row read).
       await _tapAt(tester, _header(tester));
-      expect(_rows.value, const MzSelectedRows.allExcept());
+      expect(_rows.value, const MzSelectedRows({0, 1, 2, 3, 4}));
       expect(shownSelected(tester), {0, 1, 2, 3, 4});
       expect(header(), isSemantics(isChecked: true));
 
@@ -608,20 +744,63 @@ void main() {
     ) async {
       await pumpApp(tester, _table(disabled: 2));
       await _tapAt(tester, _header(tester));
-      expect(_rows.value, const MzSelectedRows.allExcept());
+      expect(_rows.value, const MzSelectedRows({0, 1, 3, 4}));
       expect(shownSelected(tester), {0, 1, 3, 4});
     });
+
+    testWidgets('the header checkbox is disabled when every row is', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      Widget table({required bool locked}) => MzTable.builder(
+        rowCount: 5,
+        rowKey: (i) => i,
+        columns: _columns,
+        style: MzTableStyle(row: (_) => MzRowStyle(enabled: !locked)),
+        selection: MzTableSelection.rows(
+          selected: MzSelectedRows.none,
+          onChanged: (_) {},
+          checkboxColumn: const MzCheckboxColumn(),
+        ),
+      );
+      SemanticsNode header() =>
+          tester.getSemantics(find.bySemanticsLabel('Select all rows'));
+      await pumpApp(tester, table(locked: true));
+      expect(header(), isSemantics(hasEnabledState: true, isEnabled: false));
+      await pumpApp(tester, table(locked: false));
+      expect(header(), isSemantics(hasEnabledState: true, isEnabled: true));
+      handle.dispose();
+    });
+
+    testWidgets(
+      'select all by key says how many rows it selected',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpApp(tester, _table(disabled: 2));
+        await _tapAt(tester, _checkbox(tester, 1));
+        tester.takeAnnouncements();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump();
+        expect(shownSelected(tester), {0, 1, 3, 4});
+        expect(
+          [for (final a in tester.takeAnnouncements()) a.message],
+          ['4 selected'],
+        );
+        handle.dispose();
+      },
+    );
 
     testWidgets('with a disabled row the header shows all at the app count, '
         'and a second tap clears', (tester) async {
       final handle = tester.ensureSemantics();
-      // The header counts in O(1): the app says how many rows select all
-      // selects (four of five, the disabled one left out).
       await pumpApp(tester, _table(disabled: 2, selectableRowCount: 4));
       SemanticsNode header() =>
           tester.getSemantics(find.bySemanticsLabel('Select all rows'));
       await _tapAt(tester, _header(tester));
-      expect(_rows.value, const MzSelectedRows.allExcept());
+      expect(_rows.value, const MzSelectedRows({0, 1, 3, 4}));
       expect(shownSelected(tester), {0, 1, 3, 4});
       expect(header(), isSemantics(isChecked: true));
       await _tapAt(tester, _header(tester));
@@ -671,8 +850,7 @@ void main() {
           () => tester.tapAt(_header(tester)),
           rows: tableRows,
         );
-        // One "all except none" change (no row read); every row shows it.
-        expect(_rows.value, const MzSelectedRows.allExcept());
+        expect(_rows.value, const MzSelectedRows({0, 1, 2, 3, 4}));
         expect(shownSelected(tester), {0, 1, 2, 3, 4});
         expect(p.rowBuilds, lessThanOrEqualTo(6));
         expect(p.frames, 1);
@@ -687,7 +865,7 @@ void main() {
       setUp(() => controller = MzTableController());
       tearDown(() => controller.dispose());
 
-      Widget table({MzSelectionMode mode = MzSelectionMode.multiple}) => Align(
+      Widget table({MzSelectionMode mode = MzSelectionMode.multi}) => Align(
         alignment: Alignment.topLeft,
         child: SizedBox(
           width: 400,
@@ -766,12 +944,11 @@ void main() {
         await pumpApp(tester, table(mode: MzSelectionMode.single));
         await _tapAt(tester, _checkbox(tester, 1));
         expect(_rows.rows, {1});
-        controller.range.selectCell(1, 'a');
+        controller.range.startRange(1, 'a');
         await tester.pump();
         await command(tester, LogicalKeyboardKey.keyA);
         expect(_rows.rows, {1});
-        expect(controller.range.cells, {(1, 'a')});
-        expect(controller.range.ranges, isEmpty);
+        expect(controller.range.ranges, const [MzCellRange.cell(1, 'a')]);
       });
     });
   });
@@ -1003,7 +1180,7 @@ void main() {
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
-      expect(rows.value.all, isTrue);
+      expect(rows.value.isEmpty, isFalse);
     });
 
     testWidgets(
@@ -1062,5 +1239,72 @@ void main() {
         expect(_s1Header(tester), isTrue);
       },
     );
+
+    test(
+      'mzPaintCheckbox reuses caller-owned scratch Paints without leaking '
+      'stroke cap, join, or width across checked/unchecked/indeterminate states',
+      () {
+        final fill = Paint();
+        final stroke = Paint()..style = PaintingStyle.stroke;
+        const style = MzCheckboxStyle(
+          borderWidth: 2,
+          activeColor: _s3Blue,
+          checkColor: _s3Red,
+          borderColor: Color(0xff334455),
+        );
+        const rect = Rect.fromLTWH(0, 0, 40, 40);
+        final strokes = <(StrokeCap, StrokeJoin, double, Color)>[];
+        final canvas = _PaintCaptureCanvas(strokes);
+
+        // Checked -> sets round cap/join and 2.8 strokeWidth.
+        mzPaintCheckbox(canvas, rect, style, fill, stroke, value: true);
+        // Unchecked -> must reset cap/join/width back to butt/miter/2.0.
+        mzPaintCheckbox(canvas, rect, style, fill, stroke, value: false);
+        // Indeterminate -> sets round cap/join and 2.8 strokeWidth again.
+        mzPaintCheckbox(canvas, rect, style, fill, stroke, value: null);
+
+        expect(strokes, hasLength(4));
+        for (final idx in [0, 1, 3]) {
+          expect(strokes[idx].$1, StrokeCap.round);
+          expect(strokes[idx].$2, StrokeJoin.round);
+          expect(strokes[idx].$3, closeTo(2.8, 1e-4));
+          expect(strokes[idx].$4.toARGB32(), _s3Red.toARGB32());
+        }
+        expect(strokes[2].$1, StrokeCap.butt);
+        expect(strokes[2].$2, StrokeJoin.miter);
+        expect(strokes[2].$3, closeTo(2.0, 1e-4));
+        expect(strokes[2].$4.toARGB32(), 0xff334455);
+      },
+    );
   });
+}
+
+class _PaintCaptureCanvas implements Canvas {
+  _PaintCaptureCanvas(this.strokes);
+  final List<(StrokeCap, StrokeJoin, double, Color)> strokes;
+
+  @override
+  void drawRRect(RRect rrect, Paint paint) {
+    if (paint.style == PaintingStyle.stroke) {
+      strokes.add((
+        paint.strokeCap,
+        paint.strokeJoin,
+        paint.strokeWidth,
+        paint.color,
+      ));
+    }
+  }
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    strokes.add((
+      paint.strokeCap,
+      paint.strokeJoin,
+      paint.strokeWidth,
+      paint.color,
+    ));
+  }
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
 }

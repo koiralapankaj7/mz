@@ -732,7 +732,7 @@ void main() {
             ..toggle();
           group.add(groupTeam);
           await drainAllSlices(ctrl);
-          projection.collapse('Apollo');
+          projection.collapse('team:Apollo');
           final savedSnapshot = ctrl.captureState();
           oracle.verify('snapshot captured');
 
@@ -782,7 +782,7 @@ void main() {
           _verifyCellSearchOracle(cellSearch, ctrl, 'after mid-slice restore');
 
           // Confirm Apollo collapse from deferred _pendingCollapse applied!
-          final apolloNode = ctrl.root.child('Apollo');
+          final apolloNode = ctrl.root.child('team:Apollo');
           expect(apolloNode?.isCollapsed, isTrue);
 
           // Trigger another sliced rebuild and interrupt with replaceAll!
@@ -878,9 +878,9 @@ void main() {
               ],
               nextToken: OffsetToken(2),
               childHints: {
-                'Apollo': true,
-                'Borealis': true,
-                'Cascade': true,
+                'team:Apollo': true,
+                'team:Borealis': true,
+                'team:Cascade': true,
               },
             ),
           );
@@ -889,18 +889,18 @@ void main() {
 
           // 2. Fire concurrent loads on Apollo AND Borealis simultaneously!
           final apolloKeyBefore = pendingRequests.length;
-          final apolloFuture = ctrl.loadChildren('Apollo');
-          final borealisFuture = ctrl.loadChildren('Borealis');
+          final apolloFuture = ctrl.loadChildren('team:Apollo');
+          final borealisFuture = ctrl.loadChildren('team:Borealis');
           expect(pendingRequests.length, apolloKeyBefore + 2);
-          expect(ctrl.pagination.isLoading('Apollo'), isTrue);
-          expect(ctrl.pagination.isLoading('Borealis'), isTrue);
+          expect(ctrl.pagination.isLoading('team:Apollo'), isTrue);
+          expect(ctrl.pagination.isLoading('team:Borealis'), isTrue);
 
           final keys = pendingRequests.keys.toList();
           final apolloCompleter = pendingRequests[keys[apolloKeyBefore]]!;
           final borealisCompleter = pendingRequests[keys[apolloKeyBefore + 1]]!;
 
           // Collapse Apollo MID-FETCH!
-          projection.collapse('Apollo');
+          projection.collapse('team:Apollo');
           oracle.verify('collapse Apollo mid-fetch');
 
           // Complete Apollo while collapsed & FAIL Borealis!
@@ -924,17 +924,17 @@ void main() {
           await apolloFuture;
           await expectLater(borealisFuture, throwsException);
 
-          expect(ctrl.pagination.isExhausted('Apollo'), isTrue);
-          expect(ctrl.pagination.hasError('Borealis'), isTrue);
+          expect(ctrl.pagination.isExhausted('team:Apollo'), isTrue);
+          expect(ctrl.pagination.hasError('team:Borealis'), isTrue);
 
           // Re-expand Apollo -> a2 appears and Apollo loadMore slot is gone!
-          projection.expand('Apollo');
+          projection.expand('team:Apollo');
           oracle.verify('expand Apollo after mid-fetch completion');
           expect(ctrl['a2'], isNotNull);
 
           // Retry Borealis -> succeeds!
           final retryIdx = pendingRequests.length;
-          final retryFuture = ctrl.loadChildren('Borealis');
+          final retryFuture = ctrl.loadChildren('team:Borealis');
           pendingRequests[pendingRequests.keys.elementAt(retryIdx)]!.complete(
             const PageResponse<_Row>(
               items: [
@@ -952,7 +952,7 @@ void main() {
             ),
           );
           await retryFuture;
-          expect(ctrl.pagination.hasError('Borealis'), isFalse);
+          expect(ctrl.pagination.hasError('team:Borealis'), isFalse);
           expect(ctrl['b2'], isNotNull);
           oracle.verify('Borealis retry succeeded');
 
@@ -1054,7 +1054,7 @@ void main() {
             ..toggle();
           group.add(groupTeam);
           ctrl.selection.select('r0');
-          ctrl.root.child('Apollo')?.collapse();
+          ctrl.root.child('team:Apollo')?.collapse();
 
           final snap = ctrl.captureState();
           final jsonRoundTrip = CollectionSnapshot.fromJson(snap.toJson());
@@ -1595,7 +1595,7 @@ void main() {
           );
 
           // Collapse one section while same item remains visible in others.
-          projection.collapse('ui');
+          projection.collapse('tags:ui');
           oracle.verify('multi-value collapse ui');
 
           // Remove r4 (in 3 sections) & add r6 with 2 tags.

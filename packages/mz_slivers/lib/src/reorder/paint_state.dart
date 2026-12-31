@@ -1,5 +1,3 @@
-// ignore_for_file: cascade_invocations
-
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
 
@@ -9,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/data/mz_sliver_index.dart'
-    show MzSectionSpace, mzLowerBound;
+    show MzSectionSpace, mzItemAtPlace, mzLowerBound;
 import 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 import 'package:mz_slivers/src/layout/item_extents.dart';
 import 'package:mz_slivers/src/layout/mz_sliver_layout.dart';
@@ -41,11 +39,14 @@ final class MzSliverReorderPaint {
   /// layers: reorder went off, and [sliver] drops this.
   void dispose() {
     endPreview();
+    dragSourceItem = -1;
+    companionItems = const [];
     for (final child in sliver.mountedChildren.followedBy(
       sliver.keptAliveChildren,
     )) {
       (child.parentData! as MzSliverParentData).resetDrag();
     }
+    sliver.syncReorderCompositing();
   }
 
   // ---- Reorder paint state (controller-facing API) ---------------------
@@ -94,18 +95,24 @@ final class MzSliverReorderPaint {
     if (newZero) pd.releaseDisplaceLayer();
     final (oldDx, oldDy) = (pd.displacementDx, pd.displacementDy);
     if (oldDx == dx && oldDy == dy) return;
+    final oldZero = oldDx == 0.0 && oldDy == 0.0;
     pd
       ..displacementDx = dx
       ..displacementDy = dy;
+    if (oldZero != newZero) sliver.syncReorderCompositing();
     // An item held at the viewport edge paints without its displacement.
     if (pd.isHeldByPin) return;
     // Semantics rects follow the painted position (applyPaintTransform);
     // free when no semantics owner listens.
     sliver.markNeedsSemanticsUpdate();
     if (pd.displaceLayerOrNull?.layer case final layer?
-        when (oldDx != 0.0 || oldDy != 0.0) && !newZero) {
+        when !oldZero && !newZero && layer.attached) {
       layer.offset = Offset(dx, dy);
-      if (decorationsFollowDrag) sliver.markNeedsPaint();
+      if (decorationsFollowDrag ||
+          sliver.treeGuidesController != null ||
+          (dropIndicator != null && index == dropTargetItem)) {
+        sliver.markNeedsPaint();
+      }
       return;
     }
     sliver.markNeedsPaint();
@@ -152,7 +159,7 @@ final class MzSliverReorderPaint {
       this.ghostBase = null;
       (sliver.itemChildren[prev]?.parentData as MzSliverParentData?)
           ?.releaseDragLayers();
-      return sliver.markNeedsPaint();
+      return sliver.markReorderPaintDirty();
     }
     if (dragSourceItem == index &&
         dragSourceMode == mode &&
@@ -164,7 +171,7 @@ final class MzSliverReorderPaint {
     dragSourceMode = mode;
     dragSourceOpacity = opacity;
     this.ghostBase = ghostBase;
-    sliver.markNeedsPaint();
+    sliver.markReorderPaintDirty();
   }
 
   /// Moves the drag's source item and its companions to [source] and
@@ -174,7 +181,7 @@ final class MzSliverReorderPaint {
     if (dragSourceItem == -1) return;
     dragSourceItem = source;
     if (companionItems.isNotEmpty) companionItems = companions;
-    sliver.markNeedsPaint();
+    sliver.markReorderPaintDirty();
   }
 
   /// The drag set whose items besides the dragged one move with it
@@ -204,7 +211,7 @@ final class MzSliverReorderPaint {
     companionItems = items;
     companionOpacity = opacity;
     if (items.isNotEmpty) this.ghostBase = ghostBase ?? this.ghostBase;
-    sliver.markNeedsPaint();
+    sliver.markReorderPaintDirty();
   }
 
   /// The section start whose section a drag would land in, and what paints
@@ -262,8 +269,8 @@ final class MzSliverReorderPaint {
         : BoxConstraints(minHeight: cross, maxHeight: cross);
   }
 
-  /// Items the reorder previews ([reflowShifts]) have visited so
-  /// far: laid out, or read back to resume the layout from.
+  /// Items the reorder previews ([reflowShifts]) have visited so far: compared,
+  /// laid out, or read back to resume the layout from.
   @visibleForTesting
   int debugPreviewVisits = 0;
 
@@ -271,9 +278,107 @@ final class MzSliverReorderPaint {
   // [endPreview].
   MzItemExtents? _preview;
 
+  // The layout with the item at [_restFrom] dropped last, placed for the
+  // items before [_restEnd]: a drop further down leaves the items before it
+  // there, so each move of the drag places only the items after the drop.
+  MzItemExtents? _rest;
+  int _restFrom = -1;
+  int _restEnd = 0;
+
+  // The items of [_rest] before this one stand where the list has them.
+  int _restStands = 0;
+
   /// Drops the scratch geometry of the reorder previews, at the end of a
   /// drag.
-  void endPreview() => _preview = null;
+  void endPreview() {
+    _preview = _rest = null;
+    _restFrom = -1;
+  }
+
+  // Lays out [count] items of the list with the item at [from] moved to
+  // [dropAt] into [sink], from item [start] on: the items before it stand in
+  // [laidOut].
+  void _layoutMoved(
+    int from,
+    int dropAt, {
+    required MzItemExtents sink,
+    required int start,
+    required int count,
+    required MzItemExtents laidOut,
+  }) {
+    sink
+      ..spaceForLayout = sliver.items.spaceForLayout == null
+          ? null
+          : _reorderedSpace(from, dropAt, count)
+      ..sectionEndsBefore = (p) =>
+          sliver.compiledIndex.endsSectionBefore(p, from, dropAt);
+    sliver.sliverLayout.layoutReorderPreview(
+      constraints: sliver.constraints,
+      textDirection: sliver.textDirection,
+      count: count,
+      items: _ReorderedItems(
+        this,
+        (p) => mzItemAtPlace(p, from, dropAt),
+      ),
+      sink: sink,
+      start: start,
+      laidOut: laidOut,
+    );
+  }
+
+  // [_rest] without the item at [from], placed for the items before [end].
+  MzItemExtents _restBefore(int from, int end) {
+    final items = sliver.items;
+    if (_restFrom != from) _restEnd = _restStands = from;
+    _restFrom = from;
+    _restEnd = math.max(from, math.min(_restEnd, items.unmovedBefore - 1));
+    _restStands = math.min(_restStands, _restEnd);
+    items.unmovedBefore = sliver.itemCount;
+    final rest = _rest ??= MzItemExtents();
+    if (_restStands == _restEnd) {
+      _restStands = _standsUntil(end, from, sliver.itemCount - 1, _restEnd);
+      _restEnd = math.max(_restEnd, _restStands);
+    }
+    if (end > _restEnd) {
+      _layoutMoved(
+        from,
+        sliver.itemCount - 1,
+        sink: rest,
+        start: _restEnd,
+        count: end,
+        laidOut: _restEnd == _restStands ? items : rest,
+      );
+      _restEnd = end;
+    }
+    return rest;
+  }
+
+  // The first place in `[start, end)`, else [end], where an item of another
+  // kind or extent comes, or a section ends that did not, once the item at
+  // [from] moved to [dropAt]. The items before it stand, as the layout of the
+  // drop leaves them ([MzItemExtents.standingBefore]).
+  int _standsUntil(int end, int from, int dropAt, int start) {
+    final index = sliver.compiledIndex;
+    final items = sliver.items;
+    var p = start;
+    for (; p < end; p++) {
+      assert(++debugPreviewVisits > 0, 'a debug count');
+      if (items.breaksAt(p) != index.endsSectionBefore(p, from, dropAt)) break;
+      final k = mzItemAtPlace(p, from, dropAt);
+      if (k == p) continue;
+      // A row joins the section it comes to.
+      final rows = !index.isBoundary(p) && !index.isBoundary(k);
+      if (!rows && index.kindAt(p) != index.kindAt(k)) break;
+      if (!items.estimatedAt(k) && items.extentAt(p) != items.extentAt(k)) {
+        break;
+      }
+    }
+    return p;
+  }
+
+  // The place of item [k] once the item at [from] moved to [dropAt].
+  static int _placeOf(int k, int from, int dropAt) =>
+      mzItemAtPlace(k, dropAt, from);
 
   /// For layouts that preview a reorder (masonry, grids): how far each item in
   /// [indices] (and the dragged one) moves on screen if the item at [from]
@@ -282,11 +387,14 @@ final class MzSliverReorderPaint {
   /// Null for layouts whose items shift into each other's cells along the list
   /// (lists).
   ///
-  /// Items before the first place the move changes keep their places, and
-  /// flow only depends on earlier items, so only the items from that place
-  /// up to the last requested one lay out, resuming from this list's
-  /// layout: the cost follows the distance of the move and the requested
-  /// items, not their index.
+  /// Items before the first place that gets an item of another kind or extent
+  /// keep their places, as the drop leaves them, and flow only depends on
+  /// earlier items, so only the items from the drop up to the last requested
+  /// one lay out, resuming from the layout without the dragged item, which
+  /// grows as the drag moves away. A masonry places each item in between once
+  /// for that, as the drop will: without the dragged item its columns end apart
+  /// from where they did by that item's extent in all, so they cannot line up
+  /// again unless it divides among them.
   Map<int, Offset>? reflowShifts(int from, int insert, Iterable<int> indices) {
     final n = sliver.itemCount;
     if (!sliver.sliverLayout.previewsReorder ||
@@ -297,49 +405,46 @@ final class MzSliverReorderPaint {
     }
     final dropAt = (insert > from ? insert - 1 : insert).clamp(0, n - 1);
     final lo = math.min(from, dropAt);
-    int oldAt(int p) => p == dropAt
-        ? from
-        : from < dropAt && p >= from && p < dropAt
-        ? p + 1
-        : dropAt < from && p > dropAt && p <= from
-        ? p - 1
-        : p;
-    int newAt(int k) => k == from
-        ? dropAt
-        : from < dropAt && k > from && k <= dropAt
-        ? k - 1
-        : dropAt < from && k >= dropAt && k < from
-        ? k + 1
-        : k;
+    int newAt(int k) => _placeOf(k, from, dropAt);
+
+    bool live(int k) {
+      if (k < 0 || k >= n) return false;
+      final pd = sliver.itemChildren[k]?.parentData;
+      return pd is! MzSliverParentData || (!pd.keptAlive && !pd.layoutDeferred);
+    }
 
     // Where each new position is: this list's own places when items shift
     // into each other's cells (grids) and no full-width item lies between
     // the two ends of the move, so every run keeps its items; otherwise a
-    // preview of the reordered sequence from [lo] on.
-    final MzItemExtents? preview;
-    if (sliver.sliverLayout.reflowsOnReorder ||
-        _spansWithin(lo, math.max(from, dropAt))) {
+    // preview of the reordered sequence from the first place it changes on.
+    MzItemExtents? preview;
+    MzItemExtents? rest;
+    var stands = lo;
+    var start = lo;
+    final reflows = sliver.sliverLayout.reflowsOnReorder;
+    if (reflows || _spansWithin(lo, math.max(from, dropAt))) {
       var last = dropAt;
       for (final k in indices) {
-        if (k < n && newAt(k) > last) last = newAt(k);
+        if (live(k)) last = math.max(last, newAt(k));
       }
-      // A layout of its own, over the last preview's storage.
-      preview = (_preview ??= MzItemExtents())
-        ..dropShift()
-        ..spaceForLayout = sliver.items.spaceForLayout == null
-            ? null
-            : _reorderedSpace(from, dropAt, last, newAt);
-      sliver.sliverLayout.layoutReorderPreview(
-        constraints: sliver.constraints,
-        textDirection: sliver.textDirection,
-        count: last + 1,
-        items: _ReorderedItems(this, oldAt),
-        sink: preview,
-        start: lo,
-        laidOut: sliver.items,
-      );
-    } else {
-      preview = null;
+      if (reflows && dropAt > from) {
+        rest = _restBefore(from, start = dropAt);
+        stands = _restStands;
+      }
+      if (reflows && stands >= start) {
+        rest = null;
+        stands = start = _standsUntil(last + 1, from, dropAt, start);
+      }
+      if (start <= last) {
+        _layoutMoved(
+          from,
+          dropAt,
+          sink: preview = (_preview ??= MzItemExtents())..dropShift(),
+          start: start,
+          count: last + 1,
+          laidOut: rest ?? sliver.items,
+        );
+      }
     }
     final mainReversed = axisDirectionIsReversed(sliver.paintAxisDirection);
     final axis = sliver.constraints.axis;
@@ -348,7 +453,13 @@ final class MzSliverReorderPaint {
     Offset shiftOf(int k) {
       final p = newAt(k);
       if (p < lo) return Offset.zero;
-      final at = preview ?? sliver.items;
+      final at =
+          (p < stands
+              ? null
+              : p < start
+              ? rest
+              : preview) ??
+          sliver.items;
       final main = at.offsetAt(p) - sliver.items.offsetAt(k);
       final cross = at.crossOffsetOf(p) - sliver.items.crossOffsetOf(k);
       return mzAxisOffset(axis, mainReversed ? -main : main, cross);
@@ -356,14 +467,14 @@ final class MzSliverReorderPaint {
 
     return {
       for (final k in indices)
-        if (k < n) k: shiftOf(k),
+        if (live(k)) k: shiftOf(k),
       from: shiftOf(from),
     };
   }
 
   // Whether a header, footer or section start lies in items
-  // `[first, last]`: binary searches over the index's sorted tables, plus
-  // a segment walk when loose footers may be present.
+  // `[first, last]`, or a section ends between two of them: binary searches
+  // over the index's sorted tables, then a walk of the segments without any.
   bool _spansWithin(int first, int last) {
     bool any(List<int> sorted) {
       final k = mzLowerBound(sorted, first);
@@ -371,48 +482,49 @@ final class MzSliverReorderPaint {
     }
 
     final index = sliver.compiledIndex;
-    if (any(index.pinnedIndicesSorted)) return true;
-    if (!index.hasLooseSections) return false;
-    if (any(index.sectionIndices)) return true;
+    if (any(index.pinnedIndicesSorted) || any(index.sectionIndices)) {
+      return true;
+    }
     final limit = math.min(last, index.itemCount - 1);
     for (var i = math.max(0, first); i <= limit; i = index.segmentEndAfter(i)) {
       if (index.isLooseFooter(i)) return true;
+      if (i > first && sliver.items.breaksAt(i)) return true;
     }
     return false;
   }
 
-  // Reordered [MzSectionSpace] for a preview moving [from] to [dropAt],
-  // covering sections that touch `[lo, last]`.
-  MzSectionSpace _reorderedSpace(
-    int from,
-    int dropAt,
-    int last,
-    int Function(int k) newAt,
-  ) {
+  // Reordered [MzSectionSpace] for a preview of [count] items moving [from]
+  // to [dropAt].
+  MzSectionSpace _reorderedSpace(int from, int dropAt, int count) {
+    int newAt(int k) => _placeOf(k, from, dropAt);
     final index = sliver.compiledIndex;
     final sections = index.sectionIndices;
     if (sections.isEmpty) return MzSectionSpace.empty;
-    final n = sliver.itemCount;
     final lo = math.min(from, dropAt);
-    final limit = math.max(last, math.max(from, dropAt));
 
-    int newBound(int old) => old >= n
-        ? n
-        : old == from
-        ? (dropAt < from ? old + 1 : old)
-        : newAt(old);
+    final joined = index.sectionOfMoved(from, dropAt);
+    int newEnd(int section) {
+      final old = sliver.sectionEnd(index, section);
+      if (old == from) return dropAt < from ? old + 1 : old;
+      final end = newAt(old);
+      if (end - 1 != dropAt) return end;
+      var h = joined;
+      while (h >= 0 && h != section) {
+        h = index.sectionParentAt(h);
+      }
+      return h == section ? end : dropAt;
+    }
+
     final gaps = <int, double>{};
     void add(int at, double gap) {
       if (gap != 0) gaps[at] = (gaps[at] ?? 0) + gap;
     }
 
-    final seen = <int>{};
     void applySection(int h) {
-      if (!seen.add(h)) return;
       final of = sliver.spacingForSection(h);
       if (of == null) return;
       final oldNext = sliver.sectionEnd(index, h);
-      final (newH, newNext) = (newAt(h), newBound(oldNext));
+      final (newH, newNext) = (newAt(h), newEnd(h));
       add(newH, of.before);
       if (newNext > newH + 1) add(newH + 1, of.afterHeader);
       if (of.beforeFooter != 0 && sliver.isOwnFooter(h, oldNext - 1)) {
@@ -422,20 +534,14 @@ final class MzSliverReorderPaint {
       add(newNext, of.after);
     }
 
-    final anchor = index.sectionOf(lo) ?? lo;
-    for (
-      var h = index.sectionPlaceOf(anchor) >= 0
-          ? anchor
-          : index.sectionParentAt(anchor);
-      h >= 0;
-      h = index.sectionParentAt(h)
-    ) {
+    // The sections that item [lo] is in, or that end before it.
+    var k = mzLowerBound(sections, lo);
+    var h = k > 0 ? sections[k - 1] : -1;
+    for (; h >= 0; h = index.sectionParentAt(h)) {
       applySection(h);
     }
-    var k = mzLowerBound(sections, anchor);
-    if (k > 0) applySection(sections[k - 1]);
-    while (k < sections.length && sections[k] <= limit) {
-      applySection(sections[k++]);
+    for (; k < sections.length && sections[k] <= count; k++) {
+      applySection(sections[k]);
     }
     return MzSectionSpace.fromGaps(gaps);
   }
@@ -447,11 +553,10 @@ final class MzSliverReorderPaint {
   Offset? naturalGlobalTopLeftForItem(int index) {
     final child = sliver.itemChildren[index];
     if (child == null || child.parentData is! MzSliverParentData) return null;
+    final pd = child.parentData! as MzSliverParentData;
+    if (pd.keptAlive || pd.layoutDeferred) return null;
     final painted = child.localToGlobal(.zero);
-    final delta = sliver.paintedDelta(
-      child,
-      child.parentData! as MzSliverParentData,
-    );
+    final delta = sliver.paintedDelta(child, pd);
     return delta == .zero ? painted : painted - delta;
   }
 
@@ -506,6 +611,7 @@ final class MzSliverReorderPaint {
     final isGhost = opacity < 1.0;
     final (dx, dy) = (pd.paintedDisplacementDx, pd.paintedDisplacementDy);
     if (dx != 0.0 || dy != 0.0) {
+      assert(sliver.debugAssertReorderCompositing(this), 'compositing');
       final layer = (pd.displaceLayer.layer ?? OffsetLayer())
         ..offset = Offset(dx, dy);
       pd.displaceLayer.layer = layer;
@@ -551,6 +657,7 @@ final class MzSliverReorderPaint {
         }
       }
     }
+    assert(sliver.debugAssertReorderCompositing(this), 'compositing');
     pd.ghostLayer.layer = context.pushOpacity(
       offset,
       (opacity * 255).round(),
@@ -588,7 +695,7 @@ final class _ReorderedItems extends MzItemExtentSource {
   final int Function(int place) oldAt;
 
   @override
-  double extentOf(int index) => paint.sliver.items.extentAt(oldAt(index));
+  double extentOf(int index) => paint.sliver.extentOf(oldAt(index));
 
   @override
   MzSliverItemKind kindOf(int index) {

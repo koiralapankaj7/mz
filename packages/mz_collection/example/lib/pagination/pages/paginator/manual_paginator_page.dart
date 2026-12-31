@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mz_collection/pagination.dart';
 import 'package:mz_collection_example/pagination/data/fake_server.dart';
@@ -97,7 +98,7 @@ class _ManualPaginatorDemoState extends State<ManualPaginatorDemo> {
       _log.warn('Gate closed: not requesting');
       return;
     }
-    _fetcher.fetch(request);
+    unawaited(_fetcher.fetch(request));
   }
 
   void _recreate({required bool factory}) {

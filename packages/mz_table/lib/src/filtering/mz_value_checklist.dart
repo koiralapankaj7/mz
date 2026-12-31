@@ -2,6 +2,8 @@
 /// @docImport 'package:mz_table/src/localizations/mz_table_localizations.dart';
 library;
 
+import 'dart:collection';
+
 import 'package:flutter/foundation.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
@@ -110,9 +112,10 @@ class MzColumnFilterDetails {
   /// Creates an [MzColumnFilterDetails] from [field] and localized [title].
   ///
   /// Populates [values] from [counts] (supplied by
-  /// [MzTableFiltering.countsFor], preserving map iteration order) only when
-  /// both [checklist] and [counts] are non-null and `counts.length` does not
-  /// exceed [MzValueChecklist.maxValues]; otherwise [values] is `null`.
+  /// [MzTableFiltering.countsFor], preserving map iteration order, NaN as one
+  /// value) only when both [checklist] and [counts] are non-null and there are
+  /// no more values than [MzValueChecklist.maxValues]; otherwise [values] is
+  /// `null`.
   /// Initializes [checked] from `field.input?.values` or all [values], and
   /// [format] from [MzColumn.format] or [MzColumn.defaultFormat].
   factory MzColumnFilterDetails.of(
@@ -121,11 +124,14 @@ class MzColumnFilterDetails {
     MzValueChecklist? checklist,
     Map<Object?, int>? counts,
   }) {
+    final all = LinkedHashMap<Object?, int>(
+      equals: (a, b) => a == b || _isNaN(a) && _isNaN(b),
+      hashCode: (v) => _isNaN(v) ? 0 : v.hashCode,
+    );
+    counts?.forEach((v, n) => all[v] = (all[v] ?? 0) + n);
     final values =
-        checklist != null &&
-            counts != null &&
-            counts.length <= checklist.maxValues
-        ? counts.keys.toList()
+        checklist != null && counts != null && all.length <= checklist.maxValues
+        ? all.keys.toList()
         : null;
     return MzColumnFilterDetails(
       column: field.column,
@@ -135,7 +141,7 @@ class MzColumnFilterDetails {
       checked: {...?(field.input?.values ?? values)},
       format: field.column.format ?? MzColumn.defaultFormat,
       onChanged: field.onChanged,
-      counts: counts,
+      counts: counts == null ? null : all,
       checklist: checklist,
     );
   }
@@ -185,7 +191,7 @@ class MzColumnFilterDetails {
   MzColumnFilterInput inputOf(String query, Set<Object?> checked) {
     final (text, all) = (query.trim(), values);
     final allChecked =
-        all != null && all.every((v) => _containsValue(checked, v));
+        all != null && all.every((v) => mzFilterSetHas(checked, v));
     return MzColumnFilterInput(
       columnId: column.id,
       text: text.isEmpty ? null : text,
@@ -238,10 +244,17 @@ class MzColumnFilterDetails {
   }
 }
 
-bool _containsValue(Set<Object?> set, Object? value) =>
-    value is double && value.isNaN
-    ? set.any((v) => v is double && v.isNaN)
-    : set.contains(value);
+/// Returns whether [set] contains [value], treating `double.nan` as equal.
+@internal
+bool mzFilterSetHas(Set<Object?> set, Object? value) =>
+    _isNaN(value) ? set.any(_isNaN) : set.contains(value);
+
+/// Removes [value] from [set], treating `double.nan` as equal.
+@internal
+void mzFilterSetRemove(Set<Object?> set, Object? value) =>
+    _isNaN(value) ? set.removeWhere(_isNaN) : set.remove(value);
+
+bool _isNaN(Object? value) => value is double && value.isNaN;
 
 /// A single selectable row in an [MzValueChecklist].
 ///
@@ -272,7 +285,7 @@ class MzValueChecklistEntry {
   /// Returns whether any value in [values] is present in [checked], treating
   /// `double.nan` values as equal.
   bool isChecked(Set<Object?> checked) =>
-      values.any((v) => _containsValue(checked, v));
+      values.any((v) => mzFilterSetHas(checked, v));
 }
 
 /// Returns whether [value] belongs to the "(Blanks)" checklist entry (`null` or

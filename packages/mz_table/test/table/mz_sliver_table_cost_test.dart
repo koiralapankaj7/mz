@@ -1,12 +1,12 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 
 import '../support/action_cost_budgets.dart' show ActionKeys;
-import '../support/action_table.dart' show MatrixRows;
+import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
 import '../support/counting_delegate.dart';
 import '../support/edit_harness.dart';
 import '../support/perf_harness.dart';
@@ -481,10 +481,7 @@ void main() {
                 for (var i = 0; i < entries.length; i++)
                   if (entries[i] case final PRow r) r.id: i,
               },
-              starts: [
-                for (var i = 0; i < entries.length; i++)
-                  if (entries[i] is MzTableGroup) i,
-              ],
+              runs: matrixRunsOf(entries),
             ),
             columns: _cols,
             grouping: const MzTableGrouping(),
@@ -561,7 +558,7 @@ void main() {
       await tapCell(tester, 2, 'a');
       await sendKey(tester, LogicalKeyboardKey.f2);
       expect(editorField, findsOneWidget);
-      // ignore: invalid_use_of_protected_member
+      // ignore: invalid_use_of_protected_member, the test calls it as the class does
       host.setState(
         () => host.ids = [for (var i = 0; i < 1000; i++) -1 - i, ...host.ids],
       );
@@ -777,7 +774,7 @@ int _mounted() => find
     .length;
 
 // --- Helpers from mz_sliver_table_frame_cost_test.dart ---
-final _cols = bigTableColumns();
+final List<MzColumnNode> _cols = bigTableColumns();
 
 Widget _table(
   DelegateCalls calls, {
@@ -798,7 +795,7 @@ class _KindCount extends MatrixRows {
     super.calls, {
     required super.keys,
     required super.index,
-    required super.starts,
+    required super.runs,
   });
 
   static int kinds = 0;
@@ -811,7 +808,7 @@ class _KindCount extends MatrixRows {
 }
 
 // --- Helpers from mz_sliver_table_grouped_changes_cost_test.dart ---
-final _m3Cols = bigTableColumns();
+final List<MzColumnNode> _m3Cols = bigTableColumns();
 
 MzTableGroup _group(int g, {required bool collapsed}) => MzTableGroup(
   key: 'g$g',
@@ -841,7 +838,7 @@ final Map<String, List<Object> Function(List<Object>)> _edits = {
 };
 
 /// [entries]'s delegate, keyed with a key index (the data layer's own,
-/// as its group starts, made outside the counts), counting into [calls].
+/// as its row runs, made outside the counts), counting into [calls].
 MatrixRows _rows(List<Object> entries, DelegateCalls calls) => MatrixRows(
   entries,
   calls,
@@ -850,10 +847,7 @@ MatrixRows _rows(List<Object> entries, DelegateCalls calls) => MatrixRows(
     for (var i = 0; i < entries.length; i++)
       if (entries[i] case final PRow r) r.id: i,
   },
-  starts: [
-    for (var i = 0; i < entries.length; i++)
-      if (entries[i] is MzTableGroup) i,
-  ],
+  runs: matrixRunsOf(entries),
 );
 
 // --- Helpers from mz_sliver_table_key_search_cost_test.dart ---

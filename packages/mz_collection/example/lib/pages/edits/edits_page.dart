@@ -8,12 +8,21 @@ import 'package:mz_collection_example/shell/feature_state.dart';
 import 'package:mz_collection_example/shell/widgets/employee_tile.dart';
 import 'package:mz_collection_example/shell/widgets/projection_list.dart';
 
-Object? _readSalary(Employee e) => e.salary;
-Employee _writeSalary(Employee e, Object? v) => e.copyWith(salary: v! as int);
-Object? _readRole(Employee e) => e.role;
-Employee _writeRole(Employee e, Object? v) => e.copyWith(role: v! as String);
-Object? _readActive(Employee e) => e.active;
-Employee _writeActive(Employee e, Object? v) => e.copyWith(active: v! as bool);
+final _salaryField = ItemField<Employee>(
+  id: 'salary',
+  read: (e) => e.salary,
+  write: (e, value) => e.copyWith(salary: value! as int),
+);
+final _roleField = ItemField<Employee>(
+  id: 'role',
+  read: (e) => e.role,
+  write: (e, value) => e.copyWith(role: value! as String),
+);
+final _activeField = ItemField<Employee>(
+  id: 'active',
+  read: (e) => e.active,
+  write: (e, value) => e.copyWith(active: value! as bool),
+);
 
 /// CollectionEdits: undoable field edits, row add / remove, transactions,
 /// custom steps, dirty tracking, accept and revert.
@@ -71,29 +80,28 @@ class _EditsPageState extends State<EditsPage> with FeatureState<EditsPage> {
     super.dispose();
   }
 
-  void _setField(
-    Employee employee,
-    String field,
-    Object? value,
-    Object? Function(Employee) read,
-    Employee Function(Employee, Object?) write,
-  ) => run(
-    'setField(${employee.id}, $field, $value)',
-    () => _edits.setField(employee.id, field, value, read: read, write: write),
-  );
+  void _setFields(Employee employee, Map<ItemField<Employee>, Object?> values) {
+    final changes = [
+      for (final MapEntry(key: field, :value) in values.entries)
+        FieldChange(employee.id, field, value),
+    ];
+    run('setFields($changes)', () => _edits.setFields(changes));
+  }
 
-  void _raiseEngineering() => run('transaction(raise Engineering 10%)', () {
+  void _raiseEngineering() => run('setFields(raise Engineering 10%)', () {
+    _edits.setFields([
+      for (final e in _controller.sourceItems)
+        if (e.department == 'Engineering')
+          FieldChange(e.id, _salaryField, (e.salary * 1.1).round()),
+    ]);
+  });
+
+  void _hireLead() => run('transaction(hire a lead)', () {
     _edits.transaction(() {
-      for (final e in _controller.sourceItems.toList()) {
-        if (e.department != 'Engineering') continue;
-        _edits.setField(
-          e.id,
-          'salary',
-          (e.salary * 1.1).round(),
-          read: _readSalary,
-          write: _writeSalary,
-        );
-      }
+      final hired = SampleData.employee(_next++);
+      _edits
+        ..add(hired)
+        ..setFields([FieldChange(hired.id, _roleField, 'Lead')]);
     });
   });
 
@@ -117,7 +125,13 @@ class _EditsPageState extends State<EditsPage> with FeatureState<EditsPage> {
     final first = _controller.sourceItems.first;
     _edits
       ..accept()
-      ..setField(first.id, 'salary', 1, read: _readSalary, write: _writeSalary)
+      ..setField(
+        first.id,
+        _salaryField.id,
+        1,
+        read: _salaryField.read,
+        write: _salaryField.write,
+      )
       ..remove(first.id);
     await _edits.undo();
     log.result(
@@ -140,19 +154,18 @@ class _EditsPageState extends State<EditsPage> with FeatureState<EditsPage> {
       IconButton(
         tooltip: 'salary +1000',
         icon: const Icon(Icons.add, size: 18),
-        onPressed: () =>
-            _setField(e, 'salary', e.salary + 1000, _readSalary, _writeSalary),
+        onPressed: () => _setFields(e, {_salaryField: e.salary + 1000}),
       ),
       IconButton(
-        tooltip: 'promote to Lead',
+        tooltip: 'promote to Lead, salary +5000',
         icon: const Icon(Icons.upgrade, size: 18),
-        onPressed: () => _setField(e, 'role', 'Lead', _readRole, _writeRole),
+        onPressed: () =>
+            _setFields(e, {_roleField: 'Lead', _salaryField: e.salary + 5000}),
       ),
       IconButton(
         tooltip: 'toggle active',
         icon: Icon(e.active ? Icons.toggle_on : Icons.toggle_off, size: 18),
-        onPressed: () =>
-            _setField(e, 'active', !e.active, _readActive, _writeActive),
+        onPressed: () => _setFields(e, {_activeField: !e.active}),
       ),
       IconButton(
         tooltip: 'remove row',
@@ -174,7 +187,8 @@ class _EditsPageState extends State<EditsPage> with FeatureState<EditsPage> {
           'revert() goes back to it.',
       tryThis:
           'Raise a salary twice, then undo / redo: the row also re-sorts.\n'
-          '"raise Engineering" is one transaction: one undo reverts all rows.\n'
+          '"raise Engineering" is one step: one undo reverts all rows. So is\n'
+          '"hire a lead", a transaction that adds a row and edits it.\n'
           'Edit, accept, edit again, revert: only the post-accept edits go.\n'
           '"remove-after-edit repro": undo brings the row back still dirty.',
       log: log,
@@ -206,6 +220,7 @@ class _EditsPageState extends State<EditsPage> with FeatureState<EditsPage> {
             ),
           ),
           ActionButton('raise Engineering 10%', _raiseEngineering),
+          ActionButton('hire a lead', _hireLead),
           ActionButton('record custom step', _recordBanner),
           ActionButton('remove-after-edit repro', _bugRepro),
         ]),

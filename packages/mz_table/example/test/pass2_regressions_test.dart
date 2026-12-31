@@ -1,5 +1,5 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
@@ -95,12 +95,7 @@ void main() {
 
         final table = tester.widget<MzTable>(find.byType(MzTable));
         expect(table.selection!.selectAll, MzSelectAllScope.loaded);
-        table.selection!.onChanged!(
-          const MzRowSelectionChange(
-            allExcept: {},
-            scope: MzSelectAllScope.loaded,
-          ),
-        );
+        await tester.tapAt(headerCheckbox(tester, visibleDocs.single, 'Name'));
         await tester.pump();
 
         expect(find.text('1 Selected'), findsOneWidget);
@@ -195,6 +190,10 @@ void main() {
           MzCellFill(
             source: MzCellRange.cell(srcCityIdx, 'city'),
             target: MzCellRange.cell(dstCityIdx, 'city'),
+            sourceRows: [srcCityIdx],
+            sourceColumns: const ['city'],
+            targetRows: [dstCityIdx],
+            targetColumns: const ['city'],
           ),
         );
         await tester.pump();
@@ -203,9 +202,9 @@ void main() {
         // Paste merged display text "City, Country" into different country row.
         table.clipboard!.onPaste!(
           MzCellPaste(
-            row: dstCityIdx,
+            targetRows: [dstCityIdx],
+            targetColumns: const ['city'],
             rowKey: '${dstCity.id}',
-            column: 'city',
             values: [
               ['${srcCity.city}, ${srcCity.country}'],
             ],
@@ -229,6 +228,10 @@ void main() {
           MzCellFill(
             source: MzCellRange.cell(srcRoleIdx, 'role'),
             target: MzCellRange.cell(dstRoleIdx, 'role'),
+            sourceRows: [srcRoleIdx],
+            sourceColumns: const ['role'],
+            targetRows: [dstRoleIdx],
+            targetColumns: const ['role'],
           ),
         );
         await tester.pump();
@@ -237,9 +240,9 @@ void main() {
         // Paste merged display text "Role (Principal)" into non-Principal row.
         table.clipboard!.onPaste!(
           MzCellPaste(
-            row: dstRoleIdx,
+            targetRows: [dstRoleIdx],
+            targetColumns: const ['role'],
             rowKey: '${dstRole.id}',
-            column: 'role',
             values: [
               ['${srcRole.role} (${srcRole.level.label})'],
             ],
@@ -349,7 +352,14 @@ void main() {
         final originalDate = first.startDate;
 
         table.clipboard!.onClear!(
-          const MzCellClear([MzCellRange.cell(0, 'start')]),
+          const MzCellClear(
+            [
+              MzCellRange.cell(0, 'start'),
+            ],
+            cells: [
+              (0, ['start']),
+            ],
+          ),
         );
         await tester.pump();
 
@@ -366,6 +376,9 @@ void main() {
             [MzCellRange.cell(0, 'start')],
             [
               ['2020-01-01'],
+            ],
+            cells: [
+              (0, ['start']),
             ],
           ),
         );

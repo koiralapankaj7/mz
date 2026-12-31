@@ -1,11 +1,11 @@
-// ignore_for_file: cascade_invocations
-
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
 
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/render/render_parent_data.dart';
@@ -52,8 +52,34 @@ mixin MzPinChains on RenderMzSliverBase {
   double get activeLeadingExtent => _activeLeadingExtent;
   double get activeTrailingExtent => _activeTrailingExtent;
 
-  /// Fills `activeHeaderByDepth` / `activeFooterByDepth` for the given scroll
-  /// position.
+  /// What the chains [computeActiveChains] found cover at the start of the view
+  /// ([SliverConstraints.overlap] included) and at its end.
+  double chainLeading = 0;
+  double chainTrailing = 0;
+
+  // The measured header and footer that would take the last of the view where
+  // the chains were last computed, or -1.
+  int _headerLeftOut = -1;
+  int _footerLeftOut = -1;
+
+  /// Visits the items [computeActiveChains] needs mounted: those that pin, and
+  /// the two left out for their extent, which may have changed since they were
+  /// last measured.
+  void visitChains(void Function(int item) visit) {
+    for (var d = 0; d <= compiledIndex.maxPinDepth; d++) {
+      if (activeHeaderByDepth[d] >= 0) visit(activeHeaderByDepth[d]);
+      if (activeFooterByDepth[d] >= 0) visit(activeFooterByDepth[d]);
+    }
+    if (_headerLeftOut >= 0) visit(_headerLeftOut);
+    if (_footerLeftOut >= 0) visit(_footerLeftOut);
+  }
+
+  // [item], or -1 if its extent is declared.
+  int _ifMeasured(int item) => compiledIndex.declaredAt(item).isNaN ? item : -1;
+
+  /// Fills `activeHeaderByDepth` / `activeFooterByDepth`, [chainLeading] and
+  /// [chainTrailing] for the given scroll position, at which the list has
+  /// [remaining] of the view (what it has now by default).
   ///
   /// Pure typed-array ops.
   ///
@@ -61,18 +87,28 @@ mixin MzPinChains on RenderMzSliverBase {
   /// membership sets to the pinning phases: an item it found active before
   /// the measurements may scroll with the rows after them, and must paint
   /// with them.
-  void computeActiveChains(double scrollOffset) {
+  void computeActiveChains(double scrollOffset, {double? remaining}) {
     final maxDepth = compiledIndex.maxPinDepth;
+    chainLeading = constraints.overlap;
+    chainTrailing = 0;
+    _headerLeftOut = _footerLeftOut = -1;
     if (maxDepth < 0) return;
 
     activeHeaderByDepth.fillRange(0, maxDepth + 1, -1);
     activeFooterByDepth.fillRange(0, maxDepth + 1, -1);
 
+    // The list's own visible end: content before it in the viewport
+    // (a box, another list) leaves it less than the viewport. A list that
+    // shows nothing, before the view or after it, pins nothing.
+    final visible = remaining ?? constraints.remainingPaintExtent;
+    if (visible <= kEps || scrollOffset >= items.totalExtent) return;
+
     // Headers — forward walk; latest header with naturalY ≤ scrollOffset +
     // stackedTop is active at depth D. Stacks from `constraints.overlap`
     // so the chain switches at the right scroll position when other pinned
     // slivers (a SliverAppBar) precede us.
-    var leadingFloor = constraints.overlap;
+    final span = _pinSpan();
+    var headersTake = 0.0;
     if (compiledIndex.hasHeaders) {
       final headers = compiledIndex.headerIndices;
       final pinLine = scrollOffset + constraints.overlap;
@@ -125,9 +161,9 @@ mixin MzPinChains on RenderMzSliverBase {
       }(), 'counts the walk in debug builds');
       // The chain gives way once a header's section closed by a non-header
       // (an `itemAt` row, a loose header, or rows after a footer) has slid
-      // completely behind its parent chain, or where it would leave no room
-      // for a row: that header and the deeper ones release / scroll with
-      // their rows.
+      // completely behind its parent chain, or where a header would leave
+      // no room for rows ([_pinFits]): that header and the deeper ones
+      // release / scroll with their rows.
       var stackedTop = constraints.overlap;
       var coveredBottom = constraints.overlap;
       for (var d = 0; d <= maxDepth; d++) {
@@ -136,10 +172,12 @@ mixin MzPinChains on RenderMzSliverBase {
         final nextBoundary = compiledIndex.nextHeaderBoundaryOf(header);
         final end = sectionEnd(compiledIndex, header);
         final closedEarly = end < itemCount && end != nextBoundary;
-        if ((closedEarly &&
+        final fits = _pinFits(header, stackedTop - constraints.overlap, span);
+        if (!fits) _headerLeftOut = _ifMeasured(header);
+        if (!fits ||
+            closedEarly &&
                 items.offsetAt(end) - spaceBefore(end) - scrollOffset <=
-                    coveredBottom) ||
-            !_pinFits(header, stackedTop)) {
+                    coveredBottom) {
           activeHeaderByDepth.fillRange(d, maxDepth + 1, -1);
           break;
         }
@@ -151,13 +189,12 @@ mixin MzPinChains on RenderMzSliverBase {
         coveredBottom = math.max(coveredBottom, bottom);
         stackedTop += h;
       }
-      leadingFloor = coveredBottom;
+      chainLeading = coveredBottom;
+      headersTake = stackedTop - constraints.overlap;
     }
 
-    if (compiledIndex.hasFooters && constraints.remainingPaintExtent > kEps) {
-      // The list's own visible end: content before it in the viewport
-      // (a box, another list) leaves it less than the viewport.
-      final viewportBottom = scrollOffset + constraints.remainingPaintExtent;
+    if (compiledIndex.hasFooters) {
+      final viewportBottom = scrollOffset + visible;
       final byDepth = compiledIndex.footersByDepth!;
       // Footers outside any section have no anchor: the list's start.
       final anchorMap = compiledIndex.anchorOfFooter;
@@ -188,10 +225,17 @@ mixin MzPinChains on RenderMzSliverBase {
         }
         if (candidate == -1) continue;
         final footerHeight = items.extentAt(candidate);
-        final pinItemTop =
-            constraints.remainingPaintExtent - stackedBottom - footerHeight;
-        if (pinItemTop < leadingFloor - kEps) break;
         final a = anchorMap?[candidate];
+        // Beside the headers that pin in its own section, whole: those that
+        // slide out for them are above its header, and it stays below.
+        final headers =
+            a == null || activeHeaderByDepth[compiledIndex.depthAt(a)] == a
+            ? headersTake
+            : chainExtentOver(a);
+        if (!_pinFits(candidate, headers + stackedBottom, span)) {
+          _footerLeftOut = _ifMeasured(candidate);
+          break;
+        }
         final anchorBottom = a == null
             ? 0.0
             : items.offsetAt(a) + items.extentAt(a);
@@ -202,6 +246,10 @@ mixin MzPinChains on RenderMzSliverBase {
           anchorBottom,
         );
       }
+      chainTrailing = math.min(
+        stackedBottom,
+        math.max(0, visible - chainLeading),
+      );
     }
   }
 
@@ -249,9 +297,14 @@ mixin MzPinChains on RenderMzSliverBase {
 
   double _maxHeaderExtent() {
     if (maxHeaderExtentBound < 0) {
-      var max = 0.0;
-      for (final h in compiledIndex.headerIndices) {
-        if (items.extentAt(h) > max) max = items.extentAt(h);
+      var max = math.max(
+        compiledIndex.maxHeaderDeclared,
+        items.estimates[mzEstimateHeader],
+      );
+      for (final i in items.measuredItems()) {
+        if (compiledIndex.isPinnedHeaderAt(i)) {
+          max = math.max(max, items.extentAt(i));
+        }
       }
       maxHeaderExtentBound = max;
     }
@@ -260,7 +313,8 @@ mixin MzPinChains on RenderMzSliverBase {
 
   /// The extent of the headers that pin over an item whose innermost enclosing
   /// header is [header] (-1 for none): [header] and its ancestors, from the
-  /// outermost, up to the first that gives way ([_pinFits]).
+  /// outermost, up to the first that gives way ([_pinFits]) or that new data
+  /// brought and no layout has placed yet.
   ///
   /// O(depth).
   double chainExtentOver(int header) {
@@ -269,26 +323,80 @@ mixin MzPinChains on RenderMzSliverBase {
     for (var a = header; a >= 0; a = compiledIndex.pinParentAt(a)) {
       ancestors.add(a);
     }
+    final span = _pinSpan();
     var extent = 0.0;
-    for (var k = ancestors.length - 1; k >= 0; k--) {
-      final a = ancestors[k];
-      if (!_pinFits(a, constraints.overlap + extent)) break;
+    for (final a in ancestors.reversed) {
+      if (a >= items.length || !_pinFits(a, extent, span)) break;
       extent += items.extentAt(a);
     }
     return extent;
   }
 
-  // Whether [header] pins below the chain stacked to [stackedTop]: the
-  // viewport still fits the item after it (a row of its section, say)
-  // below it. A chain taller than that gives way, as a pinned header
-  // that hides every row is no use: on a short viewport (a phone on its
-  // side at large text) the deeper headers scroll with their rows.
-  bool _pinFits(int header, double stackedTop) {
-    final next = header + 1;
-    final room = next < itemCount ? items.extentAt(next) : 0.0;
-    return stackedTop + items.extentAt(header) + room <=
-        constraints.viewportMainAxisExtent + kEps;
+  // Whether [item], a header or footer, pins beside those that take [taken] of
+  // the [span] ([_pinSpan]): as long as some of it stays for rows. Flutter's
+  // own pinned slivers stay and clip, but a chain that covers the whole
+  // viewport would hide every row at every offset. Only the item that would
+  // take the last of the span gives way, with the deeper ones, and scrolls
+  // with its rows.
+  bool _pinFits(int item, double taken, double span) =>
+      taken + items.extentAt(item) < span - kEps;
+
+  // What the slivers pinned before this one leave of the viewport, the same
+  // wherever the view is scrolled to: a chain that fits stays pinned as a bar
+  // in front shrinks or slides, or as this list has yet to fill the viewport.
+  double _pinSpan() => constraints.viewportMainAxisExtent - obstructionBefore();
+
+  /// The extent the slivers before this one (in its viewport's growth order)
+  /// cover at the viewport's leading edge once they are pinned:
+  /// [RenderViewport.maxScrollObstructionExtentBefore] for this sliver,
+  /// summed through the sliver groups between it and the viewport. A
+  /// pinned `SliverAppBar` counts with its collapsed extent, as in
+  /// [RenderViewportBase.getOffsetToReveal].
+  ///
+  /// A [RenderSliverOverlapInjector] counts with the extent of the
+  /// [NestedScrollView] header it stands in for: the header covers that
+  /// much of the inner viewport once the inner view scrolls.
+  double obstructionBefore() {
+    var extent = 0.0;
+    RenderObject node = this;
+    while (node is RenderSliver) {
+      final parent = node.parent;
+      if (parent == null) break;
+      final center = parent is RenderViewport ? parent.center : null;
+      final reverse = node.constraints.growthDirection == .reverse;
+      // Forward, the slivers before this one in growth order precede it in
+      // child order, back to the center. In reverse growth (before the
+      // center) they follow it, up to the center.
+      RenderObject? sibling = node;
+      while (!(!reverse && identical(sibling, center))) {
+        final data = sibling!.parentData;
+        sibling = data is ContainerParentDataMixin<RenderSliver>
+            ? (reverse ? data.nextSibling : data.previousSibling)
+            : null;
+        if (sibling == null || (reverse && identical(sibling, center))) {
+          break;
+        }
+        assert(() {
+          debugSliversVisited++;
+          return true;
+        }(), 'counts the walk in debug builds');
+        extent += switch (sibling) {
+          final RenderSliverOverlapInjector injector =>
+            injector.handle.layoutExtent ?? 0,
+          final RenderSliver sliver =>
+            sliver.geometry?.maxScrollObstructionExtent ?? 0,
+          _ => 0,
+        };
+      }
+      if (parent is RenderAbstractViewport) break;
+      node = parent;
+    }
+    return extent;
   }
+
+  /// Slivers before this one that [obstructionBefore] looked at, in all.
+  @visibleForTesting
+  int debugSliversVisited = 0;
 
   /// Headers the last walk for the active leading chain looked at.
   @visibleForTesting
@@ -380,22 +488,22 @@ mixin MzPinChains on RenderMzSliverBase {
     if (hasFooters && paintExtent > kEps) {
       // Footers outside any section have no anchor: the list's start.
       final anchorMap = compiledIndex.anchorOfFooter;
-      final leadingFloor = math.max(constraints.overlap, _activeLeadingExtent);
       var stackedBottom = 0.0;
       for (var d = 0; d <= maxDepth; d++) {
         final footerIndex = activeFooterByDepth[d];
         if (footerIndex < 0) continue;
         final footerHeight = items.extentAt(footerIndex);
         final pinItemTop = paintExtent - stackedBottom - footerHeight;
-        if (pinItemTop < leadingFloor - kEps) {
-          activeFooterByDepth.fillRange(d, maxDepth + 1, -1);
-          break;
-        }
         final a = anchorMap?[footerIndex];
         final anchorBottom =
             (a == null ? 0.0 : items.offsetAt(a) + items.extentAt(a)) -
             scrollOffset;
-        final pinnedTop = math.max(pinItemTop, anchorBottom);
+        // A list still scrolling into view may show less than its chains take:
+        // the leading one then pushes the footers down, out of the view.
+        final pinnedTop = math.max(
+          math.max(pinItemTop, anchorBottom),
+          _activeLeadingExtent,
+        );
         final room = _trailingPinRoom(
           paintExtent - stackedBottom,
           footerHeight,
@@ -404,7 +512,10 @@ mixin MzPinChains on RenderMzSliverBase {
         _pin(footerIndex, scrollOffset + pinnedTop, pinnedFooters);
         stackedBottom += room;
       }
-      _activeTrailingExtent = stackedBottom;
+      _activeTrailingExtent = math.min(
+        stackedBottom,
+        math.max(0, paintExtent - _activeLeadingExtent),
+      );
     } else {
       _activeTrailingExtent = 0;
     }

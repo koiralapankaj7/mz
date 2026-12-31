@@ -16,7 +16,6 @@ MzSliverChildBuilderDelegate keyedRows<K extends Object>({
   double? itemExtent,
   double? Function(int index)? itemExtentBuilder,
   Object? Function(int index)? revisionBuilder,
-  int? Function(int index)? itemSectionBuilder,
   Object? dataVersion,
 }) {
   Map<K, int>? positions;
@@ -29,7 +28,6 @@ MzSliverChildBuilderDelegate keyedRows<K extends Object>({
     itemKindBuilder: itemKindBuilder,
     itemExtent: itemExtent,
     itemExtentBuilder: itemExtentBuilder,
-    itemSectionBuilder: itemSectionBuilder,
     findChildIndexCallback: (key) => key is ValueKey<K>
         ? (positions ??= {
             for (var i = 0; i < itemCount; i++) keyAt(i): i,

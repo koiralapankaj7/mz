@@ -5,10 +5,11 @@
 import 'dart:async';
 import 'dart:collection';
 
-import 'package:mz_core/src/events/event_engine.dart'
-    show Concurrent, ExecutionMode, Keyed, RateLimited, Sequential;
+import 'package:meta/meta.dart';
+
 import 'package:mz_core/src/events/event_ownership.dart'
     show EventCallbackErrors;
+import 'package:mz_core/src/events/execution_mode.dart';
 import 'package:mz_core/src/scheduling/event_turn.dart';
 
 /// Adapter protocol for an attached event admission.
@@ -17,6 +18,8 @@ abstract interface class EventQueueWork {
   bool get isPaused;
 
   /// Larger priorities start earlier; equal priorities keep insertion order.
+  ///
+  /// It is read once, when the work is accepted.
   int get priority;
 
   /// Updates the adapter's membership flag before lifecycle callbacks run.
@@ -90,8 +93,22 @@ abstract interface class EventQueueSelfSettling {
 abstract interface class EventQueueKeyedWork {
   /// Optional lane key for serialized execution.
   ///
-  /// Work sharing the same non-null key never overlaps.
+  /// Work sharing the same non-null key never overlaps. It is read once, when
+  /// the work is accepted.
   Object? get concurrencyKey;
+}
+
+/// Optional protocol for work that may wait for work accepted before it.
+///
+/// Where the [ExecutionMode] runs work one after the other, in a [Sequential]
+/// queue or for one key of a [Keyed] one, what was accepted later waits with
+/// it. Work that was accepted earlier goes on, even with a lower priority.
+abstract interface class EventQueueOrderedWork {
+  /// Completes when the work that this waits for has ended, or `null` when it
+  /// may start.
+  ///
+  /// It is read again after that, because there can be more to wait for.
+  Future<void>? get turn;
 }
 
 /// Optional protocol allowing an admission to abort and report a synchronous
@@ -181,16 +198,30 @@ class EventQueuePump<E extends EventQueueWork> {
   /// and return an idempotent canceler. Timer injection enables fake clocks.
   final void Function() Function(void Function())? turnScheduler;
 
-  final _queue = ListQueue<E>();
+  // Where all queued work is, in the order it was added.
+  final _places = LinkedHashMap<E, _Place<E>>.identity();
+
+  // The queued work to look at. What cannot start before other work of its lane
+  // is in the lane instead, so that work with much to wait for costs no more
+  // than other work.
+  late final _queue = _PriorityQueue<E>(_places);
   final bool _hasCustomStopwatch;
   final bool _isRateLimited;
   final bool _isKeyed;
   final bool _allowKeylessSyncBypass;
-  Map<Object, E>? _activeByKey;
-  int _keylessActiveCount = 0;
-  int _keylessQueuedCount = 0;
-  LinkedHashSet<E>? _insertionOrder;
-  int _scanCursor = 0;
+  bool _removesByAge = false;
+
+  // The lane of each key that has work, queued or running.
+  final _lanes = HashMap<_Key, _Lane<E>>();
+
+  // The lane of the work without a key in a [Keyed] queue, and of all work in a
+  // [Sequential] one.
+  late final _keyless = _Lane<E>(const _Key.none(), _places);
+
+  // The order of the last work added, and of the last one added first.
+  int _lastOrder = 0;
+  int _firstOrder = 0;
+  int _changes = 0;
   bool _isProcessing = false;
   bool _dispatching = false;
   int _admitting = 0;
@@ -200,106 +231,343 @@ class EventQueuePump<E extends EventQueueWork> {
   int _activeCount = 0;
   Completer<void>? _idle;
   Duration Function()? _elapsedTime;
-  Duration? _windowStartTime;
-  int _executionCountInWindow = 0;
+  final _executionTimestamps = ListQueue<Duration>();
+  Duration? _lastRateLimitSample;
   Timer? _rateLimitTimer;
 
   Duration _readElapsedTime() => (_elapsedTime ??= _monotonicTime())();
 
-  /// Enables O(1) insertion-order tracking so [removeOldest] evicts the oldest
-  /// admitted item regardless of priority order.
-  void enableInsertionOrderTracking() {
-    if (_insertionOrder != null) return;
-    _insertionOrder = LinkedHashSet<E>.identity()..addAll(_queue);
-  }
+  /// Has [removeOldest] evict the oldest admitted item regardless of priority
+  /// order.
+  void enableInsertionOrderTracking() => _removesByAge = true;
 
   /// Removes and returns the oldest queued item by insertion order, or the
   /// front item when insertion-order tracking is disabled.
   E removeOldest() {
-    final order = _insertionOrder;
-    if (order != null) {
-      while (order.isNotEmpty) {
-        final oldest = order.first;
-        order.remove(oldest);
-        if (_removeIdentical(oldest)) {
-          _onQueuedRemoved(oldest);
-          _scanCursor = 0;
-          return oldest;
-        }
-      }
-    }
-    _scanCursor = 0;
-    final oldest = _queue.removeFirst();
-    _onQueuedRemoved(oldest);
+    final oldest = _removesByAge ? _places.keys.first : queue.first;
+    remove(oldest);
     return oldest;
   }
 
-  /// Removes a specific admission by identity and keeps insertion order synced.
+  /// Removes a specific admission by identity.
   bool remove(E work) {
-    _insertionOrder?.remove(work);
-    final removed = _removeIdentical(work);
-    if (removed) {
-      _onQueuedRemoved(work);
-      _scanCursor = 0;
+    final place = _places[work];
+    if (place == null) return false;
+    final _Place(:lane, :ofKey, :queue) = place;
+    queue?.remove(work);
+    lane?.waiting.remove(work);
+    if (ofKey != null) {
+      ofKey.work.remove(work);
+      _dropIfUnused(ofKey);
     }
-    return removed;
+    _places.remove(work);
+    _changes++;
+    if (lane == null || identical(queue, lane.held)) return true;
+    _lookAtNext(lane);
+    if (queue == null) _scheduleNextBasedOnMode();
+    return true;
+  }
+
+  void _dropIfUnused(_Lane<E> lane) {
+    if (!lane.isBusy && lane.work.isEmpty) _lanes.remove(lane.key);
   }
 
   /// Returns the currently executing work for [key] in [Keyed] mode, if any.
-  E? activeForKey(Object key) => _activeByKey?[key];
-
-  Object? _keyOf(E work) {
-    if (work case final EventQueueKeyedWork keyed) {
-      return keyed.concurrencyKey;
-    }
-    return null;
-  }
+  E? activeForKey(Object key) => _lanes[_Key(key)]?.active;
 
   /// Returns whether [key] currently has active or queued work.
-  bool hasKey(Object key) {
-    if (_activeByKey?.containsKey(key) ?? false) return true;
-    for (final queued in _queue) {
-      if (_keyOf(queued) == key) return true;
+  bool hasKey(Object key) => _lanes.containsKey(_Key(key));
+
+  /// Returns the first queued admission whose
+  /// [EventQueueKeyedWork.concurrencyKey] equals [key], optionally skipping
+  /// [exclude] or any item rejected by [where].
+  E? firstQueuedForKey(
+    Object key, {
+    E? exclude,
+    bool Function(E work)? where,
+  }) => _lanes[_Key(key)]?.work
+      .where(
+        (queued) =>
+            !identical(queued, exclude) && (where == null || where(queued)),
+      )
+      .firstOrNull;
+
+  /// Moves active and queued work matching [where] out of their current keyed
+  /// lanes into private lanes keyed by [detachedKeyOf], preserving relative
+  /// ordering across split boundaries via [onCrossLaneWait] and returning
+  /// every public lane key whose lane was modified.
+  ///
+  /// Running work whose lane moves keeps running undisturbed and releases its
+  /// moved lane upon completion. Never starts queued work synchronously.
+  Set<Object> detachMatching({
+    required bool Function(E work) where,
+    required bool Function(Object key) isPublicKey,
+    required Object Function(Object key) detachedKeyOf,
+    required void Function(E work, Object newKey) onMoved,
+    required void Function(E waiter, E after) onCrossLaneWait,
+    required void Function(Object key, List<E> nonMatching) onNonMatchingKey,
+  }) {
+    final touched = <Object>{};
+    var queuedAny = false;
+    for (final oldLane in _lanes.values.toList(growable: false)) {
+      final publicKey = oldLane.key.key;
+      if (publicKey == null || !isPublicKey(publicKey)) continue;
+      final active = oldLane.isBusy ? oldLane.active : null;
+      final queued = oldLane.work.toList(growable: false);
+      final all = <E>[?active, ...queued];
+      if (all.isEmpty) continue;
+
+      final moved = <E>[];
+      final stayed = <E>[];
+      for (final w in all) {
+        if (where(w)) {
+          moved.add(w);
+        } else {
+          stayed.add(w);
+        }
+      }
+      if (stayed.isNotEmpty) {
+        onNonMatchingKey(publicKey, stayed);
+      }
+      if (moved.isEmpty) continue;
+      touched.add(publicKey);
+
+      final detachedKey = detachedKeyOf(publicKey);
+      final newLaneKey = _Key(detachedKey);
+
+      // Fast path: every admission on this lane belongs to the detached set.
+      // Rename the lane in place so running work and held/waiting queues stay
+      // completely untouched.
+      if (stayed.isEmpty && !_lanes.containsKey(newLaneKey)) {
+        _lanes.remove(oldLane.key);
+        oldLane.key = newLaneKey;
+        _lanes[newLaneKey] = oldLane;
+        for (final w in moved) {
+          onMoved(w, detachedKey);
+        }
+        continue;
+      }
+
+      // Mixed lane: record cross-lane waits strictly in acceptance order
+      // (active first, then ascending queue order), never priority order.
+      // Because every cross-lane wait points strictly backward in acceptance
+      // order, cross-lane waits form a DAG and cannot deadlock with ledger or
+      // undo waits.
+      final movedSet = Set<E>.identity()..addAll(moved);
+      final byAcceptance = <E>[
+        ?active,
+        ...queued
+          ..sort((a, b) => _places[a]!.order.compareTo(_places[b]!.order)),
+      ];
+      for (var i = 0; i < byAcceptance.length; i++) {
+        final w = byAcceptance[i];
+        final wMoved = movedSet.contains(w);
+        for (var j = 0; j < i; j++) {
+          if (movedSet.contains(byAcceptance[j]) != wMoved) {
+            onCrossLaneWait(w, byAcceptance[j]);
+          }
+        }
+      }
+
+      final activeMoved = active != null && movedSet.contains(active);
+      final _Lane<E> stayLane;
+      final _Lane<E> movedLane;
+      final List<E> toTransfer;
+      final _Lane<E> targetLane;
+
+      if (activeMoved) {
+        // Keep [oldLane] bound to the running [active] admission and rename it
+        // to [newLaneKey]; move the queued non-matching work onto a fresh
+        // [stayLane] at [oldLane.key].
+        final stayKey = oldLane.key;
+        _lanes.remove(stayKey);
+        oldLane.key = newLaneKey;
+        _lanes[newLaneKey] = oldLane;
+        movedLane = oldLane;
+        stayLane = _Lane<E>(stayKey, _places);
+        _lanes[stayKey] = stayLane;
+        toTransfer = stayed;
+        targetLane = stayLane;
+      } else {
+        stayLane = oldLane;
+        movedLane = _laneFor(newLaneKey);
+        toTransfer = [
+          for (final w in moved)
+            if (!identical(w, active)) w,
+        ];
+        targetLane = movedLane;
+      }
+
+      for (final w in moved) {
+        onMoved(w, detachedKey);
+      }
+
+      final wasWaitingByWork = <E, bool>{};
+      for (final w in toTransfer) {
+        oldLane.work.remove(w);
+        wasWaitingByWork[w] = oldLane.waiting.remove(w);
+        final place = _places[w]!;
+        if (_isKeyed) {
+          place.queue?.remove(w);
+          place
+            ..queue = null
+            ..lane = targetLane;
+        }
+        place.ofKey = targetLane;
+        targetLane.work.add(w);
+      }
+
+      if (_isKeyed) {
+        for (final w in toTransfer) {
+          if (wasWaitingByWork[w]!) {
+            targetLane.waiting.add(w);
+          } else {
+            _move(w, targetLane.held);
+          }
+        }
+        if (_promoteLaneFront(targetLane)) queuedAny = true;
+        if (_promoteLaneFront(oldLane)) queuedAny = true;
+      }
+
+      _dropIfUnused(stayLane);
+      _dropIfUnused(movedLane);
     }
-    return false;
+    if (queuedAny && _queue.isNotEmpty && !_isPaused && !_closed) {
+      _scheduleNextBasedOnMode();
+    }
+    return touched;
+  }
+
+  /// Ensures an idle keyed [lane] has its highest-priority unblocked item ready
+  /// in [_queue] (setting aside any item whose turn has not yet arrived, and
+  /// skipping paused items without blocking what follows).
+  bool _promoteLaneFront(_Lane<E> lane) {
+    if (lane.isBusy) return false;
+    var promotedAny = false;
+    while (!lane.isBusy) {
+      E? candidate;
+      for (final w in lane.work) {
+        if (identical(_places[w]!.queue, _queue) && !w.isPaused) {
+          candidate = w;
+          break;
+        }
+      }
+      if (candidate == null) {
+        if (lane.held.isEmpty) break;
+        var next = lane.held.first;
+        while (_isBlocked(next, lane)) {
+          final lower = lane.held.firstBelow(
+            _places[next]!.priority,
+            orAt: false,
+          );
+          if (lower == null) return promotedAny;
+          next = lower;
+        }
+        _move(next, _queue);
+        candidate = next;
+      }
+      if (_isBlocked(candidate, lane)) {
+        final priority = _places[candidate]!.priority;
+        _move(candidate, lane.held);
+        _lookAtNext(lane, below: priority);
+        continue;
+      }
+      if (_setAside(candidate, lane)) continue;
+      if (candidate.isPaused) {
+        _lookAtNext(lane, from: _places[candidate]!.priority);
+        continue;
+      }
+      promotedAny = true;
+      break;
+    }
+    return promotedAny;
   }
 
   /// Removes and returns all queued admissions whose
   /// [EventQueueKeyedWork.concurrencyKey] equals [key], updating their queued
   /// membership flag to `false`.
   List<E> removeQueuedForKey(Object key) {
-    if (_queue.isEmpty) return const [];
-    final removed = <E>[];
-    final survivors = <E>[];
-    for (final queued in _queue) {
-      if (_keyOf(queued) == key) {
-        removed.add(queued);
-      } else {
-        survivors.add(queued);
-      }
-    }
-    if (removed.isEmpty) return const [];
-    _queue
-      ..clear()
-      ..addAll(survivors);
+    final removed = [...?_lanes[_Key(key)]?.work];
     for (final work in removed) {
-      _insertionOrder?.remove(work);
+      remove(work);
       work.setQueued(value: false);
     }
-    _scanCursor = 0;
     return removed;
   }
 
-  bool _isKeylessWork(E work) => _keyOf(work) == null;
-
-  void _onQueuedRemoved(E work) {
-    if (_isKeyed && _isKeylessWork(work) && _keylessQueuedCount > 0) {
-      _keylessQueuedCount--;
-    }
+  /// Whether [work] cannot start before other work of its [lane], which runs
+  /// or waits for its turn.
+  bool _isBlocked(E work, _Lane<E> lane) {
+    if (lane.isBusy) return true;
+    final _Place(:priority, :order) = _places[work]!;
+    return lane.waiting.any((other) {
+      final first = _places[other]!;
+      return first.order < order && first.priority >= priority;
+    });
   }
 
-  /// Adapter-owned queue membership; owners remove terminated admissions here.
-  Queue<E> get queue => _queue;
+  /// Takes [work] out of the way when it is not its turn yet. Returns whether
+  /// it did.
+  bool _setAside(E work, _Lane<E>? lane) {
+    if (work is! EventQueueOrderedWork) return false;
+    final turn = (work as EventQueueOrderedWork).turn;
+    if (turn == null) return false;
+    if (!_places.containsKey(work)) return true;
+    _move(work, null);
+    if (lane != null) {
+      lane.waiting.add(work);
+      _lookAtNext(lane, from: _places[work]!.priority);
+    }
+    unawaited(turn.then((_) => _resume(work)));
+    return true;
+  }
+
+  /// Moves [work] that was set aside for its [EventQueueOrderedWork.turn] back
+  /// into the ready queue immediately in O(1) time.
+  void resumeWaiting(E work) => _resume(work);
+
+  /// Looks at [work] again, unless it was removed.
+  void _resume(E work) {
+    final place = _places[work];
+    if (place == null || place.queue != null || _closed) return;
+    place.lane?.waiting.remove(work);
+    _move(work, _queue);
+    _scheduleNextBasedOnMode();
+  }
+
+  void _move(E work, _PriorityQueue<E>? queue) {
+    final place = _places[work]!;
+    place.queue?.remove(work);
+    place.queue = queue?..add(work);
+  }
+
+  /// Has the first work that [lane] holds looked at, as nothing before it is in
+  /// its way any more. After work that cannot start, only what has a priority
+  /// [from] or [below] its own is left to look at.
+  void _lookAtNext(_Lane<E> lane, {int? from, int? below}) {
+    if (lane.isBusy) return;
+    final next = lane.held.firstBelow(from ?? below, orAt: from != null);
+    if (next != null) _move(next, _queue);
+  }
+
+  int _compare(E a, E b) {
+    final one = _places[a]!;
+    final other = _places[b]!;
+    return one.priority == other.priority
+        ? one.order - other.order
+        : other.priority.compareTo(one.priority);
+  }
+
+  /// The queued work, in the order it starts.
+  Iterable<E> get queue => _queue.length == _places.length
+      ? _queue
+      : ([..._places.keys]..sort(_compare));
+
+  /// How much work is queued.
+  int get queueLength => _places.length;
+
+  /// Whether nothing is queued.
+  bool get hasNoWork => _places.isEmpty;
 
   /// Whether dispatch is running or awaiting active work.
   bool get isProcessing => _isProcessing;
@@ -346,20 +614,21 @@ class EventQueuePump<E extends EventQueueWork> {
   void _admit(E work, {required bool first}) {
     if (_closed) throw StateError('Event queue pump is closed');
     _admitting++;
-    var inserted = false;
     try {
-      first ? _queue.addFirst(work) : _insertByPriority(work);
-      _insertionOrder?.add(work);
-      if (_isKeyed && _isKeylessWork(work)) _keylessQueuedCount++;
-      _scanCursor = 0;
-      inserted = true;
+      final key = work is EventQueueKeyedWork
+          ? (work as EventQueueKeyedWork).concurrencyKey
+          : null;
+      _insert(
+        work,
+        key,
+        priority: first && !hasNoWork
+            ? _places[queue.first]!.priority
+            : _readPriority(work),
+        order: first ? --_firstOrder : ++_lastOrder,
+      );
       work.setQueued(value: true);
     } on Object catch (error, stack) {
-      if (inserted) {
-        _insertionOrder?.remove(work);
-        if (_removeIdentical(work)) _onQueuedRemoved(work);
-        _restoreMembership(work, false, (error, stack));
-      }
+      if (remove(work)) _restoreMembership(work, false, (error, stack));
       rethrow;
     } finally {
       _admitting--;
@@ -405,14 +674,11 @@ class EventQueuePump<E extends EventQueueWork> {
       !_dispatching &&
       _admitting == 0 &&
       (isKeyless
-          ? _keylessActiveCount == 0 &&
-                (_canStartMore || _allowKeylessSyncBypass)
+          ? !_keyless.isBusy && (_canStartMore || _allowKeylessSyncBypass)
           : _canStartMore);
 
   bool get _canBypassKeylessNow =>
-      _allowKeylessSyncBypass &&
-      _keylessActiveCount == 0 &&
-      _keylessQueuedCount > 0;
+      _allowKeylessSyncBypass && !_keyless.isBusy && _keyless.work.isNotEmpty;
 
   bool get _canStartSequential => _activeCount < 1;
 
@@ -420,21 +686,25 @@ class EventQueuePump<E extends EventQueueWork> {
       maxConcurrency == null || _activeCount < maxConcurrency;
 
   bool _canStartRateLimited(int limit, Duration window) {
-    _resetWindowIfExpired(window);
-    return _executionCountInWindow < limit;
+    final now = _readElapsedTime();
+    if (_closed || _isPaused) return false;
+    _lastRateLimitSample = now;
+    _pruneRateLimitWindow(window, now);
+    return _executionTimestamps.length < limit;
   }
 
-  void _resetWindowIfExpired(Duration window) {
-    final now = _readElapsedTime();
-    if (_windowStartTime == null || (now - _windowStartTime!) >= window) {
-      _windowStartTime = now;
-      _executionCountInWindow = 0;
+  void _pruneRateLimitWindow(Duration window, Duration now) {
+    while (_executionTimestamps.isNotEmpty &&
+        (now - _executionTimestamps.first) >= window) {
+      _executionTimestamps.removeFirst();
     }
   }
 
   void _recordExecution() {
     if (mode is RateLimited) {
-      _executionCountInWindow++;
+      final now = _lastRateLimitSample ?? _readElapsedTime();
+      _lastRateLimitSample = null;
+      _executionTimestamps.addLast(now);
     }
   }
 
@@ -461,21 +731,21 @@ class EventQueuePump<E extends EventQueueWork> {
       _admitting == 0 &&
       !_isRateLimited &&
       (_allowKeylessSyncBypass
-          ? _keylessActiveCount == 0 && _keylessQueuedCount == 0
-          : !_isProcessing && _activeCount == 0 && _queue.isEmpty);
+          ? !_keyless.isBusy && _keyless.work.isEmpty
+          : !_isProcessing && _activeCount == 0 && hasNoWork);
 
   /// Enters the inline synchronous execution slot.
   void enterFastSync() {
     _isProcessing = true;
     _dispatching = true;
     _activeCount++;
-    if (_isKeyed) _keylessActiveCount++;
+    if (_isKeyed) _keyless.isBusy = true;
   }
 
   /// Exits the inline synchronous execution slot, draining any work enqueued
   /// re-entrantly during the action or its completion callback.
   void exitFastSync({required bool failed}) {
-    if (_isKeyed && _keylessActiveCount > 0) _keylessActiveCount--;
+    if (_isKeyed) _leave(_keyless);
     _releaseActive();
     if (failed) {
       _dispatching = false;
@@ -587,21 +857,21 @@ class EventQueuePump<E extends EventQueueWork> {
     }
 
     var started = alreadyStarted;
-    var cursor = _scanCursor < _queue.length ? _scanCursor : 0;
-    _scanCursor = 0;
-    var skippedInTurn = 0;
-    var wrapped = false;
+    // What was looked at in this turn and cannot start comes before it.
+    var cursor = 0;
+    var isDone = false;
 
     while (!_closed &&
         _queue.isNotEmpty &&
         !_isPaused &&
         started < maxBatchSize &&
-        skippedInTurn < _queue.length &&
         (started == alreadyStarted ||
             budget == null ||
             stopwatch == null ||
-            stopwatch.elapsedMicroseconds < budget) &&
-        (_canStartMore || _canBypassKeylessNow)) {
+            stopwatch.elapsedMicroseconds < budget)) {
+      // Without capacity only the work without a key needs a look.
+      final hasCapacity = _canStartMore;
+      if (!hasCapacity && !_canBypassKeylessNow) break;
       if (stopwatch == null && budget != null && started > alreadyStarted) {
         stopwatch = (_batchStopwatch ??= Stopwatch())
           ..reset()
@@ -609,50 +879,46 @@ class EventQueuePump<E extends EventQueueWork> {
         _batchClockRunning = true;
       }
       // The supplied elapsed clock may pause or close the owner.
-      if (_closed || _isPaused || _queue.isEmpty) break;
-      if (cursor >= _queue.length) {
-        if (wrapped) break;
-        cursor = 0;
-        wrapped = true;
+      if (_closed || _isPaused) break;
+      final looked = hasCapacity ? _queue : _keyless.work;
+      if (cursor >= looked.length) {
+        isDone = true;
+        break;
       }
-      final completer = cursor == 0 ? _queue.first : _queue.elementAt(cursor);
+      final completer = looked.elementAt(cursor);
+      final _Place(:lane, :priority, :queue) = _places[completer]!;
 
       // Skip paused events in place so priority and FIFO order are preserved.
       final bool paused;
       try {
+        if (lane != null && (queue == null || _isBlocked(completer, lane))) {
+          if (hasCapacity) {
+            _move(completer, lane.held);
+            _lookAtNext(lane, below: priority);
+          } else {
+            cursor++;
+          }
+          continue;
+        }
+        if (_setAside(completer, lane)) continue;
         paused = completer.isPaused;
       } on Object catch (error, stackTrace) {
         if (completer case final EventQueueFailureHandler handler) {
           _failQueuedWork(completer, handler, error, stackTrace);
           if (_closed || _isPaused) break;
           cursor = 0;
-          skippedInTurn = 0;
-          wrapped = false;
           continue;
         }
         rethrow;
       }
       if (_closed || _isPaused) break;
-      if (cursor >= _queue.length ||
-          !identical(
-            cursor == 0 ? _queue.first : _queue.elementAt(cursor),
-            completer,
-          )) {
+      if (!looked.has(completer, at: cursor)) {
         cursor = 0;
-        skippedInTurn = 0;
-        wrapped = false;
         continue;
       }
-      final itemKey = _isKeyed ? _keyOf(completer) : null;
-      final blockedByKeyless =
-          _isKeyed && itemKey == null && _keylessActiveCount > 0;
-      final blockedByCapacity = itemKey != null && !_canStartMore;
-      if (paused ||
-          blockedByKeyless ||
-          blockedByCapacity ||
-          (itemKey != null && (_activeByKey?.containsKey(itemKey) ?? false))) {
+      if (paused) {
+        if (lane != null) _lookAtNext(lane, from: priority);
         cursor++;
-        skippedInTurn++;
         continue;
       }
 
@@ -660,60 +926,40 @@ class EventQueuePump<E extends EventQueueWork> {
       try {
         completer.setQueued(value: false);
       } on Object catch (error, stack) {
-        if (_containsIdentical(completer)) {
+        if (_places.containsKey(completer)) {
           _restoreMembership(completer, true, (error, stack));
         }
         rethrow;
       }
-      if (_closed ||
-          _isPaused ||
-          cursor >= _queue.length ||
-          !identical(
-            cursor == 0 ? _queue.first : _queue.elementAt(cursor),
-            completer,
-          )) {
-        if (_containsIdentical(completer)) {
+      if (_closed || _isPaused || !looked.has(completer, at: cursor)) {
+        if (_places.containsKey(completer)) {
           _restoreMembership(completer, true, null);
         }
         if (_closed || _isPaused) break;
         cursor = 0;
-        skippedInTurn = 0;
-        wrapped = false;
         continue;
       }
-      if (cursor == 0) {
-        _queue.removeFirst();
-        _insertionOrder?.remove(completer);
-      } else {
-        _insertionOrder?.remove(completer);
-        _removeIdentical(completer);
+      final running = _isKeyed ? lane : null;
+      if (running != null) {
+        running
+          ..isBusy = true
+          ..active = completer;
       }
-      if (_isKeyed && itemKey == null && _keylessQueuedCount > 0) {
-        _keylessQueuedCount--;
-      }
+      remove(completer);
       cursor = 0;
-      skippedInTurn = 0;
-      wrapped = false;
       started++;
       _activeCount++;
-      if (_isKeyed) {
-        if (itemKey != null) {
-          (_activeByKey ??= <Object, E>{})[itemKey] = completer;
-        } else {
-          _keylessActiveCount++;
-        }
-      }
       _recordExecution();
 
       try {
         if (completer case final EventQueueSelfSettling selfSettling) {
-          final onSlotComplete = !_isKeyed
+          final onSlotComplete = running == null
               ? _onEventCompleteRef
-              : itemKey != null
-              ? () => _onKeyedEventComplete(itemKey, completer)
-              : _onKeylessEventCompleteRef;
+              : identical(running, _keyless)
+              ? _onKeylessEventCompleteRef
+              : () => _completeWorkSlot(running);
           if (!selfSettling.executeSelfSettling(onSlotComplete)) {
-            _releaseWorkSlot(itemKey, completer);
+            _releaseWorkSlot(running);
           }
         } else {
           final result = completer.execute();
@@ -722,7 +968,7 @@ class EventQueuePump<E extends EventQueueWork> {
             void releaseSlot() {
               if (released) return;
               released = true;
-              _completeWorkSlot(itemKey, completer);
+              _completeWorkSlot(running);
             }
 
             if (completer case final EventQueueSlotAware aware) {
@@ -730,11 +976,11 @@ class EventQueuePump<E extends EventQueueWork> {
             }
             unawaited(_settle(result, completer, releaseSlot));
           } else {
-            _releaseWorkSlot(itemKey, completer);
+            _releaseWorkSlot(running);
           }
         }
       } on Object {
-        _releaseWorkSlot(itemKey, completer);
+        _releaseWorkSlot(running);
         _stopBatchClock();
         _scheduleNextBasedOnMode();
         rethrow;
@@ -743,77 +989,14 @@ class EventQueuePump<E extends EventQueueWork> {
 
     _stopBatchClock();
 
-    // Track if all remaining events are paused without mutating queue order.
-    var allPaused = false;
-    if (_queue.isNotEmpty) {
-      if (skippedInTurn >= _queue.length) {
-        allPaused = true;
-      } else if (started == 0 && skippedInTurn > 0) {
-        allPaused = _areRemainingPaused(from: cursor);
-        if (!allPaused) {
-          _scanCursor = cursor < _queue.length ? cursor : 0;
-        }
-      }
-    }
-
     // Schedule next batch based on mode
-    if (started > 0 || (_queue.isNotEmpty && !allPaused)) {
+    if (started > 0 || (_queue.isNotEmpty && !isDone)) {
       _scheduleNextBasedOnMode();
     } else if (_activeCount == 0) {
       // No active events and nothing started - stop processing
       _isProcessing = false;
     }
     // else: active events running, they'll trigger next batch on complete
-  }
-
-  bool _isWorkBlocked(E completer) {
-    if (completer.isPaused) return true;
-    if (_isKeyed) {
-      final key = _keyOf(completer);
-      if (key == null) return _keylessActiveCount > 0;
-      if (_activeByKey?.containsKey(key) ?? false) return true;
-    }
-    return false;
-  }
-
-  // Checks whether every remaining queued item starting at from is paused or
-  // waiting on a busy concurrency key, without mutating queue order.
-  bool _areRemainingPaused({required int from}) {
-    final queue = _queue;
-    final maxFailures = queue.length;
-    var failures = 0;
-    // By index: a paused flag read may change the queue.
-    for (var index = from; index < queue.length; index++) {
-      final completer = queue.elementAt(index);
-      try {
-        if (!_isWorkBlocked(completer)) return false;
-      } on Object catch (error, stackTrace) {
-        if (completer case final EventQueueFailureHandler handler) {
-          _failQueuedWork(completer, handler, error, stackTrace);
-          if (_closed || _isPaused) return true;
-          if (++failures > maxFailures) return false;
-          index--;
-          continue;
-        }
-        rethrow;
-      }
-    }
-    for (var index = 0; index < from && index < queue.length; index++) {
-      final completer = queue.elementAt(index);
-      try {
-        if (!_isWorkBlocked(completer)) return false;
-      } on Object catch (error, stackTrace) {
-        if (completer case final EventQueueFailureHandler handler) {
-          _failQueuedWork(completer, handler, error, stackTrace);
-          if (_closed || _isPaused) return true;
-          if (++failures > maxFailures) return false;
-          index--;
-          continue;
-        }
-        rethrow;
-      }
-    }
-    return true;
   }
 
   void _failQueuedWork(
@@ -860,44 +1043,25 @@ class EventQueuePump<E extends EventQueueWork> {
     releaseSlot();
   }
 
-  void _releaseWorkSlot(Object? itemKey, E completer) {
-    if (_isKeyed) {
-      if (itemKey != null) {
-        final active = _activeByKey;
-        if (active != null && identical(active[itemKey], completer)) {
-          active.remove(itemKey);
-        }
-      } else if (_keylessActiveCount > 0) {
-        _keylessActiveCount--;
-      }
-    }
+  void _leave(_Lane<E> lane) {
+    lane
+      ..isBusy = false
+      ..active = null;
+    _dropIfUnused(lane);
+    _lookAtNext(lane);
+  }
+
+  void _releaseWorkSlot(_Lane<E>? lane) {
+    if (lane != null) _leave(lane);
     _releaseActive();
   }
 
-  void _completeWorkSlot(Object? itemKey, E completer) {
-    if (_isKeyed) {
-      if (itemKey != null) {
-        _onKeyedEventComplete(itemKey, completer);
-        return;
-      }
-      _onKeylessEventComplete();
-      return;
-    }
+  void _completeWorkSlot(_Lane<E>? lane) {
+    if (lane != null) _leave(lane);
     _onEventComplete();
   }
 
-  void _onKeyedEventComplete(Object key, E completer) {
-    final active = _activeByKey;
-    if (active != null && identical(active[key], completer)) {
-      active.remove(key);
-    }
-    _onEventComplete();
-  }
-
-  void _onKeylessEventComplete() {
-    if (_keylessActiveCount > 0) _keylessActiveCount--;
-    _onEventComplete();
-  }
+  void _onKeylessEventComplete() => _completeWorkSlot(_keyless);
 
   late final void Function() _onKeylessEventCompleteRef =
       _onKeylessEventComplete;
@@ -934,6 +1098,7 @@ class EventQueuePump<E extends EventQueueWork> {
 
   void _scheduleRateLimited(int limit, Duration window) {
     _rateLimitTimer?.cancel();
+    _rateLimitTimer = null;
 
     final canStart = _canStartMore;
     if (_closed || _isPaused) return;
@@ -942,15 +1107,21 @@ class EventQueuePump<E extends EventQueueWork> {
       return;
     }
 
-    // Calculate delay until window resets
-    final elapsed = _readElapsedTime() - _windowStartTime!;
+    // Sliding window: the next slot opens when the oldest active timestamp
+    // exits the window (oldest + window - now).
+    final now = _readElapsedTime();
     if (_closed || _isPaused) return;
-    final remaining = window - elapsed;
+    _pruneRateLimitWindow(window, now);
+    if (_executionTimestamps.length < limit) {
+      _scheduleNext();
+      return;
+    }
+    final remaining = window - (now - _executionTimestamps.first);
 
     // coverage:ignore-start
     // Race condition guard: window could expire between _canStartMore check
     // and the elapsed-time sample above.
-    if (remaining.isNegative) {
+    if (remaining <= Duration.zero) {
       _scheduleNext();
     } else {
       // coverage:ignore-end
@@ -1006,7 +1177,6 @@ class EventQueuePump<E extends EventQueueWork> {
   void resumeEvents() {
     if (_closed || !_isPaused) return;
     _isPaused = false;
-    _scanCursor = 0;
 
     // Process immediately - processQueue internally respects mode constraints
     // and schedules appropriately if events can't start yet
@@ -1027,11 +1197,14 @@ class EventQueuePump<E extends EventQueueWork> {
     _cancelQueueTurn = null;
     cancelTurn?.call();
     _isPaused = false;
-    _scanCursor = 0;
-    final pending = _queue.toList();
+    final pending = queue.toList();
     _queue.clear();
-    _insertionOrder?.clear();
-    _keylessQueuedCount = 0;
+    _places.clear();
+    _changes++;
+    for (final lane in [_keyless, ..._lanes.values]) {
+      lane.clear();
+    }
+    _lanes.removeWhere((_, lane) => !lane.isBusy);
     final errors = EventCallbackErrors();
     for (final completer in pending) {
       errors
@@ -1045,94 +1218,44 @@ class EventQueuePump<E extends EventQueueWork> {
       ..rethrowIfPresent();
   }
 
-  // Inserts this admission into the queue based on priority.
-  // Higher priority events are placed earlier; equal priorities keep FIFO.
-  void _insertByPriority(E work) {
+  // The application tells the priority, and may do more than that.
+  int _readPriority(E work) {
+    final changes = _changes;
     final priority = work.priority;
     if (_closed) throw StateError('Event queue pump is closed');
-
-    // Fast path: empty queue or lowest/equal priority - add at end
-    if (_queue.isEmpty) {
-      _queue.add(work);
-      return;
-    }
-    final last = _queue.last;
-    final lastPriority = last.priority;
-    if (_closed) throw StateError('Event queue pump is closed');
-    if (_queue.isEmpty || !identical(_queue.last, last)) {
+    if (_changes != changes) {
       throw StateError('Queue changed during priority lookup');
     }
-    if (lastPriority >= priority) {
-      _queue.add(work);
-      return;
-    }
-
-    // Fast path: highest priority - add at front
-    final first = _queue.first;
-    final firstPriority = first.priority;
-    if (_closed) throw StateError('Event queue pump is closed');
-    if (_queue.isEmpty || !identical(_queue.first, first)) {
-      throw StateError('Queue changed during priority lookup');
-    }
-    if (firstPriority < priority) {
-      _queue.addFirst(work);
-      return;
-    }
-
-    // Find insertion point: first element with lower priority
-    // Convert to list for indexed access, then rebuild queue
-    final membership = _queue.iterator;
-    final list = _queue.toList();
-    var insertIndex = list.length;
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].priority < priority) {
-        insertIndex = i;
-        break;
-      }
-    }
-    if (_closed) throw StateError('Event queue pump is closed');
-    // The queue iterator detects structural edits without another O(n) scan.
-    membership.moveNext();
-    list.insert(insertIndex, work);
-
-    // Rebuild queue
-    _queue
-      ..clear()
-      ..addAll(list);
+    return priority;
   }
 
-  bool _containsIdentical(E work) {
-    for (final queued in _queue) {
-      if (identical(queued, work)) return true;
-    }
-    return false;
+  void _insert(
+    E work,
+    Object? key, {
+    required int priority,
+    required int order,
+  }) {
+    final ofKey = switch (key) {
+      null => _isKeyed ? _keyless : null,
+      _ => _laneFor(_Key(key)),
+    };
+    final lane = switch (mode) {
+      Sequential() => _keyless,
+      Keyed() => ofKey,
+      Concurrent() || RateLimited() => null,
+    };
+    _places[work] = _Place(priority, order, ofKey: ofKey, lane: lane);
+    _changes++;
+    // Behind other work of its key it needs no look.
+    final first = ofKey?.work.firstOrNull;
+    final isHeld =
+        _isKeyed &&
+        (lane!.isBusy || first != null && _compare(first, work) < 0);
+    _move(work, isHeld ? lane.held : _queue);
+    ofKey?.work.add(work);
   }
 
-  bool _removeIdentical(E work) {
-    if (_queue.isEmpty) return false;
-    if (identical(_queue.first, work)) {
-      _queue.removeFirst();
-      return true;
-    }
-    if (identical(_queue.last, work)) {
-      _queue.removeLast();
-      return true;
-    }
-    var removed = false;
-    final survivors = <E>[];
-    for (final queued in _queue) {
-      if (!removed && identical(queued, work)) {
-        removed = true;
-      } else {
-        survivors.add(queued);
-      }
-    }
-    if (!removed) return false;
-    _queue
-      ..clear()
-      ..addAll(survivors);
-    return true;
-  }
+  _Lane<E> _laneFor(_Key key) => _lanes[key] ??= _Lane<E>(key, _places);
 
   void _restoreMembership(E work, bool value, (Object, StackTrace)? failure) {
     try {
@@ -1149,6 +1272,172 @@ class EventQueuePump<E extends EventQueueWork> {
       rethrow;
     }
   }
+}
+
+/// Where queued work is.
+final class _Place<E extends EventQueueWork> {
+  _Place(this.priority, this.order, {required this.ofKey, required this.lane});
+
+  /// Work with a larger one comes first.
+  final int priority;
+
+  /// Of the work with one priority, that with the lowest one comes first.
+  final int order;
+
+  /// The lane of its key, whether or not that work goes one after the other.
+  _Lane<E>? ofKey;
+
+  /// The lane where it goes after other work, if any.
+  _Lane<E>? lane;
+
+  /// The queue it is in, or null while it waits for its turn.
+  _PriorityQueue<E>? queue;
+}
+
+/// The key of a lane.
+///
+/// It belongs to the application and can change while the work waits, so it is
+/// asked for its hash only once.
+@immutable
+final class _Key {
+  _Key(Object this.key) : hashCode = key.hashCode;
+
+  const _Key.none() : key = null, hashCode = 0;
+
+  final Object? key;
+
+  @override
+  final int hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is _Key && other.key == key;
+}
+
+/// The work of one key.
+final class _Lane<E extends EventQueueWork> {
+  _Lane(this.key, Map<E, _Place<E>> places)
+    : work = _PriorityQueue<E>(places),
+      held = _PriorityQueue<E>(places);
+
+  _Key key;
+
+  /// All that is queued.
+  final _PriorityQueue<E> work;
+
+  /// What needs no look before other work of the lane has started or left.
+  final _PriorityQueue<E> held;
+
+  /// The work whose turn has not come.
+  late final waiting = LinkedHashSet<E>.identity();
+
+  /// Whether some of it runs, so that the rest cannot.
+  bool isBusy = false;
+
+  /// What runs, if it came from the queue.
+  E? active;
+
+  /// Forgets what is queued.
+  void clear() {
+    work.clear();
+    held.clear();
+    waiting.clear();
+  }
+}
+
+/// Work with its places, higher priorities first and then by order, in
+/// O(log k) time (where k is the number of distinct priorities) at both ends.
+final class _PriorityQueue<E extends EventQueueWork> extends IterableBase<E> {
+  _PriorityQueue(this._places);
+
+  final Map<E, _Place<E>> _places;
+
+  late final _buckets = SplayTreeMap<int, ListQueue<E>>(
+    (a, b) => b.compareTo(a),
+  );
+
+  @override
+  int get length => _length;
+  int _length = 0;
+
+  @override
+  bool get isEmpty => _length == 0;
+
+  @override
+  E get first {
+    if (_length == 0) throw StateError('No element');
+    return _buckets[_buckets.firstKey()!]!.first;
+  }
+
+  /// Whether [work] is [at] this index.
+  bool has(E work, {required int at}) =>
+      at < _length && identical(elementAt(at), work);
+
+  @override
+  E elementAt(int index) {
+    RangeError.checkValidIndex(index, this);
+    var offset = index;
+    for (final bucket in _buckets.values) {
+      final len = bucket.length;
+      if (offset < len) return bucket.elementAt(offset);
+      offset -= len;
+    }
+    throw RangeError.index(index, this);
+  }
+
+  /// The first work, or the first with a priority below [priority], or [orAt]
+  /// it.
+  E? firstBelow(int? priority, {required bool orAt}) {
+    if (_length == 0) return null;
+    final key = priority == null
+        ? _buckets.firstKey()
+        : orAt && _buckets.containsKey(priority)
+        ? priority
+        : _buckets.firstKeyAfter(priority);
+    return _buckets[key]?.first;
+  }
+
+  void add(E work) {
+    final _Place(:priority, :order) = _places[work]!;
+    final bucket = _buckets.putIfAbsent(priority, ListQueue<E>.new);
+    bool isBefore(E other) => _places[other]!.order < order;
+    if (bucket.isEmpty || isBefore(bucket.last)) {
+      bucket.addLast(work);
+    } else {
+      final before = <E>[];
+      while (isBefore(bucket.first)) {
+        before.add(bucket.removeFirst());
+      }
+      bucket.addFirst(work);
+      before.reversed.forEach(bucket.addFirst);
+    }
+    _length++;
+  }
+
+  /// Removes [work], which is in this queue.
+  void remove(E work) {
+    final priority = _places[work]!.priority;
+    final bucket = _buckets[priority]!;
+    if (identical(bucket.first, work)) {
+      bucket.removeFirst();
+    } else if (identical(bucket.last, work)) {
+      bucket.removeLast();
+    } else {
+      bucket.removeWhere((other) => identical(other, work));
+    }
+    if (bucket.isEmpty) _buckets.remove(priority);
+    _length--;
+  }
+
+  void clear() {
+    if (_length == 0) return;
+    _buckets.clear();
+    _length = 0;
+  }
+
+  @override
+  Iterator<E> get iterator =>
+      _buckets.values.expand((bucket) => bucket).iterator;
 }
 
 Duration Function() _monotonicTime() {

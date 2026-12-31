@@ -80,6 +80,29 @@ void main() {
         isTrue,
       );
       expect(MzSliverItemKind.item.level, isNull);
+      const h2closing = MzSliverItemKind.header(level: 2, closes: 1);
+      const f2closing = MzSliverItemKind.footer(level: 2, closes: 1);
+      expect(h2closing.closes, 1);
+      expect(h2closing, isNot(const MzSliverItemKind.header(level: 2)));
+      expect(f2closing, isNot(f2));
+      expect(
+        '$h2closing',
+        'MzSliverItemKind.header(level: 2, pinned: true, closes: 1)',
+      );
+      expect(
+        '$f2closing',
+        'MzSliverItemKind.footer(level: 2, pinned: true, closes: 1)',
+      );
+      for (final closes in [-1, 3]) {
+        expect(
+          () => MzSliverItemKind.header(level: 2, closes: closes),
+          throwsAssertionError,
+        );
+        expect(
+          () => MzSliverItemKind.footer(level: 2, closes: closes),
+          throwsAssertionError,
+        );
+      }
       expect(f2.pinned, isTrue);
       expect(f2, isNot(f2Unpinned));
       expect(f2Unpinned.isFooter, isTrue);

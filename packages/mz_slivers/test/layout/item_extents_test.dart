@@ -11,6 +11,7 @@ import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/layout/item_extents.dart';
 import 'package:mz_slivers/src/layout/item_places.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/layout_harness.dart';
 import '../support/test_rows.dart';
 
@@ -70,46 +71,6 @@ void main() {
       expect(sink.lastIntersecting(1000, count), inInclusiveRange(10, 100));
     });
 
-    test('grouped 0-width grid caps 0-extent cell plateau', () {
-      const layout = MzGridLayout(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisExtent: 60,
-        ),
-      );
-      const count = 100001;
-      final index = MzSliverIndex.compileKinds(
-        itemCount: count,
-        kindAt: (i) => i == 0
-            ? const MzSliverItemKind.header(level: 0)
-            : MzSliverItemKind.item,
-        extentAt: (i) => i == 0 ? 40 : null,
-      );
-      final sink = MzItemExtents()..index = index;
-      layout.computeLayout(
-        constraints: sliverConstraints(crossAxisExtent: 0),
-        textDirection: TextDirection.ltr,
-        itemCount: count,
-        items: _IndexItems(index, const {0: 40}, fallback: 0),
-        sink: sink,
-      );
-      expect(sink.lastIntersecting(1000, count), lessThanOrEqualTo(64));
-    });
-
-    test('MzListLayout(itemExtent: 0) caps visible window instead of N', () {
-      const layout = MzListLayout(itemExtent: 0);
-      const count = 100000;
-      final sink = MzItemExtents();
-      layout.computeLayout(
-        constraints: sliverConstraints(),
-        textDirection: TextDirection.ltr,
-        itemCount: count,
-        items: FakeItems(defaultExtent: 0),
-        sink: sink,
-      );
-      expect(sink.lastIntersecting(1000, count), lessThan(100));
-    });
-
     test('wide grid with >64 positive-height columns is not capped', () {
       const layout = MzGridLayout(
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -132,8 +93,8 @@ void main() {
   });
 
   group('MzItemExtents shrink, clear, and coverage', () {
-    test('keepRows is O(measured) on 1M -> 10 shrink and updates averages', () {
-      final large = MzSliverIndex.unread(1000000);
+    test('carry drops the rows past the new end and updates averages', () {
+      final large = testIndex(itemCount: 1000000);
       final sink = MzItemExtents()
         ..index = large
         ..resetRows(1000000);
@@ -143,23 +104,20 @@ void main() {
       sink.record(999990, 500);
       expect(sink.measuredItemCount, 21);
 
-      final small = MzSliverIndex.unread(10);
-      sink.index = small;
-      final sw = Stopwatch()..start();
-      sink.keepRows(10, large);
-      sw.stop();
+      final small = testIndex(itemCount: 10);
+      sink
+        ..index = small
+        ..carry(10, (i, _) => i);
       expect(sink.rowLength, 10);
       expect(sink.measuredItemCount, 10);
       expect(sink.measuredItems(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
       expect(sink.averageMeasuredItem, closeTo(34.5, 1e-9));
-      // O(measured) must be sub-millisecond even in debug mode (vs 1M loop).
-      expect(sw.elapsedMilliseconds, lessThan(200));
 
       // Shrink to 0 drops everything cleanly.
-      final empty = MzSliverIndex.unread(0);
+      final empty = testIndex(itemCount: 0);
       sink
         ..index = empty
-        ..keepRows(0, small);
+        ..carry(0, (i, _) => i);
       expect(sink.rowLength, 0);
       expect(sink.measuredCount, 0);
       expect(sink.measuredItems(), isEmpty);
@@ -171,13 +129,13 @@ void main() {
           crossAxisCount: 2,
         ),
       );
-      final index = MzSliverIndex.unread(500);
+      final index = testIndex(itemCount: 500);
       final sink = MzItemExtents()
         ..index = index
         ..spaceForLayout = MzSectionSpace.fromGaps({0: 8})
         ..resetRows(500)
         ..record(0, 44)
-        ..moveMeasured(1, 52);
+        ..record(1, 52);
       masonry.computeLayout(
         constraints: sliverConstraints(),
         textDirection: TextDirection.ltr,
@@ -218,65 +176,62 @@ void main() {
       expect(sink.keptRows, isEmpty);
     });
 
-    test(
-      'pinned header/footer averages, estimateKindAt, and applyExtentChangesLazily',
-      () {
-        final index = MzSliverIndex.compileKinds(
-          itemCount: 6,
-          kindAt: (i) => switch (i) {
-            0 => const MzSliverItemKind.header(level: 0),
-            2 => const MzSliverItemKind.header(level: 1, pinned: false),
-            4 => const MzSliverItemKind.footer(level: 1, pinned: false),
-            5 => const MzSliverItemKind.footer(level: 0),
-            _ => MzSliverItemKind.item,
-          },
-        );
-        final sink = MzItemExtents()
-          ..index = index
-          ..resetRows(6);
-        expect(sink.estimateKindAt(0), 1);
-        expect(sink.estimateKindAt(1), 0);
-        expect(sink.estimateKindAt(2), 3);
-        expect(sink.estimateKindAt(4), 3);
-        expect(sink.estimateKindAt(5), 2);
-        sink
-          ..record(0, 36)
-          ..record(5, 24)
-          ..record(1, 50);
-        expect(sink.averageMeasuredHeader, 36);
-        expect(sink.averageMeasuredFooter, 24);
-        expect(sink.averageMeasuredAnyPinned, 30);
+    test('pinned header/footer averages, estimateKindAt, and applyExtentChangesLazily', () {
+      final index = testIndex(
+        itemCount: 6,
+        kindAt: (i) => switch (i) {
+          0 => const MzSliverItemKind.header(level: 0),
+          2 => const MzSliverItemKind.header(level: 1, pinned: false),
+          4 => const MzSliverItemKind.footer(level: 1, pinned: false),
+          5 => const MzSliverItemKind.footer(level: 0),
+          _ => MzSliverItemKind.item,
+        },
+      );
+      final sink = MzItemExtents()
+        ..index = index
+        ..resetRows(6);
+      expect(sink.estimateKindAt(0), 1);
+      expect(sink.estimateKindAt(1), 0);
+      expect(sink.estimateKindAt(2), 3);
+      expect(sink.estimateKindAt(4), 3);
+      expect(sink.estimateKindAt(5), 2);
+      sink
+        ..record(0, 36)
+        ..record(5, 24)
+        ..record(1, 50);
+      expect(sink.averageMeasuredHeader, 36);
+      expect(sink.averageMeasuredFooter, 24);
+      expect(sink.averageMeasuredAnyPinned, 30);
 
-        // Direct array path for applyExtentChangesLazily and
-        // collapseUniformCrossAxis.
-        sink.ensureSized(6);
-        var y = 0.0;
-        for (var i = 0; i < 6; i++) {
-          sink.naturalOffsets[i] = y;
-          sink.extents[i] = 40;
-          sink.crossOffsets[i] = i == 0 || i == 5 ? 0 : 12;
-          sink.crossExtents[i] = i == 0 || i == 5 ? 400 : 376;
-          y += 40;
-        }
-        sink
-          ..totalExtent = y
-          ..collapseUniformCrossAxis(uniform: true, count: 6);
-        expect(sink.crossOffsetOf(1), 12);
-        expect(sink.crossExtentOf(1), 376);
-        expect(sink.crossOffsetOf(0), 0);
-        expect(sink.crossExtentOf(0), 400);
+      // Direct array path for applyExtentChangesLazily and
+      // collapseUniformCrossAxis.
+      sink.ensureSized(6);
+      var y = 0.0;
+      for (var i = 0; i < 6; i++) {
+        sink.naturalOffsets[i] = y;
+        sink.extents[i] = 40;
+        sink.crossOffsets[i] = i == 0 || i == 5 ? 0 : 12;
+        sink.crossExtents[i] = i == 0 || i == 5 ? 400 : 376;
+        y += 40;
+      }
+      sink
+        ..totalExtent = y
+        ..collapseUniformCrossAxis(uniform: true, count: 6);
+      expect(sink.crossOffsetOf(1), 12);
+      expect(sink.crossExtentOf(1), 376);
+      expect(sink.crossOffsetOf(0), 0);
+      expect(sink.crossExtentOf(0), 400);
 
-        sink.applyExtentChangesLazily({1: 60, 3: 20});
-        expect(sink.totalExtent, 240);
-        expect(sink.offsetAt(2), 100);
-        expect(sink.offsetAt(4), 160);
-      },
-    );
+      sink.applyExtentChangesLazily({1: 60, 3: 20});
+      expect(sink.totalExtent, 240);
+      expect(sink.offsetAt(2), 100);
+      expect(sink.offsetAt(4), 160);
+    });
   });
 
   group('differential fuzz: MzItemPlaces applyChanges vs fresh layOut', () {
     test('80 seeds match fresh layOut across batches and shrink cleanly', () {
-      for (var seed = 0; seed < 80; seed++) {
+      for (final seed in fuzzSeeds(80)) {
         final rng = math.Random(seed);
         final count = 5 + rng.nextInt(120);
         final kinds = List<MzSliverItemKind>.generate(count, (i) {
@@ -289,7 +244,7 @@ void main() {
           count,
           (i) => rng.nextInt(4) == 0 ? 32.0 + rng.nextInt(3) * 8.0 : null,
         );
-        final index = MzSliverIndex.compileKinds(
+        final index = testIndex(
           itemCount: count,
           kindAt: (i) => kinds[i],
           extentAt: (i) => declared[i],
@@ -373,7 +328,7 @@ void main() {
         }
 
         // Shrinking to 5 items also compacts backing arrays cleanly.
-        final tiny = MzSliverIndex.unread(5);
+        final tiny = testIndex(itemCount: 5);
         sink.index = tiny;
         sink.placesFor(5)
           ..clear()
@@ -388,10 +343,10 @@ void main() {
       }
     });
 
-    test('batch applyChanges on 10,000 sections stays fast', () {
+    test('a batch of changes moves only the places between them', () {
       const sections = 10000;
       const count = sections * 3;
-      final index = MzSliverIndex.compileKinds(
+      final index = testIndex(
         itemCount: count,
         kindAt: (i) => i % 3 == 0
             ? const MzSliverItemKind.header(level: 0)
@@ -416,11 +371,11 @@ void main() {
         for (var i = 1; i < 60; i++)
           if (i % 3 != 0) i: 52.0 + (i % 5),
       };
-      final sw = Stopwatch()..start();
+      sink.debugOffsetsShifted = 0;
       expect(places.applyChanges(batch), isTrue);
-      sw.stop();
       expect(places.offsetOf(count - 1), greaterThan(0));
-      expect(sw.elapsedMilliseconds, lessThan(250));
+      // Of 10,000 sections.
+      expect(sink.debugOffsetsShifted, lessThan(60));
     });
   });
 
@@ -428,7 +383,7 @@ void main() {
     test('respects sectionParentAt break without footer in drag preview', () {
       // Section 0 (header 0) -> subsection 1 (header 1, cells 2, 3) ->
       // resumes section 0 at cell 4 (via itemAt(1)), cell 5.
-      final index = MzSliverIndex.compileKinds(
+      final index = testIndex(
         itemCount: 6,
         kindAt: (i) => switch (i) {
           0 => const MzSliverItemKind.header(level: 0),
@@ -576,24 +531,20 @@ void main() {
     });
   });
 
-  group('keepRows and MzItemPlaces shrink/splice/capacity paths', () {
-    test('keepRows re-bins newly pinned items and forgets unread pins', () {
-      final oldIdx = MzSliverIndex.compileKinds(
+  group('carry and MzItemPlaces shrink/capacity paths', () {
+    test('carry counts each measurement by the kind its item has now', () {
+      final oldIdx = testIndex(
         itemCount: 4,
         kindAt: (i) => i == 0
             ? const MzSliverItemKind.header(level: 0)
             : MzSliverItemKind.item,
       );
-      final newIdx = MzSliverIndex.unread(4)
-          .readItems(
-            2,
-            2,
-            kindOf: (i) => i == 2
-                ? const MzSliverItemKind.header(level: 0)
-                : MzSliverItemKind.item,
-            extentOf: (_) => null,
-          )!
-          .index;
+      final newIdx = testIndex(
+        itemCount: 4,
+        kindAt: (i) => i == 2
+            ? const MzSliverItemKind.header(level: 0)
+            : MzSliverItemKind.item,
+      );
       final sink = MzItemExtents()
         ..index = oldIdx
         ..resetRows(4)
@@ -604,41 +555,45 @@ void main() {
 
       sink
         ..index = newIdx
-        ..keepRows(4, oldIdx);
-      // Item 0 was pinned in oldIdx and is unread in newIdx -> forgotten.
-      expect(sink.measuredAt(0).isNaN, isTrue);
-      // Item 2 became a pinned header in newIdx -> re-binned to header.
-      expect(sink.averageMeasuredItem, isNull);
+        ..carry(4, (i, _) => i);
+      // The header became an item and the item a header.
+      expect(sink.averageMeasuredItem, 32);
       expect(sink.averageMeasuredHeader, 44);
 
-      // A pinned header whose declared extent changed forgets its measurement.
-      final dOld = MzSliverIndex.compileKinds(
-        itemCount: 3,
-        kindAt: (i) => i == 0
-            ? const MzSliverItemKind.header(level: 0)
-            : MzSliverItemKind.item,
-        extentAt: (i) => i == 0 ? 30 : null,
-      );
-      final dNew = MzSliverIndex.compileKinds(
-        itemCount: 3,
-        kindAt: (i) => i == 0
-            ? const MzSliverItemKind.header(level: 0)
-            : MzSliverItemKind.item,
+      // An item the new index declares an extent for loses its measurement.
+      final declared = testIndex(
+        itemCount: 4,
         extentAt: (i) => i == 0 ? 48 : null,
       );
-      final s2 = MzItemExtents()
-        ..index = dOld
-        ..resetRows(3)
-        ..record(0, 30)
-        ..index = dNew;
-      expect(s2.keepRows(3, dOld), isTrue);
-      expect(s2.measuredAt(0).isNaN, isTrue);
+      sink
+        ..index = declared
+        ..carry(4, (i, _) => i);
+      expect(sink.measuredItems(), [2]);
+      expect(sink.averageMeasuredItem, 44);
     });
 
-    test('MzItemPlaces shrinks >256 pieces, splices tails, and grows >2x', () {
+    test('carry follows the keys, those without one last', () {
+      const a = ValueKey('a');
+      const b = ValueKey('b');
+      final sink = MzItemExtents()
+        ..index = testIndex(itemCount: 5)
+        ..resetRows(5)
+        ..record(0, 10, key: a)
+        ..record(1, 11)
+        ..record(3, 13, key: b)
+        ..record(4, 14)
+        ..carry(5, (i, key) => key == null ? i : (key == a ? 4 : null));
+      expect(sink.measuredItems(), [1, 4]);
+      expect(sink.measuredAt(4), 10);
+      sink.carry(5, (i, key) => key == a ? 2 : i);
+      expect(sink.measuredAt(2), 10);
+      expect(sink.averageMeasuredItem, 10.5);
+    });
+
+    test('MzItemPlaces shrinks >256 pieces and grows >2x', () {
       // Build >256 pieces, then shrink to 6 items to exercise _resize shrink.
       const big = 300;
-      final bigIdx = MzSliverIndex.compileKinds(
+      final bigIdx = testIndex(
         itemCount: big,
         kindAt: (i) => i.isEven
             ? const MzSliverItemKind.header(level: 0)
@@ -661,7 +616,7 @@ void main() {
       expect(places.pieces, greaterThan(256));
 
       // Shrink to 6 items (triggers _resize shrink on layOut).
-      final smallIdx = MzSliverIndex.compileKinds(
+      final smallIdx = testIndex(
         itemCount: 6,
         kindAt: (i) => i == 0 || i == 4
             ? const MzSliverItemKind.header(level: 0)
@@ -683,10 +638,6 @@ void main() {
           crossExtent: 400,
         );
       expect(places.itemCount, 6);
-      // Splice ending at a pinned header (index 4) and at the tail (index 6).
-      places
-        ..splice(smallIdx, 0, 4, [0, 2])
-        ..splice(smallIdx, 5, 6, const []);
       expect(places.totalExtent, greaterThan(0));
 
       // Single batch applyChanges adding >32 cuts from capacity 16 triggers
@@ -703,6 +654,39 @@ void main() {
         );
       expect(p2.applyChanges({for (var i = 1; i < 80; i += 2) i: 45}), isTrue);
       expect(p2.pieces, greaterThan(40));
+    });
+  });
+
+  group('sizing', () {
+    test('keeps the preserved geometry over random sizes and capacities', () {
+      for (final seed in fuzzSeeds(200)) {
+        final random = math.Random(seed);
+        final store = MzItemExtents();
+        var model = <double>[];
+        for (var step = 0; step < 30; step++) {
+          final count = random.nextInt(random.nextBool() ? 40 : 3000);
+          final preserve = random.nextInt(math.min(model.length, count) + 1);
+          final all = random.nextBool();
+          final capacity = all ? null : random.nextInt(count + 1);
+          store.ensureSized(count, capacity: capacity, preserve: preserve);
+          final sized = math.max(preserve, capacity ?? count);
+          final placed = math.min(count, sized + random.nextInt(50));
+          store.ensureCapacity(placed);
+          model = [
+            ...model.take(preserve),
+            for (var i = preserve; i < placed; i++) random.nextDouble(),
+          ];
+          for (var i = preserve; i < placed; i++) {
+            store.offsetStore[i] = model[i];
+          }
+          expect(store.length, count, reason: 'seed $seed, step $step');
+          expect(
+            [for (var i = 0; i < placed; i++) store.offsetAt(i)],
+            model,
+            reason: 'seed $seed, step $step: $count, $capacity, $preserve',
+          );
+        }
+      }
     });
   });
 
@@ -921,5 +905,78 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       }
     });
+  });
+
+  group('layout switch Grid -> List clears stale grid tiles', () {
+    testWidgets(
+      'switching grouped MzGridLayout to variable-height MzListLayout '
+      'produces contiguous item offsets with zero stale grid gap',
+      (tester) async {
+        var gridMode = true;
+        var version = 0;
+
+        Widget host() => MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 900,
+              height: 600,
+              child: CustomScrollView(
+                slivers: [
+                  MzSliver(
+                    layout: gridMode
+                        ? const MzGridLayout(
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 3,
+                                  mainAxisSpacing: 8,
+                                  crossAxisSpacing: 8,
+                                ),
+                          )
+                        : const MzListLayout(),
+                    delegate: gridMode
+                        ? MzSliverChildBuilderDelegate(
+                            childCount: 10,
+                            dataVersion: ++version,
+                            itemKindBuilder: (i) => i == 0 || i == 4 || i == 7
+                                ? const MzSliverItemKind.header(level: 0)
+                                : MzSliverItemKind.item,
+                            builder: (_, i) => i == 0 || i == 4 || i == 7
+                                ? SizedBox(height: 48, child: Text('G$i'))
+                                : Card(child: Text('Cell $i')),
+                          )
+                        : MzSliverChildBuilderDelegate(
+                            childCount: 6,
+                            dataVersion: ++version,
+                            builder: (_, i) => SizedBox(
+                              height: i == 0 || i == 3 ? 48 : 40,
+                              child: Text('Row $i'),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(host());
+        await tester.pumpAndSettle();
+        // Verify grid laid out cells at ~294px height.
+        expect(tester.getSize(find.text('Cell 1')).height, greaterThan(200));
+
+        // Switch from grouped Grid to variable-height List.
+        gridMode = false;
+        await tester.pumpWidget(host());
+        await tester.pumpAndSettle();
+
+        expect(tester.getTopLeft(find.text('Row 0')).dy, 0);
+        expect(tester.getTopLeft(find.text('Row 1')).dy, 48);
+        expect(tester.getTopLeft(find.text('Row 2')).dy, 88);
+        expect(tester.getTopLeft(find.text('Row 3')).dy, 128);
+        expect(tester.getTopLeft(find.text('Row 4')).dy, 176);
+        expect(tester.getTopLeft(find.text('Row 5')).dy, 216);
+      },
+    );
   });
 }

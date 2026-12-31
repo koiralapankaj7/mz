@@ -57,11 +57,6 @@ class StressStructure {
     if (id.startsWith('h')) return grouped ? n * _stride : null;
     return grouped ? (n ~/ groupSize) * _stride + n % groupSize + 1 : n;
   }
-
-  /// The section start of [item]: its group's header, -1 for a header or
-  /// in an ungrouped list.
-  int sectionOf(int item) =>
-      !grouped || isHeader(item) ? -1 : item - item % _stride;
 }
 
 /// What fills rows that are not built yet while scrolling jumps.
@@ -99,7 +94,6 @@ class _LargeDataPageState extends State<LargeDataPage> {
   final _random = math.Random(3);
   int _rows = -1;
   bool _grouped = true;
-  bool _lazy = true;
   StandIn _standIn = StandIn.placeholder;
   bool _progressive = false;
   bool _keepAlives = false;
@@ -159,9 +153,6 @@ class _LargeDataPageState extends State<LargeDataPage> {
       itemExtentBuilder: (i) => structure.isHeader(i) ? null : _stressRowExtent,
       findChildIndexCallback: (key) =>
           key is ValueKey<String> ? structure.indexOf(key.value) : null,
-      // With the section starts, the list reads the rows it shows;
-      // without, it reads every row once.
-      itemSectionBuilder: _lazy ? structure.sectionOf : null,
       dataVersion: (structure.rows, structure.grouped, _standIn),
       builder: (context, i) => KeyedSubtree(
         key: ValueKey<String>(structure.idAt(i)),
@@ -196,10 +187,10 @@ class _LargeDataPageState extends State<LargeDataPage> {
       tryThis: const [
         'drag the scrollbar thumb top to bottom',
         'jump to random items',
-        'turn off the lazy reads and switch sizes',
+        'switch sizes',
       ],
       apis: const [
-        'itemSectionBuilder',
+        'dataVersion',
         'findChildIndexCallback',
         'MzMountPacing.placeholderBuilder',
         'MzSliver.skeleton',
@@ -221,11 +212,6 @@ class _LargeDataPageState extends State<LargeDataPage> {
               label: 'Pinned group headers',
               value: _grouped,
               onChanged: (v) => _change(() => _grouped = v),
-            ),
-            SwitchControl(
-              label: 'Lazy reads (itemSectionBuilder)',
-              value: _lazy,
-              onChanged: (v) => _change(() => _lazy = v),
             ),
             ReadoutControl(label: 'Items', value: '${_structure.itemCount}'),
             ValueListenableBuilder<String>(

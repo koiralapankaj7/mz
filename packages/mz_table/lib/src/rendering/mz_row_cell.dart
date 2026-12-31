@@ -16,7 +16,13 @@ import 'package:mz_table/src/rendering/mz_text_cache.dart';
 final class MzRowCellText {
   /// Creates an [MzRowCellText] for [paragraph] placed [x] from the cell's
   /// left, inside [padding], at [alignY] (-1 top, 1 bottom) of the room left.
-  MzRowCellText(this.paragraph, this.x, this.padding, this.alignY);
+  MzRowCellText(
+    this.paragraph,
+    this.x,
+    this.padding,
+    this.alignY, {
+    required this.cut,
+  });
 
   /// The laid-out text, held ([MzCachedParagraph.retain]) while the row
   /// paints it.
@@ -31,11 +37,20 @@ final class MzRowCellText {
   /// Where the text sits in the cell's height: -1 top, 1 bottom.
   final double alignY;
 
+  /// Whether the text is cut off (clipped, or ended in an ellipsis): the
+  /// overflow tooltip's test.
+  final bool cut;
+
+  /// The height the text needs, with its padding.
+  double get height => paragraph.height + padding.vertical;
+
+  /// Vertical offset of the text within a cell of [height].
+  double topOffset(double height) =>
+      padding.top +
+      (height - padding.vertical - paragraph.height) * (alignY + 1) * 0.5;
+
   /// Where the text starts in a cell of [height].
-  Offset at(double height) {
-    final room = height - padding.vertical - paragraph.height;
-    return Offset(x, padding.top + room * (alignY + 1) / 2);
-  }
+  Offset at(double height) => Offset(x, topOffset(height));
 }
 
 /// One cell of a row's window, as one layout placed it: the column, its
@@ -52,6 +67,7 @@ final class MzRowCell {
     this.ids = const [],
     this.group,
     this.minimized = false,
+    this.start,
   });
 
   /// The column the cell starts at (its key).
@@ -61,8 +77,9 @@ final class MzRowCell {
   final double width;
   final double? room;
 
-  /// The height the cell's text needs, with its padding.
-  double needed = 0;
+  /// Precomputed zero-scroll logical start offset for plain body or pinned
+  /// cells, avoiding per-cell solution map lookups during paint.
+  double? start;
 
   /// Where the cell shows: the plain pins, a scroll area or the body.
   final MzColumnPin region;
@@ -106,10 +123,18 @@ final class MzRowCell {
   /// `MzCellMarks.isSavingAt`), as its style was resolved.
   bool saving = false;
 
-  MzRowCellText? text;
+  /// What the cell shows (a string or a span); null when it shows no text.
+  Object? content;
 
-  /// The plain text of [text], as `RenderParagraph.text` keeps its span.
+  /// The plain text of [content], as `RenderParagraph.text` keeps its span.
   String? shown;
+
+  /// The style of [content] (the row's states), for the table's painter.
+  TextStyle? textStyle;
+
+  /// [content] laid out in [textStyle], once `MzRowText.laidOut` was asked
+  /// for it.
+  MzRowCellText? laidOut;
   RenderBox? child;
   MzCellStyle? style;
 
@@ -121,21 +146,15 @@ final class MzRowCell {
   /// resolved with [style], as the row paints its highlight.
   MzColumnStyle? columnStyle;
 
-  /// The style [text] was laid out in (the row's states), for the
-  /// table's painter.
-  TextStyle? textStyle;
-
-  /// What [text] shows (a string or a span), for laying it out again.
-  Object? content;
-
-  /// [text] laid out again in the style of the cell's own states (selected
+  /// [content] laid out again in the style of the cell's own states (selected
   /// in a range, focused), as the row last painted it: kept while that
-  /// style stays, held as [text] is.
+  /// style stays, held as [laidOut] is.
   (TextStyle, MzRowCellText)? restyled;
 
   /// The marks' icon glyph (`MzCellMarks.iconAt`), laid out and held as
-  /// [text] is, and where it starts from the cell's left.
+  /// [laidOut] is, and where it starts from the cell's left.
   MzCachedParagraph? icon;
+  MzCellIcon? cellIcon;
   double iconX = 0;
   bool iconMirror = false;
 
@@ -147,10 +166,6 @@ final class MzRowCell {
 
   /// The marks' data bar (`MzCellMarks.barAt`).
   MzCellBar? bar;
-
-  /// Whether the laid-out text is cut off (clipped, or ended in an
-  /// ellipsis): the overflow tooltip's test.
-  bool cut = false;
 
   /// With cell tooltips, the cell's note (`MzColumn.noteOf`, non-empty)
   /// and tooltip (`MzColumn.tooltip`), read in layout for its marker and
@@ -175,7 +190,7 @@ final class MzRowCell {
 
   /// Lets go of the laid-out texts.
   void release() {
-    text?.paragraph.release();
+    laidOut?.paragraph.release();
     restyled?.$2.paragraph.release();
     icon?.release();
     toggle?.release();
@@ -191,34 +206,21 @@ final class MzRowCell {
   /// [read] before the row read the text.
   static const Object unread = Object();
 
+  /// Whether this cell holds painted text, icon, toggle, or bar content.
+  bool get hasPaintedContent =>
+      content != null || icon != null || toggle != null || bar != null;
+
   /// Whether this cell holds any painted content from a prior layout.
-  bool get hasPainted =>
-      text != null ||
-      icon != null ||
-      toggle != null ||
-      bar != null ||
-      note != null;
+  bool get hasPainted => hasPaintedContent || note != null;
 
   /// Lets go of what the cell's last layout read and laid out, for a
   /// kept cell laid out again.
   void clear() {
     release();
     read = unread;
-    text = null;
-    shown = null;
-    textStyle = null;
-    content = null;
-    restyled = null;
-    icon = null;
-    iconMirror = false;
-    toggle = null;
-    toggleMirror = false;
-    bar = null;
-    cut = false;
-    note = null;
-    tip = null;
-    spoken = null;
-    needed = 0;
+    content = shown = textStyle = laidOut = restyled = icon = cellIcon =
+        toggle = bar = note = tip = spoken = null;
+    iconMirror = toggleMirror = false;
   }
 }
 
@@ -229,22 +231,16 @@ const double kMzCellIconSize = 16;
 const double kMzCellIconGap = 4;
 
 /// The room a data bar (`MzCellBar`) leaves inside its cell.
-const EdgeInsets kMzCellBarInset = EdgeInsets.symmetric(
-  horizontal: 2,
-  vertical: 3,
-);
+const EdgeInsets kMzCellBarInset = .symmetric(horizontal: 2, vertical: 3);
 
 /// How far [offset] is scrolled; 0 for none, or before it has pixels.
 double mzPixelsOf(ViewportOffset? offset) =>
     offset == null || !offset.hasPixels ? 0 : offset.pixels;
 
-/// Returns whether a cell in [region] shows in a row's body: a plain body cell
-/// or a scrolled-past one (stuck at the pins' edge, or at its own place).
+/// Returns whether a cell in [region] shows in a row's body.
 bool mzIsBody(MzColumnPin region) =>
-    region == MzColumnPin.none || mzIsScrolledPast(region);
+    region == .none || mzIsScrolledPast(region);
 
-/// Returns whether [region] is a scrolled-past pin's
-/// (`MzColumnPin.leadingWhenScrolledPast`, `trailingWhenScrolledPast`).
+/// Returns whether [region] is a scrolled-past pin's.
 bool mzIsScrolledPast(MzColumnPin region) =>
-    region == MzColumnPin.leadingWhenScrolledPast ||
-    region == MzColumnPin.trailingWhenScrolledPast;
+    region == .leadingWhenScrolledPast || region == .trailingWhenScrolledPast;

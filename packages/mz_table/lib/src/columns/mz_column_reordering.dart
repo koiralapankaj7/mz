@@ -1,4 +1,4 @@
-/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:mz_table/src/rows/mz_row_reordering.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart'
     show MzDragSourceMode, MzDropIndicator;
@@ -16,11 +17,13 @@ import 'package:mz_table/src/columns/mz_column_hiding.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/grouping/mz_table_group_panel.dart';
+import 'package:mz_table/src/header/mz_header_cell.dart';
 import 'package:mz_table/src/header/mz_header_drag.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_table_intents.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rendering/mz_row_cell.dart';
+import 'package:mz_table/src/rows/mz_drag_report.dart';
 import 'package:mz_table/src/scrolling/mz_edge_auto_scroller.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
@@ -133,6 +136,11 @@ class MzColumnReordering with Diagnosticable {
   /// [MzColumnReorderEnd]. Keyboard and screen-reader moves emit a single
   /// [MzColumnReorderEnd]. Programmatic column order updates are not reported.
   /// Not compared by [operator ==].
+  ///
+  /// A drag whose column, reordering or table goes away is reported as a
+  /// canceled [MzColumnReorderEnd] after the frame that took it. As with
+  /// [Draggable.onDraggableCanceled], the callback may therefore need to check
+  /// [State.mounted].
   final ValueChanged<MzColumnReorderEvent> onReorder;
 
   /// The boundary rule restricting which columns can swap places.
@@ -318,13 +326,8 @@ class MzColumnReorderEnd extends MzColumnReorderEvent {
   /// This is a pure transformation that preserves [MzColumnGroup] metadata;
   /// if a group's leaves are split into non-contiguous runs, each run is
   /// wrapped in a copy of the group.
-  List<MzColumnNode> applyTo(List<MzColumnNode> columns) => mzOrderLeaves(
-    mzMapLeaves(
-      columns,
-      (c) => c.id == columnId && c.pin != pin ? c.copyWith(pin: pin) : c,
-    ),
-    order,
-  );
+  List<MzColumnNode> applyTo(List<MzColumnNode> columns) =>
+      MzColumnPinChange({columnId: pin}, order: order).applyTo(columns);
 
   @override
   String toString() =>
@@ -335,11 +338,11 @@ class MzColumnReorderEnd extends MzColumnReorderEvent {
 // ---- The move, pure functions of the plan ---------------------------------
 
 /// Returns whether [anchor] may move to [target]'s position under [behavior]
-/// for [solution].
+/// for [solution] (or [plan]'s declared pins when [solution] is `null`).
 @internal
 bool mzCanReorder(
   MzColumnPlan plan,
-  MzColumnSolution solution,
+  MzColumnSolution? solution,
   MzColumn anchor,
   MzColumn target,
   MzColumnReorderBehavior behavior,
@@ -349,8 +352,9 @@ bool mzCanReorder(
       !target.can(.reorder)) {
     return false;
   }
-  final sameRegion =
-      solution.regionOf(anchor.id) == solution.regionOf(target.id);
+  final sameRegion = solution == null
+      ? plan.pinOf(anchor) == plan.pinOf(target)
+      : solution.regionOf(anchor.id) == solution.regionOf(target.id);
   return switch (behavior) {
     // A column that is not pinnable keeps its section.
     .all => anchor.can(.pin) || sameRegion,
@@ -378,31 +382,26 @@ List<Object> mzMovedOrder(
   Object? after,
 }) {
   final out = [...order]..remove(id);
-  final at = before != null ? out.indexOf(before) : out.indexOf(after!) + 1;
-  return out..insert(at, id);
+  final anchor = out.indexOf(before ?? after!);
+  if (anchor < 0) return [...order];
+  return out..insert(before != null ? anchor : anchor + 1, id);
 }
 
 // Leaves of the outermost column group containing target that does not contain
 // dragged, or null if target is not inside such a foreign group.
 List<MzColumn>? _foreignGroupLeaves(
-  MzColumnPlan plan,
+  List<MzColumnNode> nodes,
   MzColumn dragged,
   MzColumn target,
 ) {
-  List<MzColumn>? findForeign(List<MzColumnNode> nodes) {
-    for (final n in nodes) {
-      if (n case MzColumnGroup(:final children)) {
-        final leaves = mzLeavesOf(children);
-        if (!leaves.any((c) => c.id == target.id)) continue;
-        return leaves.any((c) => c.id == dragged.id)
-            ? findForeign(children)
-            : leaves;
-      }
-    }
-    return null;
+  for (final group in nodes.whereType<MzColumnGroup>()) {
+    final leaves = mzLeavesOf(group.children);
+    if (!leaves.any((c) => c.id == target.id)) continue;
+    return leaves.any((c) => c.id == dragged.id)
+        ? _foreignGroupLeaves(group.children, dragged, target)
+        : leaves;
   }
-
-  return findForeign(plan.columns);
+  return null;
 }
 
 // Edge leaf id to insert before or after when moving dragged past target so
@@ -412,61 +411,69 @@ Object _groupEdgeId(
   MzColumn dragged,
   MzColumn target, {
   required bool after,
+  Set<Object>? shown,
 }) {
-  final leaves = _foreignGroupLeaves(plan, dragged, target);
-  if (leaves == null || leaves.isEmpty) return target.id;
-  return after ? leaves.last.id : leaves.first.id;
-}
-
-// Visible edge leaf id of target's outermost foreign group (falling back to
-// target.id), used as the visual anchor for the drop indicator.
-Object _visibleGroupAnchorId(
-  MzColumnPlan plan,
-  MzColumn dragged,
-  MzColumn target,
-  Set<Object> shownIds, {
-  required bool after,
-}) {
-  final leaves = _foreignGroupLeaves(plan, dragged, target);
-  if (leaves == null || leaves.isEmpty) return target.id;
-  final visible = [
-    for (final c in leaves)
-      if (shownIds.contains(c.id)) c.id,
+  final ids = [
+    for (final c
+        in _foreignGroupLeaves(plan.columns, dragged, target) ?? [target])
+      if (shown?.contains(c.id) ?? true) c.id,
   ];
-  if (visible.isEmpty) return target.id;
-  return after ? visible.last : visible.first;
+  if (ids.isEmpty) return target.id;
+  return after ? ids.last : ids.first;
 }
 
-/// Computes the `(order, pin)` drop destination for [dragged] after moving
-/// [travel] logical pixels along the header row, or `null` if it stays in
-/// place.
-@internal
-(List<Object>, MzColumnPin)? mzDropAt(
+List<Object> _movedBeside(
   MzColumnPlan plan,
-  MzColumnSolution solution,
-  List<MzColumn> shown,
-  MzColumn dragged,
-  double travel,
-  MzColumnReorderBehavior behavior, {
-  double scroll = 0,
-  double leadingScrollAreaScroll = 0,
-  double trailingScrollAreaScroll = 0,
-}) => switch (_computeDrop(
-  plan,
-  solution,
-  shown,
-  dragged,
-  travel,
-  behavior,
-  scroll: scroll,
-  leadingScrollAreaScroll: leadingScrollAreaScroll,
-  trailingScrollAreaScroll: trailingScrollAreaScroll,
-)) {
-  final d? => (d.$1, d.$2),
-  null => null,
-};
+  MzColumn col,
+  MzColumn target, {
+  required bool after,
+  List<Object>? order,
+}) {
+  final edge = _groupEdgeId(plan, col, target, after: after);
+  return mzMovedOrder(
+    order ?? mzLeafOrder(plan),
+    col.id,
+    before: after ? null : edge,
+    after: after ? edge : null,
+  );
+}
 
-(List<Object>, MzColumnPin, Object, bool)? _computeDrop(
+/// Computes the [MzColumnReorderEnd] for moving column [id] to [toIndex] in
+/// [plan]'s declaration leaf order under [behavior], enforcing section, group,
+/// pin, and foreign-group boundary rules; returns `null` when disallowed or a
+/// no-op.
+@internal
+MzColumnReorderEnd? mzMoveColumn(
+  MzColumnPlan plan,
+  Object id,
+  int toIndex,
+  MzColumnReorderBehavior behavior,
+) {
+  final order = mzLeafOrder(plan);
+  final (c, from) = (plan.columnById(id), order.indexOf(id));
+  if (c == null || from < 0) return null;
+  final to = toIndex.clamp(0, order.length - 1);
+  final target = plan.columnById(order[to]);
+  if (target == null || !mzCanReorder(plan, null, c, target, behavior)) {
+    return null;
+  }
+  final moved = _movedBeside(plan, c, target, after: to > from, order: order);
+  final pin = plan.pinOf(target);
+  if (listEquals(moved, order) && pin == plan.pinOf(c)) return null;
+  return MzColumnReorderEnd(
+    columnId: id,
+    from: from,
+    to: moved.indexOf(id),
+    pin: pin,
+    order: .unmodifiable(moved),
+  );
+}
+
+/// Computes where [dragged] drops after moving [travel] logical pixels along
+/// the header row: the order and pin it gets, the column it lands beside and
+/// whether after that one. Returns `null` if it stays in place.
+@internal
+(List<Object>, MzColumnPin, Object, bool)? mzDropAt(
   MzColumnPlan plan,
   MzColumnSolution solution,
   List<MzColumn> shown,
@@ -501,7 +508,7 @@ Object _visibleGroupAnchorId(
     if (raw == null) continue;
     var (left, right) = raw;
     final cPin = solution.pinById[c.id];
-    if (cPin == .none || cPin != .leading && cPin != .trailing) {
+    if (cPin != .leading && cPin != .trailing) {
       left = math.max(left, cPin == .none ? plainStart : bodyStart);
       right = math.min(right, cPin == .none ? plainEnd : bodyEnd);
       if (right - left <= kMzEdgeTolerance) continue;
@@ -521,23 +528,26 @@ Object _visibleGroupAnchorId(
     return null;
   }
   final towardsEnd = last != null && shown.indexOf(last) > at;
-  final neighbour = towardsEnd ? last : before ?? last;
-  if (neighbour == null) return null;
   final after = towardsEnd || before == null;
-  final target = after ? last! : before;
-  final edgeId = _groupEdgeId(plan, dragged, target, after: after);
-  final anchorId = _visibleGroupAnchorId(plan, dragged, target, {
-    for (final c in shown) c.id,
-  }, after: after);
-  final baseOrder = mzLeafOrder(plan);
-  final order = mzMovedOrder(
-    baseOrder,
-    dragged.id,
-    before: after ? null : edgeId,
-    after: after ? edgeId : null,
+  final target = after ? last : before;
+  if (target == null) return null;
+  final anchorId = _groupEdgeId(
+    plan,
+    dragged,
+    target,
+    after: after,
+    shown: {for (final c in shown) c.id},
   );
-  final neighbourRegion = solution.regionOf(neighbour.id);
-  final pin = neighbourRegion == region ? dragged.pin : neighbourRegion;
+  final baseOrder = mzLeafOrder(plan);
+  final order = _movedBeside(
+    plan,
+    dragged,
+    target,
+    after: after,
+    order: baseOrder,
+  );
+  final targetRegion = solution.regionOf(target.id);
+  final pin = targetRegion == region ? dragged.pin : targetRegion;
   if (listEquals(order, baseOrder) && pin == dragged.pin) return null;
   return (order, pin, anchorId, after);
 }
@@ -560,13 +570,7 @@ Object _visibleGroupAnchorId(
   for (var i = at + step; i >= 0 && i < shown.length; i += step) {
     final target = shown[i];
     if (!mzCanReorder(plan, solution, column, target, behavior)) continue;
-    final edge = _groupEdgeId(plan, column, target, after: !towardsStart);
-    final order = mzMovedOrder(
-      mzLeafOrder(plan),
-      column.id,
-      before: towardsStart ? edge : null,
-      after: towardsStart ? null : edge,
-    );
+    final order = _movedBeside(plan, column, target, after: !towardsStart);
     final targetRegion = solution.regionOf(target.id);
     final pin = targetRegion == solution.regionOf(column.id)
         ? column.pin
@@ -611,6 +615,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
   // Active drag pointer, hold pointer, drag handle, origin, starting scroll,
   // and latest global pointer position.
   MzScreenPointer? _moving;
+  MzDragReport<MzColumnReorderEvent>? _moveReport;
   MzScreenPointer? _heldMove;
   Drag? _moveDrag;
   Offset? _moveOrigin;
@@ -670,34 +675,31 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     }
   }
 
-  /// Cancels an active column reorder drag without reporting it (when
-  /// `columnReordering` is removed or the dragged column disappears mid-drag).
+  /// Cancels an active column reorder drag as the table builds (when
+  /// `columnReordering` is removed or the dragged column disappears mid-drag);
+  /// its [MzDragReport] tells the app once the frame is over.
   void cancelMove() {
-    _moveScroller.stopAutoScroll();
+    _dropMove(cancelAnimation: false);
+    columnPreview.value = null;
+  }
+
+  // Forgets the drag: what its pointer still does moves no column.
+  void _dropMove({required bool cancelAnimation}) {
+    _moveScroller.stopAutoScroll(cancelAnimation: cancelAnimation);
     final drag = _moveDrag;
     _moving = _heldMove = null;
     _moveDrag = null;
     _movePointer = _moveOrigin = null;
     _moveCancelled = false;
-    final current = columnPreview.value;
-    if (current != null &&
-        (current.order != null ||
-            current.pins.isNotEmpty ||
-            current.slide.isNotEmpty ||
-            current.draggedId != null ||
-            current.dropTarget != null)) {
-      columnPreview.value = null;
-    }
-    drag?.cancel();
+    if (drag == null) return;
+    SchedulerBinding.instance.schedulerPhase == .persistentCallbacks
+        ? SchedulerBinding.instance.addPostFrameCallback((_) => drag.cancel())
+        : drag.cancel();
   }
 
   @override
   void dispose() {
-    final drag = _moveDrag;
-    _moveDrag = null;
-    _moving = _heldMove = null;
-    drag?.cancel();
-    _moveScroller.stopAutoScroll();
+    _dropMove(cancelAnimation: false);
     _slideCurve?.dispose();
     _slide?.dispose();
     super.dispose();
@@ -861,15 +863,14 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
         data: column.id,
         delayed: delayed,
         feedback: feedback,
+        canStart: () => !isResizingColumn && !isMovingColumn,
         onDragStarted: () {
           final theme = MzTableScope.eventOf(context).theme;
           final pad =
-              (column.headerStyle ??
-                      column.cellStyle ??
-                      theme.headerTheme?.cellStyle ??
-                      theme.headerCellTheme.style)
-                  ?.padding
-                  ?.resolve(Directionality.of(context)) ??
+              mzHeaderStyleOf(
+                column,
+                theme,
+              )?.padding?.resolve(Directionality.of(context)) ??
               .zero;
           final raw = context.size ?? .zero;
           lifted = Size(raw.width + pad.horizontal, raw.height + pad.vertical);
@@ -936,13 +937,9 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     if (_moving == null) return false;
     final drag = _moveDrag;
     _moveDrag = null;
-    if (drag != null) {
-      drag.cancel();
-      if (_moving != null) {
-        _moveEnd(DraggableDetails(velocity: .zero, offset: .zero), hold: false);
-      }
-    } else {
-      _moveCancel();
+    drag == null ? _moveCancel() : drag.cancel();
+    // A source the header no longer builds hears no end of its drag.
+    if (_moving != null) {
       _moveEnd(DraggableDetails(velocity: .zero, offset: .zero), hold: false);
     }
     return true;
@@ -959,22 +956,33 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     final column = plan.leavesById[id];
     if (column == null || !movesColumn(column)) return;
     _moving = MzScreenPointer.header(id);
+    final from = mzLeafOrder(plan).indexOf(id);
+    _moveReport = MzDragReport(
+      callback: () => columnReordering?.onReorder,
+      gone: () {
+        if (isMovingColumn) return null;
+        final plan = columnPlan.withoutPreview;
+        return MzColumnReorderEnd(
+          columnId: id,
+          from: from,
+          to: from,
+          pin: (plan.columnById(id) ?? column).pin,
+          order: List.unmodifiable(mzLeafOrder(plan)),
+          cancelled: true,
+        );
+      },
+    );
     _moveScroll = mzPixelsOf(horizontalPosition);
     columnPreview.value = MzColumnPreview(draggedId: id);
     reordering.onReorder(
-      MzColumnReorderStart(
-        columnId: id,
-        from: mzLeafOrder(plan).indexOf(column.id),
-        pin: column.pin,
-      ),
+      MzColumnReorderStart(columnId: id, from: from, pin: column.pin),
     );
   }
 
   // Computes and previews the drop slot while the pointer is over the table.
   void _moveOver(Offset position) {
-    if (_moving == null) return;
     final (moved, reordering, width) = (_moved, columnReordering, columnsWidth);
-    if (reordering == null) return cancelMove();
+    if (_moving == null || reordering == null) return;
     if (moved == null ||
         !columnPlan.withoutPreview.leavesById.containsKey(moved.$1.id) ||
         !movesColumn(moved.$1)) {
@@ -1023,7 +1031,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
       _ => 0.0,
     };
     final travel = (position.dx - origin.dx) * (rtl ? -1 : 1) + scrolled;
-    final drop = _computeDrop(
+    final drop = mzDropAt(
       plan,
       solution,
       plan.displayLeavesAt(width),
@@ -1043,32 +1051,23 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
         draggedId: column.id,
         dropTarget: dropTarget,
       );
-      final order = drop?.$1 ?? mzLeafOrder(plan);
-      reordering.onReorder(
-        MzColumnReorderUpdate(
-          columnId: column.id,
-          from: from,
-          to: order.indexOf(column.id),
-          pin: dropTarget?.pin ?? column.pin,
-        ),
-      );
-      return;
+    } else {
+      final next = drop == null
+          ? MzColumnPreview(draggedId: column.id)
+          : MzColumnPreview(
+              order: drop.$1,
+              pins: drop.$2 == column.pin ? const {} : {column.id: drop.$2},
+              draggedId: column.id,
+              dropTarget: dropTarget,
+            );
+      if (listEquals(next.order, shown?.order) &&
+          mapEquals(next.pins, shown?.pins ?? const {}) &&
+          next.dropTarget == shown?.dropTarget) {
+        return;
+      }
+      _showMove(next, column.id, width);
     }
-    final next = drop == null
-        ? MzColumnPreview(draggedId: column.id)
-        : MzColumnPreview(
-            order: drop.$1,
-            pins: drop.$2 == column.pin ? const {} : {column.id: drop.$2},
-            draggedId: column.id,
-            dropTarget: dropTarget,
-          );
-    if (listEquals(next.order, shown?.order) &&
-        mapEquals(next.pins, shown?.pins ?? const {}) &&
-        next.dropTarget == shown?.dropTarget) {
-      return;
-    }
-    _showMove(next, column.id, width);
-    final order = next.order ?? mzLeafOrder(plan);
+    final order = drop?.$1 ?? mzLeafOrder(plan);
     reordering.onReorder(
       MzColumnReorderUpdate(
         columnId: column.id,
@@ -1119,7 +1118,12 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     final pendingDrop = id == null || moved == null || shown != null
         ? null
         : preview?.dropTarget;
-    final hasMove = shown != null || pendingDrop != null;
+    final plan = columnPlan.withoutPreview;
+    final targetCol = pendingDrop == null
+        ? null
+        : plan.columnById(pendingDrop.columnId);
+    final validPending = pendingDrop != null && targetCol != null;
+    final hasMove = shown != null || validPending;
     final endOffset = lastPointer ?? (id == null ? origin : details.offset);
     final held =
         !cancelled &&
@@ -1132,26 +1136,27 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
       _moveScroller.stopAutoScroll();
       final List<Object> order;
       if (shown != null) {
-        order = shown.order!;
-      } else if (pendingDrop == null) {
-        order = mzLeafOrder(columnPlan);
+        final live = mzLeafOrder(plan);
+        final liveSet = live.toSet();
+        order = [
+          for (final cid in shown.order!)
+            if (liveSet.remove(cid)) cid,
+          ...liveSet,
+        ];
+      } else if (!validPending) {
+        order = mzLeafOrder(plan);
       } else {
-        final plan = columnPlan.withoutPreview;
-        final targetCol = plan.columnById(pendingDrop.columnId);
-        final edgeId = targetCol == null || moved == null
-            ? pendingDrop.columnId
-            : _groupEdgeId(plan, moved.$1, targetCol, after: pendingDrop.after);
-        order = mzMovedOrder(
-          mzLeafOrder(plan),
-          id,
-          before: pendingDrop.after ? null : edgeId,
-          after: pendingDrop.after ? edgeId : null,
+        order = _movedBeside(
+          plan,
+          moved!.$1,
+          targetCol,
+          after: pendingDrop.after,
         );
       }
       // Clear preview before external callback so synchronous unmount cannot
       // write to a disposed ValueNotifier.
       columnPreview.value = null;
-      columnReordering?.onReorder(
+      _moveReport?.send(
         MzColumnReorderEnd(
           columnId: id,
           from: moved?.$2 ?? -1,

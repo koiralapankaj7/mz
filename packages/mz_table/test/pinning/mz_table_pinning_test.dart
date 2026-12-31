@@ -159,7 +159,7 @@ void _run2() {
             pinning: app.pinning,
           ),
         ),
-        if (beside != null) beside,
+        ?beside,
       ],
     ),
   );
@@ -289,7 +289,10 @@ void _run3() {
 // test/legacy/pinning/mz_table_pinning_test.dart (rows by
 // index).
 
-const _rows = [(id: 1, name: 'Ada'), (id: 2, name: 'Bo')];
+const List<({int id, String name})> _rows = [
+  (id: 1, name: 'Ada'),
+  (id: 2, name: 'Bo'),
+];
 
 const _fill = Color(0xFF00FF00);
 
@@ -1141,6 +1144,52 @@ void _run6() {
     expect(row.cellRectOf('city'), const Rect.fromLTRB(60, 0, 220, 36));
     expect(row.cellRectOf('rating'), const Rect.fromLTRB(300, 0, 400, 36));
   });
+
+  for (final direction in TextDirection.values) {
+    testWidgets('a pinned cell that shows only in part, or not at all, under '
+        'the pins of the other side says so, $direction', (tester) async {
+      await pumpTable(
+        tester,
+        Directionality(
+          textDirection: direction,
+          child: MzTable.builder(
+            rowCount: 2,
+            columns: [
+              for (final (id, pin) in [
+                ('a', MzColumnPin.leading),
+                ('b', MzColumnPin.leading),
+                ('c', MzColumnPin.leading),
+                ('d', MzColumnPin.trailing),
+              ])
+                MzColumn(
+                  id: id,
+                  pin: pin,
+                  width: const MzColumnWidth.fixed(100),
+                  text: (row) => '$id$row',
+                ),
+            ],
+          ),
+        ),
+        size: const Size(250, 200),
+      );
+      // d starts at 150, over the second half of b and all of c.
+      final row = rowsOf(tester, role: MzTableRowRole.data).first;
+      (double, double)? shown(String id, {bool clipped = true}) =>
+          switch (row.cellRectOf(id, clipped: clipped)) {
+            null => null,
+            final rect when direction == TextDirection.ltr => (
+              rect.left,
+              rect.right,
+            ),
+            final rect => (250 - rect.right, 250 - rect.left),
+          };
+      expect(shown('a'), (0, 100));
+      expect(shown('b'), (100, 150));
+      expect(shown('c'), isNull);
+      expect(shown('c', clipped: false), (200, 300));
+      expect(shown('d'), (150, 250));
+    });
+  }
 }
 
 final class _GroupDelegate extends MzTableDelegate {

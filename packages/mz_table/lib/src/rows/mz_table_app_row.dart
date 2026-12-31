@@ -204,15 +204,16 @@ class MzTableRow extends StatefulWidget {
       ..add(DiagnosticsProperty('plan', plan))
       ..add(EnumProperty('role', role))
       ..add(IntProperty('index', index))
-      ..add(DiagnosticsProperty('rowKey', rowKey, defaultValue: null))
       ..add(DoubleProperty('height', height, defaultValue: null))
       ..add(
         FlagProperty('autoHeight', value: autoHeight, ifTrue: 'auto height'),
       )
       ..add(
         StringProperty('semanticsLabel', semanticsLabel, defaultValue: null),
-      )
-      ..add(DiagnosticsProperty('decoration', decoration, defaultValue: null));
+      );
+    for (final (n, v) in [('rowKey', rowKey), ('decoration', decoration)]) {
+      properties.add(DiagnosticsProperty(n, v, defaultValue: null));
+    }
     for (final (n, f) in [
       ('cellBuilder', cellBuilder),
       ('cellText', cellText),
@@ -232,19 +233,19 @@ class _MzTableRowState extends State<MzTableRow> {
   ViewportOffset? _still;
   final MzTableThemeCache _themeCache = MzTableThemeCache();
 
-  MzTextCache get _cache => _textCache ??= () {
-    PaintingBinding.instance.systemFonts.addListener(_clearText);
-    return MzTextCache();
-  }();
+  MzTextCache _takeCache() {
+    if (_textCache == null) {
+      PaintingBinding.instance.systemFonts.addListener(_clearText);
+    }
+    return _textCache = (_textCache ?? MzTextCache()).forContext(context);
+  }
 
   void _clearText() => _textCache?.clear();
 
   @override
   void dispose() {
-    if (_textCache case final cache?) {
-      PaintingBinding.instance.systemFonts.removeListener(_clearText);
-      cache.dispose();
-    }
+    PaintingBinding.instance.systemFonts.removeListener(_clearText);
+    _textCache?.dispose();
     _still?.dispose();
     super.dispose();
   }
@@ -302,7 +303,7 @@ class _MzTableRowState extends State<MzTableRow> {
       textDirection: Directionality.of(context),
       columns: plan.columns,
       theme: theme,
-      textCache: _cache,
+      textCache: _takeCache(),
       textStyle: _themeCache.textStyle,
       textScaler: _themeCache.textScaler,
       horizontal: _offsetsFor(body),

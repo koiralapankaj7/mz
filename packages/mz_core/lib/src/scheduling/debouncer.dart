@@ -26,7 +26,16 @@ final class _DebouncerOperation {
     final generation = ++armGeneration;
     armScheduled = true;
     zone = currentZone;
-    scheduleMicrotask(() => armTimer(generation));
+    try {
+      scheduleMicrotask(() => armTimer(generation));
+    } on Object {
+      armScheduled = false;
+      zone = null;
+      if (identical(Debouncer._operations[tag], this)) {
+        Debouncer._operations.remove(tag);
+      }
+      rethrow;
+    }
   }
 
   void armTimer(int generation) {
@@ -35,7 +44,14 @@ final class _DebouncerOperation {
     zone = null;
     if (cancelled || timer != null) return;
     if (!identical(Debouncer._operations[tag], this)) return;
-    timer = Timer(duration, onFire);
+    try {
+      timer = Timer(duration, onFire);
+    } on Object {
+      if (identical(Debouncer._operations[tag], this)) {
+        Debouncer._operations.remove(tag);
+      }
+      rethrow;
+    }
   }
 
   void onFire() {
@@ -147,7 +163,12 @@ final class Debouncer {
       final generation = ++_armGeneration;
       _armScheduled = true;
       _armZone = Zone.current;
-      scheduleMicrotask(() => _armTimer(generation));
+      try {
+        scheduleMicrotask(() => _armTimer(generation));
+      } on Object {
+        cancelPending();
+        rethrow;
+      }
     }
   }
 
@@ -156,7 +177,12 @@ final class Debouncer {
     _armScheduled = false;
     _armZone = null;
     if (_disposed || _action == null || _timer != null) return;
-    _timer = Timer(duration, _onTimer);
+    try {
+      _timer = Timer(duration, _onTimer);
+    } on Object {
+      cancelPending();
+      rethrow;
+    }
   }
 
   void _onTimer() {

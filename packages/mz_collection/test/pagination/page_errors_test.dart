@@ -81,4 +81,20 @@ void main() {
       expect(err.debugKey, 'trigger-page-error');
     });
   });
+
+  group('PageLoadCancelled', () {
+    test('defaults to null reason and implements Exception', () {
+      const err = PageLoadCancelled();
+      expect(err, isA<Exception>());
+      expect(err.reason, isNull);
+      expect(err.toString(), 'PageLoadCancelled');
+    });
+
+    test('preserves optional reason in reason and toString', () {
+      const err = PageLoadCancelled('superseded by filter change');
+      expect(err, isA<Exception>());
+      expect(err.reason, 'superseded by filter change');
+      expect(err.toString(), 'PageLoadCancelled: superseded by filter change');
+    });
+  });
 }

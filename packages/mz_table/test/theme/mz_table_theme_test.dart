@@ -2,9 +2,9 @@
 
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart' show MzTableThemeCache;
@@ -759,6 +759,168 @@ void main() {
         await tester.pump();
         expect(afterChange.rowHeight, 56);
         expect(identical(first, afterChange), isFalse);
+      },
+    );
+
+    testWidgets(
+      'paint-only theme update on same rebuild as cellFormat or MzTableStyle '
+      'layout/style change preserves padding, alignment, textStyle, and '
+      'column highlight',
+      (tester) async {
+        const green = Color(0xff00aa00);
+        const blue = Color(0xff0044cc);
+        const black = Color(0xff000000);
+        const white = Color(0xffffffff);
+        var changed = false;
+        var stripe = const Color(0xfff1f5f9);
+        var rowTextColor = black;
+        var highlighted = false;
+        late StateSetter rebuild;
+
+        final columns = [
+          MzColumn(
+            id: 'painted',
+            width: const MzColumnWidth.fixed(180),
+            text: (i) => 'P$i',
+            cellFormat: (_) => MzCellStyle(
+              padding: EdgeInsets.only(left: changed ? 28 : 4),
+              alignment: changed ? Alignment.centerRight : Alignment.centerLeft,
+              textStyle: WidgetStatePropertyAll(
+                TextStyle(
+                  fontWeight: changed ? FontWeight.w700 : FontWeight.w400,
+                  color: changed ? green : black,
+                ),
+              ),
+            ),
+          ),
+          MzColumn(
+            id: 'widget',
+            width: const MzColumnWidth.fixed(180),
+            cellBuilder: (_, v) => Text('W${v.row}'),
+            cellFormat: (_) => MzCellStyle(
+              padding: EdgeInsets.only(left: changed ? 28 : 4),
+              alignment: changed ? Alignment.centerRight : Alignment.centerLeft,
+              textStyle: WidgetStateProperty.resolveWith((states) {
+                if (MzTableState.columnHighlighted.isSatisfiedBy(states)) {
+                  return const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: blue,
+                  );
+                }
+                return TextStyle(
+                  fontWeight: changed ? FontWeight.w700 : FontWeight.w400,
+                  color: changed ? green : black,
+                );
+              }),
+            ),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return MzTableTheme(
+                    data: MzTableThemeData(
+                      stripeDecoration: MzRowDecoration(color: stripe),
+                      rowTextStyle: WidgetStatePropertyAll(
+                        TextStyle(color: rowTextColor),
+                      ),
+                    ),
+                    child: SizedBox(
+                      width: 400,
+                      height: 240,
+                      child: MzTable.builder(
+                        rowCount: 2,
+                        rowKey: (i) => i,
+                        columns: columns,
+                        style: MzTableStyle(
+                          column: (id) => id == 'widget'
+                              ? MzColumnStyle(highlighted: highlighted)
+                              : null,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        final initialPaintedLeft = renderRow(
+          tester,
+          dataRow(0),
+        ).debugTextRects['painted']!.left;
+        final initialWidgetLeft = tester.getTopLeft(find.text('W0')).dx;
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('W0'))).style.fontWeight,
+          FontWeight.w400,
+        );
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('W0'))).style.color,
+          black,
+        );
+
+        // 1. Paint-only stripeDecoration change on the exact same rebuild as
+        // cellFormat padding + alignment + textStyle change.
+        rebuild(() {
+          stripe = const Color(0xffe2e8f0);
+          changed = true;
+        });
+        await tester.pump();
+
+        expect(
+          renderRow(tester, dataRow(0)).debugTextRects['painted']!.left,
+          greaterThan(initialPaintedLeft + 20),
+        );
+        expect(
+          tester.getTopLeft(find.text('W0')).dx,
+          greaterThan(initialWidgetLeft + 20),
+        );
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('W0'))).style.fontWeight,
+          FontWeight.w700,
+        );
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('W0'))).style.color,
+          green,
+        );
+
+        // 2. Paint-only stripeDecoration change on the exact same rebuild as
+        // MzTableStyle.column highlighted toggle on a widget cell.
+        rebuild(() {
+          stripe = const Color(0xffcbd5e1);
+          highlighted = true;
+        });
+        await tester.pump();
+
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('W0'))).style.color,
+          blue,
+        );
+
+        // 3. Paint-only theme text color change (rowTextStyle black -> white)
+        // on the exact same rebuild as cellFormat padding/alignment/weight
+        // reverting back.
+        rebuild(() {
+          rowTextColor = white;
+          highlighted = false;
+          changed = false;
+        });
+        await tester.pump();
+
+        expect(
+          renderRow(tester, dataRow(0)).debugTextRects['painted']!.left,
+          initialPaintedLeft,
+        );
+        expect(tester.getTopLeft(find.text('W0')).dx, initialWidgetLeft);
+        expect(
+          DefaultTextStyle.of(tester.element(find.text('W0'))).style.fontWeight,
+          FontWeight.w400,
+        );
       },
     );
   });

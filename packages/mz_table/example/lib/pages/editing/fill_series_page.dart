@@ -1,10 +1,8 @@
-import 'dart:math' as math;
-
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:mz_collection/mz_collection.dart' show fillSeries;
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/index_table_data.dart';
 import 'package:mz_table_example/pages/editing/editing_widgets.dart';
-import 'package:mz_table_example/pages/editing/fill_series.dart';
 import 'package:mz_table_example/shell/controls.dart';
 import 'package:mz_table_example/shell/event_log.dart';
 import 'package:mz_table_example/shell/gallery_page.dart';
@@ -184,53 +182,28 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
   ];
 
   /// Fills the rows the handle was dragged over: per column, the source
-  /// cells' texts continue through [fillSeries]; each text goes through
-  /// the column's parse and is written by the rows, all in one batch (one
-  /// undo step) unless switched off.
+  /// cells' values continue through [fillSeries] (Ctrl/Cmd+D repeats them)
+  /// and are written by the rows, all in one batch (one undo step) unless
+  /// switched off.
   void _fill(MzCellFill fill) {
-    final MzCellFill(:source, :target) = fill;
+    final MzCellFill(:source, :sourceRows, :targetRows, :targetColumns) = fill;
     final shown = _data.shown;
-    // The ranges are by row index (the sheet shows no group rows).
-    int indexOf(int row) => row < shown.length ? row : -1;
-    final a = indexOf(source.anchorRow);
-    final b = indexOf(source.focusRow);
-    final to = indexOf(target.focusRow);
-    final leaves = _data.shownColumns;
-    final c0 = leaves.indexWhere((c) => c.id == source.anchorColumn);
-    final c1 = leaves.indexWhere((c) => c.id == source.focusColumn);
-    if (a < 0 || b < 0 || to < 0 || c0 < 0 || c1 < 0) return;
-    final top = math.min(a, b);
-    final bottom = math.max(a, b);
-    final down = to > bottom;
-    final targets = [
-      if (down)
-        for (var i = bottom + 1; i <= to; i++) i
-      else
-        for (var i = top - 1; i >= to; i--) i,
-    ];
-    if (targets.isEmpty) return;
-    final columns = leaves.sublist(math.min(c0, c1), math.max(c0, c1) + 1);
     var written = 0;
     void apply() {
-      for (final column in columns) {
-        if (_data.readsOf(column.id)?.write == null) continue;
-        final seeds = [
-          for (var i = top; i <= bottom; i++) _data.textOf(column.id, shown[i]),
-        ];
-        final texts = fillSeries(
-          down ? seeds : seeds.reversed.toList(),
-          targets.length,
-        );
-        for (var k = 0; k < targets.length; k++) {
-          Object? value = texts[k];
-          if (column.parse case final parse?) {
-            try {
-              value = parse(texts[k]);
-            } on FormatException {
-              continue;
-            }
-          }
-          _data.write(shown[targets[k]], column.id, value);
+      for (final column in targetColumns) {
+        final reads = _data.readsOf(column);
+        if (reads?.write == null) continue;
+        final read = reads!.value ?? reads.text!;
+        // The rows are by row index (the sheet shows no group rows).
+        final seeds = [for (final r in sourceRows) read(shown[r])];
+        final values = fill.series
+            ? fillSeries(seeds, targetRows.length)
+            : [
+                for (var k = 0; k < targetRows.length; k++)
+                  seeds[k % seeds.length],
+              ];
+        for (final (k, value) in values.indexed) {
+          _data.write(shown[targetRows[k]], column, value);
           written++;
         }
       }
@@ -241,14 +214,11 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
     } else {
       apply();
     }
-    final first = columns.first.id;
-    final last = columns.last.id;
-    _controller.range.setRange(
-      MzCellRange(down ? top : bottom, first, to, last),
-    );
+    _controller.range.setRange(fill.target);
+    final (top, bottom) = source.rows;
     _log.add(
-      'onFill rows ${top + 1}-${bottom + 1} → ${to + 1} '
-      '(${columns.length} columns): $written cells'
+      'onFill rows ${top + 1}-${bottom + 1} → ${fill.target.focusRow + 1} '
+      '(${targetColumns.length} columns): $written cells'
       '${_oneStep ? ' in one batch' : ''}',
     );
   }
@@ -281,9 +251,8 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
           'month names their cycle and case, "Item 2" and "A-008" their '
           'number, other text repeats. Dragging up continues backwards. '
           'The table only reports the drag (MzCellFill); the page '
-          'computes the values with fillSeries (plain Dart, '
-          'lib/pages/editing/fill_series.dart) and writes them with '
-          'column.parse + data.write inside data.batch; Ctrl/Cmd+Z '
+          'continues the values with fillSeries of mz_collection and writes '
+          'them with data.write inside data.batch; Ctrl/Cmd+Z '
           '(MzTableEditing.onUndo) undoes the whole fill.',
       table: MzTableTheme.merge(
         data: MzTableThemeData(

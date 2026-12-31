@@ -216,16 +216,10 @@ void _groupedFuzz(int seed) {
   }
 
   check();
-  // Sections that went while the filter was on, and whether each was
-  // collapsed: one that comes back takes that state.
-  final hidden = <String, bool>{};
-  // Whether a batch ran under the filter since it was last off: sections
-  // its edits made and dropped are remembered (as [hidden] would hold
-  // them) but not seen here, so new sections are not checked meanwhile.
-  var hiddenUnknown = false;
+  // What was decided for all sections at once, and since then for each.
+  bool? all;
+  final choices = <String, bool>{};
   for (var step = 0; step < 60; step++) {
-    final before = _collapsed(controller.root);
-    String? toggled;
     final keys = [for (final x in controller.sourceItems) x.id];
     if (keys.isEmpty) {
       controller.add(row());
@@ -233,8 +227,6 @@ void _groupedFuzz(int seed) {
       continue;
     }
     String pick() => keys[r.nextInt(keys.length)];
-    bool? allExpanded;
-    var batched = false;
     switch (r.nextInt(17)) {
       case 0:
         final x = row();
@@ -271,10 +263,10 @@ void _groupedFuzz(int seed) {
         log.add('move $from $to');
         controller.move(from, to);
       case 6:
-        final nodes = controller.root.descendants().toList();
+        final nodes = [...controller.root.descendants().skip(1)];
         if (nodes.isEmpty) break;
         final node = nodes[r.nextInt(nodes.length)];
-        toggled = node.id;
+        choices[node.id] = node.isCollapsed;
         log.add('setExpanded ${node.id} ${node.isCollapsed}');
         controller.setExpanded(node.id, expanded: node.isCollapsed);
       case 7:
@@ -318,7 +310,7 @@ void _groupedFuzz(int seed) {
           r.nextInt(projection.totalSlots),
         );
         if (header == null) break;
-        toggled = header;
+        choices[header] = !controller.isExpanded(header);
         log.add('toggleCollapse $header');
         projection.toggleCollapse(header);
       case 14:
@@ -329,9 +321,6 @@ void _groupedFuzz(int seed) {
         final gone = pick();
         final added = row();
         log.add('batch $xs -$gone +$added');
-        // Its edits may drop a section and make it again (new, expanded):
-        // the structure is checked, not the expansion.
-        batched = true;
         controller.batch(() {
           controller
             ..queueUpdates(xs)
@@ -340,50 +329,27 @@ void _groupedFuzz(int seed) {
             ..add(added);
         });
       case 15:
-        allExpanded = r.nextBool();
-        log.add('setAllExpanded $allExpanded');
-        controller.setAllExpanded(expanded: allExpanded);
-        // Sections the filter hides take the state too.
-        hidden.updateAll((_, _) => !allExpanded!);
+        final expanded = r.nextBool();
+        log.add('setAllExpanded $expanded');
+        controller.setAllExpanded(expanded: expanded);
+        all = expanded;
+        choices.clear();
       default:
         final ks = keys.where((_) => r.nextInt(8) == 0).toSet();
         log.add('removeWhere $ks');
         controller.removeWhere((x) => ks.contains(x.id));
     }
-    // A section that stays keeps its expansion, one the filter period
-    // dropped comes back as it was, and a new top-level section starts as
-    // its GroupOption says.
-    final after = _collapsed(controller.root);
-    for (final MapEntry(:key, :value) in after.entries) {
-      if (batched) break;
-      final was = before[key];
-      final remembered = was == null ? hidden.remove(key) : null;
-      if (was == null && hiddenUnknown) continue;
-      if (allExpanded != null) {
-        expect(value, !allExpanded, reason: 'all $key\n${why()}');
-      } else if (key == toggled) {
-        expect(value, !was!, reason: 'toggled $key\n${why()}');
-      } else if (was != null) {
-        expect(value, was, reason: 'collapse of $key kept\n${why()}');
-      } else if (remembered != null) {
-        expect(value, remembered, reason: 'hidden $key back\n${why()}');
-      } else {
-        final topLevel = !key.contains('/');
-        expect(
-          value,
-          topLevel && s.startCollapsed,
-          reason: 'new section $key\n${why()}',
-        );
-      }
-    }
-    if (filterOn) {
-      if (batched) hiddenUnknown = true;
-      for (final MapEntry(:key, :value) in before.entries) {
-        if (!after.containsKey(key)) hidden[key] = value;
-      }
-    } else {
-      hidden.clear();
-      hiddenUnknown = false;
+    // A section is as it was last decided, however often it went and came
+    // back; an undecided top-level one starts as its GroupOption says.
+    for (final MapEntry(:key, value: collapsed) in _collapsed(
+      controller.root,
+    ).entries) {
+      final starts = key.contains('/') || !s.startCollapsed;
+      expect(
+        !collapsed,
+        choices[key] ?? all ?? starts,
+        reason: '$key\n${why()}',
+      );
     }
     check();
   }
@@ -534,12 +500,13 @@ void _treeFuzz(int seed) {
       'seed $seed, sorted $sorted, initiallyExpanded $initiallyExpanded\n'
       '${log.join('\n')}';
 
-  // Unfiltered, the branches the user toggled away from
-  // initiallyExpanded (or that setAllExpanded set, filtered or not);
-  // filtered, the branches the user collapsed since
-  // the filter last changed (a filtered tree expands its branches).
-  final toggled = <String>{};
-  final collapsedWhileFiltered = <String>{};
+  // What was decided for all branches at once, and since then for each.
+  bool? all;
+  final choices = <String, bool>{};
+  // The branches a filter still opens: all but the ones decided since it
+  // changed.
+  var filterOpens = true;
+  final decided = <String>{};
 
   void check() {
     final o = make(managers())..addAll(c.sourceItems);
@@ -547,9 +514,8 @@ void _treeFuzz(int seed) {
     expect(_rows(p), _expectedRows(c.root), reason: why());
     for (final node in c.root.descendants()) {
       if (!node.hasParent) continue;
-      final expanded = filterOn
-          ? !collapsedWhileFiltered.contains(node.id)
-          : initiallyExpanded != toggled.contains(node.id);
+      final opened = filterOn && filterOpens && !decided.contains(node.id);
+      final expanded = opened || (choices[node.id] ?? all ?? initiallyExpanded);
       expect(
         !node.isCollapsed,
         expanded,
@@ -579,16 +545,18 @@ void _treeFuzz(int seed) {
         log.add('update $x');
         c.update(k, (_) => x);
       case 3:
-        final nodes = c.root.descendants().toList();
+        final nodes = [...c.root.descendants().skip(1)];
+        if (nodes.isEmpty) break;
         final node = nodes[r.nextInt(nodes.length)];
         log.add('setExpanded ${node.id} ${node.isCollapsed}');
+        choices[node.id] = node.isCollapsed;
+        decided.add(node.id);
         c.setExpanded(node.id, expanded: node.isCollapsed);
-        final set = filterOn ? collapsedWhileFiltered : toggled;
-        if (!set.remove(node.id)) set.add(node.id);
       case 4:
         filterOn = !filterOn;
         log.add('filter $filterOn');
-        collapsedWhileFiltered.clear();
+        filterOpens = true;
+        decided.clear();
         if (filterOn) {
           m.filter['keep']!.add(true);
         } else {
@@ -621,29 +589,10 @@ void _treeFuzz(int seed) {
         final expanded = r.nextBool();
         log.add('setAllExpanded $expanded');
         c.setAllExpanded(expanded: expanded);
-        final branches = [
-          for (final n in c.root.descendants())
-            if (n.hasParent) n.id,
-        ];
-        collapsedWhileFiltered.clear();
-        if (filterOn && !expanded) collapsedWhileFiltered.addAll(branches);
-        // Every branch takes the state, the ones a filter hides too: it
-        // holds once the filter goes.
-        toggled.clear();
-        if (expanded != initiallyExpanded) {
-          toggled.addAll(
-            filterOn
-                ? [
-                    for (final n in c.sourceItems) ?n.parent,
-                  ]
-                : branches,
-          );
-        }
+        all = expanded;
+        choices.clear();
+        filterOpens = false;
     }
-    // A branch gone from the structure forgets its toggle.
-    final branches = {for (final n in c.root.descendants()) n.id};
-    if (!filterOn) toggled.retainAll(branches);
-    collapsedWhileFiltered.retainAll(branches);
     check();
   }
   p.dispose();

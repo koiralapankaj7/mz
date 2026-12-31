@@ -9,18 +9,20 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzMenuFocus;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
+import 'package:mz_table/src/clipboard/mz_table_clipboard_actions.dart';
 import 'package:mz_table/src/columns/mz_column_menu.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/rows/mz_row_gestures.dart';
 import 'package:mz_table/src/rows/mz_row_swiping.dart';
-import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart'
     show mzTableMenuPresence;
 import 'package:mz_table/src/table/mz_table_scope.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 
 /// Signature for [MzTable.contextMenuBuilder] and
@@ -228,7 +230,8 @@ class MzTableContextMenu extends StatelessWidget {
 /// (`MzTable.contextMenuBuilder`, with a popup menu route's open and close
 /// animation) and the column menus, one at a time, over the keys' box.
 @internal
-mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
+mixin MzTableMenuAnchor
+    on State<MzTableKeys>, MzTableClipboardActions, TickerProvider {
   final MenuController _menu = MenuController();
 
   // Lazily allocated on the first context-menu open so tables without open
@@ -268,22 +271,25 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
     null => null,
   };
 
-  /// The cursor's (row, column index), clamped where it is read, or null.
-  @protected
-  (int, int)? cursorAt();
-
-  /// Copies [ranges] (the context menu's copy).
-  @protected
-  Future<bool> copyCells({bool headers = false, List<MzCellRange>? ranges});
-
-  /// What the context menu's copy takes, opened on [row] (cell [column]).
-  @protected
-  List<MzCellRange> menuRanges(int row, Object? column);
+  /// Keeps the open menu on its row, by the key that [newKeyOf] gives for it.
+  void rekeyMenu(MzRowKeyChange newKeyOf) {
+    if (_menuAt case (:final at, :final where)) {
+      _menuAt = (at: at.rekeyed(newKeyOf), where: where);
+    }
+  }
 
   @override
   void didUpdateWidget(MzTableKeys oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_menu.isOpen && _menuNow == null) _menu.close();
+    if (widget.contextMenuBuilder == null && !widget.columnMenu) {
+      if (_menu.isOpen) _menu.close();
+      if (_menuAt != null || _menu.isOpen) _menuClosed();
+    } else if (!widget.columnMenu && (_menuAt?.at.isHeader ?? false)) {
+      if (_menu.isOpen) _menu.close();
+      _menuClosed();
+    } else if (_menu.isOpen && _menuNow == null) {
+      _menu.close();
+    }
   }
 
   @override
@@ -420,7 +426,7 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
     if (mounted) setState(() {});
   }
 
-  ValueChanged<MzRowTapDetails>? get _keyTap =>
+  MzRowGestureCallback? get _keyTap =>
       MzTableScope.eventOf(context).table?.gestures?.onRowSecondaryTap;
 
   /// Whether the menu key (Shift+F10) acts: a context menu or a row
@@ -452,7 +458,7 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
         (final r, _) => Offset(rtl ? r.right - 8 : r.left + 8, r.center.dy),
         null => box.localToGlobal(rtl ? box.size.topRight(Offset.zero) : .zero),
       };
-      onTap(
+      final result = onTap(
         MzRowTapDetails(
           index: row,
           rowKey: widget.delegate.rowKey(row),
@@ -461,7 +467,11 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
           localPosition: shown == null ? .zero : start - shown.$2.topLeft,
         ),
       );
-      if (!mounted || row >= widget.delegate.rowCount) return;
+      if (!mounted ||
+          result == MzGestureResult.handled ||
+          row >= widget.delegate.rowCount) {
+        return;
+      }
     }
     if (shown == null) unawaited(widget.view.revealCell(row, id));
     openContextMenu(null, row, column: id);
@@ -483,6 +493,9 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
   }
 
   Widget _menuOverlay(BuildContext context, RawMenuOverlayInfo info) {
+    final tableSemantics = MzTableSemantics.maybeOf(this.context);
+    final tableScopeId = MzTableSemantics.scopeIdOf(this.context);
+    final hasSemantics = tableSemantics != null || tableScopeId != null;
     final Widget menu;
     switch ((_menuAt?.at, _menuNow)) {
       case (final p?, final int now) when widget.contextMenuBuilder != null:
@@ -506,39 +519,57 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
           animation: _menuAnimation!,
           copy: widget.clipboard == null
               ? null
-              : () => unawaited(copyCells(ranges: menuRanges(now, id))),
+              : () => unawaited(copyCells(cells: menuSelection(now, id))),
           rowActions: swiping != null && (swiping.canSwipe?.call(now) ?? true)
               ? swiping.actions
               : const [],
         );
         final hiding = _hideMenu != null;
+        final builtMenu = Builder(
+          builder: (menuContext) {
+            final content = widget.contextMenuBuilder!(menuContext, details);
+            if (hiding) return content;
+            return mzWrapTableSemantics(
+              menuContext,
+              target: (scopeId) => MzTableContextMenuTarget(scopeId: scopeId),
+              child: content,
+            );
+          },
+        );
         menu = IgnorePointer(
           ignoring: hiding,
-          child: ExcludeFocus(
-            excluding: hiding,
-            child: FadeTransition(
-              opacity: _menuFade,
-              child: widget.contextMenuBuilder!(context, details),
-            ),
-          ),
+          child: FadeTransition(opacity: _menuFade, child: builtMenu),
         );
       case (_, final MzColumnMenuDetails details):
         menu = mzPlaceMenu(
           info.anchorRect.topLeft + (info.position ?? Offset.zero),
-          MzTableSlots.maybeOf(context)?.columnMenuBuilder
-                  ?.call(context, details) ??
-              MzPlainColumnMenu(details: details),
+          Builder(
+            builder: (menuContext) => mzWrapTableSemantics(
+              menuContext,
+              target: (scopeId) => MzTableColumnMenuTarget(
+                scopeId: scopeId,
+                columnId: details.column.id,
+              ),
+              child:
+                  MzTableSlots.maybeOf(menuContext)?.columnMenuBuilder
+                      ?.call(menuContext, details) ??
+                  MzPlainColumnMenu(details: details),
+            ),
+          ),
         );
       case (_, final MzColumnDialog dialog) when widget.columnDialog != null:
-        menu = FocusScope(
-          child: Center(child: widget.columnDialog!(context, dialog)),
+        menu = Center(
+          child: Builder(
+            builder: (dialogContext) =>
+                widget.columnDialog!(dialogContext, dialog),
+          ),
         );
       default:
         return const SizedBox.shrink();
     }
     final dialog = (_menuAt?.at.isHeader ?? false) && _menuAt?.where == null;
     final close = _menu.close;
-    return Stack(
+    final Widget content = Stack(
       children: [
         Positioned.fill(
           child: Semantics(
@@ -558,10 +589,21 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
         ),
         TapRegion(
           onTapOutside: dialog ? null : (_) => close(),
-          child: FocusTraversalGroup(child: menu),
+          child: FocusTraversalGroup(
+            // The table has the focus again while the menu fades out.
+            descendantsAreFocusable: _hideMenu == null,
+            child: MzMenuFocus(child: menu),
+          ),
         ),
       ],
     );
+    return hasSemantics
+        ? MzTableSemantics(
+            resolver: tableSemantics ?? MzTableSemanticsResolver.disabled,
+            scopeId: tableScopeId,
+            child: content,
+          )
+        : content;
   }
 }
 

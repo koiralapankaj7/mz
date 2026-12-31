@@ -17,6 +17,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 import '_fuzz/fuzz_seeds.dart';
@@ -481,18 +482,23 @@ class _Harness {
         );
       }
     }
-    // Selection only holds stored rows.
+    // The selection holds stored rows, and the item of each row that left with
+    // the query before.
+    final selection = controller.selection;
     expect(
-      present.containsAll(controller.selection.allSelected),
-      isTrue,
-      reason: 'selection ${controller.selection.allSelected} outside $present',
+      [
+        for (final key in selection.allSelected)
+          if (!present.contains(key) && selection.itemOf(key) == null) key,
+      ],
+      isEmpty,
+      reason: 'selection ${selection.allSelected} outside $present',
     );
     // Each category section holds exactly its visible rows.
     if (!tree && group.isNotEmpty && grouped) {
       for (final section in controller.root.children) {
         expect(
           section.flattenedItems.map((r) => '${r.cat}').toSet(),
-          anyOf(isEmpty, {section.id.split('/').last}),
+          anyOf(isEmpty, {groupKeyOf(section.id)}),
           reason: 'section ${section.id}',
         );
       }
@@ -545,9 +551,6 @@ class _Harness {
 }
 
 void main() {
-  final seeds = int.tryParse(
-    const String.fromEnvironment('PAGING_FUZZ_SEEDS', defaultValue: '40'),
-  )!;
   for (final (tree, omitParents, sliced, expanded, grouped) in [
     (false, false, false, false, false),
     (false, false, true, false, false),
@@ -567,7 +570,7 @@ void main() {
         (sliced ? ', sliced rebuilds' : '') +
         (expanded ? ', initially expanded' : '') +
         (grouped ? ', grouped' : '');
-    for (final seed in fuzzSeeds(seeds)) {
+    for (final seed in fuzzSeeds(40)) {
       test('paging races, $mode, seed $seed', () async {
         final h = _Harness(
           seed,

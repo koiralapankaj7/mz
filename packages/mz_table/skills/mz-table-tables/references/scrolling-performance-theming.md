@@ -20,8 +20,8 @@
     or tree lists (`rowCount`, `rowKey`, `indexOfRowKey`, `fitRows`, `treeAt`,
     `dataVersion`).
   - Use `MzTableBuilderDelegate` or subclass `MzTableDelegate` (optionally
-    implementing `Listenable`) for grouped rows (`rowKindAt`, `groupRowOf`,
-    `groupEndOf`, `groupAt`), custom special rows (`MzTableRowKind.custom`,
+    implementing `Listenable`) for grouped rows (`rowRuns` with
+    `MzTableRowRuns`, `groupAt`), custom special rows (`MzTableRowKind.custom`,
     `buildSpecialRow` / `MzTableSpecialRowBuilder`), placeholder rows
     (`MzTableRowKind.placeholder`), and item-index mapping (`itemRowCount`,
     `itemIndexOf`).
@@ -72,7 +72,7 @@ or toolbars) need shared access to:
 `MzDefaultTableController(controller:, columnId:, child:)` shares a controller
 across a subtree (`MzDefaultTableController.maybeOf(context, columns)`).
 
-## 3. 120 FPS Performance Tuning
+## 3. Performance
 
 1. **Painted cells first**: `MzColumn.text` / `richText` / `paint` render
    through `MzTextCache` with zero widgets per cell.
@@ -93,7 +93,13 @@ across a subtree (`MzDefaultTableController.maybeOf(context, columns)`).
    - Provide `indexOfRowKey` so key lookups stay O(1) on large tables.
 5. **Extents**:
    - `itemExtent` (fixed height) or `itemExtentBuilder` (`MzTableItemExtentBuilder`,
-     returning `null` for dynamic rows) eliminates measurement passes.
+     returning `null` for dynamic rows) eliminates measurement passes and makes
+     every scroll offset exact. New rows cost nothing per row with `itemExtent`
+     (grouped: with `rowRuns`). `itemExtentBuilder`, `MzTablePinning.rowPin` and
+     groups told by `rowKindAt` are asked once for every row when the rows
+     change (about 25 ms for a million rows in release Chrome on a laptop),
+     never while scrolling or as a detail opens: answer from data at hand, and
+     hold `dataVersion` while the rows stay the same.
    - `estimatedItemExtent` and `estimatedGroupRowExtent` sharpen scrollbar
      estimates for variable-height tables.
    - Leave `itemExtent` / `itemExtentBuilder` `null` when rows must expand for
@@ -246,7 +252,7 @@ Import `package:mz_table/material.dart` in Material apps:
   `onPageChanged`, `pageSizes`, `onPageSizeChanged`).
 
 ```dart
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 

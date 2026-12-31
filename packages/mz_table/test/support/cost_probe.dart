@@ -1,6 +1,5 @@
 // Cost helpers ("pay only for what you use"): deterministic counters of
 // what a widget tree costs, not timings. Not part of the package's tests.
-// ignore_for_file: avoid_print
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -48,9 +47,7 @@ Map<String, int> rendersByType({RenderObject? root}) {
   if (root != null) {
     visit(root);
   } else {
-    for (final view in RendererBinding.instance.renderViews) {
-      visit(view);
-    }
+    RendererBinding.instance.renderViews.forEach(visit);
   }
   return out;
 }
@@ -78,9 +75,7 @@ Map<String, int> mouseRegions() {
     object.visitChildren(visit);
   }
 
-  for (final view in RendererBinding.instance.renderViews) {
-    visit(view);
-  }
+  RendererBinding.instance.renderViews.forEach(visit);
   return out;
 }
 

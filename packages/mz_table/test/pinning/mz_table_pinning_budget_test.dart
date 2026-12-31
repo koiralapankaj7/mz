@@ -24,7 +24,7 @@ void main() {
 // cell cursor, stage 3). The legacy check that no layout listener is told
 // has no listener to count: the plan is a value.
 
-const _pin = MzColumnPin.leading;
+const MzColumnPin _pin = MzColumnPin.leading;
 
 MzColumn _widgetColumn(
   String id,
@@ -271,7 +271,7 @@ Future<void> _pumpRow(
       cellBuilder ??
       (taps == null
           ? null
-          : (BuildContext _, MzTableVicinity cell) => GestureDetector(
+          : (_, cell) => GestureDetector(
               onTap: () => taps.add(cell.column as String),
               child: SizedBox.expand(child: Text('${cell.column}')),
             ));

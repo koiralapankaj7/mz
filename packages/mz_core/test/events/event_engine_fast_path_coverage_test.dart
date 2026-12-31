@@ -194,9 +194,6 @@ class _MinimalAdmission extends EventAdmission<Object, Object, Object> {
   void insertIntoQueue(Object manager) {}
 
   @override
-  void validateBeforeStart(Object manager) {}
-
-  @override
   FutureOr<Object?> buildAction(Object manager) => null;
 
   @override
@@ -218,6 +215,7 @@ class _MinimalAdmission extends EventAdmission<Object, Object, Object> {
     Object? state,
     Object? failure,
     StackTrace? failureStack,
+    bool hasOutcome = false,
   }) {
     terminated = true;
     super.terminate(
@@ -225,6 +223,7 @@ class _MinimalAdmission extends EventAdmission<Object, Object, Object> {
       state: state,
       failure: failure,
       failureStack: failureStack,
+      hasOutcome: hasOutcome,
     );
   }
 }
@@ -804,7 +803,11 @@ void main() {
               print: (_, _, _, line) => printed.add(line),
             ),
           );
-          expect(printed.single, contains('err write'));
+          // The log did not take the failure, so it is reported as well.
+          expect(printed, [
+            contains('err write'),
+            allOf(contains('Unhandled failure'), contains('Bad state: x')),
+          ]);
 
           manager.dispose();
           logger.dispose();
@@ -872,7 +875,7 @@ void main() {
     );
   });
 
-  group('Fast sync with onDone (_addFastEvent) edge cases', () {
+  group('Fast sync with onDone (_runFast) edge cases', () {
     test(
       'exercises onDone fast path including disabled logger, errors, retries, '
       'and disposal',
@@ -1263,16 +1266,15 @@ void main() {
           // Priority lookup mutating queue throws StateError.
           final prioPump = EventQueuePump<_PumpWork>();
           addTearDown(prioPump.close);
-          late _PumpWork mutator;
-          mutator = _PumpWork(
-            workPriority: 1,
-            onPriority: () {
-              if (prioPump.queue.length == 1) prioPump.remove(mutator);
-            },
-          );
-          prioPump.add(mutator);
+          final other = _PumpWork(workPriority: 1);
+          prioPump.add(other);
           expect(
-            () => prioPump.add(_PumpWork(workPriority: 5)),
+            () => prioPump.add(
+              _PumpWork(
+                workPriority: 5,
+                onPriority: () => prioPump.remove(other),
+              ),
+            ),
             throwsStateError,
           );
 

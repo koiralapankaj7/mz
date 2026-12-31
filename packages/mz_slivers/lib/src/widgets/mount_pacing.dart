@@ -12,6 +12,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/debug.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
+import 'package:mz_slivers/src/sentinel.dart';
+import 'package:mz_slivers/src/widgets/section_decoration.dart';
 
 /// Configuration that spreads the mounting and unmounting of an [MzSliver]'s
 /// rows across frames, used by [MzSliver.pacing].
@@ -74,8 +76,13 @@ class MzMountPacing with Diagnosticable {
     this.progressiveJumps = false,
     this.mountBudgetIncludesLayout = false,
     this.placeholderBuilder,
+    this.skeleton,
     this.firstLayoutFrames,
   }) : assert(
+         skeleton == null || placeholderBuilder == null,
+         'Cannot specify both skeleton and placeholderBuilder on MzMountPacing',
+       ),
+       assert(
          (chunkedMountBudget ?? 1) > 0 && (firstLayoutFrames ?? 1) > 0,
          'chunkedMountBudget and firstLayoutFrames must be positive: with 0 '
          'no item would ever mount its real content',
@@ -173,38 +180,51 @@ class MzMountPacing with Diagnosticable {
   /// `null`).
   final IndexedWidgetBuilder? placeholderBuilder;
 
+  /// Style for zero-widget placeholder bars painted inside visible items whose
+  /// content is deferred by pacing when [placeholderBuilder] is `null`.
+  ///
+  /// Cannot be combined with [placeholderBuilder]. Defaults to `null`.
+  final MzSliverSkeleton? skeleton;
+
   /// Number of frames over which a full screen of newly visible items mounts.
   ///
   /// When non-null, no layout pass mounts more than
   /// `ceil(visibleCount / firstLayoutFrames)` new visible items on the initial
-  /// frame, when populating an empty list, or after a jump to a new screen.
-  /// Deferred visible items paint [MzSliver.skeleton] (or empty space) until
-  /// their turn, and cache rows wait until visible rows finish. Scrolls
-  /// introducing fewer items than one frame's share are not held back.
-  /// Measured rows, edge-pinned headers and footers, and all rows while a
-  /// screen reader is active always mount immediately.
+  /// frame, when populating an empty list, or after a jump to a new screen. An
+  /// initial frame that also mounts pinned headers takes fewer items, and the
+  /// frames after it share those. Deferred visible items paint
+  /// [MzSliver.skeleton] (or empty space) until their turn, and cache rows wait
+  /// until visible rows finish. Scrolls introducing fewer items than one
+  /// frame's share are not held back. Measured rows, edge-pinned headers and
+  /// footers, and all rows while a screen reader is active always mount
+  /// immediately.
   ///
   /// Defaults to `null`, mounting visible rows in the frame they appear.
   final int? firstLayoutFrames;
 
   /// Returns a copy of this [MzMountPacing] with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzMountPacing copyWith({
-    int? chunkedMountBudget,
-    Duration? mountTimeBudget,
+    Object? chunkedMountBudget = mzUnset,
+    Object? mountTimeBudget = mzUnset,
     bool? progressiveMounting,
     bool? progressiveJumps,
     bool? mountBudgetIncludesLayout,
-    IndexedWidgetBuilder? placeholderBuilder,
-    int? firstLayoutFrames,
+    Object? placeholderBuilder = mzUnset,
+    Object? skeleton = mzUnset,
+    Object? firstLayoutFrames = mzUnset,
   }) => MzMountPacing(
-    chunkedMountBudget: chunkedMountBudget ?? this.chunkedMountBudget,
-    mountTimeBudget: mountTimeBudget ?? this.mountTimeBudget,
+    chunkedMountBudget: mzOpt(chunkedMountBudget, this.chunkedMountBudget),
+    mountTimeBudget: mzOpt(mountTimeBudget, this.mountTimeBudget),
     progressiveMounting: progressiveMounting ?? this.progressiveMounting,
     progressiveJumps: progressiveJumps ?? this.progressiveJumps,
     mountBudgetIncludesLayout:
         mountBudgetIncludesLayout ?? this.mountBudgetIncludesLayout,
-    placeholderBuilder: placeholderBuilder ?? this.placeholderBuilder,
-    firstLayoutFrames: firstLayoutFrames ?? this.firstLayoutFrames,
+    placeholderBuilder: mzOpt(placeholderBuilder, this.placeholderBuilder),
+    skeleton: mzOpt(skeleton, this.skeleton),
+    firstLayoutFrames: mzOpt(firstLayoutFrames, this.firstLayoutFrames),
   );
 
   @override
@@ -218,6 +238,7 @@ class MzMountPacing with Diagnosticable {
           other.progressiveJumps == progressiveJumps &&
           other.mountBudgetIncludesLayout == mountBudgetIncludesLayout &&
           other.placeholderBuilder == placeholderBuilder &&
+          other.skeleton == skeleton &&
           other.firstLayoutFrames == firstLayoutFrames);
 
   @override
@@ -228,6 +249,7 @@ class MzMountPacing with Diagnosticable {
     progressiveJumps,
     mountBudgetIncludesLayout,
     placeholderBuilder,
+    skeleton,
     firstLayoutFrames,
   );
 
@@ -256,6 +278,13 @@ class MzMountPacing with Diagnosticable {
         ObjectFlagProperty<IndexedWidgetBuilder>.has(
           'placeholderBuilder',
           placeholderBuilder,
+        ),
+      )
+      ..add(
+        DiagnosticsProperty<MzSliverSkeleton>(
+          'skeleton',
+          skeleton,
+          defaultValue: null,
         ),
       )
       ..add(
@@ -464,12 +493,14 @@ final class MzMountPacer {
     final unbudgeted = settings.chunkedMountBudget == null;
     final pacedJump =
         programmaticJump && settings.progressiveJumps && unbudgeted;
+    if (pacedJump) _pacingJump = true;
     _layout = jumping ? .userJump : (pacedJump ? .pacedJump : .steady);
     _paceVisible =
         unbudgeted &&
         !firstLayout &&
-        (programmaticJump ? pacedJump : settings.progressiveMounting);
-    if (pacedJump) _pacingJump = true;
+        (programmaticJump
+            ? pacedJump
+            : settings.progressiveMounting || _pacingJump);
   }
 
   /// Ends a layout.
@@ -536,7 +567,8 @@ final class MzMountPacer {
     // once. Measured items mount at once:
     // layout places the rest from their extents.
     if (settings.firstLayoutFrames case final frames?
-        when render.itemHasFixedExtent(index) &&
+        when !_pacingJump &&
+            render.itemHasFixedExtent(index) &&
             !SemanticsBinding.instance.semanticsEnabled) {
       if (_waitsForScreen(index, render, frames)) return .unbuilt;
       if (_inFirstMount &&
@@ -566,7 +598,9 @@ final class MzMountPacer {
   // new; the rest of them, and the cache area behind them, wait for the
   // next frames' layouts. One rule for every layout: the first, rows
   // arriving in an empty list, a jump to a new screen. A scroll that
-  // brings in fewer items than the share is not held.
+  // brings in fewer items than the share is not held. A pinned header costs
+  // about as much as three items, so the first layout mounts two items fewer
+  // for each, and the later ones share them.
   bool _waitsForScreen(int index, RenderMzSliver render, int frames) {
     final SliverConstraints(:scrollOffset, :remainingPaintExtent) =
         render.constraints;
@@ -575,9 +609,11 @@ final class MzMountPacer {
         render.lastItemIntersecting(scrollOffset + remainingPaintExtent) -
         firstVis +
         1;
-    var share = (shown / frames).ceil();
+    final visibleItems = math.max(1, shown - _pinnedThisLayout);
+    if (frames <= 0) return false;
+    var share = (visibleItems / frames).ceil();
     if (_isFirstLayout && _pinnedThisLayout > 0 && frames > 1) {
-      final reduced = math.max(1, share - _pinnedThisLayout * 3);
+      final reduced = math.max(1, share - _pinnedThisLayout * 2);
       _firstLayoutShifted = share - reduced;
       share = reduced;
     } else if (_firstLayoutShifted > 0 &&
@@ -632,7 +668,7 @@ final class MzMountPacer {
   bool admit() {
     _openFrame();
     final count = settings.chunkedMountBudget;
-    if (count != null && _mountsThisFrame >= count) return false;
+    if (count != null && count > 0 && _mountsThisFrame >= count) return false;
     final time = count == null ? _timeBudget : settings.mountTimeBudget;
     if (time != null && !_fits(time)) return false;
     chargeMount();
@@ -754,9 +790,16 @@ final class MzMountPacer {
   /// Records the first paint of an item's new content, in microseconds.
   ///
   /// Paint follows this frame's admissions, so it only informs the next frames'
-  /// estimate.
+  /// estimate. Adapts quickly when paint gets more expensive (e.g. cache
+  /// misses) and decays slowly during warm cache-hit stretches so returning to
+  /// unvisited rows does not overrun a frame.
   void recordPaint(int micros) {
-    _averagePaint = _average(_averagePaint, micros);
+    final prev = _averagePaint;
+    _averagePaint = prev == null
+        ? micros.toDouble()
+        : micros >= prev
+        ? prev * 0.65 + micros * 0.35
+        : prev * 0.995 + micros * 0.005;
   }
 
   static double _average(double? average, int micros) =>

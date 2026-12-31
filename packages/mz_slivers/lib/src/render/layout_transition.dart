@@ -63,9 +63,11 @@ final class MzLayoutTransition {
       'layoutTransition.duration must not be negative',
     );
     duration = newDuration;
-    if (active && (newDuration == null || newDuration <= .zero)) {
+    if (newDuration == null || newDuration <= .zero) {
       curve = newCurve;
-      _end();
+      _from = null;
+      _releaseGeometry();
+      if (active) _end();
       return;
     }
     if (newCurve != curve) {

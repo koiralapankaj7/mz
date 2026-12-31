@@ -21,14 +21,16 @@ final errorsPage = GalleryPage(
   summary:
       'Failures become PageError values (request, AsyncError, retry callback) '
       'stored per edge. Retry calls the PageRetryCallback; invalidate clears '
-      'the error without touching items; ignoreError hands errors to you.',
+      'the error without touching items; caller-handled failures use '
+      'invalidateGeneration.',
   tryThis: const [
     'Load (the first request fails), inspect the PageError, press Retry.',
     'Use "copyWith retry" to wrap the retry callback with logging.',
     'Press invalidate(request): the error is cleared and listeners are '
         'notified, so the panel updates at once.',
-    'Turn on ignoreError: failures are handled by the page, not stored; '
-        'invalidateGeneration clears only the load of the failed request.',
+    'Turn on manual error handling: failures are handled by the page, not '
+        'stored; invalidateGeneration clears only the load of the failed '
+        'request.',
     'Compare error(key: trailing) with error() (null key: the latest '
         'error of any edge).',
   ],
@@ -41,7 +43,6 @@ final errorsPage = GalleryPage(
     'hasError',
     'invalidate',
     'invalidateGeneration',
-    'ignoreError',
     'isEnabled',
     'AsyncError',
     'debugKey',
@@ -73,6 +74,7 @@ class _ErrorsDemoState extends State<ErrorsDemo> {
     log: _log,
   );
   var _rebuilds = 0;
+  var _handleErrorsManually = false;
 
   PaginationRequest get _next =>
       _paginator.nextRequest(PaginationEdge.trailing, limit: 6) ??
@@ -84,15 +86,15 @@ class _ErrorsDemoState extends State<ErrorsDemo> {
       _log.warn('Trailing edge ended (EndToken): nothing to load');
       return;
     }
-    if (!_paginator.ignoreError) return _fetcher.fetch(request);
-    // ignoreError: the caller handles failures itself and never calls
-    // onError; the paginator only sees start/complete.
+    if (!_handleErrorsManually) return _fetcher.fetch(request);
+    // Caller-handled failure path: the caller catches failures itself and
+    // never calls onError; the paginator only sees start/complete.
     final generation = _paginator.onStart(request);
     try {
       final response = await _server.load(request);
       _paginator.onComplete(request, response, generation: generation);
     } on Object catch (error) {
-      _log.error('ignoreError: handled by the page → $error');
+      _log.error('manual error: handled by the page → $error');
       // invalidate() would clear the edge's loading flag whichever request
       // set it; invalidateGeneration clears it only while this request is
       // still the latest.
@@ -181,9 +183,9 @@ class _ErrorsDemoState extends State<ErrorsDemo> {
               ],
             ),
             LabeledSwitch(
-              label: 'ignoreError (caller handles failures)',
-              value: _paginator.ignoreError,
-              onChanged: (v) => setState(() => _paginator.ignoreError = v),
+              label: 'Caller handles failures (skip onError)',
+              value: _handleErrorsManually,
+              onChanged: (v) => setState(() => _handleErrorsManually = v),
             ),
           ],
         ),

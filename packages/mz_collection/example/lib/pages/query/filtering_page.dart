@@ -73,11 +73,11 @@ class _FilteringPageState extends State<FilteringPage>
     ('FilterNever', FilterNever<Employee>.new),
   ];
   var _preset = 0;
-  var _mode = CompositionMode.and;
+  CompositionMode _mode = CompositionMode.and;
   late FilterManager<Employee> _filter;
   late CollectionController<Employee> _controller;
   late CollectionProjection<Employee> _projection;
-  final _rows = SampleData.employees(60);
+  final List<Employee> _rows = SampleData.employees(60);
 
   @override
   void initState() {
@@ -126,7 +126,7 @@ class _FilteringPageState extends State<FilteringPage>
   }
 
   Widget _chips<V>(Filter<Employee, V> filter, List<V> values) {
-    return ControlGroup(filter.label ?? filter.id, [
+    return ControlGroup(filter.label, [
       for (final value in values)
         ToggleChip(
           '$value',
@@ -163,7 +163,7 @@ class _FilteringPageState extends State<FilteringPage>
       controls: [
         _chips(_department, SampleData.departments),
         _chips(_tags, SampleData.tags),
-        ControlGroup(_role.label!, [
+        ControlGroup(_role.label, [
           for (final role in SampleData.roles)
             ToggleChip(
               role,

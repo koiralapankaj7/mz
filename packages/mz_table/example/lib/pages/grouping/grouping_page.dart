@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
@@ -21,7 +21,7 @@ enum _Agg { none, sum, avg, min, max, count }
 
 class _GroupingPageState extends State<GroupingPage> with EmployeeTableData {
   static const _none = '';
-  static const _groupable = {
+  static const Map<String, String> _groupable = {
     _none: '(none)',
     'department': 'Department',
     'level': 'Level',
